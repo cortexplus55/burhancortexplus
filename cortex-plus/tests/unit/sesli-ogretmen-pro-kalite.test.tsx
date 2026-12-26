@@ -47,7 +47,7 @@ import {
   realtimeVoice,
 } from "@/lib/tutor/realtime/config";
 import { buildTranscriptionPrompt } from "@/lib/tutor/realtime/stt-prompt";
-import { normalizeTurnSpeed, parseVoicePrefs, VOICE_PREFS_KEY } from "@/lib/tutor/realtime/voice-prefs";
+import { normalizeTurnSpeed, parseVoicePrefs, writeVoicePrefs, VOICE_PREFS_KEY } from "@/lib/tutor/realtime/voice-prefs";
 import {
   idleDecision,
   MIC_CONSTRAINTS,
@@ -171,10 +171,10 @@ describe("3. Formül / Özet kartı", () => {
 
 describe("4. ses ve hız ayarı, sunucu doğrulaması", () => {
   it("ayar okunuşu: bozuk ya da bilinmeyen değer varsayılana düşer", () => {
-    expect(parseVoicePrefs(null)).toEqual({ voice: "marin", speed: 1, pushToTalk: false });
+    expect(parseVoicePrefs(null)).toEqual({ voice: "marin", speed: 1, pushToTalk: true });
     expect(parseVoicePrefs('{"voice":"cedar","speed":1.15,"pushToTalk":true}')).toEqual({ voice: "cedar", speed: 1.15, pushToTalk: true });
-    expect(parseVoicePrefs('{"voice":"alloy","speed":3}')).toEqual({ voice: "marin", speed: 1, pushToTalk: false });
-    expect(parseVoicePrefs("{bozuk")).toEqual({ voice: "marin", speed: 1, pushToTalk: false });
+    expect(parseVoicePrefs('{"voice":"alloy","speed":3}')).toEqual({ voice: "marin", speed: 1, pushToTalk: true });
+    expect(parseVoicePrefs("{bozuk")).toEqual({ voice: "marin", speed: 1, pushToTalk: true });
     expect(normalizeSpeed(0.9)).toBe(0.9);
     expect(normalizeSpeed(2)).toBe(1);
   });
@@ -298,7 +298,7 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
   });
 
   it("kayıtlı ses ve hız yeni görüşmeye gider; hız görüşme sürerken sonraki sözün seslendirmesine gider; ses sonraki görüşmede", async () => {
-    window.localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify({ voice: "cedar", speed: 0.9, pushToTalk: false }));
+    writeVoicePrefs({ voice: "cedar", speed: 0.9, pushToTalk: false });
     const view = makeVoiceClient();
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
     await connected(view);
@@ -322,19 +322,19 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
     expect(view.calls.filter((call) => call.url.endsWith("/realtime-session")).map((call) => call.body?.voice)).toEqual(["cedar"]);
   });
 
-  it("Bas-Konuş: açılınca mikrofon kapanır; basılı tutunca öğretmen susar ve kayıt başlar; bırakınca son hece payıyla söz gider", async () => {
+  it("Bas-Konuş: başlangıçta mikrofon kapalı; basılı tutunca öğretmen susar ve kayıt başlar; bırakınca son hece payıyla söz gider", async () => {
     const view = makeVoiceClient();
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
     await connected(view);
     fireEvent.click(screen.getByRole("button", { name: VOICE_SETTINGS_LABEL }));
-    fireEvent.click(screen.getByRole("switch", { name: "Bas-Konuş" }));
+    expect(screen.getByRole("switch", { name: "Eller serbest" }).getAttribute("aria-checked")).toBe("false");
     expect(view.track.enabled).toBe(false);
     expect(view.capture().core.mode).toBe("ptt");
     // Basılı değilken gelen ses kayda girmez.
     view.capture().core.process(new Float32Array(1600).fill(0.3), view.clock.now);
     expect(view.capture().core.speaking).toBe(false);
     const hold = screen.getByRole("button", { name: PTT_HOLD_LABEL });
-    fireEvent.pointerDown(hold, { pointerId: 1 });
+    fireEvent.pointerDown(hold, { pointerId: 1, isPrimary: true, button: 0 });
     expect(view.track.enabled).toBe(true);
     for (let step = 0; step < 8; step += 1) {
       view.clock.now += 100;
@@ -349,9 +349,10 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
     await flush(300);
     expect(view.track.enabled).toBe(false);
     // Tuşa basmak menüyü kapattı (dışarı dokunuş); yeniden açıp kapatınca serbest konuşma ve mikrofon geri gelir.
-    expect(screen.queryByRole("switch", { name: "Bas-Konuş" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Eller serbest" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: VOICE_SETTINGS_LABEL }));
-    fireEvent.click(screen.getByRole("switch", { name: "Bas-Konuş" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Eller serbest" }));
+    expect(parseVoicePrefs(window.localStorage.getItem(VOICE_PREFS_KEY)).pushToTalk).toBe(false);
     expect(view.capture().core.mode).toBe("vad");
     expect(view.track.enabled).toBe(true);
   });

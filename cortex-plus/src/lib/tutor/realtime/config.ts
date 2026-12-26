@@ -12,15 +12,10 @@ import { TEACHER_CHARACTERS } from "@/lib/teacher/characters";
   Akış (ayrıntı `session.ts`; 4 Aralık 2026'dan beri yazı tabanlı ses motoru, aşağıdaki bölüm):
     1. İstemci mikrofonu açar ve oturum açar: POST /api/tutor/realtime-session (SDP ya da OpenAI çağrısı yok). Bakiye
        bir dakikaya (15 Kredi) yetmiyorsa 402 `INSUFFICIENT_CREDITS` (hiçbir şey düşmez). KREDİ BURADA DÜŞMEZ.
-    2. Oturum hazır olunca (mikrofon izni ve söz yakalayıcı kurulu) istemci /connected der: ilk dakikanın 15 Kredisi o
-       an düşer (`live_voice:<oturum>:min:1`). Mikrofon izni verilmezse ya da oturum açılmazsa 0 Kredi. Bağlantıdan
-       sonraki ilk REALTIME_MINUTE_GRACE_SECONDS (5) içinde teknik hatayla koparsa ilk dakika kendiliğinden iade.
-    3. Her dakika başında (bağlantıdan 60, 120 … sn sonra) istemci /tick ister: sunucu kendi saatine bakıp o dakikanın
-       15 Kredisini düşer (`live_voice:<oturum>:min:<n>`, aynı dakika ikinci kez kesilmez). Bakiye yetmezse eksiye
-       düşürmeden görüşmeyi temizce kapatır. Bakiye bir sonraki dakikaya yetmiyorsa istemci dakikanın son
-       REALTIME_WARN_SECONDS (15) saniyesinde nazik uyarı gösterir. Bekçi: bağlantı REALTIME_CONNECT_WINDOW_SECONDS
-       içinde bildirilmezse ya da ödenen sürenin bitiminden REALTIME_WATCHDOG_GRACE_SECONDS sonra yeni dakika yoksa
-       oturumu kapatır; tur ucu (/turn) yalnız ödenen süre içinde söz işler (istemci susarsa bedava konuşulamasın).
+    2. Oturum hazır olunca /connected çağrılır. Etkin süreli oturumda karşılama ücretsizdir. /activity ilk
+       gönderilen soruda ilk dakikayı başlatır, cevap bittiğinde veya duraklatıldığında süreyi dondurur.
+    3. Sunucu her başlayan etkin dakikayı deftere bir kez işler. Eski istemcilerde /connected ve /tick ile
+       bağlantı süresini sayan yol korunur. Hediye oturumu kendiliğinden ücretli oturuma dönmez.
     4. ■ Durdur → /end: oturum kapanır, konuşma metni sohbete yazılır.
 */
 
@@ -330,8 +325,15 @@ export type RealtimeFailure = {
   deficit?: number;
 };
 
-/** Ödenen dakikanın cevabı (/connected ve /tick): bakiye bir sonraki dakikaya yetiyor mu. */
-export type RealtimeMinuteOk = {
+/** Etkin süre sunucu saatinden gelir. İlk soru öncesinde dakika ve süre sıfırdır. */
+export type RealtimeActivitySnapshot = {
+  activeBilling: true;
+  active: boolean;
+  activeMs: number;
+  sequence: number;
+};
+
+export type RealtimeMinuteOk = Partial<RealtimeActivitySnapshot> & {
   ok: true;
   minute: number;
   paidSeconds: number;
@@ -343,7 +345,10 @@ export type RealtimeMinuteOk = {
   giftSeconds?: number;
 };
 
-/** POST /api/tutor/realtime-session/connected gövdesi: oturum hazır (ilk dakika şimdi düşer). */
+export type RealtimeActivityBody = { sessionId: string; active: boolean; sequence: number };
+export type RealtimeActivityResponse = (RealtimeMinuteOk & RealtimeActivitySnapshot) | RealtimeFailure;
+
+/** POST /api/tutor/realtime-session/connected gövdesi: oturum hazır. */
 export type RealtimeConnectedBody = { sessionId: string };
 export type RealtimeConnectedResponse = RealtimeMinuteOk | RealtimeFailure;
 

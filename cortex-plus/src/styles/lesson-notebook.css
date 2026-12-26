@@ -1,0 +1,25 @@
+.cx-lesson-book {
+  --cx-text-primary: #242237; --cx-text-reading: #292738; --cx-text-brand: #4649a0;
+  width: 100%; min-width: 0; margin: .9rem 0; padding: .7rem 1rem 1rem;
+  color: #27273a; border-radius: 21px; border: 1px solid #e8dfcb;
+  background-color: #fff9e9;
+  background-image: linear-gradient(#8d85ba15 1px,transparent 1px),linear-gradient(90deg,#8d85ba15 1px,transparent 1px);
+  background-size: 19px 19px;
+  overflow-wrap: anywhere;
+}
+.cx-lesson-book summary { display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer; min-height: 50px; }
+.cx-lesson-book summary::-webkit-details-marker { display:none; }
+.cx-lesson-book summary span { flex: 1; min-width: 0; }
+.cx-lesson-book summary strong { display:block; font-size: 1.09rem; }
+.cx-lesson-book small { font-size: .82rem; color: #655938; }
+.cx-lesson-book[open] summary svg:last-child { transform: rotate(180deg); }
+.cx-lesson-book ol { list-style: decimal; padding-left: 1.1rem; }
+.cx-lesson-book li { border-top: 1px solid #44372326; padding-block: .9rem; }
+.cx-lesson-book li::marker { font-weight: 700; color: #5543a2; }
+.cx-lesson-book li small { background: #ffdf83; padding: 3px 7px; border-radius: 6px; }
+.cx-lesson-book h4 { display:block; font: 600 1.55rem/1.18 "Call Board",cursive; margin: .3rem 0; }
+.cx-lesson-book p { font-size: 1rem; line-height: 1.5; white-space: pre-line; }
+.cx-lesson-book .cx-book-latest { display: block; color: #4e4c63; margin: .35rem 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.cx-lesson-book .cx-book-step { margin-top:.625rem; padding-left: .75rem; border-left: 3px solid #e5ba52; overflow-x:auto; }
+.cx-lesson-book button { background:#2a283a; color:white; display:flex; align-items:center; justify-content:center; gap:.5rem; width:100%; border-radius:24px; min-height:46px; font-weight:600; }
+.cx-lesson-book .als-term { color: #5543a2; }

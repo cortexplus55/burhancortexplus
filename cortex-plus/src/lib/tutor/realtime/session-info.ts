@@ -4,8 +4,8 @@ import { REALTIME_MINUTE_CREDITS, REALTIME_MINUTE_SECONDS } from "@/lib/tutor/re
   Canlı sesli dersin üst bilgi şeridi (3 Aralık 2026): geçen süre, kalan konuşma süresi ve durum rozeti. Saf; ses
   çubuğu (`realtime-voice-bar.tsx`) çizer.
 
-  Kalan süre Merkezi Kredi'den (#767) okunur ve faturalamaya dokunmaz: dakika başı 15 Kredi, ilk dakika bağlantı
-  kurulunca düşer. Bağlanmadan önce cüzdandaki toplam krediyle `Math.floor(kredi / 15)` dakika; bağlandıktan sonra
+  Kalan süre Merkezi Kredi'den (#767) okunur ve faturalamaya dokunmaz: dakika başı 15 Kredi, ilk ücretli dakika
+  ilk soruda başlar. Bağlanmadan önce cüzdandaki toplam krediyle `Math.floor(kredi / 15)` dakika; bağlandıktan sonra
   sunucunun her dakika bildirdiği bakiyeyle: ödenmiş dakikanın kalanı + bakiyenin yettiği tam dakikalar. Kurucu ve
   yönetici hesabında "Sınırsız".
 */

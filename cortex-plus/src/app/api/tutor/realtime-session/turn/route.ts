@@ -13,7 +13,7 @@ export const maxDuration = 60;
 /**
  * Canlı sesli öğretmenin bir sözü (yazı tabanlı ses motoru, 4 Aralık 2026). Gövde multipart (`voice-turn-request.ts`);
  * cevap NDJSON akışı (`VoiceTurnEvent`). Oturum öğrencinin, açık ve ödenmiş sürede olmalı (`loadVoiceTurnState`);
- * değilse söz işlenmez (bedava konuşma yok). Kredi burada düşmez: ücret dakikadır (/connected, /tick). İstemci isteği
+ * değilse söz işlenmez (bedava konuşma yok). Krediyi etkin görüşmede /activity, eski sekmede /connected ve /tick düşer. İstemci isteği
  * keserse (araya girme, Durdur) model, arama ve seslendirme istekleri de kesilir. Dakikada 40, günde 3000.
  */
 export async function POST(request: Request) {
@@ -24,7 +24,9 @@ export async function POST(request: Request) {
   const parsed = parseVoiceTurnForm(form);
   if (!parsed.ok) return errorResponse(400, "invalid_input");
   const { userId, service } = guard.ctx;
-  const session = await loadVoiceTurnState(routeDeps(), { userId, sessionId: parsed.value.sessionId });
+  const session = await loadVoiceTurnState(routeDeps(), {
+    userId, sessionId: parsed.value.sessionId, purpose: parsed.value.kind === "greeting" ? "greeting" : "reply",
+  });
   if (!session.ok) return outcomeResponse(session.outcome);
   // A4 eki (bayrak prep_station_context): web aramasına yalnız konu gider.
   const topicOnlySearch = await isFeatureEnabled(service, PREP_STATION_CONTEXT_FLAG, userId).catch(() => false);

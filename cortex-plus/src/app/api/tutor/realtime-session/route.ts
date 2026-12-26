@@ -1,3 +1,4 @@
+import { readLessonMemory } from "@/lib/tutor/realtime/lesson-memory";
 import { lessonCharacter } from "@/lib/learning/local-practice/server";
 import { teacherCharacter } from "@/lib/teacher/characters";
 import { realtimeVoice } from "@/lib/tutor/realtime/config";
@@ -42,5 +43,6 @@ export async function POST(request: Request) {
       { status: 409, headers: NO_STORE },
     );
   }
-  return outcomeResponse(await createVoiceSession(service, routeDeps(), { userId, body: { ...parsed.data, voice } }));
+  const memory = readLessonMemory(guard.ctx.userMetadata);
+  return outcomeResponse(await createVoiceSession(service, routeDeps(), { userId, ...(memory ? { memory } : {}), body: { ...parsed.data, voice } }));
 }

@@ -242,7 +242,7 @@ export type ActionCode =
   | "TRUE_FALSE_GENERATE"
   /** Faz 4: ders adımını "Farklı anlat" (4 kredi, adım başına önbellek, tek çağrı). */
   | "STEP_REEXPLAIN"
-  /** Canlı sesli öğretmen: dakika başına (merkezi kredi, 3 Aralık 2026: 15); ilk dakika bağlantı kurulunca düşer. */
+  /** Canlı sesli öğretmen: dakika başına (merkezi kredi, 3 Aralık 2026: 15); ilk ücretli dakika ilk soru gönderilince başlar. */
   | "REALTIME_VOICE_MINUTE"
   /** Merkezi kredi (3 Aralık 2026): belge yükleme kademeli (1–10 sayfa 2, 11–50 sayfa 5, 51–150 sayfa 10). */
   | "DOCUMENT_UPLOAD"

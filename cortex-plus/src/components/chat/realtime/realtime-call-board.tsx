@@ -2,6 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { ArrowDown, Maximize2, MessageCircle, Minimize2, Pencil, Presentation } from "lucide-react";
+import { hasLessonVisual, LessonVisual } from "./lesson-visual";
 import { BoardFigure } from "@/components/chat/realtime/board-figure";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { UnicodeFormulaText } from "@/components/parity/unicode-formula";
@@ -11,6 +12,8 @@ import type { LessonBoard } from "@/lib/tutor/realtime/live-board";
 
 type BoardProps = {
   board: LessonBoard;
+  onPoint?: (step: string) => void;
+  selected?: string | null;
   status?: ReactNode;
   open: boolean;
   waiting: boolean;
@@ -34,13 +37,22 @@ function Concept({ text }: { text: string }) {
 }
 
 /** Aynı soru boyunca tek defter. Kullanıcının okuduğu satırı yeni bir ses parçasıyla kaydırma. */
-export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle, status }: BoardProps) {
+export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, toggleRef, onToggle, status }: BoardProps) {
   const { card, question, spoken } = board;
   const title = card?.title ?? question;
   const match = card?.match;
   const matchId = useId();
   const panelId = useId();
-  const [expanded, setExpanded] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const expanded = zoom > 1;
+  const pinch = useRef<{ start: number; zoom: number } | null>(null);
+  const visual = hasLessonVisual(board);
+  const [local, setSelection] = useState<string | null>(null);
+  const selection = selected === undefined ? local : selected;
+  function select(step: string) {
+    setSelection(step);
+    onPoint?.(step);
+  }
   const panel = useRef<HTMLElement>(null);
   const follow = useRef(true);
   const scroll = useRef(0);
@@ -57,7 +69,7 @@ export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle, s
 
   useLayoutEffect(() => {
     const node = panel.current;
-    if (node && !card && spoken && follow.current) node.scrollTop = node.scrollHeight;
+    if (node && spoken && follow.current && !expanded) node.scrollTop = node.scrollHeight;
   }, [spoken, card, open, expanded]);
 
   return (
@@ -70,7 +82,7 @@ export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle, s
             className="cx-call-board-zoom"
             aria-label={expanded ? "Tahtayı küçült" : "Tahtayı büyüt"}
             aria-controls={panelId}
-            onClick={() => setExpanded(!expanded)}
+            onClick={() => setZoom(expanded ? 1 : 1.25)}
           >
             {expanded ? <Minimize2 size={18} aria-hidden="true" /> : <Maximize2 size={18} aria-hidden="true" />}
           </button>
@@ -99,12 +111,26 @@ export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle, s
       </div>
       {open && (
         <aside
-          key={card?.id ?? "spoken"}
           id={panelId}
           ref={panel}
           className="cx-call-board"
           tabIndex={0}
           data-kind={card?.kind ?? "spoken"}
+          data-visual={visual}
+          style={{ fontSize: zoom + "rem" }}
+          onTouchStart={(event) => {
+            const [a,b] = Array.from(event.touches);
+            if (a && b) pinch.current = { start: Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY), zoom };
+          }}
+          onTouchMove={(event) => {
+            const [a,b] = Array.from(event.touches);
+            const gesture = pinch.current;
+            if (!a || !b || !gesture?.start) return;
+            const ratio = Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY) / gesture.start;
+            setZoom(Math.min(2.25, Math.max(1, Math.round(gesture.zoom * ratio * 20) / 20)));
+          }}
+          onTouchCancel={() => { pinch.current = null; }}
+          onTouchEnd={() => { pinch.current = null; }}
           aria-label="Ders tahtası"
           onScroll={({ currentTarget: node }) => {
             scroll.current = node.scrollTop;
@@ -112,15 +138,20 @@ export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle, s
           }}
         >
           <span className="cx-call-board-kicker cx-call-sr">{card ? boardKicker(card.kind) : "TAHTA · ADIMLAR"}</span>
+          <div className="cx-lesson-paper" style={expanded ? {width: Math.round(zoom * 100) + "%"} : undefined}>
+          <h3 className="cx-call-board-title"><span><RichBody text={title} inline /></span></h3>
           {card && question && title.trim() !== question && (
             <p className="cx-call-question"><RichBody text={question} inline /></p>
           )}
-          <h3 className="cx-call-board-title"><span><RichBody text={title} inline /></span></h3>
+          {visual ? <LessonVisual board={board} onPoint={onPoint} selected={selected} /> : <>
           <BoardFigure board={board} />
           {card?.kind === "formula" ? (
-            <div className="cx-call-board-formula"><UnicodeFormulaText text={card.body} /></div>
+            <button type="button" className="cx-call-board-formula cx-lesson-line" aria-pressed={selection === card.body} onClick={() => select(card.body)}><UnicodeFormulaText text={card.body} /></button>
           ) : card?.kind === "concept" ? (
-            <Concept text={card.body} />
+            <div className="cx-lesson-concept" data-selected={selection === card.body}>
+              <Concept text={card.body} />
+              {onPoint && <button type="button" aria-label="Kavramı işaretle" onClick={() => select(card.body)} />}
+            </div>
           ) : lines.length ? (
             <ol className="cx-call-board-list">
               {lines.map((line, index) => {
@@ -128,15 +159,18 @@ export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle, s
                 return (
                   <li key={index} aria-current={writing ? "step" : undefined}>
                     <span className="cx-call-board-number" aria-hidden="true">{index + 1}</span>
-                    <div className={/^\$[^$]+\$$/u.test(line) ? "cx-call-board-formula" : undefined}>
+                    <button type="button" className={"cx-lesson-line" + (/^\$[^$]+\$$/u.test(line) ? " cx-call-board-formula" : "")}
+                      aria-pressed={selection === line} onClick={() => select(line)}>
                       <UnicodeFormulaText text={line} />
                       {writing && <Pencil className="cx-call-board-pencil" size={14} aria-hidden="true" />}
-                    </div>
+                    </button>
                   </li>
                 );
               })}
             </ol>
           ) : waiting ? <p className="cx-call-board-body" role="status">Açıklama hazırlanıyor…</p> : null}
+          </>}
+          </div>
           {match && (
             <p className="cx-call-match" id={matchId} title={match.name}>
               <span>Eşleşen belge · {match.name}</span>{match.page ? " · s. " + match.page : ""}

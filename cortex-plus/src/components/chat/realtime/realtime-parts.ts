@@ -5,3 +5,4 @@
  */
 export { RealtimeVoiceBar } from "@/components/chat/realtime/realtime-voice-bar";
 export { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
+export { LessonNotebook } from "./lesson-notebook";

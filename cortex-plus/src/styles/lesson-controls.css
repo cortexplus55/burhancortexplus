@@ -1,0 +1,168 @@
+/* In a lesson the board owns the full area between one tool row and the call controls. */
+.cx-lesson-meta { display: grid; min-width: 0; gap: 2px; }
+.cx-call[data-board="true"] .cx-call-board-tools { gap: 6px; padding: 2px 10px 6px; }
+.cx-call[data-board="true"] .cx-call-status { gap: 7px; }
+.cx-call[data-board="true"] .cx-call-toggle[aria-expanded="true"] { font-size: 0; gap: 0; padding: 0; }
+.cx-lesson-meta .cx-call-clock {
+  display: block;
+  color: #c7c5d2;
+  text-align: left;
+  font-size: .72rem;
+  line-height: 1.24;
+  letter-spacing: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cx-call[data-board="true"] .cx-call-interrupt { margin-left: auto; }
+.cx-call[data-board="true"] .cx-call-status:has(.cx-tface) .cx-call-ring { display: none; }
+.cx-call[data-board="true"] .cx-call-status .cx-tface { flex: none; }
+.cx-call[data-board="true"] .cx-call-actions {
+  min-height: 0;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px clamp(12px,5vw,42px) 0;
+  gap: 4px;
+}
+.cx-call[data-board="true"] .cx-call-action { min-width: 44px; gap: 0; }
+.cx-call[data-board="true"] .cx-call-action-label { display: none; }
+.cx-call[data-board="true"] .cx-call-action .cx-call-action-btn { width: 46px; height: 46px; }
+.cx-call[data-board="true"] .cx-call-action--mic .cx-call-action-btn { width: 54px; height: 54px; }
+.cx-call[data-board="true"] .cx-call-icon:disabled { opacity: .44; }
+.cx-call[data-board="true"] .cx-call-icon[aria-expanded="true"] { background: #414867; }
+.cx-call[data-board="true"] .cx-call-board { touch-action: pan-x pan-y; padding-bottom: .25rem; flex: 0 1 auto; }
+.cx-call-board .cx-call-board-title { margin: .07em 0 .22em; font-size: clamp(1.95em, 9.3vw, 2.5em); }
+.cx-call-board .cx-call-question { font-size: 1.38em; line-height: 1.17; margin-bottom: .67em; }
+.cx-lesson-paper { min-width: 0; }
+.cx-lesson-concept { position: relative; }
+.cx-lesson-concept > button { position: absolute; inset: 0; width: 100%; min-height: 44px; background: transparent; border: 0; }
+.cx-lesson-line { display: block; min-width: 0; min-height: 44px; border: 0; background: none; text-align: start; font: inherit; color: inherit; overflow-wrap: anywhere; }
+.cx-call-board-list > li > .cx-lesson-line { flex: 1; font-size: 1.12em; line-height: 1.35; padding: 3px 5px; }
+.cx-call-board[data-kind="summary"] .cx-call-board-list > li > .cx-lesson-line { font: 600 1.47em/1.15 var(--call-hand); }
+.cx-call-board .cx-lesson-line.cx-call-board-formula { font-size: 1.55em; color: var(--call-ink-gold); max-width: 100%; overflow-x: auto; }
+.cx-lesson-line[aria-pressed="true"],.cx-lesson-concept[data-selected="true"] { background: #a9baff1c; border-radius: 8px; box-shadow: inset 0 0 0 1px #a9baff66; }
+.cx-call-stage[data-view="board"] > .cx-call-transcript {
+  font: 510 clamp(1rem,4.55vw,1.15rem)/1.4 var(--font-ui, Figtree), sans-serif;
+  max-height: 2.84em;
+  margin: .55rem var(--call-inset) .6rem;
+  padding: 0 0 0 13px;
+  border-inline-start: 2px solid var(--call-ink-blue);
+  color: #f7f6fc;
+  overflow-y: hidden;
+  border-radius: 0;
+}
+.cx-call-stage[data-view="board"] .cx-call-transcript[data-captions="false"],
+.cx-call-stage[data-view="board"] .cx-call-transcript:has(> [data-speaker="user"]:last-child:not([data-capturing])) { display: none; }
+.cx-call-stage[data-view="board"] > .cx-call-transcript .cx-call-line { text-align: left; }
+.cx-call-stage[data-view="board"] > .cx-call-transcript .cx-call-line p { text-wrap: pretty; }
+.cx-lesson-tools, .cx-lesson-point {
+  margin-inline: auto;
+  width: min(100%, var(--call-width));
+  flex: none;
+  padding: 8px 12px;
+  border-top: var(--call-stroke);
+  background: var(--call-surface);
+}
+.cx-lesson-tools { max-height: 44dvh; overflow-y: auto; }
+.cx-lesson-tools .cx-rv-settings-panel {
+  position: fixed;
+  inset: auto max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) auto;
+  max-height: min(67dvh, calc(100dvh - 110px - env(safe-area-inset-bottom)));
+}
+.cx-lesson-tools-head,.cx-lesson-point { display: flex; align-items: center; gap: .55rem; }
+.cx-lesson-tools-head .cx-call-settings { margin-left: auto; }
+.cx-lesson-tools-body { margin-top: 6px; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; }
+.cx-lesson-tools-body button,.cx-lesson-tools-head > button,.cx-lesson-point button {
+  display: inline-flex; justify-content: center; align-items: center; gap: 5px;
+  min-width: 44px; min-height: 44px; font-size: .84rem; color: var(--call-text); background: var(--call-glass);
+  border-radius: 16px; border: 0; padding: .3rem .45rem;
+}
+.cx-lesson-tools-body button[aria-pressed="true"] { color: var(--call-ink-blue); }
+.cx-lesson-point > span { flex: 1; min-width: 0; }
+.cx-lesson-point small,.cx-lesson-point b { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.cx-lesson-point small { color: var(--call-text-2); }
+.cx-lesson-point button:first-of-type { background: var(--call-ink-blue); color: #101013; font-weight: 650; padding-inline: 14px; }
+@media (max-width: 370px) {
+  .cx-call[data-board="true"] .cx-call-board-tools { gap: 4px; padding-inline: 6px; }
+  .cx-call[data-board="true"] .cx-call-status { gap: 4px; }
+  .cx-call[data-board="true"] .cx-call-status .cx-call-bars { display: none; }
+  .cx-lesson-tools-body { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-height: 700px) {
+  .cx-call-board .cx-call-question { font-size: 1.19em; }
+  .cx-call-stage[data-view="board"] > .cx-call-transcript { margin-top: .55rem; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .cx-call[data-board="true"] { --call-width: 100%; padding-block: max(env(safe-area-inset-top),2px) max(env(safe-area-inset-bottom),4px); }
+  .cx-call[data-board="true"] .cx-call-board-tools { padding-block: 0 3px; }
+  .cx-call[data-board="true"] .cx-call-board { padding: 8px 16px; }
+  .cx-call[data-board="true"] .cx-call-board:has(.cx-call-figure) .cx-call-question { display: none; }
+  .cx-call[data-board="true"] .cx-call-board .cx-call-figure { max-height: 25vh; }
+  .cx-call[data-board="true"] .cx-call-actions { padding: 3px 12vw 0; }
+  .cx-call[data-board="true"] .cx-call-action--mic .cx-call-action-btn { width: 46px; height: 46px; }
+}
+
+.cx-lesson-memory { border-top: 1px solid #8884; padding-block: 10px; }
+.cx-lesson-memory label, .cx-lesson-memory button, .cx-lesson-memory select {
+  display:flex; align-items:center; gap:8px; min-height:44px; font-size:14px; color:inherit;
+}
+.cx-lesson-memory select, .cx-lesson-memory button { padding:6px 10px; background:#8882; border-radius:12px; border:1px solid #8884; }
+.cx-lesson-memory select { margin-left:auto; max-width:70%; }
+.cx-lesson-memory option { background:#151518; color:white; }
+.cx-lesson-memory button { margin-top:6px; justify-content:center; width:100%; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .cx-call[data-board="true"] .cx-call-stage[data-view="board"] {
+    min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr); grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);
+  }
+  .cx-call[data-board="true"] .cx-call-stage[data-view="board"] .cx-call-board-tools { grid-area:1 / 1 / 2 / 3; }
+  .cx-call[data-board="true"] .cx-call-stage[data-view="board"] .cx-call-board { display:block; grid-area:2 / 1 / 3 / 2; }
+  .cx-call[data-board="true"] .cx-call-stage[data-view="board"] > .cx-call-transcript { grid-area:2 / 2 / 3 / 3; align-self:center; }
+  .cx-call-topic[data-expanded="false"] .cx-call-board-title { font-size: 1.7em; margin: 0; }
+  .cx-call-topic[data-expanded="false"] .cx-call-question { font-size: 1.12em; margin: .18em 0; }
+  .cx-call-topic[data-expanded="false"] .cx-lv:is([data-visual="power"], [data-visual="root"], :has(> .cx-lv-asset)) {
+    grid-template-columns: minmax(0,1fr) minmax(0,1.12fr);
+    align-items: center;
+    gap: .1rem;
+    margin: .15rem auto;
+  }
+  .cx-call-topic[data-expanded="false"] .cx-lv:is([data-visual="power"], [data-visual="root"]) > .cx-lv-line:first-child {
+    grid-area: 1 / 1 / 4 / 2;
+    padding: 0;
+  }
+  .cx-call-topic[data-expanded="false"] .cx-lv:is([data-visual="power"], [data-visual="root"]) > .cx-lv-line:not(:first-child) {
+    grid-column: 2;
+    font-size: clamp(1.17rem, 5.25cqi, 1.6rem);
+  }
+  .cx-call-topic[data-expanded="false"] .cx-lv:has(> .cx-lv-asset) { grid-template-columns: minmax(0,.84fr) minmax(0,1.25fr); }
+  .cx-call-topic[data-expanded="false"] .cx-lv:has(> .cx-lv-asset) .cx-lv-rows { gap: 0; }
+  .cx-call-topic[data-expanded="false"] .cx-lv:has(> .cx-lv-asset) .cx-lv-rows .cx-lv-line {
+    display: flex; gap: 0 .5em; font-size: .9rem; padding: 2px;
+  }
+}
+@media (min-width: 410px) and (min-height: 880px) and (orientation: portrait) {
+  .cx-call-board .cx-call-figure { width: min(100%, 27em); max-height: min(26dvh, 16rem); }
+  .cx-call-board .cx-call-board-list > li > .cx-lesson-line { min-height: 54px; }
+}
+.cx-call-topic[data-expanded="true"] .cx-call-board-title { font-size: 2.25em; }
+/* Şekil ve adımları yatay telefonda eşleştir. Altyazı çizimle aynı satırı paylaşmaz. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .cx-call[data-board="true"] .cx-call-stage[data-view="board"] > .cx-call-transcript { font-size: 1rem; }
+  .cx-call[data-board="true"] .cx-call-stage[data-view="board"]:has(.cx-call-topic[data-expanded="false"] .cx-call-figure + .cx-call-board-list) {
+    grid-template-rows: auto minmax(0,1fr) auto;
+    grid-template-columns: minmax(0,1fr);
+  }
+  .cx-call[data-board="true"] .cx-call-stage[data-view="board"]:has(.cx-call-topic[data-expanded="false"] .cx-call-figure + .cx-call-board-list) > .cx-call-transcript {
+    grid-area: 3 / 1 / 4 / 2;
+    margin-block: 2px 5px;
+  }
+  .cx-call-topic[data-expanded="false"] .cx-lesson-paper:has(> .cx-call-figure + .cx-call-board-list) {
+    display: grid;
+    grid-template-columns: minmax(0,1.15fr) minmax(0,1fr);
+    align-items: center;
+    gap: .35rem;
+  }
+  .cx-call-topic[data-expanded="false"] .cx-lesson-paper:has(> .cx-call-figure) .cx-call-board-title { grid-column: 1 / -1; }
+  .cx-call-topic[data-expanded="false"] .cx-call-figure + .cx-call-board-list { gap: 2px; }
+  .cx-call-topic[data-expanded="false"] .cx-call-figure + .cx-call-board-list li { gap: .3rem; }
+  .cx-call-topic[data-expanded="false"] .cx-call-figure + .cx-call-board-list .cx-lesson-line { font-size: 1.19rem; padding-inline: 0; }
+  .cx-call[data-board="true"] .cx-call-board .cx-lesson-paper:has(> .cx-call-board-list) .cx-call-figure { max-height: 37dvh; margin: 0 auto; }
+}

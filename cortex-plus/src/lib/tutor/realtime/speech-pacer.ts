@@ -157,6 +157,14 @@ export class SpeechPacer {
     }
   }
 
+  /** Çalan cümle öğrencinin isteğiyle başa döner. Tekrar sırasında tahtadan sözcük silinmez. */
+  restart(id: string, now: number, durationMs: number | null): void {
+    const turn = this.playing();
+    if (turn?.id !== id) return;
+    turn.startedAt = now;
+    if (durationMs && durationMs > 0) turn.rate = Math.min(0.06, Math.max(0.002, turn.text.trim().length / durationMs));
+  }
+
   /**
    * Ses duraklatıldı (10 Aralık 2026): çalan sözün kelimeleri olduğu yerde bekler. `resume` ile kaldığı yerden sürer;
    * `interrupt` gelirse o an görünen kelimede donar.
@@ -234,7 +242,8 @@ export class SpeechPacer {
       startedAt = turn.finalAt + NO_AUDIO_FALLBACK_MS;
     }
     const at = this.pausedAt !== null ? Math.min(now, this.pausedAt) : now;
-    return revealUpTo(turn.text, Math.floor(Math.max(0, at - startedAt) * (turn.rate ?? this.rate)));
+    const shown = revealUpTo(turn.text, Math.floor(Math.max(0, at - startedAt) * (turn.rate ?? this.rate)));
+    return turn.shownText?.startsWith(shown) && turn.text.startsWith(turn.shownText) ? turn.shownText : shown;
   }
 
   /** Sözün şu an görünen hâli. */

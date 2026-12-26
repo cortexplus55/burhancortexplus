@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { DEFAULT_VOICE_PREFS, writeVoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
 import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +33,7 @@ async function flush(ms = 0) {
 
 describe("ses çubuğu", () => {
   beforeEach(() => {
+    writeVoicePrefs({ ...DEFAULT_VOICE_PREFS, pushToTalk: false });
     vi.useFakeTimers({ shouldAdvanceTime: true });
   });
   afterEach(() => {

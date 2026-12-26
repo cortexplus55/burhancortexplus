@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { answerEvents, fakeMicInit, greetingEvents, ndjson, parseTurn, speak, type TurnInfo } from "./voice-fake";
+import { answerEvents, fakeMicInit, handsFreePreference, greetingEvents, ndjson, parseTurn, speak, type TurnInfo } from "./voice-fake";
 
 /*
   Öğretmen v3 (21 Kasım 2026): sohbetin içindeki canlı sesli ders. Fikstür `/e2e/ana-ekran?ogretmen=v2&durum=karsilama`
@@ -18,6 +18,7 @@ const CARD = { kind: "concept", title: "Seçici geçirgenlik", body: "Zar her ma
 async function setup(page: Page) {
   const ended: unknown[] = [];
   const turns: TurnInfo[] = [];
+  await page.addInitScript(handsFreePreference);
   await page.addInitScript(fakeMicInit);
   await page.route("**/api/tutor/realtime-session**", async (route) => {
     const url = route.request().url();

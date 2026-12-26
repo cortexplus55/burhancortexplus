@@ -1,3 +1,4 @@
+import { changePage, type BoardPages } from "./board-pages";
 import { TRANSCRIPT_MAX_TURNS, type BoardCard } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import { formatElapsed } from "@/lib/tutor/realtime/session-info";
@@ -75,7 +76,7 @@ export function boardItems(card: BoardCard): string[] {
 }
 
 /** Görüşmenin görünen sözleri: öğrencinin son iki sözü (altyazı) ve öğretmenin son sözü. */
-export type CallLines = {
+export type CallLines = BoardPages & {
   /** Yalnız bu görüşmenin son satırları. Kapatılırken kaydedilen metni değiştirmez. */
   recent?: TranscriptUpdate[];
   /** Sadece son soruya ait kart. Yeni söz kabul edilir edilmez eski kart ayrılır. */
@@ -96,12 +97,15 @@ export const EMPTY_CALL_LINES: CallLines = { previousUser: null, lastUser: null,
 export function applyCallUpdate(lines: CallLines, update: TranscriptUpdate, userIds: string[]): { lines: CallLines; userIds: string[] } {
   const recent = (lines.recent ?? []).slice();
   const index = recent.findIndex((line) => line.id === update.id && line.role === update.role);
+  const wasFinal = index >= 0 && recent[index]?.final;
   if (update.text.trim() || update.upcoming?.trim()) {
     if (index < 0) recent.push(update);
     else recent[index] = update;
   } else if (update.final && index >= 0) recent.splice(index, 1);
-  if (update.role === "user" && update.final && (index < 0 || !update.text.trim() || lines.lastUser !== update.text.trim())) {
-    lines = { ...lines, currentCard: undefined };
+  if (update.role === "user" && update.final && (!wasFinal || lines.lastUser !== update.text.trim())) {
+    if (update.text.trim()) {
+      lines = { ...lines, ...changePage(lines, update), currentCard: undefined };
+    }
   }
   lines = { ...lines, recent: recent.slice(-TRANSCRIPT_MAX_TURNS) };
   if (update.role === "user") {

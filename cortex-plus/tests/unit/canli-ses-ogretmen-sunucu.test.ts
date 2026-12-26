@@ -13,6 +13,9 @@ import {
   endRealtimeSession,
   runRealtimeWatchdog,
   tickRealtimeSession,
+  loadVoiceTurnState,
+  setRealtimeActivity,
+  activityBodySchema,
   type MinuteChargeInput,
   type RealtimeDeps,
 } from "@/lib/tutor/realtime/session";
@@ -536,5 +539,146 @@ describe("bitiş", () => {
     expect(ended.body).toMatchObject({ ok: true, saved: true, chargedMinutes: 0 });
     expect(h.deps.charge).not.toHaveBeenCalled();
     expect(h.deps.refund).not.toHaveBeenCalled();
+  });
+});
+
+describe("Bilge etkin süre • sunucu saati ve gerçek dakika defteri", () => {
+  const activity = (h: Harness, sessionId: string, sequence: number, active: boolean, userId = USER) =>
+    setRealtimeActivity(service, h.deps, { userId, body: { sessionId, sequence, active } });
+  const turn = (h: Harness, sessionId: string, purpose: "greeting" | "listen" | "reply" = "reply", userId = USER) =>
+    loadVoiceTurnState(h.deps, { sessionId, userId, purpose });
+
+  it("ilk soruya kadar bağlantı ve bir selam ücretsiz, süre veya sıra uydurulamaz", async () => {
+    const h = harness();
+    const created = await open(h, { activeBilling: true });
+    expect(created.body).toMatchObject({ ok: true, activeBilling: true });
+    const id = sessionIdOf(created);
+    expect((await activity(h, id, 1, true)).status).toBe(409);
+    expect((await turn(h, id, "greeting")).ok).toBe(false);
+    for (let i = 0; i < 2; i++) {
+      expect((await connect(h, id)).body).toMatchObject({ minute: 0, paidSeconds: 0, activeBilling: true, active: false, activeMs: 0, sequence: 0 });
+    }
+    expect((await turn(h, id, "greeting", OTHER)).ok).toBe(false);
+    const both = await Promise.all([turn(h, id, "greeting"), turn(h, id, "greeting")]);
+    expect(both.filter(t => t.ok)).toHaveLength(1);
+    expect((await turn(h, id)).ok).toBe(false);
+    expect((await turn(h, id, "listen")).ok).toBe(true);
+    await Promise.all(h.scheduled.map(task => task()));
+    h.clock.now += 120_000;
+    expect((await tick(h, id, 2)).status).toBe(400);
+    expect((await activity(h, id, 1, true, OTHER)).status).toBe(404);
+    expect((await activity(h, id, 2, false)).body).toMatchObject({ minute: 0, activeMs: 0, sequence: 2, active: false });
+    expect((await activity(h, id, 1, true)).body).toMatchObject({ minute: 0, activeMs: 0, sequence: 2, active: false });
+    expect((await end(h, id)).body).toMatchObject({ seconds: 0, chargedMinutes: 0 });
+    expect(h.deps.charge).not.toHaveBeenCalled();
+    for (const extra of [{ sequence: -1 }, { sequence: 1.5 }, { sequence: 0 }, { activeMs: 0 }, { minute: 2 }]) {
+      expect(activityBodySchema.safeParse({ sessionId: id, sequence: 1, active: true, ...extra }).success).toBe(false);
+    }
+  });
+
+  it("20 sn anlatım + 180 sn düşünme + 40 sn anlatım tek dakikadır, devam edince ikinci dakika bir defa kesilir", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    h.clock.now += 60_000;
+    const first = await Promise.all([activity(h, id, 1, true), activity(h, id, 1, true)]);
+    expect(first.every(r => r.body.ok && r.body.minute === 1 && r.body.activeMs === 0 && r.body.active)).toBe(true);
+    expect(h.deps.charge).toHaveBeenCalledTimes(1);
+    expect((await turn(h, id)).ok).toBe(true);
+    h.clock.now += 20_000;
+    expect((await activity(h, id, 2, false)).body).toMatchObject({ minute: 1, active: false, activeMs: 20_000 });
+    h.clock.now += 180_000;
+    expect(await turn(h, id)).toMatchObject({ok: false, outcome: {status: 503, body: {code: "busy"}}});
+    expect((await connect(h, id)).body).toMatchObject({ minute: 1, active: false, activeMs: 20_000 });
+    expect((await activity(h, id, 1, true)).body).toMatchObject({ active: false, sequence: 2, activeMs: 20_000 });
+    expect((await activity(h, id, 3, true)).body).toMatchObject({ minute: 1, activeMs: 20_000, active: true });
+    h.clock.now += 39_999;
+    expect((await activity(h, id, 4, true)).body).toMatchObject({ active: true, activeMs: 59_999, minute: 1 });
+    h.clock.now++;
+    expect((await turn(h, id)).ok).toBe(false);
+    expect((await activity(h, id, 5, false)).body).toMatchObject({ active: false, activeMs: 60_000, minute: 1 });
+    h.clock.now += 40_000;
+    expect(spent(h.wallet)).toBe(15);
+    expect((await activity(h, id, 6, true)).body).toMatchObject({ active: true, activeMs: 60_000, minute: 2, balance: 70 });
+    expect((await activity(h, id, 6, true)).body).toMatchObject({ active: true, activeMs: 60_000, minute: 2 });
+    h.clock.now += 5000;
+    expect((await end(h, id)).body).toMatchObject({ seconds: 65, chargedMinutes: 2 });
+    expect((await activity(h, id, 7, true)).status).toBe(409);
+    expect(spent(h.wallet)).toBe(30);
+    expect(h.deps.charge).toHaveBeenCalledTimes(2);
+    expect(h.scheduled.length).toBeLessThanOrEqual(1);
+  });
+
+  it("sessizken dolan bakiye yeni dakika düşürmez, kullanım ödenen süreyi geçemez", async () => {
+    const h = harness({}, { balance: 15 });
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    expect((await connect(h, id)).body).toMatchObject({ balance: 15, minute: 0, active: false });
+    expect(h.deps.charge).not.toHaveBeenCalled();
+    expect((await activity(h, id, 1, true)).body).toMatchObject({ balance: 0, nextAffordable: false });
+    h.clock.now += 75_000;
+    expect((await activity(h, id, 2, false)).body).toMatchObject({ activeMs: 60_000, minute: 1 });
+    h.clock.now += 60_000;
+    expect((await activity(h, id, 3, true)).body).toMatchObject({ ok: false, code: "INSUFFICIENT_CREDITS" });
+    expect((await end(h, id)).body).toMatchObject({ seconds: 60, chargedMinutes: 1 });
+    expect(h.wallet.balance).toBe(0);
+  });
+
+  it("kesintide iade ilk etkin saniyelere göre tek kez yapılır", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    h.clock.now += 120_000;
+    await activity(h, id, 1, true);
+    h.clock.now += 4000;
+    await activity(h, id, 2, false);
+    h.clock.now += 30_000;
+    expect((await end(h, id, "error")).body).toMatchObject({ seconds: 0, chargedMinutes: 0 });
+    await end(h, id, "disconnected");
+    expect(spent(h.wallet)).toBe(0);
+    expect(h.deps.refund).toHaveBeenCalledTimes(1);
+  });
+
+  it("bildirim kaybolursa aynı defter anahtarı ile ikinci ücret almadan toparlanır", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    vi.spyOn(h.store, "put").mockResolvedValueOnce(false);
+    expect((await activity(h, id, 1, true)).status).toBe(503);
+    expect((await turn(h, id)).ok).toBe(false);
+    expect((await activity(h, id, 1, true)).body).toMatchObject({ minute: 1, activeMs: 0, active: true });
+    expect(spent(h.wallet)).toBe(15);
+  });
+
+  it("otuz dakika duvar saati katı sınırdır, kurucu muafiyeti korunur", async () => {
+    const h = harness({}, { balance: 0, exempt: true });
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    expect(h.deps.balance).not.toHaveBeenCalled();
+    await connect(h, id);
+    await activity(h, id, 1, true);
+    h.clock.now += 5000;
+    await activity(h, id, 2, false);
+    h.clock.now += 1_795_000;
+    expect((await turn(h, id, "listen")).ok).toBe(false);
+    expect((await activity(h, id, 3, true)).body).toMatchObject({ ok: false, code: "max_duration" });
+    expect((await end(h, id)).body).toMatchObject({ seconds: 5 });
+    expect(spent(h.wallet)).toBe(0);
+  });
+
+  it("hediye ve eski sekme etkin süreye sonradan dönüştürülemez", async () => {
+    const h = harness({
+      gift: { status: async () => "eligible", claim: async () => "claimed", release: async () => true },
+    });
+    const gift = await open(h, { activeBilling: true });
+    expect(gift.body).toMatchObject({ ok: true, access: "gift" });
+    expect(gift.body).not.toHaveProperty("activeBilling");
+    expect(h.deps.balance).not.toHaveBeenCalled();
+    const id = sessionIdOf(gift);
+    await connect(h, id);
+    expect((await activity(h, id, 1, true)).status).toBe(400);
+    expect(spent(h.wallet)).toBe(0);
+    const old = sessionIdOf(await open(h, { gift: false }));
+    await connect(h, old);
+    expect((await activity(h, old, 1, false)).status).toBe(400);
+    expect(spent(h.wallet)).toBe(15);
   });
 });

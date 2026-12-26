@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { LessonMemorySettings } from "./lesson-memory-settings";
 import { Settings2 } from "lucide-react";
 import { REALTIME_SPEED_OPTIONS, type RealtimeVoiceId } from "@/lib/tutor/realtime/config";
 import { TeacherCharacterPicker } from "@/components/teacher/teacher-character-picker";
@@ -12,15 +13,15 @@ import { teacherCharacter, teacherCharacterByVoice } from "@/lib/teacher/charact
       `marin` Bilge, `cedar` Aras). Karakter sesi ve üslubu birlikte seçer; görüşme sürerken değişmez, seçim bir sonraki
       görüşmede geçerli ve menü bunu söyler. Her satırda "Dinle" (statik örnek).
     - Konuşma hızı: Yavaş / Normal / Hızlı; hemen (iki cevap arasında) uygulanır.
-    - Bas-Konuş: açıkken mikrofon yalnız tuşa basılı tutarken açılır.
+    - Eller serbest: öğrenci açıkça seçmediyse mikrofon bas-konuş kipindedir.
   Seçimler bu tarayıcıda saklanır (`voice-prefs.ts`; kaydı çağıran yapar). Esc ve dışarı dokunuş kapatır, odak düğmeye
   döner. Dokunma hedefleri en az 44 px.
 */
 
 export const VOICE_SETTINGS_LABEL = "Ses ayarları";
 export const NEXT_CALL_NOTE = "Sonraki görüşmede geçerli";
-export const PTT_LABEL = "Bas-Konuş";
-export const PTT_HINT = "Açıkken mikrofon yalnız tuşa basılı tutarken açılır.";
+export const HANDS_FREE_LABEL = "Eller serbest";
+export const HANDS_FREE_HINT = "Açarsan görüşme boyunca dinler. Arka plan sesleri anlatımı kesebilir.";
 /** Menünün kabaca yüksekliği (px): altta bu kadar yer yoksa yukarı açılır. */
 const PANEL_ROOM = 480;
 
@@ -99,6 +100,28 @@ export function RealtimeVoiceSettings(props: {
           role="dialog"
           aria-label={VOICE_SETTINGS_LABEL}
         >
+          <div className="cx-rv-settings-group cx-rv-settings-switch">
+            <span className="cx-rv-settings-switch-text">
+              <span id={`${id}-ptt`} className="cx-rv-settings-switch-label">
+                {HANDS_FREE_LABEL}
+              </span>
+              <span className="cx-rv-settings-note" id={`${id}-ptt-note`}>
+                {props.pushToTalk ? "Bas-konuş açık. " + HANDS_FREE_HINT : "Sürekli dinleme açık. Bas-konuşa dönmek için kapat."}
+              </span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!props.pushToTalk}
+              aria-describedby={`${id}-ptt-note`}
+              aria-labelledby={`${id}-ptt`}
+              className="cx-rv-switch"
+              data-on={!props.pushToTalk ? "true" : undefined}
+              onClick={() => props.onPushToTalk(!props.pushToTalk)}
+            >
+              <span aria-hidden="true" />
+            </button>
+          </div>
           <fieldset className="cx-rv-settings-group">
             <legend>Öğretmenin</legend>
             <TeacherCharacterPicker
@@ -132,25 +155,7 @@ export function RealtimeVoiceSettings(props: {
               ))}
             </div>
           </fieldset>
-          <div className="cx-rv-settings-group cx-rv-settings-switch">
-            <span className="cx-rv-settings-switch-text">
-              <span id={`${id}-ptt`} className="cx-rv-settings-switch-label">
-                {PTT_LABEL}
-              </span>
-              <span className="cx-rv-settings-note">{PTT_HINT}</span>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={props.pushToTalk}
-              aria-labelledby={`${id}-ptt`}
-              className="cx-rv-switch"
-              data-on={props.pushToTalk ? "true" : undefined}
-              onClick={() => props.onPushToTalk(!props.pushToTalk)}
-            >
-              <span aria-hidden="true" />
-            </button>
-          </div>
+          <LessonMemorySettings />
         </div>
       ) : null}
     </span>

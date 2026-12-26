@@ -3,6 +3,11 @@ import {
 } from "@/lib/tutor/deck-intent";
 import type { VoiceSource } from "./voice-source";
 import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./voice-note-selection";
+import { readBoardCommand } from "./board-command";
+import { voiceCommand } from "./voice-command";
+import { correctLessonTerm, voiceFocus } from "./voice-topic";
+import { smallCalculation } from "./small-calculation";
+import { stepArithmeticIssues } from "@/lib/solve/step-arithmetic";
 import { isMicrophoneQuestion } from "@/lib/tutor/realtime/live-board";
 import { checkSpokenClaim, isSpokenApproval } from "@/lib/tutor/realtime/spoken-precision";
 import { readTeacherDialogue, requestsTeacherExercise } from "@/lib/teacher/dialogue-turn";
@@ -61,6 +66,8 @@ export type VoiceTurnInput = {
   prepId?: string | null;
   deckOperationId?: string;
   priorDeckUncertain?: boolean;
+  /** Untrusted annotation for the current user message only. */
+  pointedStep?: string;
   audioParts: File[];
   /** Only a completed server-side transcription, never a client draft. */
   liveSpeech?: Awaited<ReturnType<VoiceTurnDeps["stt"]>>;
@@ -137,6 +144,16 @@ const MIME = `audio/${VOICE_TTS_FORMAT}`;
 /** Birden çok sözün metni tek mesaj olur (boşlar düşer). */
 export function mergeUserText(parts: readonly string[]): string {
   return parts.map((part) => part.trim()).filter(Boolean).join(" ");
+}
+
+// Check simple numeric chains only. Leave variables, units, matrices and
+// unrecognised TeX to the normal renderer rather than inferring their meaning.
+function badArithmetic(tex: string): boolean {
+  const chain = tex.slice(1, -1).replace(/\\(?:times|cdot)(?![a-zA-Z])/gu, "×")
+    .replace(/\\div(?![a-zA-Z])/gu, "÷").replace(/\\sqrt\s*\{([\d., ]+)\}/gu, "√($1)")
+    .replace(/\^\{(-?\d+)\}/gu, "^($1)");
+  return chain.includes("=") && /^[\d+−\-*/÷×·√²³^=.,()\s]+$/u.test(chain) &&
+    stepArithmeticIssues(chain, { thousandsDots: true }).length > 0;
 }
 
 /** Sıralı tamamlanan işler için küçük eşzamanlılık sınırı. */
@@ -300,6 +317,15 @@ export async function runVoiceTurn(
       deckUncertain ||= dropped.length > 0 || uncertain.length > 0 ||
         kept.some(({ confidence }) => confidence != null && (!Number.isFinite(confidence) || confidence < 0.6));
     }
+    // Preserve all uncertainty around commands, numbers and unrelated terms.
+    // The echo guard saw the original sound transcript, not the corrected one.
+    if (kept.length && !input.imageDataUrl && !input.priorText.length) {
+      const repaired = correctLessonTerm(userText);
+      if (repaired !== userText) {
+        userText = repaired;
+        uncertain = uncertain.filter(word => !/^üst(?:ün(?:ü)?|lü)$/iu.test(word));
+      }
+    }
     const anyHeard = results.some((result) => result.text.trim());
     if (!kept.length && dropped.length && anyHeard && !userText) {
       // Söz yok: cevap verilmez. (Birleşen önceki sözün metni varsa tur o metinle sürer; gerçek söz cevapsız kalmaz.)
@@ -399,6 +425,20 @@ export async function runVoiceTurn(
     return;
   }
 
+  // Pure interface requests must not trigger a new lesson or another card.
+  // The browser owns actual board history, playback and microphone state.
+  if (input.kind === "speech" && !input.imageDataUrl && !uncertain.length) {
+    const board = readBoardCommand(userText);
+    const audio = voiceCommand(userText);
+    const ack = board ? "Tamam." : audio === "slow" ? "Tamam, daha yavaş ilerleyelim."
+      : audio === "repeat" ? "Hangi adımı tekrar anlatayım?" : null;
+    if (ack) {
+      speak(ack);
+      await finish(ack);
+      return;
+    }
+  }
+
   // Kısa ve açık bir duraklama isteği, güvenlik denetiminden sonra yalnızca
   // onaylanır. “Bir saniye” tek başına süre sorusunun cevabı da olabilir.
   // Parçaları birleştirilmiş sözün tamamı komut olmalı, bir öneki değil.
@@ -446,12 +486,13 @@ export async function runVoiceTurn(
       })
       .catch(() => undefined);
   };
+  const focus = voiceFocus(userText, [...input.seedHistory, ...input.history]);
   const plan = planGrounding({ text: userText, uncertain });
   const { source } = input;
   const askedForNotes = plan.documents;
   const requireNotes = source?.mode === "only" || Boolean(source && askedForNotes && onlySpokenNotes(userText));
   if (requireNotes || (source?.mode === "mixed" && source.documentIds.length &&
-      !input.imageDataUrl && asksSelectedNotes(userText))) plan.documents = true;
+      !input.imageDataUrl && !input.pointedStep && asksSelectedNotes(userText))) plan.documents = true;
   if (source && plan.documents && (source.mode === "general" || !source.documentIds.length)) {
     speak("Bu görüşmede bir belge seçili değil. Notunu seçip tekrar sorabilir misin?");
     await finish(spoken.join(" "));
@@ -479,17 +520,25 @@ export async function runVoiceTurn(
         selection?.followUp && previous ? previous.text + " " + query : query, abort, selection?.ids,
       ),
     }, { query: userText, signal, timeoutMs: deps.groundingTimeoutMs });
+    // A closest embedding result is not necessarily about this question.
+    // Apply the same topic check to a named/only file without expanding access.
+    // A mismatch in strict mode follows the existing "could not verify" path.
+    if (grounding.documents.length) {
+      grounding.documents = grounding.documents.filter(doc => !focus.conflicts(doc.content, doc.documentName));
+      if (!grounding.documents.length && !grounding.web && !grounding.missing.length &&
+          !askedForNotes && !notesOnly && !selection?.named) grounding = null;
+    }
     timing.groundingMs = deps.now() - groundStarted;
-    if (grounding.documents.length) timing.grounded.push("documents");
-    if (grounding.web) timing.grounded.push("web");
-    if (grounding.web) deps.usage({ kind: "search_call", model: "web_search_call", tokensIn: 1, tokensOut: 0 });
+    if (grounding?.documents.length) timing.grounded.push("documents");
+    if (grounding?.web) timing.grounded.push("web");
+    if (grounding?.web) deps.usage({ kind: "search_call", model: "web_search_call", tokensIn: 1, tokensOut: 0 });
     if (!live()) return;
     send({ t: "status", status: "answering" });
     // Eşleşme yoksa modelin hafızasından, web'den veya başka bir nottan
     // cevap üretip bunu belgeye atfetmesine fırsat verme.
     const missingNamed = selection?.named && selection.ids.some(id =>
       !grounding?.documents.some(doc => doc.documentId === id));
-    if (source && (missingNamed || ((notesOnly || askedForNotes) && !grounding.documents.length))) {
+    if (source && (missingNamed || ((notesOnly || askedForNotes) && !grounding?.documents.length))) {
       speak("Seçtiğin kaynakta bunu doğrulayamadım. İlgili sayfayı söyler misin?");
       await finish(spoken.join(" "));
       return;
@@ -500,12 +549,17 @@ export async function runVoiceTurn(
   const directExplanation = !input.imageDataUrl && !grounding &&
     directVoiceExplanation(userText, last?.role === "assistant" ? last.text : undefined);
   // Kaynağı daraltınca önceki dosyanın sayıları yeni alıntının yanına taşınmasın.
-  const isolate = selection?.named || (source?.mode === "mixed" && !plan.documents &&
+  const isolate = selection?.named || (focus.changed && !input.imageDataUrl && !input.pointedStep) || (source?.mode === "mixed" && !plan.documents &&
     (independentVoiceQuestion(userText) || /genel olarak|genel bilgi/iu.test(userText)));
+  // Suppress conflicting passive prep metadata, never the safety rules or
+  // restrictions set by the student's active exercise.
+  const instructions = input.instructions.split("\n")
+    .filter(line => !line.startsWith("PASİF BİLGİ (") || !focus.conflicts(line)).join("\n");
   const messages = buildVoiceMessages({
     instructions: directExplanation
-      ? input.instructions + "\nDoğrudan yanıtla. Terimi tanımıyorsan tahmin etme, kısa bir açıklama iste."
-      : input.instructions,
+      ? instructions + "\nDoğrudan yanıtla. Terimi tanımıyorsan tahmin etme, kısa bir açıklama iste."
+      : instructions,
+    pointedStep: input.pointedStep,
     seedHistory: isolate ? [] : input.seedHistory,
     history: selection?.followUp && previous ? [previous] : isolate ? [] : input.history,
     userText,
@@ -521,6 +575,7 @@ export async function runVoiceTurn(
   const applyDefinitions = !uncertain.length && !input.imageDataUrl && !requestsTeacherExercise(userText) &&
     !/(?:çevir|alıntı|aynen|olduğu gibi|tekrarla|\boku(?:r|yabilir|yun|sana)?\b|yanlış örnek|hata(?:yı)? bul|yanlışı bul|doğru[\s/-]+yanlış|test et)/iu.test(userText);
   let correctedDefinition = false;
+  let cardSent = false;
   // "Evet. [hatalı tanım]" akışta ayrı parçalarda gelebilir. Yalnız tek
   // başına kalan onayı beklet, normal cümlenin sesini hemen başlat.
   const approvals: string[] = [];
@@ -556,8 +611,11 @@ export async function runVoiceTurn(
       if (correctedDefinition) return;
     }
     for (const raw of chunk.cards) {
+      if (cardSent) break;
       const card = sanitizeBoardCard(raw);
       if (!card || impersonates(card.title + " " + card.body, character)) continue;
+      if (focus.conflicts(card.title + " " + card.body)) continue;
+      if (applyDefinitions && card.kind === "formula" && badArithmetic(card.body)) continue;
       // Kart bazen açıklamadan önce gelir. Hatalı başlık veya tek bir
       // hatalı özet maddesi de olsa düzeltilecek tanımı ekrana taşıma.
       if (applyDefinitions && [card.title, card.body].some(field =>
@@ -572,6 +630,7 @@ export async function runVoiceTurn(
       if (name && !impersonates(name, character)) {
         card.match = { name, page: page && Number.isSafeInteger(page) && page > 0 ? page : null };
       }
+      cardSent = true;
       send({ t: "card", card });
     }
   };
@@ -600,8 +659,19 @@ export async function runVoiceTurn(
   };
 
   // Önceden web'e bakılmadıysa öğretmen tanımadığı terim için aracı çağırabilir.
-  const toolsAllowed = !plan.web && !directExplanation && !plan.documents && !notesOnly;
-  let answered = false;
+  const toolsAllowed = !input.pointedStep && !plan.web && !directExplanation && !plan.documents && !notesOnly;
+  // A fresh, unambiguous calculation needs no completion. Keep the same
+  // moderation, card validation, timing, TTS, cancellation and usage pipeline.
+  // Existing dialogue may contain a request not to reveal a solution.
+  const calculation = (source?.mode === "general" || source?.mode === "mixed") &&
+    !notesOnly && !askedForNotes && !grounding && !uncertain.length && !screenFailed &&
+    !direct && !input.imageDataUrl && !input.pointedStep && !previous &&
+    !input.instructions.includes("Bağımsız uygulama sürüyor") ? smallCalculation(userText) : null;
+  let answered = calculation !== null;
+  if (calculation) {
+    gotText = true;
+    publish(stream.push(calculation));
+  }
   for (let attempt = 1; attempt <= 2 && !answered; attempt += 1) {
     try {
       const call = await ask(messages, toolsAllowed);

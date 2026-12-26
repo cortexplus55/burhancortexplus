@@ -27,6 +27,7 @@ export type LessonBoard = {
   // Hiçbir durumda okunmamış, iptal edilebilir metni buraya taşımayız.
   spoken: string;
   automatic: boolean;
+  complete?: boolean;
 };
 
 function lastQuestion(rows: TranscriptUpdate[]) {
@@ -48,6 +49,7 @@ export function lessonBoard(lines: CallLines, card: BoardCard | null): LessonBoa
     question: question?.text.trim() ?? "",
     card,
     automatic: automatic || Boolean(question && card),
+    complete: last?.role === "assistant" && last.final && !last.interrupted,
     spoken: last?.role === "assistant" ? last.text.trim() : "",
   };
 }

@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Camera, Maximize2, Mic, MicOff, Plus, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
+import { receiveBoardCard } from "@/lib/tutor/realtime/board-pages";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { CREDIT_COSTS } from "@/lib/credits/config";
+import { PushToTalk } from "./push-to-talk";
 import { RealtimeCallScreen } from "@/components/chat/realtime/realtime-call-screen";
 import { useNativeApp } from "@/lib/platform/use-native-app";
 import { CORTEX_DEVICE_PLUGIN, cortexDevice, nativePluginHasMethod } from "@/lib/platform/native-device";
@@ -125,7 +127,7 @@ export type RealtimeVoiceBarProps = {
   fullscreen?: boolean;
 };
 
-const NARROW_QUERY = `(max-width: ${CALL_FULLSCREEN_MAX_WIDTH}px)`;
+const NARROW_QUERY = `(max-width: ${CALL_FULLSCREEN_MAX_WIDTH}px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px)`;
 
 function subscribeNarrow(listener: () => void) {
   if (typeof window === "undefined" || !window.matchMedia) return () => undefined;
@@ -154,8 +156,8 @@ export const STATUS_TEXT: Record<Exclude<RealtimeTutorStatus, "error">, string> 
 
 export const MUTED_TEXT = "Mikrofonun kapalı";
 export const PTT_IDLE_TEXT = "Konuşmak için basılı tut";
-export const PTT_HOLD_LABEL = "Basılı tut ve konuş";
-export const PTT_HELD_TEXT = "Dinliyor, bırakınca cevaplayacak";
+export { PTT_HOLD_LABEL } from "./push-to-talk";
+export const PTT_HELD_TEXT = "Seni dinliyorum";
 export const IDLE_CONTINUE_LABEL = "Devam et";
 export const IMAGE_LIMIT_TEXT = `Bu görüşmede en çok ${REALTIME_IMAGE_MAX} fotoğraf gönderebilirsin.`;
 export const IMAGE_FAILED_TEXT = "Görsel gönderilemedi. Daha küçük bir fotoğrafla yeniden dene.";
@@ -291,7 +293,9 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [paidContinuation, setPaidContinuation] = useState(false);
   const gift = paidContinuation ? false : (props.gift ?? null);
 
+  const [pointedStep, setPointedStep] = useState<string | null>(null);
   const tutor = useRealtimeTutor({
+    pointedStep,
     onDeckRequest: props.onDeckRequest,
     conversationId: continuedConversation ?? props.conversationId ?? null,
     prepId: props.prepId ?? null,
@@ -300,11 +304,12 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     endpoint: props.endpoint,
     deps: props.deps,
     onTranscript: (turn) => {
+      if (turn.role === "user" && turn.final && turn.text.trim()) setPointedStep(null);
       setCall((current) => applyCallUpdate(current.lines, turn, current.userIds));
       props.onTranscript(turn);
     },
     onBoardCard: (card) => {
-      setCall((current) => ({ ...current, lines: { ...current.lines, currentCard: card } }));
+      setCall((current) => ({ ...current, lines: receiveBoardCard(current.lines, card) }));
       props.onBoardCard?.(card);
     },
     voice: chosenVoice,
@@ -416,6 +421,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     setTyping(false);
     setExpanded(true);
     setClosedBoard(null);
+    setPointedStep(null);
     setCall({ lines: EMPTY_CALL_LINES, userIds: [] });
     // Yeni görüşme: seçilen ses artık bu görüşmenin sesi.
     setSessionVoice(chosenVoice);
@@ -455,7 +461,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   };
 
   const orbMode: OrbMode =
-    tutor.status === "error" || tutor.status === "ended" ? "idle" : tutor.reconnecting ? "connecting" : tutor.status;
+    tutor.status === "error" || tutor.status === "ended" || (tutor.status === "listening" && tutor.pushToTalk && !tutor.talkHeld)
+      ? "idle" : tutor.reconnecting ? "connecting" : tutor.status;
   const statusText =
     tutor.status === "error"
       ? (tutor.message ?? "")
@@ -467,7 +474,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
             ? VOICE_RESEARCHING_TEXT
             : tutor.pushToTalk && tutor.status === "listening"
               ? tutor.talkHeld
-                ? PTT_HELD_TEXT
+                ? tutor.hearingPreview?.trim() || PTT_HELD_TEXT
                 : PTT_IDLE_TEXT
               : tutor.muted && tutor.status === "listening"
                 ? MUTED_TEXT
@@ -511,8 +518,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     <SessionInfo
       status={infoStatus}
       elapsed={live || tutor.reconnecting ? tutor.elapsed : null}
-      remaining={remaining}
-      muted={tutor.muted && !tutor.pushToTalk}
+      remaining={tutor.activeBilling && tutor.billingPaused && !unlimited ? "Kredi durdu" : remaining}
+      muted={tutor.pushToTalk ? !tutor.talkHeld : tutor.muted}
       settings={settings}
     />
   ) : null;
@@ -546,15 +553,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       </div>
     ) : null;
 
-  const callNotice = tutor.reconnecting
-    ? REALTIME_RECONNECTING_TEXT
-    : tutor.idleWarning
-      ? REALTIME_IDLE_WARNING
-      : tutor.giftEnding
-        ? VOICE_GIFT_ENDING_NOTICE
-        : tutor.lowCredit
-          ? LOW_CREDIT_WARNING
-          : (notice ?? tutor.notice);
+  const callNotice = [
+    tutor.reconnecting ? REALTIME_RECONNECTING_TEXT : null,
+    tutor.giftEnding ? VOICE_GIFT_ENDING_NOTICE : tutor.lowCredit ? LOW_CREDIT_WARNING : null,
+    tutor.idleWarning ? REALTIME_IDLE_WARNING : null,
+  ].filter(Boolean).join(" ") || notice || tutor.notice;
   const remainingMinutes = (() => {
     const value = remainingTalk({
       unlimited,
@@ -565,6 +568,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     });
     return value.kind === "minutes" ? value.minutes : null;
   })();
+  const clockLine = callClockLine({ elapsed: tutor.elapsed, unlimited, remainingMinutes, giftSeconds: tutor.giftSeconds });
   const callActive =
     tutor.status === "connecting" || tutor.status === "listening" || tutor.status === "thinking" || tutor.status === "speaking";
   // Preflight is independent of viewport. Resizing may never start playback or recording.
@@ -589,7 +593,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         preview={{
           cost: gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
           detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." :
-            (gift ? "Bittiğinde sana sorulur." : "Başlamadan kredi düşmez.") +
+            (gift ? "Bittiğinde sana sorulur." : unlimited ? "Kredi düşmez." : "Ücret ilk soruyu gönderince başlar. Düşünürken süre işlemez.") +
             (props.onDeckRequest && !unlimited ? ` İstediğin her kart seti ayrıca ${CREDIT_COSTS.flashcards} Kredi.` : ""),
           selection,
           selectionNote,
@@ -605,10 +609,12 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       characterName={teacherCharacterByVoice(sessionVoice).name}
       sourceLabel={props.sourceLabel}
       teacherFace={props.teacherFace}
-      clockLine={callClockLine({ elapsed: tutor.elapsed, unlimited, remainingMinutes, giftSeconds: tutor.giftSeconds })}
+      clockLine={tutor.activeBilling && tutor.billingPaused && !unlimited ? formatElapsed(tutor.elapsed) + " · Kredi durdu" : clockLine}
       notice={callNotice}
       idleWarning={live && tutor.idleWarning}
       lines={call.lines}
+      pointedStep={pointedStep}
+      onPoint={setPointedStep}
       card={call.lines.currentCard ?? null}
       previousMessages={props.previousMessages}
       boardPreference={{ closed: closedBoard, setClosed: setClosedBoard }}
@@ -712,39 +718,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
           </div>
         ) : null}
 
-        {/* Bas-Konuş (4 Aralık 2026): kendi tam genişlik satırında, büyük basılı tutma hedefi (telefonda da tek satır). */}
-        {tutor.pushToTalk && !problem && tutor.status !== "ended" && tutor.status !== "idle" ? (
-          <button
-            type="button"
-            className="cx-rv-ptt"
-            data-held={tutor.talkHeld ? "true" : undefined}
-            aria-pressed={tutor.talkHeld}
-            disabled={!live}
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture?.(event.pointerId);
-              tutor.holdToTalk();
-            }}
-            onPointerUp={tutor.releaseTalk}
-            onPointerCancel={tutor.releaseTalk}
-            onLostPointerCapture={tutor.releaseTalk}
-            onKeyDown={(event) => {
-              if ((event.key === " " || event.key === "Enter") && !event.repeat) {
-                event.preventDefault();
-                tutor.holdToTalk();
-              }
-            }}
-            onKeyUp={(event) => {
-              if (event.key === " " || event.key === "Enter") {
-                event.preventDefault();
-                tutor.releaseTalk();
-              }
-            }}
-            onBlur={tutor.releaseTalk}
-            onContextMenu={(event) => event.preventDefault()}
-          >
-            <Mic aria-hidden="true" />
-            {PTT_HOLD_LABEL}
-          </button>
+        {!showCall && tutor.pushToTalk && !problem && tutor.status !== "ended" && tutor.status !== "idle" ? (
+          <PushToTalk tutor={tutor} disabled={!live} compact />
         ) : null}
 
         <div className="cx-rv-row">

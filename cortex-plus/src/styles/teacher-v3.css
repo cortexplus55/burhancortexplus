@@ -1945,3 +1945,11 @@ html:has(.cx-v3-thread) body {
     gap: 4px;
   }
 }
+
+/* Yatay telefonda defterin üst çubuğu da parmakla kullanılabilsin. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .cx-v3-bar :is(.cx-v3-round, .cx-v3-new) {
+    min-width: var(--cx-tap-min);
+    min-height: var(--cx-tap-min);
+  }
+}

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { answerEvents, fakeMicInit, greetingEvents, ndjson, parseTurn, speak, type TurnInfo } from "./voice-fake";
+import { answerEvents, fakeMicInit, handsFreePreference, greetingEvents, ndjson, parseTurn, speak, type TurnInfo } from "./voice-fake";
 
 /*
   Tam ekran sesli görüşme (11 Aralık 2026, T-3), /e2e/sesli-gorusme fikstüründe. Mikrofon sahte osilatör, uçlar
@@ -17,18 +17,23 @@ const SUMMARY = { kind: "summary", title: "Pisagor bağıntısı", body: "Dik ke
 const SHOTS = process.env.CALL_SHOTS_DIR ?? "";
 
 type Setup = {
+  activity: boolean[];
   ended: Record<string, unknown>[];
   created: Record<string, unknown>[];
   turns: (TurnInfo & { body: string })[];
   release: () => void;
 };
 
-async function setup(page: Page, options: { giftSeconds?: number } = {}): Promise<Setup> {
+async function setup(page: Page, options: { giftSeconds?: number; power?: boolean; useDefault?: boolean } = {}): Promise<Setup> {
+  const activity: boolean[] = [];
+  let since: number | null = null;
+  let activeMs = 0;
   const ended: Record<string, unknown>[] = [];
   const created: Record<string, unknown>[] = [];
   const turns: (TurnInfo & { body: string })[] = [];
   let release: () => void = () => undefined;
   let hold: Promise<void> | null = null;
+  if (!options.useDefault) await page.addInitScript(handsFreePreference);
   await page.addInitScript(fakeMicInit);
   await page.route("**/api/e2e/realtime-session/**", async (route) => {
     const url = route.request().url();
@@ -36,13 +41,23 @@ async function setup(page: Page, options: { giftSeconds?: number } = {}): Promis
       ended.push(route.request().postDataJSON() as Record<string, unknown>);
       return route.fulfill({ json: { ok: true, conversationId: "conv-e2e", seconds: 12, chargedMinutes: 0, saved: true } });
     }
+    if (url.endsWith("/activity") && options.useDefault) {
+      const { active, sequence } = route.request().postDataJSON();
+      activity.push(active);
+      if (since !== null) activeMs += Date.now() - since;
+      since = active ? Date.now() : null;
+      return route.fulfill({ json: {
+        ok: true, activeBilling: true, active, sequence, activeMs,
+        minute: 1, paidSeconds: 60, balance: 85, nextAffordable: true,
+      } });
+    }
     if (url.endsWith("/connected")) {
       return route.fulfill({
         json: {
           ok: true,
-          minute: 1,
-          paidSeconds: options.giftSeconds ?? 60,
-          balance: 85,
+          minute: options.useDefault ? 0 : 1,
+          paidSeconds: options.useDefault ? 0 : options.giftSeconds ?? 60,
+          balance: options.useDefault ? 100 : 85,
           nextAffordable: true,
           ...(options.giftSeconds ? { giftSeconds: options.giftSeconds } : {}),
         },
@@ -56,7 +71,10 @@ async function setup(page: Page, options: { giftSeconds?: number } = {}): Promis
       if (turn.kind === "greeting") return route.fulfill(ndjson(greetingEvents(GREETING)));
       if (hold) await hold;
       // Uzun ses: anlatma ekranı görüntüsü alınabilsin.
-      const events = answerEvents(HEARD, ANSWER, SUMMARY, 18_000);
+      const events = options.power
+        ? answerEvents("Üslü sayıları anlat.", "Üç üzeri dört. Dört tane üçü ikişer gruplayalım. Dokuz kere dokuz, seksen bir eder.",
+          { kind: "formula", title: "Üslü sayılar", body: "$3^4=3\\times3\\times3\\times3=81$" }, 4_000)
+        : answerEvents(HEARD, ANSWER, SUMMARY, 18_000);
       return route.fulfill(ndjson(events));
     }
     created.push(route.request().postDataJSON() as Record<string, unknown>);
@@ -64,6 +82,7 @@ async function setup(page: Page, options: { giftSeconds?: number } = {}): Promis
       json: {
         ok: true,
         sessionId: "00000000-0000-4000-8000-0000000000aa",
+        activeBilling: options.useDefault,
         access: options.giftSeconds ? "gift" : "paid",
         ...(options.giftSeconds ? { giftSeconds: options.giftSeconds } : {}),
         minuteSeconds: 60,
@@ -76,6 +95,7 @@ async function setup(page: Page, options: { giftSeconds?: number } = {}): Promis
     });
   });
   const setup: Setup = {
+    activity,
     ended,
     created,
     turns,
@@ -132,7 +152,7 @@ for (const size of [
     test("dinliyor, düşünüyor, anlatıyor; kesme düğmesi sözü keser; çip; küçült ve Bitir @public", async ({ page }) => {
       const mocks = (await setup(page)) as Setup & { holdNext: () => void };
       await page.goto("/e2e/sesli-gorusme?baslat=0");
-      await page.getByRole("button", { name: "Konuşmaya başla" }).click();
+      await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
       const call = page.getByRole("dialog", { name: "Sesli görüşme" });
       await expect(call).toBeVisible();
       await expect(call.locator(".cx-call-headline")).toHaveText("Dinliyorum", { timeout: 10_000 });
@@ -186,12 +206,16 @@ for (const size of [
         const footer = box(".cx-call-actions");
         const formula = box(".cx-call-board-formula");
         return { width: board.width, height: board.height, below: text.top - board.bottom,
+          captionHeight: text.height, stageHeight: box(".cx-call-stage").height,
           footerGap: footer.top - text.bottom, formulaGap: board.bottom - formula.bottom,
           overflow: node.querySelector(".cx-call-board")!.scrollWidth - board.width };
       });
       console.log("Tahta", size, measurements);
       expect(measurements.overflow).toBeLessThanOrEqual(1);
       expect(measurements.below).toBeGreaterThanOrEqual(-1);
+      expect(measurements.below).toBeLessThanOrEqual(16);
+      expect(measurements.captionHeight).toBeLessThanOrEqual(56);
+      expect(measurements.stageHeight).toBeGreaterThan(size.height * .84);
       expect(measurements.footerGap).toBeGreaterThanOrEqual(0);
       expect(measurements.formulaGap).toBeGreaterThanOrEqual(-1);
       await noOverflow(page);
@@ -224,6 +248,8 @@ for (const size of [
       if (size.height === 640) {
         await page.setViewportSize({ width: 640, height: 360 });
         await expect.poll(() => board.evaluate(n => n.clientHeight)).toBeGreaterThan(120);
+        await expect(board.locator(".cx-call-board-title")).toBeInViewport({ ratio: .99 });
+        await expect(board.locator(".cx-call-board-formula")).toBeInViewport({ ratio: .99 });
         await expect.poll(() => board.evaluate(node =>
           node.getBoundingClientRect().bottom - node.querySelector(".cx-call-figure")!.getBoundingClientRect().bottom
         )).toBeGreaterThanOrEqual(0);
@@ -265,7 +291,7 @@ for (const size of [
     test("hediye: süre dolunca temiz bitiş, Devam et kredili yeni oturum açar @public", async ({ page }) => {
       const mocks = await setup(page, { giftSeconds: 4 });
       await page.goto("/e2e/sesli-gorusme?baslat=0&hediye=1");
-      await page.getByRole("button", { name: "Konuşmaya başla" }).click();
+      await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
       await expect.poll(() => mocks.created[0]).toMatchObject({ gift: true });
       const call = page.getByRole("dialog", { name: "Sesli görüşme" });
       await expect(call.locator("[data-call-clock]")).toHaveText(/HEDİYE · 0:0\d$/, { timeout: 10_000 });
@@ -287,9 +313,141 @@ test.describe("masaüstü", () => {
   test("1280 px'te tam ekran yok, ince çubuk @public", async ({ page }) => {
     await setup(page);
     await page.goto("/e2e/sesli-gorusme?baslat=0");
-    await page.getByRole("button", { name: "Konuşmaya başla" }).click();
+    await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
     await expect(page.locator("section.cx-rv")).toBeVisible();
     await expect(page.getByText("Eğitmen dinliyor")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("dialog", { name: "Sesli görüşme" })).toHaveCount(0);
+  });
+});
+
+test.describe("Bilge · işlemle konuş", () => {
+  test.use({ viewport: { width: 390, height: 844 }, userAgent: APP_UA, hasTouch: true });
+  test("üslü sayılar, seçim, duraklatma ve araçlar @public", async ({ page }) => {
+    await page.route("**/api/teacher/lesson-memory", route => route.fulfill({ json: { memory: null } }));
+    const mocks = await setup(page, { power: true });
+    await page.goto("/e2e/sesli-gorusme?baslat=0");
+    await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
+    const call = page.getByRole("dialog", { name: "Sesli görüşme" });
+    await expect(call.locator(".cx-call-headline")).toHaveText("Dinliyorum", { timeout: 12_000 });
+    expect(await speak(page, 700)).toBe(true);
+    const chalk = call.locator('[data-visual="power"]');
+    await expect(chalk).toBeVisible({ timeout: 12_000 });
+    await expect(chalk).not.toContainText("times");
+    await call.getByRole("button", { name: "Anlatımı duraklat" }).click();
+    await expect(call.getByText(/Görüşme süresi devam ediyor/)).toBeVisible();
+    await call.getByRole("button", { name: "Anlatıma devam et" }).click();
+    await expect(chalk).toContainText("81", { timeout: 10_000 });
+    await callTargets(page);
+    // The Next dev indicator covers the bottom-left tools button when running locally.
+    await expect(page.locator("nextjs-portal [data-nextjs-dialog]")).toHaveCount(0);
+    if (!SHOTS) await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+    await shot(page, "bilge-390-uslu");
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(call.locator(".cx-call-board-title")).toBeInViewport({ ratio: .99 });
+    await expect(chalk.locator(".cx-lv-result")).toBeInViewport({ ratio: .99 });
+    await noOverflow(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await chalk.getByRole("button", { name: /9 × 9/ }).click();
+    await expect(call.getByText("Bu adımı sorabilirsin")).toBeVisible();
+    await call.getByRole("button", { name: "Ders araçları" }).click();
+    await expect(call.getByRole("button", { name: "Yazarak sor" })).toBeVisible();
+    await call.getByRole("button", { name: "Ses ayarları" }).click();
+    const settings = call.getByRole("dialog", { name: "Ses ayarları" });
+    await expect(settings).toBeInViewport({ ratio: .99 });
+    const memory = settings.getByRole("button", { name: "Ders hafızasına izin ver" });
+    await memory.scrollIntoViewIfNeeded();
+    await expect(memory).toBeInViewport({ ratio: .99 });
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+    await call.getByRole("button", { name: "Araçları kapat" }).click();
+    await call.getByRole("button", { name: "Burayı anlat" }).click();
+    await expect.poll(() => mocks.turns.at(-1)?.body).toContain('name="pointedStep"');
+    expect(mocks.turns.at(-1)?.body).toContain("9 × 9");
+    await noOverflow(page);
+    await call.getByRole("button", { name: "Görüşmeyi bitir" }).click();
+  });
+});
+
+test.describe("Bilge · bas-konuş", () => {
+  test.use({ viewport: { width: 360, height: 640 }, userAgent: APP_UA, hasTouch: true });
+
+  test("varsayılan mikrofon, yanlış dokunma, sola iptal ve kilitli kayıt @public", async ({ page }) => {
+    test.setTimeout(70_000);
+    const mocks = await setup(page, { useDefault: true });
+    await page.goto("/e2e/sesli-gorusme?baslat=0");
+    await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
+    const call = page.getByRole("dialog", { name: "Sesli görüşme" });
+    const mic = call.getByRole("button", { name: "Basılı tut ve konuş" });
+    await expect(call.locator(".cx-call-headline")).toHaveText("Mikrofon kapalı", { timeout: 12_000 });
+    await expect(mic).toBeVisible();
+    await callTargets(page);
+    await noOverflow(page);
+    const clock = call.locator("[data-call-clock]");
+    await expect(clock).toHaveText("00:00 · Kredi durdu");
+    await shot(page, "bilge-360-bekliyor");
+    const speech = () => mocks.turns.filter(turn => turn.kind === "speech");
+    // This sustained audio would trigger a hands-free turn.
+    await speak(page, 700);
+    await page.waitForTimeout(1650);
+    expect(speech()).toHaveLength(0);
+    const press = async () => {
+      const box = (await mic.boundingBox())!;
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await expect(mic).toHaveAttribute("aria-pressed", "true");
+      return { x, y };
+    };
+    const lock = async () => {
+      const { x, y } = await press();
+      await page.mouse.move(x, y - 74, { steps: 4 });
+      await page.mouse.up();
+      await expect(call.getByRole("button", { name: "Soruyu gönder" })).toBeVisible();
+    };
+    const { x, y } = await press();
+    await speak(page, 500);
+    await page.waitForTimeout(680);
+    await page.mouse.move(x - 74, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(mic).toHaveAttribute("aria-pressed", "false");
+    await lock();
+    await speak(page, 500);
+    await page.waitForTimeout(680);
+    await shot(page, "bilge-360-kilit");
+    await call.getByRole("button", { name: "Kaydı iptal et" }).click();
+    await expect(mic).toHaveAttribute("aria-pressed", "false");
+    expect(speech()).toHaveLength(0);
+    await lock();
+    await speak(page, 750);
+    await page.waitForTimeout(900);
+    expect(speech()).toHaveLength(0);
+    expect(mocks.activity).toEqual([]);
+    await expect(clock).toHaveText("00:00 · Kredi durdu");
+    await call.getByRole("button", { name: "Soruyu gönder" }).click();
+    await expect.poll(() => speech().length).toBe(1);
+    expect(speech()[0]).toMatchObject({ kind: "speech", audioParts: 1 });
+    await expect(call.locator(".cx-call-question")).toHaveText(HEARD);
+    await expect(call.locator(".cx-call-headline")).toHaveText("Bilge anlatıyor", { timeout: 10_000 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await callTargets(page);
+    expect(mocks.activity).toEqual([true]);
+    await shot(page, "bilge-390-bas-konus-tahta");
+    await call.getByRole("button", { name: "Anlatımı duraklat" }).click();
+    await expect.poll(() => mocks.activity).toEqual([true, false]);
+    await expect(clock).toContainText("Kredi durdu");
+    await expect(call.getByText("Anlatım durdu. Süre işlemiyor.")).toBeVisible();
+    await shot(page, "bilge-390-mola");
+    await call.getByRole("button", { name: "Anlatıma devam et" }).click();
+    await expect.poll(() => mocks.activity).toEqual([true, false, true]);
+    await speak(page, 650);
+    await page.waitForTimeout(1500);
+    expect(speech()).toHaveLength(1);
+    await expect(call.locator(".cx-call-headline")).toHaveText("Bilge anlatıyor");
+    // No voice or inadvertent touch may discard the teacher's in-progress sentence.
+    await mic.tap();
+    await expect(call.locator(".cx-call-headline")).toHaveText("Bilge anlatıyor");
+    expect(speech()).toHaveLength(1);
+    await noOverflow(page);
+    await call.getByRole("button", { name: "Görüşmeyi bitir" }).click();
   });
 });

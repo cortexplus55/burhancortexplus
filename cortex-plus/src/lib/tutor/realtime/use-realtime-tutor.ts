@@ -34,6 +34,7 @@ import { getNativePlatform, isNativeApp, triggerHaptic } from "@/lib/platform/na
 import { VOICE_GIFT_ENDING_NOTICE } from "@/lib/tutor/realtime/voice-gift-rules";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import type { VoiceCreateResponse } from "@/lib/tutor/realtime/session";
+import { ActiveVoiceClock } from "./active-clock";
 import { setCreditTotal } from "@/lib/credits/wallet-store";
 
 /*
@@ -42,8 +43,8 @@ import { setCreditTotal } from "@/lib/credits/wallet-store";
   serbest konuşmada VAD, bas-konuşta yalnız basılıyken kayıt), her söz tur ucuna gider (`voice-conversation.ts`):
   yazıya döküm → asıl metin modeli → cümle cümle ses. Ses sırayla tek ses öğesinde çalar; kelimeler sesle eşzamanlı açılır.
 
-  Ücret değişmedi (Merkezi Kredi, 3 Aralık 2026): dakika 15 Kredi, ilk dakika oturum hazır olunca (/connected; mikrofon
-  izni ve oturum açılışından sonra), her dakika başında /tick, kurucu sınırsız, bitişte /end konuşmayı sohbete yazar.
+  Yeni kredili oturumlar /activity ile yalnız gönderilen soru ve öğretmenin tamamlanmamış yanıtını sayar.
+  Bekleme, duraklatma ve karşılama ücretsizdir. Eski sunucu ve hediye kendi süre kurallarını korur.
   Mikrofon izni verilmezse ya da oturum açılmazsa 0 Kredi. Bakiye sonraki dakikaya yetmiyorsa son 15 sn'de nazik uyarı,
   dakika bitince temiz kapanış.
 
@@ -101,6 +102,8 @@ export type RealtimeClientDeps = {
 };
 
 export type UseRealtimeTutorOptions = {
+  /** Sadece bu soru için seçilen tahta satırı. Konuşma metnine ve kalıcı geçmişe eklenmez. */
+  pointedStep?: string | null;
   conversationId?: string | null;
   prepId?: string | null;
   documentId?: string | null;
@@ -140,7 +143,9 @@ export type RealtimeTutorController = {
   message: string | null;
   access: RealtimeAccess | null;
   muted: boolean;
-  /** Bağlantıdan bu yana geçen süre (sn). */
+  activeBilling?: boolean;
+  billingPaused?: boolean;
+  /** Etkin görüşmede yalnız ücretlendirilen süre (sn). */
   elapsed: number;
   /** Bakiye bir sonraki dakikaya yetmiyor ve dakikanın son 15 saniyesi: nazik uyarı gösterilir. */
   lowCredit: boolean;
@@ -186,6 +191,8 @@ export type RealtimeTutorController = {
   /** Bas-konuş: bas / bırak. */
   holdToTalk: () => void;
   releaseTalk: () => void;
+  /** Bas-konuş kaydını ve son hece beklemesini göndermeden iptal et. */
+  cancelTalk?: () => void;
   /** Anlık ses düzeyleri (0-1): mikrofon ve öğretmen. Küre her karede okur. */
   readLevels: () => { input: number; output: number };
   /** Sessizlik, yakalanan söz ve kesilmiş ses yolu birbirinden ayrı gösterilir. */
@@ -197,6 +204,12 @@ export type RealtimeTutorController = {
    * titreşim. Öğretmen cevap vermiyorsa false.
    */
   interrupt: () => boolean;
+  /** Anlatımı ve altyazıyı bekletir. Mikrofon, dakika ve sessizlik sınırları sürer. */
+  paused?: boolean;
+  togglePause?: () => boolean;
+  /** Son öğretmen cümlesi sadece bu oturumda ve cihazda yeniden dinlenebilir. */
+  canReplay?: boolean;
+  replay?: () => boolean;
   /** Çip cümlesi öğrencinin sözü olarak gider ("Daha basit anlat", "Örnek ver", "Beni yokla"). */
   sendText: (text: string) => boolean;
 };
@@ -375,6 +388,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const [message, setMessage] = useState<string | null>(null);
   const [access, setAccess] = useState<RealtimeAccess | null>(null);
   const [muted, setMuted] = useState(false);
+  const [activeBilling, setActiveBilling] = useState(false);
+  const [billingPaused, setBillingPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [lowCredit, setLowCredit] = useState(false);
   const [credits, setCredits] = useState<number | null>(null);
@@ -387,6 +402,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const [hearingPreview, setHearingPreview] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [idleWarning, setIdleWarning] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [canReplay, setCanReplay] = useState(false);
   const [speed, setSpeedState] = useState(() => normalizeSpeed(options.speed));
   const [pushToTalk, setPushToTalkState] = useState(Boolean(options.pushToTalk));
   const [talkHeld, setTalkHeld] = useState(false);
@@ -411,6 +428,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   };
 
   const micRef = useRef<MediaStream | null>(null);
+  const unwatchMicRef = useRef<(() => void) | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
   const enabledAtRef = useRef<number | null>(null);
   const interruptedAtRef = useRef<number | null>(null);
@@ -423,6 +441,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     /** Bağlantının sunucuya bildirildiği an (saat ve dakikalar buradan sayılır); bildirilmeden null. */
     connectedAt: number | null;
     minuteSeconds: number;
+    meter?: ActiveVoiceClock;
     tickLead: number;
     maxSeconds: number;
     warnSeconds: number;
@@ -463,6 +482,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   };
 
   const teardownMedia = () => {
+    unwatchMicRef.current?.();
+    unwatchMicRef.current = null;
     contextRef.current = null;
     enabledAtRef.current = null;
     interruptedAtRef.current = null;
@@ -473,10 +494,21 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     micRef.current = null;
   };
 
-  /** Öğretmenin sesle açılan sözünü ekrana iletir; açılmayı bekleyen söz varsa bir sonraki karede yeniden bakar. */
+  const syncMeter = () => {
+    const meter = sessionRef.current?.meter;
+    if (!meter || !connectedRef.current || finishingRef.current) return;
+    const active = conversationRef.current?.billable === true;
+    if (meter.paused === active) setBillingPaused(!active);
+    return meter.setActive(active);
+  };
+
+  /** Yalnız sesle ilerleyen satırlar açılır. */
   const pump = () => {
     const conversation = conversationRef.current;
     if (!conversation) return;
+    void syncMeter();
+    setPaused(conversation.paused);
+    setCanReplay(conversation.canReplay);
     for (const update of conversation.drain(deps().now())) optionsRef.current.onTranscript?.(update);
     if (conversation.pacing && activeRef.current && !finishingRef.current && frameRef.current === null) {
       frameRef.current = deps().requestFrame(() => {
@@ -537,6 +569,12 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     if (speaking) conversationRef.current?.discardSpeech();
   };
 
+  const cancelTalk = () => {
+    if (pttRef.current && (pttHoldRef.current || pttOffRef.current !== null || captureRef.current?.core.speaking)) {
+      discardCapture();
+    }
+  };
+
   const checkMicrophone = (now: number, retry = false) => {
     const fault = micFault();
     if (!fault) {
@@ -583,7 +621,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   /** Sonraki dakika başında /tick; bakiye yetmiyorsa dakikanın son 15 saniyesinde uyarı. */
   const scheduleTick = useCallback(() => {
     const session = sessionRef.current;
-    if (!session || session.connectedAt === null) return;
+    if (!session || session.connectedAt === null || session.meter) return;
     // Hediye: dakika istenmez (kesinti öğrenci onaylamadan başlamaz); bitişi saat yönetir.
     if (session.giftSeconds !== null) return;
     const minute = session.paidMinutes + 1;
@@ -653,7 +691,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       const now = deps().now();
       if (!checkMicrophone(now)) return;
       const seconds = Math.floor((now - live.connectedAt) / 1000);
-      setElapsed((current) => (current === seconds ? current : seconds));
+      const displayed = live.meter ? Math.floor(live.meter.elapsedMs / 1000) : seconds;
+      setElapsed((current) => (current === displayed ? current : displayed));
       if (live.giftSeconds !== null) {
         if (seconds >= live.giftSeconds) {
           void finishRef.current("gift");
@@ -664,6 +703,19 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       } else if (seconds >= live.maxSeconds) {
         void finishRef.current("max_duration");
         return;
+      }
+      if (live.meter) {
+        void syncMeter();
+        const warn = !live.meter.paused && live.paidMinutes > 0 && !live.nextAffordable &&
+          displayed >= live.paidMinutes * live.minuteSeconds - live.warnSeconds;
+        setLowCredit(warn);
+        // No open microphone or running credit while the learner reads the board.
+        // Keep the existing hard session limit and hands-free privacy timeout.
+        if (pttRef.current) {
+          lastActivityRef.current = now;
+          setIdleWarning(false);
+          return;
+        }
       }
       if (conversationRef.current?.busy || captureRef.current?.core.speaking || pttHoldRef.current || reconnectingRef.current) {
         lastActivityRef.current = now;
@@ -678,8 +730,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   };
 
   /**
-   * Oturum hazır (mikrofon izni verildi, yakalayıcı kuruldu, oturum açıldı): sunucuya bir kez bildirilir, ilk dakikanın
-   * kredisi o an düşer; saat ve dakikalar buradan sayılır. Ardından öğretmen selamlar.
+   * Oturum hazır (mikrofon izni verildi, yakalayıcı kuruldu, oturum açıldı): sunucuya bir kez bildirilir.
+   * Etkin sürede karşılama ve ilk soruya kadarki bekleme kredi tüketmez.
    */
   const reportConnected = async () => {
     const session = sessionRef.current;
@@ -715,10 +767,15 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         if (finishingRef.current || sessionRef.current !== session) return;
         if (data?.ok) {
           connectedRef.current = true;
+          // İzin veya bağlantı isteği arka planda tamamlanmış olabilir.
+          if (!pttRef.current && document.visibilityState === "hidden") {
+            mutedRef.current = true;
+            setMuted(true);
+          }
           captureRef.current?.core.setMuted(!pttRef.current && mutedRef.current);
           applyMic();
           session.connectedAt = deps().now();
-          session.paidMinutes = Math.max(1, data.minute);
+          session.paidMinutes = session.meter ? data.minute : Math.max(1, data.minute);
           session.nextAffordable = data.nextAffordable !== false;
           if (typeof data.giftSeconds === "number" && data.giftSeconds > 0) {
             session.giftSeconds = data.giftSeconds;
@@ -769,8 +826,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     conversation?.close();
     if (conversation) for (const update of conversation.drain(deps().now())) optionsRef.current.onTranscript?.(update);
     const session = sessionRef.current;
-    const seconds =
+    let seconds = session?.meter ? Math.round(session.meter.elapsedMs / 1000) :
       session && session.connectedAt !== null ? Math.max(0, Math.round((deps().now() - session.connectedAt) / 1000)) : 0;
+    session?.meter?.close();
     teardownMedia();
     // Ekran beklemesin: son hâl hemen; konuşmanın kaydı arkadan gider, sohbet kimliği gelince bildirilir.
     activeRef.current = false;
@@ -785,6 +843,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setTalkHeld(false);
     setLowCredit(false);
     setGiftEnding(false);
+    setPaused(false);
+    setCanReplay(false);
     setNotice(null);
     setEndReason(reason);
     if (reason === "user" || reason === "replaced") {
@@ -831,6 +891,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           const data = (await response.json().catch(() => null)) as RealtimeEndResponse | null;
           if (data?.ok) {
             conversationId = data.conversationId ?? conversationId;
+            if (session.meter && Number.isFinite(data.seconds)) seconds = data.seconds;
             break;
           }
           if (response.status < 500) break;
@@ -876,8 +937,12 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setProblem(null);
     setMessage(null);
     setNotice(null);
+    setPaused(false);
+    setCanReplay(false);
     setCards([]);
     setElapsed(0);
+    setActiveBilling(false);
+    setBillingPaused(false);
     setMuted(false);
     setLowCredit(false);
     setCredits(null);
@@ -913,6 +978,15 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       fail("mic_missing", MIC_MISSING_MESSAGE);
       return;
     }
+    // getUserMedia ilk izi açık döndürür. Ses yolunu kurmadan kapat.
+    track.enabled = false;
+    const onInterruption = () => { if (micRef.current === mic) cancelTalk(); };
+    track.addEventListener?.("mute", onInterruption);
+    track.addEventListener?.("ended", onInterruption);
+    unwatchMicRef.current = () => {
+      track.removeEventListener?.("mute", onInterruption);
+      track.removeEventListener?.("ended", onInterruption);
+    };
 
     // Söz yakalayıcı oturumdan önce kurulur: kurulamazsa sunucuda oturum açılmaz (0 Kredi). Oturum hazır olmadan
     // (ilk dakika bildirilmeden) gelen söz işlenmez: tur ucu onu reddederdi.
@@ -926,15 +1000,22 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       },
       onSegment: (segment) => {
         if (!ready()) return;
+        if (segment.source === "ptt") applyMic();
+        if (track.muted || track.readyState === "ended" || document.visibilityState === "hidden") {
+          conversationRef.current?.discardSpeech();
+          return;
+        }
         touchActivity();
         conversationRef.current?.segment(segment);
         thinkingCue();
       },
       onSpeechAudio: (pcm, quietMs) => {
-        if (ready()) conversationRef.current?.speechAudio(pcm, quietMs);
+        if (ready() && document.visibilityState !== "hidden") conversationRef.current?.speechAudio(pcm, quietMs);
       },
       onDiscard: () => {
-        if (ready()) conversationRef.current?.discardSpeech();
+        if (!ready()) return;
+        applyMic();
+        conversationRef.current?.discardSpeech();
       },
     };
     let capture: VoiceCapture | null = null;
@@ -960,6 +1041,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(endpoint === DEFAULT_REALTIME_ENDPOINT ? { activeBilling: true } : {}),
           conversationId: conversationId ?? null,
           prepId: prepId ?? null,
           ...(documentId ? { documentId } : {}),
@@ -1023,6 +1105,28 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       nextAffordable: true,
       giftSeconds: null,
     };
+    const currentSession = sessionRef.current;
+    if (answer.activeBilling && answer.access !== "gift") {
+      setActiveBilling(true);
+      setBillingPaused(true);
+      currentSession.meter = new ActiveVoiceClock({
+        endpoint, sessionId: answer.sessionId, now: d.now, fetch: d.fetch,
+        onSnapshot: (snapshot) => {
+          if (sessionRef.current !== currentSession || finishingRef.current) return;
+          currentSession.paidMinutes = snapshot.minute;
+          currentSession.nextAffordable = snapshot.nextAffordable;
+          setPaidMinutes(snapshot.minute);
+          setElapsed(Math.floor(snapshot.activeMs / 1000));
+          noteBalance(snapshot.balance);
+        },
+        onFailure: (code) => {
+          if (sessionRef.current !== currentSession || finishingRef.current) return;
+          const reason = creditCode(code) || code === "quota" ? "quota" :
+            code === "max_duration" ? "max_duration" : code === "session_gone" ? "watchdog" : "error";
+          void finishRef.current(reason, { code });
+        },
+      });
+    }
     setMinuteSeconds(answer.minuteSeconds);
     setAccess(answer.access);
     conversationRef.current = new VoiceConversation({
@@ -1034,10 +1138,16 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       streamAudio: true,
       liveInput: endpoint === DEFAULT_REALTIME_ENDPOINT,
       speed: () => speedRef.current,
+      pointedStep: () => optionsRef.current.pointedStep,
       boardCardMax: answer.boardCardMax,
+      beforeTurn: currentSession.meter ? async () => {
+        if (sessionRef.current !== currentSession || finishingRef.current) return false;
+        return await currentSession.meter!.setActive(true);
+      } : undefined,
       sleep: d.sleep,
       callbacks: {
         status: (next) => {
+          void syncMeter();
           touchActivity();
           if (activeRef.current && !finishingRef.current && connectedRef.current) setLiveStatus(next);
         },
@@ -1056,6 +1166,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         researching: (on) => setResearching(on),
         preview: setAnswerPreview,
         hearing: setHearingPreview,
+        speed: setSpeed,
         retrying: (on) => {
           reconnectingRef.current = on;
           setReconnecting(on);
@@ -1072,6 +1183,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         timing: (timing) => optionsRef.current.onTiming?.(timing),
       },
     });
+    conversationRef.current.setPushToTalk(pttRef.current);
     await reportConnected();
   };
 
@@ -1090,7 +1202,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   };
 
   const toggleMute = () => {
+    if (mutedRef.current && document.visibilityState === "hidden") return;
     mutedRef.current = !mutedRef.current;
+    if (mutedRef.current) setHearingPreview(null);
     setMuted(mutedRef.current);
     const midSpeech = Boolean(captureRef.current?.core.speaking);
     captureRef.current?.core.setMuted(mutedRef.current);
@@ -1115,7 +1229,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
 
   /** Bas-konuş: açılınca ses algılama kapanır ve mikrofon basılana kadar kapalı; kapanınca serbest konuşma. */
   const setPushToTalk = (on: boolean) => {
+    if (on === pttRef.current) return;
     pttRef.current = on;
+    conversationRef.current?.setPushToTalk(on);
     pttHoldRef.current = false;
     if (pttOffRef.current) clearTimeout(pttOffRef.current);
     pttOffRef.current = null;
@@ -1147,6 +1263,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     // Kesinti denetimi basışı iptal etmişse yarım söz başlatma.
     if (!pttHoldRef.current || captureRef.current !== capture) return;
     capture.core.pressStart(deps().now());
+    tapHaptic();
     // Kaybolan pointerup olayı mikrofonu sınırsız süre açık tutmasın.
     pttOffRef.current = setTimeout(() => {
       if (captureRef.current === capture) releaseTalk();
@@ -1215,6 +1332,15 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     return true;
   };
 
+  const control = (action: "togglePause" | "replay"): boolean => {
+    const conversation = conversationRef.current;
+    if (!conversation || finishingRef.current || !connectedRef.current) return false;
+    if (action === "replay" || conversation.paused) deps().prime();
+    if (!conversation[action]()) return false;
+    keepAlive();
+    return true;
+  };
+
   const sendText = (text: string): boolean => {
     const conversation = conversationRef.current;
     if (!conversation || finishingRef.current || !connectedRef.current) return false;
@@ -1238,19 +1364,26 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   // Sayfa kapanırken ya da bileşen kalkarken oturum kapanır (sunucu ayrıca bekçiyle kapatır).
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === "visible") retryMicrophone();
-      // Uygulama değişince parmağın kalktığı olay gelmeyebilir. Bas-konuşu
-      // son hece beklenirken de hemen kapat, dönüşte yeni bir basış bekle.
-      else if (pttRef.current && (pttHoldRef.current || pttOffRef.current !== null)) discardCapture();
+      if (document.visibilityState === "visible") {
+        retryMicrophone();
+      } else if (pttRef.current) {
+        // Son hece beklenirken de iptal et. Dönüşte yeni bir basış gerekir.
+        cancelTalk();
+      } else if (activeRef.current && !mutedRef.current) {
+        // Eller serbest tercihi korunur. Yarım sözü sil, öğrenci açana kadar kapalı kal.
+        toggleMute();
+      }
     };
     const onHide = () => {
       // Also cancel in-flight microphone permission and /create on bfcache entry.
       if (activeRef.current) void finishRef.current("user");
     };
     window.addEventListener("pagehide", onHide);
+    window.addEventListener("blur", cancelTalk);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("blur", cancelTalk);
       document.removeEventListener("visibilitychange", onVisibility);
       if (activeRef.current) {
         if (sessionRef.current) void finishRef.current("user");
@@ -1271,6 +1404,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     message,
     access,
     muted,
+    activeBilling,
+    billingPaused,
     elapsed,
     lowCredit,
     credits,
@@ -1299,10 +1434,15 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setPushToTalk,
     holdToTalk,
     releaseTalk,
+    cancelTalk,
     readLevels,
     getListeningState,
     retryMicrophone,
     interrupt,
+    paused,
+    togglePause: () => control("togglePause"),
+    canReplay,
+    replay: () => control("replay"),
     sendText,
   };
 }

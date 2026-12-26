@@ -23,9 +23,17 @@ const INVISIBLE = [0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x2028, 0x2029, 0xfef
  
 const CONTROL = new RegExp(`[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f${INVISIBLE}]`, "g");
 
+// A doubled slash before a command in a one-line formula is a stray
+// serialization escape. Never turn a matrix row ending or a literal escape
+// into a command. The allowlist excludes TeX macros, links and HTML helpers.
+function cleanMath(text: string): string {
+  if (/\\(?:begin|end|substack|cr)(?![a-zA-Z])/u.test(text)) return text;
+  return text.replace(/(?<!\\)\\{2}(?=(?:times|div|cdot|sqrt|d?frac|tfrac|pm|mp|sum|prod|int|sin|cos|tan|pi|alpha|beta|theta|Delta|approx|leq?|geq?|neq?|infty|lim|log|ln|vec|left|right|to|rightarrow|overline|binom)(?![a-zA-Z]))/gu, "\\");
+}
+
 function cleanLine(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
-  const text = value.replace(CONTROL, "").replace(/\s+/g, " ").trim();
+  const text = value.replace(CONTROL, "").replace(/\s+/g, " ").trim().replace(/\$[^$]+\$/gu, cleanMath);
   if (text.length <= max) return text;
   return `${text.slice(0, max - 1).trimEnd()}…`;
 }
@@ -37,7 +45,7 @@ function cleanFormula(value: unknown): string {
   const inner = raw.replace(/^\${1,2}/, "").replace(/\${1,2}$/, "").trim();
   if (!inner || inner.length > BOARD_BODY_MAX) return "";
   if (inner.includes("$")) return "";
-  return `$${inner}$`;
+  return `$${cleanMath(inner)}$`;
 }
 
 /** Özet kartı: en çok üç kısa madde (her biri ayrı satır; madde işareti düşer). */

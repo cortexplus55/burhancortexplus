@@ -419,6 +419,7 @@ const SUBJECTS = [
 
 function ChatPanelSession({
   initialConversationId,
+  initialVoiceLesson,
   initialDocumentId,
   initialDocumentTitle,
   initialDocumentsOnly = false,
@@ -496,6 +497,7 @@ function ChatPanelSession({
    */
   mobileHome?: React.ReactNode;
   initialConversationId?: string;
+  initialVoiceLesson?: boolean;
   initialDocumentId?: string;
   initialDocumentTitle?: string;
   initialDocumentsOnly?: boolean;
@@ -3323,6 +3325,10 @@ function ChatPanelSession({
                 ),
               )}
               {!liveOn ? deckPanel : null}
+              {!loading && !liveOn && realtimeParts?.LessonNotebook &&
+                (voiceRecap || (initialVoiceLesson && conversationId.current === initialConversationId)) && (
+                <realtimeParts.LessonNotebook messages={messages} onResume={documentUnavailable || pendingFile || pendingRemote || attaching ? undefined : startLiveTalk} />
+              )}
               {/* Sesli görüşme bitti (4 Aralık 2026): konuşmadan Kartlar ve Konu Testi; yeni mesaja kadar görünür. */}
               {voiceRecap && !loading && !liveOn && messages[lastIndex]?.content === voiceRecap.lastContent ? (
                 <div className="cx-v3-recap" data-voice-recap="">

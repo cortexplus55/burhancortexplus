@@ -1,12 +1,14 @@
 import {
   REALTIME_CONNECT_WINDOW_SECONDS,
   REALTIME_MAX_MINUTES,
+  REALTIME_MAX_SESSION_SECONDS,
   REALTIME_MINUTE_CREDITS,
   REALTIME_MINUTE_GRACE_SECONDS,
   REALTIME_MINUTE_SECONDS,
   REALTIME_TICK_EARLY_SECONDS,
   REALTIME_WATCHDOG_GRACE_SECONDS,
   type RealtimeEndReason,
+  type RealtimeActivitySnapshot,
 } from "@/lib/tutor/realtime/config";
 
 /*
@@ -14,7 +16,8 @@ import {
   ayırma + 5 sn" kuralının yerine). Saf hesap; zaman her yerde SUNUCU saatidir (istemcinin bildirdiği süre ücrete
   girmez).
 
-  - Saat bağlantıyla başlar (`connectedAt`: istemci /connected dedi, sunucu o an kaydetti). Oturum açılırken ve mikrofon
+  - Etkin süreli oturumda ilk soru ile başlar. Beklerken veya duraklatıldığında birikmez.
+  - Eski sekmelerde saat bağlantıyla başlar (`connectedAt`: istemci /connected dedi, sunucu o an kaydetti). Oturum açılırken ve mikrofon
     izni beklenirken kredi düşmez; bağlantı kurulmazsa 0 Kredi.
   - Dakika n, bağlantıdan (n − 1) × 60 sn sonra başlar; kredisi (15) o dakika BAŞLAYINCA doğrudan düşer (rezervasyon
     yok). Anahtar `live_voice:<oturum>:min:<n>`: aynı dakika ikinci kez kesilmez. Dakika 1 bağlantı anında.
@@ -34,6 +37,32 @@ export const CONNECT_WINDOW_MS = REALTIME_CONNECT_WINDOW_SECONDS * 1000;
  * kredi düşmedi, iade ve ödenen dakika sayısına girmez, ama ödenen süreyi (tur penceresi, bekçi) uzatır.
  */
 export type MinuteCharge = { minute: number; key: string; charged: number; settle: "charged" | "refunded" | "gift" };
+
+export type ActiveVoiceClock = {
+  /** Bitmiş etkin aralıkların toplamı. İstemciden alınmaz. */
+  elapsedMs: number;
+  /** En son etkin aralığın başlangıcı. Düşünme süresinde null. */
+  since: number | null;
+  sequence: number;
+  greeted?: boolean;
+};
+
+export function voiceWallExpired(connectedAt: number, now: number) {
+  return now - connectedAt >= REALTIME_MAX_SESSION_SECONDS * 1000;
+}
+
+/** Sonlandırma veya duraklatma isteği gecikirse geçmişe dönük dakika kesilmez. */
+export function voiceActivity(clock: ActiveVoiceClock, paidMinutes: number, now: number): RealtimeActivitySnapshot {
+  const span = clock.since === null ? 0 : Math.max(0, now - clock.since);
+  const covered = paidMinutes * MINUTE_MS;
+  const activeMs = Math.min(covered, clock.elapsedMs + span);
+  return {
+    activeBilling: true,
+    active: clock.since !== null && activeMs < covered,
+    activeMs,
+    sequence: clock.sequence,
+  };
+}
 
 /** Dakikanın defter anahtarı (`deduct_user_credits` / `refund_user_credits`). */
 export function minuteChargeKey(sessionId: string, minute: number): string {
