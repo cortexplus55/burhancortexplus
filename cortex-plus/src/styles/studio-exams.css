@@ -688,6 +688,12 @@
   [data-cp-screen="59"] .cp-school-suggest-city { font: 500 13px/1.4 var(--v2-mono); color: var(--v2-accent); }
   [data-cp-screen="60"] .cp-school-item-head { border-bottom: 1px dashed var(--v2-line); padding-bottom: 10px; }
   [data-cp-screen="60"] .cp-school-item-foot { flex-wrap: wrap; gap: 10px; }
+  [data-cp-screen="60"] .cp-school-card .cp-chip {
+    min-height: 44px;
+    background: var(--v2-raised);
+    color: var(--v2-ink);
+    border: 1px solid var(--v2-line);
+  }
 
   /* 61–64 · Tanılama, sınav içi sohbet, düello ve kayıtlı soru */
   [data-cp-screen="61"] .cp-exam-node-result {
@@ -697,6 +703,22 @@
     border-radius: var(--v2-radius);
   }
   [data-cp-screen="61"] .cp-exam-score-xl { color: var(--v2-accent); letter-spacing: -.045em; }
+  .cp-exam-chat[data-cp-screen="62"] .cp-sor-composer-box {
+    color: var(--v2-ink);
+    background: var(--v2-surface);
+    border: 1px solid var(--v2-line);
+    box-shadow: 0 6px 24px #261d4b12;
+  }
+  [data-cp-screen="62"] .cp-sor-composer-box textarea { color: var(--v2-ink); }
+  [data-cp-screen="62"] .cp-sor-composer-box textarea::placeholder { color: var(--v2-muted); opacity: 1; }
+  [data-cp-screen="62"] .cp-sor-composer-voice { flex: none; }
+  [data-cp-screen="62"] .cp-sor-tool { flex: 0 0 44px; min-width: 44px; min-height: 44px; }
+  [data-cp-screen="62"] .cp-exam-talk {
+    white-space: nowrap; min-height: 44px; padding-inline: 12px;
+  }
+  [data-cp-screen="62"] .cp-exam-talk:not(.is-live) {
+    background: var(--v2-cta); color: var(--v2-on-primary);
+  }
   [data-cp-screen="62"] .cx-v3-turn--student .cx-v3-bubble {
     background: var(--v2-raised);
     color: var(--v2-ink);

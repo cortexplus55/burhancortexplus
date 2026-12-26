@@ -115,6 +115,7 @@
   }
   .cp-solver[data-cp-design="B"] :is(.cp-solver-math, .cp-solver-step-num) { color: var(--v2-accent); }
   .cp-solver[data-cp-design="B"] .cp-solver-step-num { background: var(--v2-raised); }
+  .cp-solver[data-cp-design="B"] :is(.cp-solver-time, .cp-solver-why) { color: var(--v2-muted); }
 
   /* 73–76. Kaynak sayfaları belgenin kendi konu haritasından gelir. */
   .cp-docs[data-cp-design], .st-document[data-cp-design] { padding: var(--v2-space); border-radius: var(--v2-radius); }
