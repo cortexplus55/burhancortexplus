@@ -16,7 +16,7 @@ export default async function BildirimlerPage() {
   const { items, unread } = await listInAppNotifications(createServiceClient(), user.id, { limit: 50 });
 
   return (
-    <AppShell title="Bildirimler" creditHint="Bildirimler ücretsizdir.">
+    <AppShell studioId={123} title="Bildirimler" creditHint="Bildirimler ücretsizdir.">
       <NotificationsList initialItems={items} initialUnread={unread} now={Date.now()} />
     </AppShell>
   );

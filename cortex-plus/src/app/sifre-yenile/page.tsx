@@ -54,7 +54,7 @@ export default function SifreYenilePage() {
   }
 
   return (
-    <PremiumAuthShell title="Şifre yenile" subtitle="Yeni şifreni belirle ve hesabına dön.">
+    <PremiumAuthShell studioId={113} title="Şifre yenile" subtitle="Yeni şifreni belirle ve hesabına dön.">
       <form onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-2">
           <label htmlFor="password" className="text-sm font-medium text-[var(--cpx-muted)]">

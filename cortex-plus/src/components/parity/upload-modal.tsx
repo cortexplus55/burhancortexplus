@@ -1,7 +1,8 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState } from "react";
-import { Smartphone, Upload, X } from "lucide-react";
+import { Camera, Smartphone, Upload, X } from "lucide-react";
 import { useDocumentLimits } from "@/lib/student/student-shell-context";
 import { CHAT_UPLOAD_ACCEPT } from "@/lib/documents/upload-accept";
 import { useDismiss } from "@/lib/ui/use-dismiss";
@@ -18,6 +19,7 @@ export function UploadModal({
   onRemote?: (doc: { documentId: string; fileName: string }) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
   const onRemoteRef = useRef(onRemote);
   const { freePdfCap } = useDocumentLimits();
@@ -108,7 +110,7 @@ export function UploadModal({
       aria-labelledby="cp-upload-title"
       onClick={onClose}
     >
-      <div className="cp-upload-panel" onClick={(e) => e.stopPropagation()}>
+      <div {...studioScreen(74)} className="cp-upload-panel" onClick={(e) => e.stopPropagation()}>
         <div className="cp-hub-head">
           {/* 30 Kasım 2026 (Sor ekranı orkestrasyonu): pencere yalnız ödev resmi değil, PDF ve ders notu da alıyor. */}
           <h2 id="cp-upload-title" className="cp-hub-title">
@@ -149,6 +151,9 @@ export function UploadModal({
             onClick={() => inputRef.current?.click()}
           >
             Dosya seç
+          </button>
+          <button type="button" className="st-camera" onClick={() => cameraRef.current?.click()}>
+            <Camera size={18} aria-hidden /> Fotoğraf çek
           </button>
         </div>
 
@@ -200,6 +205,17 @@ export function UploadModal({
           onChange={(e) => {
             takeFile(e.target.files?.[0]);
             e.target.value = "";
+          }}
+        />
+        <input
+          ref={cameraRef}
+          type="file"
+          hidden
+          capture="environment"
+          accept="image/*"
+          onChange={(event) => {
+            takeFile(event.target.files?.[0]);
+            event.target.value = "";
           }}
         />
       </div>

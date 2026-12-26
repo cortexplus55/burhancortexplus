@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
@@ -74,7 +75,7 @@ export function EmailVerifyBanner({
   }
 
   return (
-    <div className="cp-verify-bar" role="status">
+    <div {...studioScreen(114)} className="cp-verify-bar" role="status">
       <span>📩 Hesabını güvenceye almak için e-postanı doğrula.</span>
       <button type="button" className="cp-verify-bar-action" onClick={() => void resend()} disabled={sending}>
         {sending ? "Gönderiliyor…" : "Tekrar gönder"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState } from "react";
 import { Share2, Sparkles, Target } from "lucide-react";
 import { feedback } from "@/lib/feedback/feedback";
@@ -93,12 +94,13 @@ export function GamificationHost() {
       <button
         key={shown.id}
         type="button"
-        className="cp-celebrate"
+        {...studioScreen(119)} className="cp-celebrate"
         data-kind={shown.kind}
         role="status"
         aria-live="polite"
         onClick={() => setShown(null)}
       >
+        <span className="v2-gem v2-gem-6" aria-hidden />
         <span className="cp-celebrate-icon" aria-hidden>
           {level ? <Sparkles className="h-5 w-5" /> : <Target className="h-5 w-5" />}
         </span>

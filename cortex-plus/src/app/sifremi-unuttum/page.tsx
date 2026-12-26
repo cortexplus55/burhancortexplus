@@ -46,7 +46,7 @@ export default function SifremiUnuttumPage() {
   }
 
   return (
-    <PremiumAuthShell
+    <PremiumAuthShell studioId={112}
       title="Şifremi unuttum"
       subtitle="E-posta adresini gir; hesabın varsa sıfırlama bağlantısı gönderilir."
     >

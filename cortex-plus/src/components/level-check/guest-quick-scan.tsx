@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useState } from "react";
 import Link from "next/link";
 import { LevelCheckRunner } from "@/components/level-check/level-check-runner";
@@ -32,7 +33,7 @@ export function GuestQuickScan({
 
   if (signedIn)
     return (
-      <main id={MAIN_CONTENT_ID} className="lc-page" data-testid="signed-in-scan">
+      <main {...studioScreen(36)} id={MAIN_CONTENT_ID} className="lc-page" data-testid="signed-in-scan">
         <h1 className="lc-title">⚡ Akıllı Hızlı Tarama</h1>
         <div className="lc-box">
           <p className="lc-status">
@@ -46,7 +47,7 @@ export function GuestQuickScan({
     );
 
   return (
-    <main id={MAIN_CONTENT_ID} className="lc-page" data-testid="guest-scan">
+    <main {...studioScreen(36)} id={MAIN_CONTENT_ID} className="lc-page" data-testid="guest-scan">
       <p className="lc-kicker">Ücretsiz ön izleme · 3 soru</p>
       <h1 className="lc-title">⚡ Akıllı Hızlı Tarama</h1>
       {!subject ? (

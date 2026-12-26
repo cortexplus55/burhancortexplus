@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import "@/styles/testimonial-consent.css";
@@ -58,7 +59,7 @@ export function TestimonialConsentCard() {
   };
 
   return (
-    <div className="cp-set-tm" data-testid="testimonial-consent">
+    <div {...studioScreen(125)} className="cp-set-tm" data-testid="testimonial-consent">
       <span className="cp-set-tm-text">
         <strong>{TESTIMONIAL_CONSENT_COPY.title}</strong>
         <span id={hintId}>

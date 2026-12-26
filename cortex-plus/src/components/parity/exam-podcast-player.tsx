@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { joinAudio } from "@/lib/audio/concat-audio";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -744,7 +745,7 @@ export function ExamPodcastPlayer({
     // Bölüm yoksa kıyas ürünü oynatıcısı çizilmez. Kapatma yine durur;
     // oturum da bu durumda çalışma çubuğunu açık bırakır.
     return (
-      <section className="cp-pod cp-pod--empty">
+      <section {...studioScreen(90)} className="cp-pod cp-pod--empty">
         <header className="cp-pod-top">
           <span aria-hidden />
           <p className="cp-pod-kicker">Podcast</p>
@@ -776,7 +777,7 @@ export function ExamPodcastPlayer({
   }));
 
   return (
-    <section ref={sectionRef} className={cn("cp-pod cx-pod", transcript && "cp-pod--script", embed && "cp-pod--embed")}>
+    <section {...studioScreen(transcript ? 91 : 90)} ref={sectionRef} className={cn("cp-pod cx-pod", transcript && "cp-pod--script", embed && "cp-pod--embed")}>
       <header className="cp-pod-top">
         {transcript ? (
           <button

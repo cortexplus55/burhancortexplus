@@ -546,7 +546,7 @@ export function PodcastStudio({
   const soloVoice = shownVoices.length === 1;
 
   return (
-    <StudioFrame tool="podcast" kicker="Podcast">
+    <StudioFrame tool="podcast" screen={phase === "entry" ? 83 : 90} kicker="Podcast">
       {phase === "entry" ? (
         <>
           <StudioEntry

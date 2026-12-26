@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { MessageCircle, RotateCcw, Sparkles, X } from "lucide-react";
@@ -191,7 +192,7 @@ export default async function NodeResultPage({ params }: { params: Promise<{ pre
   return (
     <ParitySorShell {...shell} chrome="session">
       {/* Kabuğun kendi main öğesi var; sonuç kartı div (20 Kasım 2026, iç içe main yok). */}
-      <div className={view.pct != null && view.pct < 50 ? "cp-node-result is-low" : "cp-node-result"}>
+      <div {...studioScreen(node.kind === "lesson" ? 50 : node.kind === "podcast" ? 52 : 51)} className={view.pct != null && view.pct < 50 ? "cp-node-result is-low" : "cp-node-result"}>
         <Link href={back} className="cp-node-result-close" aria-label="Kapat">
           <X className="h-5 w-5" aria-hidden />
         </Link>

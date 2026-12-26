@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { BellOff } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
@@ -114,7 +115,12 @@ export function NotificationPreferencesPanel({
   const allOff = PREFERENCE_KEYS.every((key) => !prefs[key]);
 
   return (
-    <div className="cx-np">
+    <div {...studioScreen(124)} className="cx-np">
+      <div className="v2-reminder-note" aria-hidden>
+        <span>Çalışma saatim</span>
+        <strong>{STUDY_SLOTS.find(slot => slot.hour === prefs.preferredStudyHour)?.label ?? "Saat seç"}</strong>
+        <span>{prefs.studyRemindersEmail ? "E-posta hatırlatması açık" : "E-posta hatırlatması kapalı"}</span>
+      </div>
       <ul className="cx-np-rows">
         {PREFERENCE_KEYS.map((key) => (
           <li key={key} className="cx-np-row">

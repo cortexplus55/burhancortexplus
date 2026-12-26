@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { ChevronRight, Pause, Play, Radio } from "lucide-react";
@@ -18,11 +19,19 @@ export const RADIO_PAGE_MISSING =
   "Bu hazırlıkta sesi hazır bölüm yok. Hazırlığının yolundaki bir podcast'i dinleyince burada sırayla çalar.";
 
 /** Bir hazırlığın ilk birkaç bölümü: ne çalacağı listede görünsün. */
-function episodePreview(items: readonly RadioItem[]): string {
-  const names = items.map((item) => item.topicLabel || item.title).filter(Boolean);
-  const unique = [...new Set(names)];
-  const head = unique.slice(0, 3).join(" · ");
-  return unique.length > 3 ? `${head} …` : head;
+function EpisodePreview({ items }: { items: readonly RadioItem[] }) {
+  const names = [...new Set(items.map((item) => item.topicLabel || item.title).filter(Boolean))];
+  return (
+    <p className="cx-radio-station-topics">
+      {names.slice(0, 3).map((title, index) => (
+        <span key={title} className="st-program-line">
+          {index ? <span className="st-program-dot" aria-hidden> · </span> : null}
+          <span className="st-station-number" aria-hidden>{String(index + 1).padStart(2, "0")}</span>
+          {title}{index === 2 && names.length > 3 ? " …" : null}
+        </span>
+      ))}
+    </p>
+  );
 }
 
 /**
@@ -44,7 +53,7 @@ export function RadioStations({
 
   if (!stations.length) {
     return (
-      <div className="cx-radio-page">
+      <div {...studioScreen(92)} className="cx-radio-page">
         {initialPrepId ? <p className="cx-radio-note" role="status">{RADIO_PAGE_MISSING}</p> : null}
         <div className="cp-empty cx-radio-empty" data-testid="sinav-radyosu-empty">
           <span className="cp-empty-icon">
@@ -61,7 +70,7 @@ export function RadioStations({
   }
 
   return (
-    <div className="cx-radio-page">
+    <div {...studioScreen(92)} className="cx-radio-page">
       {initialPrepId && !known ? (
         <p className="cx-radio-note" role="status">
           {RADIO_PAGE_MISSING}
@@ -77,7 +86,7 @@ export function RadioStations({
               <div className="cx-radio-station-text">
                 <p className="cx-radio-station-title">{station.title}</p>
                 <p className="cx-radio-station-sub">{radioEntrySub(station.items.length)}</p>
-                <p className="cx-radio-station-topics">{episodePreview(station.items)}</p>
+                <EpisodePreview items={station.items} />
                 {on ? <p className="cx-radio-station-live">Çalıyor · denetimler ekranın altında</p> : null}
               </div>
               <div className="cx-radio-station-actions">

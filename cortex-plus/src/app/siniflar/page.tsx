@@ -56,7 +56,7 @@ export default async function SiniflarPage({
 
   return (
     <ParitySorShell {...shell}>
-      <PageShell
+      <PageShell studioId={140}
         width="read"
         title="Çalışma grupları"
         lead="Kendi çalışma grubunu kur ya da arkadaşının paylaştığı kodla katıl."
@@ -94,6 +94,7 @@ export default async function SiniflarPage({
           </ul>
         ) : (
           <div className="cp-class-empty">
+            <span className="v2-gem v2-gem-12" aria-hidden />
             <h2>İlk çalışma grubuna katıl ya da kur</h2>
             <p>
               Öğretmeninin verdiği kodla gir; ya da arkadaşlarınla çalışmak için

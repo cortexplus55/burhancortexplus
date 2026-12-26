@@ -1,0 +1,810 @@
+/* Örneklerdeki görsel sıra gerçek ders, tarih ve puanla kurulur.
+   Yalnız mobil görünüm değişir. Kâğıt denemenin baskı CSS'i bundan bağımsızdır. */
+.exam-month-toggle, .exam-week-total, .exam-goal-ring, .exam-level-meter, .exam-mastery-value { display: none; }
+
+@media screen and (max-width: 900px) {
+  .exam-orbit.v2-gem {
+    --v2-size: clamp(80px, 16svh, 146px);
+    display: block;
+    margin: 0 auto var(--v2-gap);
+    filter: drop-shadow(0 5px 18px #9074fc42);
+  }
+
+  [data-cp-design] :is(.cp-exam-active-title, .osf-title, .cp-exam-subpage-title, .cp-duel-title,
+    .cp-cram-title, .cp-report-count, .cx-result-title, .cp-node-result-headline, .cp-exam-result-title),
+  :is([data-cp-screen="27"], [data-cp-screen="30"], [data-cp-screen="32"], [data-cp-screen="40"],
+    [data-cp-screen="57"], [data-cp-screen="58"], [data-cp-screen="63"], .cp-paper[data-cp-screen]) h1 {
+    color: var(--v2-ink);
+    font: 700 clamp(25px, 7.9vw, 35px)/1.16 var(--v2-head);
+    letter-spacing: -.04em;
+    text-wrap: balance;
+  }
+
+  [data-cp-design] :is(.cp-exam-discover-kicker, .cp-prep-hero-kicker, .cp-cram-kicker, .cp-report-kicker,
+    .osf-kicker, .cx-result-kicker, .cp-node-result-kicker, .cp-duel-kicker, .lc-kicker, .rd-kicker, .cp-review-kicker) {
+    color: var(--v2-accent);
+    font: 500 12px/1.5 var(--v2-mono);
+    letter-spacing: .055em;
+  }
+
+  [data-cp-design] :is(.osf-cta, .apw-cta, .cxm-exam-go.is-primary, .cp-prep-card-go:not(.is-glass),
+    .cp-exam-continue--primary, .cp-duel-primary, .cp-report-btn--primary, .cp-review-btn--primary, .rd-primary,
+    .cp-node-result-go, .cx-result-btn.is-brand, .lc-cta, .cp-paper-primary, .cp-exam-discover-cta) {
+    min-block-size: 48px;
+    padding-inline: 18px;
+    border: 1px solid transparent;
+    border-radius: var(--v2-button-radius);
+    background: var(--v2-cta);
+    color: var(--v2-on-primary);
+    text-align: center;
+    font: 700 15px/1.35 var(--v2-font);
+    text-wrap: balance;
+    text-shadow: none;
+    box-shadow: 0 6px 18px #18152d12;
+  }
+
+  /* 24–25 · Bir sonraki hazırlık ve boş durum ortak gezintiyi korur. */
+  :is([data-cp-screen="24"],[data-cp-screen="25"]).cx-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--v2-gap);
+  }
+  :is([data-cp-screen="24"], [data-cp-screen="25"]) > :is(.cx-catalog-seg, .cp-catalog-tiles) { order: 2; }
+  :is([data-cp-screen="24"], [data-cp-screen="25"]) .cxm-newprep { order: 3; }
+  [data-cp-screen="24"] .cp-prep-title-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    text-wrap: balance;
+  }
+  [data-cp-screen="24"] .cp-prep-title-link svg { width: 18px; height: 18px; flex: none; }
+  [data-cp-screen="24"] .cp-prep-when button { min-height: 44px; }
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) .cp-prep-card .cp-prep-card-days {
+    background: var(--v2-raised);
+    border-color: var(--v2-line);
+    color: var(--v2-accent);
+  }
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) .cp-prep-card .cp-prep-card-next-text small {
+    color: color-mix(in srgb, var(--next-accent, var(--v2-accent)) 42%, var(--v2-ink));
+  }
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) .cp-prep-card .cp-prep-card-meta strong,
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) .cp-prep-card .cp-prep-card-meta {
+    color: var(--v2-ink);
+  }
+  :is([data-cp-screen="24"],[data-cp-screen="25"]) .cp-catalog-tile {
+    background: var(--v2-surface);
+    color: var(--v2-ink);
+    padding: 12px 4px;
+    min-width: 0;
+  }
+  [data-cp-screen="25"] .cp-exam-discover .cp-empty-art,
+  [data-cp-screen="25"] .cx-page-actions a[href="/deneme-sinavlari/olustur"] { display: none; }
+  [data-cp-screen="25"] .cx-page-head { justify-content: center; }
+  [data-cp-screen="25"] .cp-exam-discover {
+    order: -1;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+    padding: clamp(16px, 4svh, 36px) 0 0;
+    text-align: center;
+    color: var(--v2-ink);
+  }
+  [data-cp-screen="25"] .cp-exam-discover .exam-orbit { --v2-size: clamp(112px, 22svh, 192px); }
+  [data-cp-screen="25"] .cp-exam-discover-steps {
+    display: grid;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: 7px;
+    margin-block: var(--v2-gap);
+  }
+  [data-cp-screen="25"] .cp-exam-discover-steps li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    background: none;
+    padding: 0;
+    font-size: 13px;
+  }
+  [data-cp-screen="25"] .cp-exam-discover-steps strong {
+    border-radius: 100px;
+    background: var(--v2-raised);
+    color: var(--v2-muted);
+  }
+  [data-cp-screen="25"] .cp-exam-discover-steps li:first-child strong {
+    background: var(--v2-shine);
+    color: var(--v2-bg);
+  }
+  [data-cp-screen="25"] .cp-exam-discover .cp-exam-active-footer {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 5px;
+  }
+  [data-cp-screen="25"] .cp-exam-how--ghost { align-self: center; justify-content: center; min-height: 44px; color: var(--v2-muted); }
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) :is(.cxm-exam-card,.cp-prep-card,.cx-prep-row) {
+    border-radius: var(--v2-radius);
+    border: 1px solid var(--v2-line);
+    background: var(--v2-surface);
+    color: var(--v2-ink);
+  }
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) :is(.cp-prep-card:first-child,.cx-prep-row:first-child,
+    .cxm-exam-card:has(.is-primary)) {
+    background: linear-gradient(128deg,#fff 38%,#f6f3ff);
+    box-shadow: 0 12px 30px #3f317412;
+    border-color: #c8c0ec;
+  }
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) :is(.cp-prep-card-title, .cxm-exam-title, .cx-prep-row-title) {
+    color: var(--v2-ink);
+    font: 700 clamp(18px, 5vw, 23px)/1.25 var(--v2-font);
+    letter-spacing: -.035em;
+  }
+  [data-cp-screen="24"] .cxm-exam-card-top, [data-cp-screen="57"] .cp-prep-card-foot,
+  [data-cp-screen="24"] .cp-prep-card-foot { border-block-end: 1px dashed var(--v2-line); }
+  [data-cp-screen="24"] .cxm-exam-date strong, [data-cp-screen="24"] .cp-prep-meter-pct,
+  [data-cp-screen="57"] .cp-prep-meter-pct { color: var(--v2-accent); }
+  [data-cp-screen="24"] :is(.cxm-exam-bar i,.cp-prep-meter-fill,.cx-prep-row-bar i),
+  [data-cp-screen="57"] .cp-prep-meter-fill { background: var(--v2-shine); }
+  [data-cp-screen="24"] :is(.cxm-exam-next,.cxm-exam-line,.cp-prep-card-next),
+  [data-cp-screen="57"] .cp-prep-card-next { color: var(--v2-muted); }
+
+  /* 26–31 · Seçili düzey, program ve yol kilitli içerikten ayrı gösterilir. */
+  [data-cp-screen="26"] :is(.osf-title,.cp-exam-subpage-title,.osf-kicker,.cp-catalog-lead) { text-align: center; }
+  [data-cp-screen="26"] .exam-orbit { margin: 12px auto; --v2-size: clamp(72px,14svh,124px); }
+  [data-cp-screen="26"] .osf-card, [data-cp-design] .cp-catalog-card {
+    padding: 14px;
+    border: 1px solid var(--v2-line);
+    border-radius: 18px;
+    color: var(--v2-ink);
+    background: var(--v2-surface);
+  }
+  [data-cp-screen="26"] .osf-cards, [data-cp-design] .cp-catalog-grid {
+    grid-template-columns: repeat(auto-fit,minmax(min(142px,100%),1fr));
+    gap: 10px;
+  }
+  [data-cp-screen="26"] .osf-card { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+  [data-cp-screen="26"] .osf-alt a { display: inline-flex; align-items: center; min-height: 44px; }
+  [data-cp-screen="26"] .osf-card svg { color: var(--v2-accent); }
+  [data-cp-screen="26"] .osf-card span { font-size: 13px; }
+  .apw[data-cp-screen="27"] .exam-orbit { --v2-size: clamp(60px, 13svh, 123px); margin-bottom: 12px; }
+  [data-cp-screen="27"] .apw-step h1 { text-align: center; }
+  [data-cp-screen="27"] :is(.apw-tracks,.apw-grid) { gap: 8px; }
+  [data-cp-screen="27"] :is(.apw-quick-btn,.apw-search,.apw-tile,.apw-official-entry) {
+    min-height: 44px;
+    background-color: var(--v2-surface);
+    border-color: var(--v2-line);
+    color: var(--v2-ink);
+  }
+  [data-cp-screen="27"] .apw-quick-btn--on, [data-cp-screen="28"].ocp .apw-chip--on {
+    color: var(--v2-on-primary);
+    background: var(--v2-cta);
+  }
+  [data-cp-screen="28"].ocp, [data-cp-screen="29"].ocp {
+    border: 1px solid var(--v2-line);
+    border-radius: 20px;
+    color: var(--v2-ink);
+    padding: clamp(12px,3.6vw,18px);
+    background: var(--v2-wash) var(--v2-bg);
+  }
+  [data-cp-screen="28"] .ocp-step { padding: 10px; }
+  [data-cp-screen="28"] .ocp-submit:disabled { background: var(--v2-raised); color: var(--v2-muted); }
+  [data-cp-screen="29"] .ocp-submit:disabled { display: none; }
+  :is([data-cp-screen="28"],[data-cp-screen="29"]) .ocp-missing { min-height: 44px; }
+  [data-cp-screen="28"] .ocp-step, [data-cp-screen="28"] .ocp-row {
+    background-color: var(--v2-surface);
+    border-color: var(--v2-line);
+    border-radius: 16px;
+  }
+  [data-cp-screen="28"] .apw-official-summary { border-inline-start: 3px solid var(--v2-accent); padding-inline-start: 14px; }
+  [data-cp-screen="29"] .ocp-alert {
+    padding: 16px;
+    margin-block: var(--v2-gap);
+    background: var(--v2-surface);
+    color: var(--v2-ink);
+    border: 1px solid var(--v2-line);
+    border-radius: 20px 20px 20px 5px;
+  }
+  [data-cp-screen="29"] .ocp-alert button, [data-cp-screen="29"] .ocp-missing {
+    min-height: 44px;
+    color: var(--v2-accent);
+    font-weight: 700;
+  }
+  [data-cp-screen="30"] :is(.cp-back-pill,.cp-topic-pick-x) {
+    min-height: 44px;
+    min-width: 44px;
+    background: var(--v2-surface);
+    color: var(--v2-ink);
+  }
+  :root [data-cp-screen="30"].cp-topic-pick-page button.cp-topic-pick-item {
+    min-height: 64px;
+    border: 1px solid var(--v2-line);
+    border-radius: var(--v2-radius);
+    color: var(--v2-ink);
+    background: var(--v2-surface);
+  }
+  :root [data-cp-screen="30"].cp-topic-pick-page button.cp-topic-pick-item.is-hot {
+    border-color: var(--v2-accent);
+    background: var(--v2-raised);
+  }
+  [data-cp-screen="30"] .cp-topic-pick-item .cp-topic-num, [data-cp-screen="31"] .cp-path-when {
+    font: 500 12px/1.5 var(--v2-mono);
+    color: var(--v2-accent);
+  }
+  [data-cp-screen="31"] :is(.cp-prep-hero,.cp-path-next,.cp-path-section) {
+    border-color: var(--v2-line);
+    background: var(--v2-surface);
+    border-radius: var(--v2-radius);
+  }
+  /* Webde etkin adımın tek marka düğmesi uygulamanın ana gradyanını korur. */
+  html:not(.cx-native) .cp-prep-layout[data-cp-screen="31"] {
+    --cx-gradient-brand: inherit;
+    --cx-text-on-brand: inherit;
+  }
+  [data-cp-screen="31"] .cp-path-next-title {
+    font: 700 clamp(21px, 6.3vw, 28px)/1.2 var(--v2-head);
+    letter-spacing: -.035em;
+  }
+  [data-cp-screen="31"] .cp-exam-trail-item.is-current .cx-path-copy {
+    border-inline-start: 2px solid var(--v2-accent);
+    padding-inline-start: 12px;
+  }
+  [data-cp-screen="31"] .cp-prep-progress-bar > * { background: var(--v2-shine); }
+
+  /* 32–36 · Zaman şeridi ve seviye taraması */
+  [data-cp-screen="32"] > header.space-y-1 { text-align: center; }
+  [data-cp-screen="32"] > section {
+    border-radius: var(--v2-radius);
+    border-color: var(--v2-line);
+    background: var(--v2-surface);
+  }
+  [data-cp-screen="33"] .cp-cal-filters { background: var(--v2-surface); gap: 2px; }
+  [data-cp-screen="33"] .cp-cal-filter { min-height: 44px; min-width: 0; padding-inline: 3px; }
+  :root [data-cp-screen="33"] .cp-cal-filters button.cp-cal-filter[aria-selected="true"] {
+    background: var(--v2-raised);
+    color: var(--v2-ink);
+  }
+  [data-cp-screen="33"] .cp-cal-item { color: var(--v2-ink); background: var(--v2-surface); }
+  [data-cp-screen="33"] .cp-cal-month button { min-height: 44px; min-width: 44px; }
+  [data-cp-screen="33"] .cp-cal-card {
+    padding: 16px 8px 6px;
+    border-radius: var(--v2-radius);
+    border: 1px solid var(--v2-line);
+    background: color-mix(in srgb,var(--v2-surface),transparent 24%);
+  }
+  [data-cp-screen="33"] .cp-cal-grid, [data-cp-screen="33"] .cp-cal-weekdays { gap: 3px; }
+  [data-cp-screen="33"] .cp-cal-day { min-width: 0; border-radius: 12px; }
+  :root [data-cp-screen="33"] .cp-cal-grid div.cp-cal-day.cp-cal-day--today { color: var(--v2-on-primary); background: var(--v2-cta); }
+  [data-cp-screen="33"] .cp-cal-day[data-outside-week] { display: none; }
+  [data-cp-screen="33"] .exam-month-toggle {
+    display: block;
+    min-height: 44px;
+    margin: 6px auto 0;
+    padding-inline: 16px;
+    color: var(--v2-accent);
+    font: 600 14px/1.4 var(--v2-font);
+  }
+  [data-cp-screen="34"].cx-ws { border-radius: var(--v2-radius); background: transparent; }
+  [data-cp-screen="34"] .cx-ws-head { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+  [data-cp-screen="34"] .cx-ws-head .exam-orbit { --v2-size: 42px; margin: 0; }
+  [data-cp-screen="34"] .cx-ws-head .cp-cal-section-title { flex: 1 0 114px; text-wrap: balance; }
+  [data-cp-screen="34"] .cx-ws-head-actions { flex: none; gap: 4px; }
+  [data-cp-screen="34"] .cx-ws-head-actions .cx-ws-btn { white-space: nowrap; padding-inline: 12px; }
+  [data-cp-screen="34"] .cx-ws-head-actions .cx-ws-btn--quiet { padding-inline: 0; }
+  [data-cp-screen="34"] .cx-ws-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(134px,100%),1fr)); gap: 8px; }
+  [data-cp-screen="34"] .cx-ws-item { display: grid; gap: 6px; padding: 12px; border-radius: 16px; background: var(--v2-surface); }
+  [data-cp-screen="34"] .cx-ws-time { color: var(--v2-accent); font: 500 12px/1.35 var(--v2-mono); }
+  [data-cp-screen="35"].lc-box, [data-cp-screen="36"].lc-box {
+    background: var(--v2-wash) var(--v2-bg);
+    color: var(--v2-ink);
+    border: 1px solid var(--v2-line);
+    border-radius: var(--v2-radius);
+    padding: var(--v2-space);
+  }
+  [data-cp-screen="35"] > :is(.lc-q,.lc-kicker), [data-cp-screen="36"] > :is(.lc-unit,.lc-q) {
+    text-align: center;
+    text-wrap: balance;
+  }
+  [data-cp-screen="36"] .lc-choice { min-height: 48px; border-radius: 16px; padding: 12px 14px; }
+  [data-cp-screen="36"] .lc-choice:not([data-tone]) { background: var(--v2-surface); border-color: var(--v2-line); color: var(--v2-ink); }
+  .exam-level-meter {
+    display: block;
+    width: 100%;
+    height: 6px;
+    margin-block: 16px;
+    border: 0;
+    border-radius: 20px;
+    appearance: none;
+    overflow: hidden;
+    background: var(--v2-raised);
+    accent-color: var(--v2-accent);
+  }
+  .exam-level-meter::-webkit-progress-bar { background: var(--v2-raised); }
+  .exam-level-meter::-webkit-progress-value { background: var(--v2-shine); border-radius: 20px; }
+  .exam-level-meter::-moz-progress-bar { background: var(--v2-shine); border-radius: 20px; }
+}
+
+@media screen and (max-width: 900px) {
+  /* 37–42 · Tek soru, defter alanı, yazılı deneme. Doğru, yanlış ve ipucu
+     durumları mevcut soru bileşenleri tarafından belirlenir. */
+  [data-cp-screen="37"].space-y-6, [data-cp-screen="48"].space-y-6, [data-cp-screen="41"].space-y-6 {
+    padding: clamp(12px, 3.4vw, 20px);
+    border-radius: 22px;
+  }
+  [data-cp-screen="37"] > h2 {
+    font-size: clamp(18px,5.3vw,24px);
+    font-weight: 700;
+    color: var(--v2-ink);
+    line-height: 1.42;
+    text-wrap: pretty;
+  }
+  [data-cp-screen="37"] > [role="progressbar"] > div { background: var(--v2-shine); }
+  :is([data-cp-screen="37"], [data-cp-screen="39"], [data-cp-screen="41"], [data-cp-screen="48"])
+    button[data-cx-option] {
+    min-height: 48px;
+    height: auto;
+    gap: 12px;
+    border-radius: 16px;
+    padding: clamp(9px,1.4svh,14px) 13px;
+    line-height: 1.48;
+    overflow-wrap: anywhere;
+  }
+  :is([data-cp-screen="37"], [data-cp-screen="39"], [data-cp-screen="41"], [data-cp-screen="48"])
+    button[data-cx-option="idle"]:not([data-eliminated]) {
+    background: var(--v2-surface);
+    border: 1px solid var(--v2-line);
+    color: var(--v2-ink);
+  }
+  :is([data-cp-screen="37"], [data-cp-screen="39"], [data-cp-screen="41"], [data-cp-screen="48"])
+    button[data-cx-option="selected"] {
+    background: var(--v2-raised);
+    border: 1px solid var(--v2-accent);
+    color: var(--v2-ink);
+  }
+  :is([data-cp-screen="37"], [data-cp-screen="39"], [data-cp-screen="41"], [data-cp-screen="48"])
+    button:is([data-cx-option="idle"],[data-cx-option="selected"]) [data-cx-letter] {
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+    color: var(--v2-accent);
+    background: var(--v2-raised);
+    border-radius: 10px;
+    border: 0;
+    font: 500 14px var(--v2-mono);
+  }
+  [data-cp-screen="38"].cp-exam-coach {
+    padding: var(--v2-space);
+    background: var(--v2-wash) var(--v2-bg);
+    border: 1px solid var(--v2-line);
+    border-radius: 20px;
+    color: var(--v2-ink);
+  }
+  [data-cp-screen="38"] :is(.cp-coach-intro, .cp-exam-coach-msg--assistant .cp-coach-bubble),
+  [data-cp-screen="39"] :is(.als-check-prompt, .cx-v2-check-q),
+  [data-cp-screen="41"] .mock-exam-card > p,
+  :is([data-cp-screen="41"], [data-cp-screen="48"]).space-y-6 > h2,
+  [data-cp-screen="45"].space-y-4 > .cs-pay-card > p:first-child,
+  [data-cp-screen="50"] :is(.cp-node-result-stage[data-stage="next"], .cp-result-lines),
+  [data-cp-screen="53"] .cx-result-card,
+  [data-cp-screen="56"] :is(.cp-cram-formula,.cp-cram-item--formula),
+  [data-cp-screen="60"] .cp-school-item:first-child,
+  [data-cp-screen="62"] .cx-v3-quote,
+  [data-cp-screen="64"] fieldset legend {
+    background: linear-gradient(#7160a515 1px, transparent 1px) 0 0/23px 23px,
+      linear-gradient(90deg,#7160a515 1px, transparent 1px) 0 0/23px 23px,#fffaf0;
+    color: #1e1a39;
+    padding: clamp(15px,4.8vw,22px);
+    border-radius: 17px;
+    border: 1px solid #7160a521;
+    text-align: start;
+    line-height: 1.6;
+    box-shadow: 0 7px 20px #4939680a;
+  }
+  [data-cp-screen="38"] .cp-exam-coach-chip {
+    border-radius: 99px;
+    background: var(--v2-surface);
+    border-color: var(--v2-line);
+    color: var(--v2-accent);
+    min-height: 44px;
+  }
+  [data-cp-screen="39"]:is(.als-check,.cx-v2-check) {
+    border: 1px solid var(--v2-line);
+    border-radius: 22px;
+    padding: clamp(12px,3.3vw,20px);
+  }
+  [data-cp-screen="39"] :is(.als-check-prompt,.cx-v2-check-q) { margin-block: 15px; font-size: 18px; }
+  [data-cp-screen="40"] .cp-answer-modes { grid-template-columns: 1fr; }
+  [data-cp-screen="40"] .cp-answer-mode {
+    display: grid;
+    grid-template-columns: 32px 1fr;
+    column-gap: 12px;
+    padding: 18px;
+    border-color: var(--v2-line);
+    border-radius: var(--v2-radius);
+    background: var(--v2-surface);
+    color: var(--v2-ink);
+  }
+  [data-cp-screen="40"] .cp-answer-mode svg { grid-row: 1 / 4; color: var(--v2-accent); }
+  [data-cp-screen="40"] .cp-answer-mode em {
+    grid-column: 2;
+    justify-self: start;
+    font-weight: 650;
+    padding: 0;
+    color: var(--v2-accent);
+    background: none;
+  }
+  [data-cp-screen="41"] .mock-exam-card {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  [data-cp-screen="41"] .mock-exam-card > p { font-size: clamp(17px,4.7vw,20px); }
+  [data-cp-screen="41"] .mock-exam-footer { background: var(--v2-bg); border-color: var(--v2-line); }
+  [data-cp-screen="41"] .mock-exam-footer > div { padding-inline: 10px; gap: 6px; }
+  [data-cp-screen="41"] .mock-exam-footer :is(.mock-exam-prev, .cp-exam-continue) {
+    min-width: 0;
+    padding-inline: clamp(8px, 3vw, 16px);
+    font-size: 14px;
+  }
+  [data-cp-screen="42"] .exam-review-hero {
+    padding: var(--v2-space);
+    background: var(--v2-surface);
+    border-color: var(--v2-line);
+    box-shadow: none;
+  }
+  [data-cp-screen="42"] .exam-review-tabs { display: flex; width: 100%; }
+  [data-cp-screen="42"] .exam-review-tab { min-height: 44px; min-width: 0; flex: 1; padding-inline: 4px; }
+  [data-cp-screen="42"] .exam-review-tab[data-active] { background: var(--v2-cta); color: var(--v2-on-primary); }
+  [data-cp-screen="42"] .exam-review-scorebox, [data-cp-screen="54"] .exam-goal-ring {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column-reverse;
+    align-self: center;
+    width: clamp(118px, 19svh, 178px);
+    max-width: 100%;
+    aspect-ratio: 1;
+    margin: 0 auto;
+    border: 0;
+    padding: 12px;
+    background:
+      radial-gradient(closest-side, var(--v2-surface) calc(100% - 8px), transparent calc(100% - 7px)),
+      conic-gradient(var(--v2-accent) var(--exam-score), var(--v2-line) 0);
+    box-shadow: 0 0 32px #9e8bff20;
+    border-radius: 50%;
+  }
+  [data-cp-screen="42"] .exam-review-score, [data-cp-screen="54"] .exam-goal-ring strong {
+    color: var(--v2-ink);
+    font: 700 clamp(26px,8vw,40px)/1.2 var(--v2-font);
+    letter-spacing: -.04em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 43–48 · Verisi olmayan konunun ölçüm çubuğu yoktur. */
+  [data-cp-screen="43"].mm-panel {
+    background: transparent;
+    border-radius: var(--v2-radius);
+    color: var(--v2-ink);
+  }
+  [data-cp-screen="43"] :is(.mm-card, .mm-empty), [data-cp-screen="44"] .cs-pay-card {
+    background: var(--v2-surface);
+    border: 1px solid var(--v2-line);
+    border-radius: var(--v2-radius);
+  }
+  [data-cp-screen="43"] .mm-unit-btn { display: flex; align-items: stretch; flex-direction: column; gap: 8px; }
+  [data-cp-screen="43"] .exam-mastery-value {
+    display: block;
+    height: 5px;
+    border-radius: 5px;
+    background: var(--v2-line);
+    overflow: hidden;
+  }
+  [data-cp-screen="43"] .exam-mastery-value > span { display: block; height: 100%; background: var(--v2-shine); }
+  [data-cp-screen="44"] [aria-labelledby="learning-time-title"] [aria-hidden] {
+    --cs-primary: var(--v2-accent);
+    border-radius: 7px 7px 2px 2px;
+  }
+  [data-cp-screen="44"] .exam-week-total {
+    display: block;
+    margin: 16px 0 0;
+    font: 700 33px/1.2 var(--v2-head);
+    letter-spacing: -.035em;
+  }
+  [data-cp-screen="44"] .exam-week-total span { font-size: 22px; color: var(--v2-accent); }
+  [data-cp-screen="44"]:has(.exam-week-total) > .grid > .grid > .cs-pay-card:first-child { display: none; }
+  [data-cp-screen="45"].space-y-4 > .cs-pay-card { background: var(--v2-surface); padding: 14px; border-radius: var(--v2-radius); }
+  [data-cp-screen="45"] .cs-pay-card > button { min-height: 46px; }
+  [data-cp-screen="46"] .cp-exam-review-card {
+    padding: var(--v2-space);
+    background: var(--v2-surface);
+    border: 1px solid var(--v2-line);
+    border-radius: 20px;
+  }
+  [data-cp-screen="46"] .cp-exam-review-claim { font-size: 18px; line-height: 1.45; color: var(--v2-ink); }
+  [data-cp-screen="46"] .cp-review-progress > *, [data-cp-screen="47"] .rd-progress > * { background: var(--v2-shine); }
+  [data-cp-screen="47"] :is(.rd-card, .cp-review-card, .cp-exam-flash) {
+    min-height: min(29svh, 280px);
+    background: radial-gradient(ellipse at top right,#7964bc40,transparent 80%), var(--v2-surface);
+    box-shadow: 0 7px 0 -3px var(--v2-raised), 0 14px 0 -7px var(--v2-line);
+    border: 1px solid var(--v2-line);
+    border-radius: 24px;
+    padding: var(--v2-space);
+    color: var(--v2-ink);
+    margin-bottom: 20px;
+  }
+  [data-cp-screen="47"] :is(.rd-front, .cp-review-card-front) { font-size: clamp(19px,5.5vw,25px); line-height: 1.4; }
+  [data-cp-screen="48"].cp-exam-page > p { color: var(--v2-accent); font-family: var(--v2-mono); }
+
+  /* 49–56 · Oyun, sonuç, pekiştirme ve yeniden çalışma */
+  .cp-duel-card[data-cp-screen="49"], [data-cp-screen="63"] .cp-duel-item {
+    padding: var(--v2-space);
+    border: 1px solid var(--v2-line);
+    background: var(--v2-wash) var(--v2-bg);
+    border-radius: var(--v2-radius);
+  }
+  [data-cp-screen="49"] .cp-duel-icon, [data-cp-screen="63"] .cp-duel-item svg {
+    color: var(--v2-accent);
+    background: var(--v2-raised);
+    border-radius: 50%;
+    box-shadow: 0 0 28px #9772ff3b;
+  }
+  [data-cp-screen="49"] .cp-duel-name input { color: var(--v2-ink); min-height: 48px; background: var(--v2-raised); }
+  [data-cp-screen="49"] :is(.cp-duel-muted,.cp-duel-rules) { color: var(--v2-muted); }
+  [data-cp-screen="49"] .cp-duel-secondary { color: var(--v2-ink); background: var(--v2-surface); }
+  [data-cp-screen="50"] .cp-node-result-stage[data-stage="next"] .cp-node-result-stage-title {
+    color: var(--v2-accent);
+    font: italic 500 24px/1.2 var(--v2-serif);
+  }
+  :is([data-cp-screen="51"],[data-cp-screen="52"]) .exam-orbit { --v2-size: clamp(84px,18svh,154px); }
+  :is([data-cp-screen="51"],[data-cp-screen="52"]) :is(.cx-result-title,.cp-node-result-headline,.cp-result-hero) {
+    text-align: center;
+    color: var(--v2-ink);
+  }
+  [data-cp-screen="51"] :is(.cx-result-mono, .cp-node-result-stats,.cp-result-lines) {
+    color: var(--v2-muted);
+    background: var(--v2-surface);
+    padding: 14px;
+    border-radius: 16px;
+  }
+  [data-cp-screen="52"] :is(.cx-result-mono, .cp-node-result-stats,.cp-result-lines) {
+    color: var(--v2-ink);
+    border-block: 1px solid var(--v2-line);
+    padding-block: 15px;
+  }
+  [data-cp-screen="53"] .cx-result-card { border-left: 3px solid #bda2e0; }
+  [data-cp-screen="53"] .cx-result-card-area { font-size: clamp(19px,5.7vw,25px); letter-spacing: -.022em; }
+  [data-cp-screen="54"] .cp-report-hero { text-align: center; }
+  [data-cp-screen="54"] .exam-goal-ring { margin-bottom: var(--v2-gap); }
+  [data-cp-screen="54"] .cp-report-meter i { background: var(--v2-shine); }
+  [data-cp-screen="55"].camp-card {
+    padding: 20px;
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr);
+    gap: 8px 13px;
+    background: var(--v2-wash) var(--v2-bg);
+    border: 1px solid var(--v2-line);
+    border-radius: var(--v2-radius);
+  }
+  [data-cp-screen="55"] .exam-orbit { --v2-size: clamp(52px,18vw,93px); grid-row: span 2; align-self: center; margin: 0; }
+  [data-cp-screen="55"] .lc-q { font-size: 19px; color: var(--v2-ink); margin: 0; }
+  [data-cp-screen="55"] :is(.lc-skip,.lc-status) { grid-column: 1/-1; }
+  [data-cp-screen="55"] .lc-skip { color: var(--v2-accent); min-height: 44px; }
+  [data-cp-screen="56"].cp-cram {
+    --c-surface-1: var(--v2-surface);
+    --c-surface-2: var(--v2-raised);
+    --c-surface-3: var(--v2-raised);
+    --c-text-muted: var(--v2-muted);
+    --c-text-subtle: var(--v2-muted);
+  }
+  [data-cp-screen="56"] .cp-cram-actions .cp-cram-share {
+    color: var(--v2-ink);
+    background: var(--v2-surface);
+    border: 1px solid var(--v2-line);
+    min-height: 44px;
+  }
+  [data-cp-screen="56"] .cp-cram-actions .cp-cram-print {
+    background: var(--v2-cta);
+    color: var(--v2-on-primary);
+  }
+  [data-cp-screen="56"] .cp-cram-toolbar :is(.cp-cram-chip,.cp-cram-view) {
+    min-height: 44px;
+    color: var(--v2-muted);
+  }
+  [data-cp-screen="56"] .cp-cram-toolbar :is(.cp-cram-chip,.cp-cram-view)[aria-pressed="true"] {
+    background: var(--v2-cta);
+    color: var(--v2-on-primary);
+  }
+  [data-cp-screen="56"] .cp-cram-chip .cp-cram-chip-count { color: inherit; }
+  /* Koyu görünüm yalnız çalışma notlarını değiştirir. Baskı ve A4 önizleme korunur. */
+  [data-cp-screen="56"][data-view="dark"] .cp-cram-page {
+    --c-surface-1: #1c1a2b;
+    --c-surface-2: #2a263c;
+    --c-text: #fbfaff;
+    --c-text-muted: #c0bdcf;
+    --c-border: #403b54;
+    color: var(--c-text);
+  }
+  [data-cp-screen="56"][data-view="dark"] .cp-cram-page :is(.cp-cram-section,.cp-cram-formulas,.cp-cram-rules,.cp-cram-focus) {
+    background: var(--c-surface-1);
+    color: var(--c-text);
+  }
+  [data-cp-screen="56"][data-view="dark"] .cp-cram-page h2 { color: var(--c-text); }
+  [data-cp-screen="56"][data-view="dark"] .cp-cram-page :is(.cp-cram-formula,.cp-cram-item--formula) {
+    --c-text: #1e1a39;
+    --c-text-muted: var(--v2-muted);
+    color: var(--c-text);
+  }
+  [data-cp-screen="56"] .cp-cram-formula-topic { color: var(--v2-accent); font: 500 12px/1.5 var(--v2-mono); }
+  [data-cp-screen="56"] .cp-cram-item--trap { border-inline-start: 4px solid #c77846; background: var(--c-surface-1); }
+}
+
+@media screen and (max-width: 900px) {
+  /* 57–60 · Arşiv, hazırlık arama ve okul listeleri */
+  [data-cp-screen="57"] .cp-my-preps-grid, [data-cp-screen="58"] .cp-school-list {
+    gap: var(--v2-gap);
+    grid-template-columns: minmax(0,1fr);
+  }
+  [data-cp-screen="57"] .cp-my-preps-avatar {
+    background: var(--v2-raised);
+    color: var(--v2-accent);
+    border: 1px solid var(--v2-line);
+  }
+  [data-cp-screen="57"] .cp-my-preps-tabs button { min-height: 44px; border-radius: 16px; }
+  [data-cp-screen="57"] .cp-my-preps-tabs .is-on { background: var(--v2-primary); color: var(--v2-on-primary); }
+  [data-cp-screen="58"] .cp-psearch-input, [data-cp-screen="59"] .cp-field input {
+    border: 1px solid var(--v2-line);
+    background: var(--v2-surface);
+    border-radius: 17px;
+    color: var(--v2-ink);
+    min-height: 54px;
+  }
+  [data-cp-screen="58"] .cp-psearch-input input, [data-cp-screen="59"] .cp-field input { font-size: 16px; }
+  [data-cp-screen="58"] .cp-school-item, [data-cp-screen="60"] .cp-school-card {
+    border: 1px solid var(--v2-line);
+    background: var(--v2-surface);
+    border-radius: 20px;
+    padding: 16px;
+    box-shadow: 0 9px 28px #3226480a;
+  }
+  [data-cp-screen="58"] .cp-school-title, [data-cp-screen="60"] .cp-school-title {
+    font: 700 20px/1.35 var(--v2-font);
+    letter-spacing: -.025em;
+    color: var(--v2-ink);
+  }
+  [data-cp-screen="59"] .cp-school-suggest button {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    min-height: 58px;
+    width: 100%;
+    text-align: left;
+    background: var(--v2-surface);
+    color: var(--v2-ink);
+    border: 1px solid var(--v2-line);
+    border-radius: 14px;
+    padding: 12px 14px;
+  }
+  [data-cp-screen="59"] .cp-school-suggest-city { font: 500 13px/1.4 var(--v2-mono); color: var(--v2-accent); }
+  [data-cp-screen="60"] .cp-school-item-head { border-bottom: 1px dashed var(--v2-line); padding-bottom: 10px; }
+  [data-cp-screen="60"] .cp-school-item-foot { flex-wrap: wrap; gap: 10px; }
+
+  /* 61–64 · Tanılama, sınav içi sohbet, düello ve kayıtlı soru */
+  [data-cp-screen="61"] .cp-exam-node-result {
+    text-align: center;
+    background: var(--v2-surface);
+    border: 1px solid var(--v2-line);
+    border-radius: var(--v2-radius);
+  }
+  [data-cp-screen="61"] .cp-exam-score-xl { color: var(--v2-accent); letter-spacing: -.045em; }
+  [data-cp-screen="62"] .cx-v3-turn--student .cx-v3-bubble {
+    background: var(--v2-raised);
+    color: var(--v2-ink);
+    border-radius: 18px 18px 4px 18px;
+  }
+  [data-cp-screen="62"] .cx-v3-turn--teacher .cx-v3-reply, [data-cp-screen="62"] .cp-teacher-greeting {
+    min-width: 0;
+    color: var(--v2-ink);
+    background: var(--v2-surface);
+    border: 1px solid var(--v2-line);
+    border-radius: 18px 18px 18px 4px;
+    padding: clamp(12px, 3.4vw, 18px);
+    line-height: 1.6;
+  }
+  [data-cp-screen="63"] .cp-duel-items > li:first-child > .cp-duel-item {
+    min-height: 98px;
+    background: linear-gradient(125deg, var(--v2-surface), var(--v2-raised));
+    border-color: var(--v2-accent);
+  }
+  [data-cp-screen="63"] .cp-duel-items > li:first-child strong { font-size: 19px; }
+  [data-cp-screen="63"] .cp-duel-item em { color: var(--v2-muted); font-style: normal; }
+  [data-cp-screen="64"] fieldset { min-width: 0; }
+  [data-cp-screen="64"] fieldset legend { width: 100%; font-size: 17px; }
+  [data-cp-screen="64"] .cs-quiz-option {
+    border-radius: 15px;
+    min-height: 48px;
+    line-height: 1.5;
+  }
+  [data-cp-screen="64"] .cs-quiz-option--selected { color: var(--v2-ink); background: var(--v2-raised); }
+  [data-cp-screen="64"] .cs-btn-primary { min-height: 48px; background: var(--v2-cta); color: var(--v2-on-primary); }
+
+  /* 65–67 · Yazdırılacak belge değişmez. Zamanlayıcı ve görüntüler
+     oturumdan gelir. Baskı ve fotoğraf seçimi tarayıcıya aittir. */
+  .cp-paper[data-cp-design] {
+    padding: var(--v2-gap) var(--v2-space) max(var(--v2-gap),env(safe-area-inset-bottom));
+    min-block-size: calc(100svh - 120px);
+    display: grid;
+    align-items: center;
+  }
+  .cp-paper[data-cp-design] .cp-paper-step { gap: var(--v2-gap); min-width: 0; }
+  [data-cp-screen="65"] .cp-paper-preview {
+    border: 1px solid #ddd4e8;
+    background: linear-gradient(115deg,#fffdf6,#f3f1ff);
+    box-shadow: 0 7px 0 -3px #b6aad9, 0 14px 0 -7px #7274ae;
+    border-radius: 15px;
+    color: #27223c;
+    padding: 18px;
+    margin-bottom: 10px;
+    overflow-wrap: anywhere;
+  }
+  [data-cp-screen="65"] .cp-paper-preview :is(p,h2,ol) { color: inherit; }
+  [data-cp-screen="65"] .cp-paper-step > button, [data-cp-screen="66"] .cp-paper-primary {
+    min-height: 48px;
+    width: 100%;
+    border-radius: 99px;
+  }
+  [data-cp-screen="65"] .cp-paper-step:has(.cp-paper-primary:disabled) > .cp-paper-secondary {
+    background: var(--v2-cta);
+    color: var(--v2-on-primary);
+    font-weight: 700;
+  }
+  [data-cp-screen="66"] .cp-paper-ring {
+    width: min(66vw, 36svh, 246px);
+    height: auto;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    box-shadow: inset 0 0 30px #8570ea18;
+    background: radial-gradient(closest-side,#241e39,transparent);
+  }
+  [data-cp-screen="66"] .cp-paper-ring-fill { stroke: var(--v2-accent); }
+  [data-cp-screen="66"] .cp-paper-ring strong {
+    color: var(--v2-ink);
+    font: 700 clamp(27px, 7vw, 40px)/1.25 var(--v2-head);
+    font-variant-numeric: tabular-nums;
+  }
+  [data-cp-screen="67"] .cp-paper-drop { padding: 17px 12px; border-radius: 21px; }
+  [data-cp-screen="67"] .cp-paper-secondary { min-height: 46px; border-radius: 18px; }
+  [data-cp-screen="67"] .cp-paper-photos { display: grid; grid-template-columns: repeat(auto-fit,minmax(95px,1fr)); gap: 14px; }
+  [data-cp-screen="67"] .cp-paper-photos li { width: 100%; border-radius: 13px; }
+  [data-cp-screen="67"] .cp-paper-photos img { width: 100%; object-fit: contain; background: var(--v2-raised); }
+  [data-cp-screen="67"] .cp-paper-photos button { min-height: 44px; min-width: 44px; }
+  [data-cp-screen="67"] .exam-level-meter { margin: 0; }
+}
+
+/* Kısa ekranlarda süs yerine sınav seçeneklerine alan ayır. */
+@media screen and (max-width: 480px) and (max-height: 720px) {
+  .apw[data-cp-screen="27"] .apw-step .exam-orbit { display: none; }
+  .apw[data-cp-screen="27"] .apw-step h1 { font-size: clamp(20px, 6.7vw, 25px); }
+  .apw[data-cp-screen="27"] .apw-tracks { gap: 6px; }
+}
+
+@media screen and (max-width: 360px), screen and (max-height: 450px) and (max-width: 900px) {
+  [data-cp-design] .exam-orbit.v2-gem { --v2-size: 64px; }
+  [data-cp-screen="34"] .cx-ws-head { flex-wrap: wrap; gap: 7px; }
+  [data-cp-screen="34"] .cx-ws-head .exam-orbit { display: none; }
+  [data-cp-screen="41"] .mock-exam-footer .cp-exam-continue { padding-inline: 10px; }
+  [data-cp-screen="41"] .mock-exam-footer .mock-exam-prev { padding-inline: 6px; }
+  [data-cp-screen="41"] .mock-exam-footer button:nth-child(2) { font-size: 12px; }
+  [data-cp-screen="44"] [role="listitem"] > .whitespace-nowrap { white-space: normal; text-align: center; }
+}
+
+@media screen and (orientation: landscape) and (min-width: 550px) and (max-width: 900px) and (max-height: 500px) {
+  [data-cp-screen="66"] .cp-paper-step {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(0,1.3fr);
+    grid-template-rows: auto;
+    align-items: center;
+  }
+  [data-cp-screen="66"] .cp-paper-ring { grid-row: 1/4; grid-column: 1; margin: auto; }
+  [data-cp-screen="66"] .cp-paper-quiet, [data-cp-screen="66"] .cp-paper-lead, [data-cp-screen="66"] .cp-paper-primary { grid-column: 2; }
+}

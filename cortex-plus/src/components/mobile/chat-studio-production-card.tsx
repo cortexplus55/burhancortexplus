@@ -1,5 +1,7 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
+import { ProductionArt } from "./material-preview";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
@@ -74,7 +76,8 @@ export function ChatStudioProductionCard({ target, context }: { target: StudioPo
   // Sohbet bağlantısının bağlamı "Hazırlık · N konu"; konu sayısı kartta ayrıca yazıyor, iki kez görünmesin.
   const shownContext = context.replace(/ · \d+ konu$/, "");
   return (
-    <section className="cxm-prod" aria-label={`${PRODUCTION_NAME.podcast} isteği`} data-production="podcast-topics">
+    <section {...studioScreen(87)} className="cxm-prod" aria-label={`${PRODUCTION_NAME.podcast} isteği`} data-production="podcast-topics">
+      {state.kind === "idle" ? <ProductionArt video={false} /> : null}
       <div className="cxm-prod-head">
         <strong>{PRODUCTION_NAME.podcast}</strong>
         <span>{shownContext}</span>

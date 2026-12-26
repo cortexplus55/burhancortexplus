@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState } from "react";
 import { speakTurkish, stopSpeech } from "@/lib/learning/studio-speech";
 import { Icon } from "./first-run-icons";
@@ -81,14 +82,16 @@ export function FirstLessonPreview({ onContinue, closing }: { onContinue: () => 
   }
 
   return (
-    <section className="fr-preview">
+    <section className="fr-preview" {...studioScreen(correct ? 110 : answer ? 109 : question ? 108 : step === 1 ? 107 : 106)}>
       <div className="mono">30 sn · Adım {step + 1} / 3</div>
-      <h2>Ağırlığı bulalım</h2>
+      <h2>{correct ? "İlk örneğin tamam." : answer ? "Birlikte sayalım." : question ? "Geriye kaç newton kaldı?" : step === 1 ? "Şimdi beş kutu var." : "Ağırlığı bulalım"}</h2>
       <div className="paper hw" aria-hidden="true">
         <div>{step === 1 ? "G = m × g" : "g = 10 m/s²"}</div>
         <div className="fr-preview-boxes" key={step}>
-          {Array.from({ length: question ? 3 : 5 }, (_, i) => (
-            <span key={i} style={{ animationDelay: `${i * 85}ms` }}>{step === 0 ? "1 kg" : "10 N"}</span>
+          {Array.from({ length: step === 0 ? 1 : 5 }, (_, i) => (
+            <span key={i} data-removed={question && i >= 3 || undefined} style={{ animationDelay: `${i * 85}ms` }}>
+              {question && i >= 3 ? "−" : step === 0 ? "1 kg" : "10 N"}
+            </span>
           ))}
         </div>
         <div className="fr-preview-result">

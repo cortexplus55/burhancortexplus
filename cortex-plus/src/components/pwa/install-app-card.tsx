@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Download, Share, SquarePlus, X } from "lucide-react";
 import { inAppBrowserApp } from "@/lib/auth/in-app-browser";
@@ -206,7 +207,7 @@ export function InstallAppCard({
     <>
       <section
         ref={cardRef}
-        className={cn("cx-install-card", placement === "dock" ? "cx-surface-1" : "cx-surface-2", `cx-install-card--${placement}`)}
+        {...studioScreen(142)} className={cn("cx-install-card", placement === "dock" ? "cx-surface-1" : "cx-surface-2", `cx-install-card--${placement}`)}
         aria-labelledby={titleId}
         data-install-card={mode}
         onKeyDown={(event) => {
@@ -216,6 +217,7 @@ export function InstallAppCard({
         }}
       >
         <div className="cx-install-card__head">
+          <span className="v2-gem v2-gem-3" aria-hidden />
           <div className="cx-install-card__text">
             <h2 id={titleId} className="cx-install-card__title">
               <span aria-hidden="true">📱 </span>

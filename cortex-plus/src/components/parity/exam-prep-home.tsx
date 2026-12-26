@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { TWIN_EXAM_PLAIN_LABEL } from "@/lib/learning/mock-exam/past-questions";
 import { triggerHaptic } from "@/lib/platform/native";
 import { markNodeClick } from "@/lib/learning/node-open-click";
@@ -877,6 +878,7 @@ export function ExamPrepHome({
 
   return (
     <div
+      {...studioScreen(31)}
       className="cp-exam-page cp-exam-trail-page cp-prep-layout"
       data-view={view}
     >
@@ -1341,13 +1343,13 @@ export function ExamPrepHome({
                   ) : null}
                   {restudyCount > 0 ? (
                     <>
-                      <li>
+                      <li {...studioScreen(147)}>
                         <Link href={examPrepRestudyHref(prepId, "path")}>
                           <RotateCcw className="h-4 w-4" aria-hidden />
                           {restudyCount} bitmiş adımı yeniden çöz (ücretsiz)
                         </Link>
                       </li>
-                      <li>
+                      <li {...studioScreen(147)}>
                         <Link href={examPrepRestudyHref(prepId, "mixed")}>
                           <RefreshCw className="h-4 w-4" aria-hidden />
                           Karışık sırayla çöz (ücretsiz)

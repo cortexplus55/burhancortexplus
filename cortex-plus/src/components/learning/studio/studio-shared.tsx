@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen, type StudioScreenId } from "@/lib/studio-screen";
 import Link from "next/link";
 import { Icon3D } from "@/components/ui/icon-3d";
 import { STUDIOS } from "@/lib/parity/studios";
@@ -62,19 +63,25 @@ export async function postStudio<T>(
   }
 }
 
+const entryScreens = {
+  flash: 89, quiz: 78, tf: 79, podcast: 83, sozlu: 80, yazili: 81, anlat: 82,
+} as const satisfies Record<StudioToolId, StudioScreenId>;
+
 export function StudioFrame({
   tool,
+  screen,
   kicker,
   children,
 }: {
   tool: StudioToolId;
+  screen?: StudioScreenId;
   kicker: string;
   children: ReactNode;
 }) {
   const isPlus = Boolean(useStudentShellAccount()?.isPremium);
 
   return (
-    <div className={cn("ls-studio", `ls-studio--${tool}`, isPlus && "ls-studio--plus")}>
+    <div {...studioScreen(screen ?? entryScreens[tool])} className={cn("ls-studio", `ls-studio--${tool}`, isPlus && "ls-studio--plus")}>
       <div className="ls-studio-ambient" aria-hidden />
       <header className="ls-studio-bar">
         {/* 8 Kasım 2026: stüdyolar "Çalışma Stüdyosu" sekmesinde; geri oraya döner (önce "Sor" ana ekrana gidiyordu). */}

@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import { FileText, ListTree, MessageCircle, Plus } from "lucide-react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/app-shell";
@@ -138,7 +139,7 @@ export default async function DokumanlarPage() {
           aynı tasarımda. Yeni belge sınav hazırlığı kurulurken o derse
           yüklenir (kıyas ürünü); burada ayrı yükleme formu yok. 13 Kasım 2026: açıklama ve "Yeni sınav
           hazırlığı" sayfa iskeletinin başlığında. */}
-      <div className="cp-docs">
+      <div {...studioScreen(73)} className="cp-docs">
 
         {documents?.length ? (
           /* 20 Kasım 2026 (Faz 3): kartlar burada çizilir; arama ve süzgeç tarayıcıda (`DocumentsBrowser`). */

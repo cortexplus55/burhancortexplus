@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { Check } from "lucide-react";
 import { MathText } from "@/components/learning/math-text";
 import type { QuickCheck, QuickCheckOption } from "@/lib/teacher/quick-check";
@@ -25,7 +26,7 @@ export function TeacherQuickCheck({
 }) {
   const locked = !interactive || chosen != null;
   return (
-    <section className="cx-v2-check" aria-label="Mini yoklama" data-locked={locked || undefined}>
+    <section {...studioScreen(39)} className="cx-v2-check" aria-label="Mini yoklama" data-locked={locked || undefined}>
       <p className="cx-v2-check-kicker">
         <EmojiIcon emoji="❓" /> Yoklama
       </p>

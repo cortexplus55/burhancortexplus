@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { DataDeletionButton } from "@/components/profile/data-deletion-button";
 import {
@@ -31,7 +32,8 @@ export function AccountDeletionPanel({
     );
   }
   return (
-    <div className="cx-del">
+    <div {...studioScreen(126)} className="cx-del">
+      <span className="v2-gem v2-gem-12" aria-hidden />
       <div className="cx-del-cols">
         <div>
           <h3 className="cx-del-h">Silinenler</h3>

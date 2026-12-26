@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { BookOpenCheck, Layers } from "lucide-react";
 import {
@@ -18,7 +19,7 @@ import "@/styles/realtime-voice.css";
 export function VoiceRecapChips({ conversationId, compact = false }: { conversationId: string; compact?: boolean }) {
   const hrefs = voiceRecapHrefs(conversationId);
   return (
-    <nav className="cx-rv-recap" data-compact={compact ? "true" : undefined} aria-label={VOICE_RECAP_TITLE}>
+    <nav {...studioScreen(146)} className="cx-rv-recap" data-compact={compact ? "true" : undefined} aria-label={VOICE_RECAP_TITLE}>
       {compact ? null : <p className="cx-rv-recap-title">{VOICE_RECAP_TITLE}</p>}
       <div className="cx-rv-recap-row">
         <Link href={hrefs.cards} className="cx-rv-recap-chip" data-recap="cards">

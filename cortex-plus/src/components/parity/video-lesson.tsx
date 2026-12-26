@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { dropRunningJob, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
 import { askPushInContext } from "@/lib/platform/native-push";
 import { CREDIT_COSTS, creditLabel, estimateLabel } from "@/lib/credits/config";
@@ -270,7 +271,7 @@ export function VideoLessonSetup({
     // (19 Ekim 2026; "Konu seç" yazıp doğrudan üretime geçiyordu).
     const presetTopic = initialTopicId ? topics.find((topic) => topic.id === initialTopicId) ?? null : null;
     return (
-      <section className="cp-video-setup" aria-labelledby="video-style-title">
+      <section {...studioScreen(88)} className="cp-video-setup" aria-labelledby="video-style-title">
         <h1 id="video-style-title">Video stili</h1>
         <p className="cp-video-lead">Dersinin görünümünü seç</p>
         <ul className="cp-video-styles">
@@ -312,7 +313,7 @@ export function VideoLessonSetup({
 
   if (step === "topic") {
     return (
-      <section className="cp-video-setup" aria-labelledby="video-topic-title">
+      <section {...studioScreen(86)} className="cp-video-setup" aria-labelledby="video-topic-title">
         <h1 id="video-topic-title">Konu seç</h1>
         <ol className="cp-video-topics">
           {topics.map((topic, index) => (
@@ -329,7 +330,7 @@ export function VideoLessonSetup({
   }
 
   return (
-    <section className="cp-video-setup" aria-labelledby="video-intro-title">
+    <section {...studioScreen(85)} className="cp-video-setup" aria-labelledby="video-intro-title">
       <div className="cp-video-hero">
         <span className="cp-video-hero-icon" aria-hidden>
           <Smartphone className="h-8 w-8" />
@@ -585,7 +586,7 @@ export function VideoLessonPlayer({
   }
 
   return (
-    <div className="cp-video-page">
+    <div {...studioScreen(93)} className="cp-video-page">
       <Link href={`/deneme-sinavlari/${prepId}`} className="cp-video-close" aria-label="Kapat">
         <X className="h-5 w-5" aria-hidden />
       </Link>

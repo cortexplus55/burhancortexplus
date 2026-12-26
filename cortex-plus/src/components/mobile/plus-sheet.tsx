@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useEffect, type MouseEvent, type RefObject } from "react";
 import { Dialog } from "@base-ui/react/dialog";
@@ -82,7 +83,7 @@ export function PlusSheet({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="cxm-sheet-backdrop" />
-        <Dialog.Popup className="cxm-sheet" finalFocus={returnFocusRef} data-plus-sheet>
+        <Dialog.Popup {...studioScreen(69)} className="cxm-sheet" finalFocus={returnFocusRef} data-plus-sheet>
           <div className="cxm-sheet-grip" aria-hidden />
           <div className="cxm-sheet-head">
             <Dialog.Title render={<h2 />}>{PLUS_SHEET_TITLE}</Dialog.Title>
@@ -91,6 +92,10 @@ export function PlusSheet({
             </Dialog.Close>
           </div>
           <div className="cxm-sheet-body">
+            <div className="st-send" aria-hidden>
+              <span className="v2-gem v2-gem-12" />
+              <span>Yeni çalışma</span>
+            </div>
             {groups.map((group) => (
               <section key={group.id} className="cxm-group" aria-labelledby={`cxm-g-${group.id}`}>
                 <h3 id={`cxm-g-${group.id}`} className="cxm-group-title">

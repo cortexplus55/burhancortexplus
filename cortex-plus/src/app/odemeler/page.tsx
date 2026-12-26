@@ -79,7 +79,7 @@ export default async function OdemelerPage() {
   const subPlan = (sub?.plans as unknown as SubPlan | null) ?? null;
 
   return (
-    <AppShell title="Ödemeler">
+    <AppShell studioId={139} title="Ödemeler">
       {sub ? (
         <SubscriptionCard
           sub={{

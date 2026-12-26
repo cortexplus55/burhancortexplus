@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { ListFilterChips, ListFilterEmpty, ListSearchBox } from "@/components/ui/list-filter";
 import {
@@ -28,7 +29,8 @@ export function DocumentsBrowser({ items }: { items: DocumentBrowserItem[] }) {
 
   return (
     <>
-      <div className="cx-list-filter" data-testid="documents-filter">
+      <div {...studioScreen(73)} className="cx-list-filter" data-testid="documents-filter">
+        <span className="st-folder v2-gem v2-gem-14" aria-hidden />
         <ListSearchBox
           value={filter.query}
           onChange={(query) => setFilter((current) => ({ ...current, query }))}

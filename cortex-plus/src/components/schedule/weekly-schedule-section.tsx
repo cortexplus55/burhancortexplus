@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, PencilLine, Plus, Trash2, X } from "lucide-react";
@@ -171,8 +172,9 @@ export function WeeklyScheduleSection({ initialEntries }: { initialEntries: Sche
   const days = scheduleByDay(entries);
 
   return (
-    <section className="cx-ws" aria-labelledby="cx-ws-title" data-testid="weekly-schedule">
+    <section {...studioScreen(34)} className="cx-ws" aria-labelledby="cx-ws-title" data-testid="weekly-schedule">
       <div className="cx-ws-head">
+        <span aria-hidden="true" className="v2-gem v2-gem-10 exam-orbit" />
         <h2 id="cx-ws-title" className="cp-cal-section-title">
           {WEEKLY_SCHEDULE_COPY.title}
         </h2>

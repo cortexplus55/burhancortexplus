@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { Volume2, Vibrate } from "lucide-react";
 import { previewFeedbackSound } from "@/lib/feedback/feedback";
 import { useFeedbackPrefs } from "@/lib/feedback/prefs";
@@ -19,7 +20,7 @@ export const FEEDBACK_SETTINGS_COPY = {
 export function FeedbackSettings() {
   const [prefs, update] = useFeedbackPrefs();
   return (
-    <div className="cp-feedback-settings">
+    <div {...studioScreen(119)} className="cp-feedback-settings">
       <label className="cp-feedback-row">
         <span className="cp-feedback-icon" aria-hidden>
           <Volume2 className="h-4 w-4" />

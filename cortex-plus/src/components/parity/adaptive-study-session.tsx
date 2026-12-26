@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
@@ -282,7 +283,7 @@ export function AdaptiveStudySession({
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-lg px-4 py-16 text-center text-sm text-[var(--cs-muted)]">
+      <div {...studioScreen(32)} className="mx-auto max-w-lg px-4 py-16 text-center text-sm text-[var(--cs-muted)]">
         Bugünkü programın hazırlanıyor…
       </div>
     );
@@ -290,7 +291,7 @@ export function AdaptiveStudySession({
 
   if (error) {
     return (
-      <div className="mx-auto max-w-lg space-y-4 px-4 py-16 text-center">
+      <div {...studioScreen(32)} className="mx-auto max-w-lg space-y-4 px-4 py-16 text-center">
         <p className="text-sm text-[var(--cs-text)]">{error}</p>
         <button
           type="button"
@@ -313,7 +314,7 @@ export function AdaptiveStudySession({
 
   if (done) {
     return (
-      <div className="mx-auto max-w-lg space-y-4 px-4 py-16 text-center">
+      <div {...studioScreen(32)} className="mx-auto max-w-lg space-y-4 px-4 py-16 text-center">
         <h1 className="text-2xl font-semibold tracking-[-0.02em] text-[var(--cs-text)]">
           Bugün tamamlandı
         </h1>
@@ -350,8 +351,9 @@ export function AdaptiveStudySession({
   }
 
   return (
-    <div className="mx-auto flex min-h-[70vh] w-full max-w-lg flex-col gap-6 px-4 py-8">
+    <div {...studioScreen(32)} className="mx-auto flex min-h-[70vh] w-full max-w-lg flex-col gap-6 px-4 py-8">
       <header className="space-y-1">
+        <span aria-hidden="true" className="v2-gem v2-gem-1 exam-orbit" />
         <p className="text-xs text-[var(--cs-muted)]">
           {prepTitle}
           {daysRemaining != null ? ` · ${daysRemaining} gün` : ""}

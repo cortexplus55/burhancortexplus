@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useState } from "react";
 import Link from "next/link";
 import { ExamQuizPlay } from "@/components/parity/exam-quiz-play";
@@ -47,7 +48,7 @@ export function ChallengeSetPlay({ prepId }: { prepId: string }) {
 
   if (!questions) {
     return (
-      <section className="cp-exam-page">
+      <section {...studioScreen(48)} className="cp-exam-page">
         <Link href={`/deneme-sinavlari/${prepId}`} className="cp-back-pill">
           <CtaArrow direction="back" />
           Geri
@@ -69,7 +70,7 @@ export function ChallengeSetPlay({ prepId }: { prepId: string }) {
   if (done) {
     const scored = scoreQuizAnswers(questions as QuizQuestion[], answers);
     return (
-      <section className="cp-exam-page">
+      <section {...studioScreen(48)} className="cp-exam-page">
         <h1>Zor sorular bitti</h1>
         <p>
           {scored.score} / {scored.total} doğru.
@@ -85,9 +86,10 @@ export function ChallengeSetPlay({ prepId }: { prepId: string }) {
   }
 
   return (
-    <section className="cp-exam-page">
+    <section {...studioScreen(48)} className="cp-exam-page">
       <p className="text-sm text-[var(--cp-muted)]">{PREP_HOME_COPY.challenge}</p>
       <ExamQuizPlay
+        challenge
         questions={questions}
         index={index}
         value={answers[String(index)]}

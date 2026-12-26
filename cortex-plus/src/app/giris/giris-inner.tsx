@@ -78,7 +78,7 @@ export default function GirisPage({ social }: { social: SocialSignInConfig }) {
   }
 
   return (
-    <PremiumAuthShell
+    <PremiumAuthShell studioId={111}
       title="Tekrar hoş geldin"
       subtitle={
         providers.length

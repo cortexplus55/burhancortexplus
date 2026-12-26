@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -43,7 +44,7 @@ export function ExamTopicPick({
   const backHref = `/deneme-sinavlari/${prepId}`;
 
   return (
-    <div className="cp-exam-page cp-topic-pick-page">
+    <div {...studioScreen(30)} className="cp-exam-page cp-topic-pick-page">
       <div className="cp-topic-pick-top">
         <Link href={backHref} className="cp-back-pill">
           <CtaArrow direction="back" />

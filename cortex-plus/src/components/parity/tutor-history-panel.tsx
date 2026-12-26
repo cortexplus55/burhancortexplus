@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Dialog } from "@base-ui/react/dialog";
@@ -219,7 +220,7 @@ export function TutorHistoryPanel({ activeConversationId }: { activeConversation
       <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
         <Dialog.Portal>
           <Dialog.Backdrop className="cx-thist-backdrop" />
-          <Dialog.Popup className="cx-thist-drawer" finalFocus={() => reopenTarget()} data-testid="tutor-history-drawer">
+          <Dialog.Popup {...studioScreen(12)} className="cx-thist-drawer" finalFocus={() => reopenTarget()} data-testid="tutor-history-drawer">
             <div className="cx-thist-head">
               <Dialog.Title id={titleId} className="cx-thist-title">
                 Sohbet geçmişi

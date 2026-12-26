@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { ArrowRight, X } from "lucide-react";
@@ -59,7 +60,7 @@ export function FirstStepLauncher({
   }
 
   return (
-    <section className="cp-first-step" aria-labelledby="cp-first-step-title">
+    <section {...studioScreen(115)} className="cp-first-step" aria-labelledby="cp-first-step-title">
       <TourResumeCard gradeLevel={gradeLevel} goalText={goalText} />
       <div className="cp-first-step-head">
         <h2 id="cp-first-step-title" className="cp-first-step-title">

@@ -1,5 +1,7 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
+import { MaterialPreview, materialScreen, ProductionArt, TopicGauge } from "./material-preview";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -217,7 +219,7 @@ export function MaterialFlow({
   const card = cards[0] ?? null;
 
   return (
-    <div className="cxm-flow" data-step={step}>
+    <div {...studioScreen(materialScreen(job, step, preps.length > 0))} className="cxm-flow" data-step={step}>
       <div className="cxm-flow-head">
         {step === "source" ? (
           <Link href="/araclar" className="cxm-flow-back" aria-label="Geri">
@@ -252,6 +254,7 @@ export function MaterialFlow({
           >
             Ne hakkında olsun?
           </h1>
+          {!typing && !busy ? <MaterialPreview job={job} first={preps[0]} /> : null}
           {video ? (
             <p className="cxm-flow-note">
               Video bir hazırlığının tek konusundan hazırlanır.
@@ -412,6 +415,7 @@ export function MaterialFlow({
           >
             Hangi konu?
           </h1>
+          <TopicGauge count={picked.length} limit={multi ? FLOW_MAX_TOPICS : 1} />
           <p className="cxm-flow-note">{prep.title}</p>
           {filters.length > 1 ? (
             <div className="cxm-flow-filters" role="group" aria-label="Süzgeç">
@@ -511,6 +515,7 @@ export function MaterialFlow({
           >
             Materyal
           </h1>
+          {card && (video || job === "podcast") ? <ProductionArt video={video} /> : null}
           {cards.length ? (
             <ol className="cxm-flow-materials">
               {cards.map((item, index) => (
@@ -519,6 +524,7 @@ export function MaterialFlow({
                     {index + 1}
                   </span>
                   <span className="cxm-flow-row-text">
+                    {job === "kartlar" && index === 0 ? <small className="st-face">Ön yüz · Örnek kart</small> : null}
                     <strong>{item.title}</strong>
                     <span>{item.detail}</span>
                   </span>
@@ -546,7 +552,11 @@ export function MaterialFlow({
             </button>
           ) : null}
           <p className="cxm-flow-note">
-            Bir seferde bir hazırlıktan en çok {FLOW_MAX_TOPICS} konu, hazırlığın tamamı ya da bir belge.
+            {video
+              ? "Çizimli video için bir konu seçebilirsin."
+              : material?.kind === "prep-topics"
+                ? `${cards.length} konu birlikte kullanılacak.`
+                : `Bir seferde bir hazırlıktan en çok ${FLOW_MAX_TOPICS} konu, hazırlığın tamamı ya da bir belge.`}
           </p>
           <div className="cxm-flow-dock">
             <button

@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useId, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 import "@/styles/node-coach.css";
@@ -29,7 +30,7 @@ export function DifficultyPicker({ value, onChange }: { value: DifficultyLevel; 
     document.getElementById(`${baseId}-${next.id}`)?.focus();
   }
   return (
-    <div className="cp-diff" role="radiogroup" aria-labelledby={`${baseId}-title`} onKeyDown={onKey}>
+    <div {...studioScreen(116)} className="cp-diff" role="radiogroup" aria-labelledby={`${baseId}-title`} onKeyDown={onKey}>
       <p id={`${baseId}-title`} className="cp-diff-title">
         Zorluk seviyesi
       </p>
@@ -58,6 +59,10 @@ export function DifficultyPicker({ value, onChange }: { value: DifficultyLevel; 
           );
         })}
       </div>
+      <p className="v2-difficulty-note" aria-live="polite">
+        <span>Örnek soru biçimi</span>
+        {value === "kolay" ? "Bu kavramın tanımı nedir?" : value === "orta" ? "İki örneği birbirinden ne ayırıyor?" : "İlk koşul değişirse sonuç nasıl etkilenir?"}
+      </p>
     </div>
   );
 }

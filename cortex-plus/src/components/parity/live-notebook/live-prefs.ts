@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import {
   DEFAULT_LIVE_LOOK,
   DEFAULT_LIVE_SPEED,
@@ -55,13 +55,20 @@ function snapshot(): string {
   return `${parseLiveLook(read(LIVE_PREF_KEYS.look))}|${parseLiveSpeed(read(LIVE_PREF_KEYS.speed))}`;
 }
 
-export function useLivePrefs(): {
+export function useLivePrefs(newLesson = false): {
   look: LiveLook;
   speed: LiveSpeed;
   setLook: (look: LiveLook) => void;
   setSpeed: (speed: LiveSpeed) => void;
 } {
   const value = useSyncExternalStore(subscribe, snapshot, () => SERVER_SNAPSHOT);
+  // Keep an existing lesson and an explicit night preference intact. On the first
+  // fresh mobile lesson, remember the paper view so resume and rotation match.
+  useEffect(() => {
+    if (newLesson && !read(LIVE_PREF_KEYS.look) && window.matchMedia?.("(max-width: 900px)")?.matches) {
+      write(LIVE_PREF_KEYS.look, "defter");
+    }
+  }, [newLesson]);
   const [look, speed] = value.split("|");
   const setLook = useCallback((next: LiveLook) => write(LIVE_PREF_KEYS.look, next), []);
   const setSpeed = useCallback((next: LiveSpeed) => write(LIVE_PREF_KEYS.speed, String(next)), []);

@@ -75,6 +75,11 @@ export function CalendarView({
   // Resmî tatiller esnek gün (28 Ekim 2026): planın yükü o gün yarıya iner.
   const holidays = useMemo(() => upcomingHolidays(today, 60).slice(0, 4), [today]);
   const todayIso = toIsoDate(today);
+  const [expanded, setExpanded] = useState(false);
+  const todayIndex = grid.indexOf(todayIso);
+  const thisMonth = cursor.month === today.getMonth() && cursor.year === today.getFullYear();
+  const weekStart = Math.floor(todayIndex / 7) * 7;
+  const compact = !expanded && thisMonth && todayIndex >= 0;
 
   const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleDateString("tr-TR", {
     month: "long",
@@ -134,6 +139,7 @@ export function CalendarView({
 
   return (
     <PageShell
+      studioId={33}
       title="Takvimim"
       actions={
         <button type="button" className="cx-page-btn cx-glass" onClick={() => setAdding(true)}>
@@ -176,7 +182,7 @@ export function CalendarView({
         </div>
 
         <div className="cp-cal-grid">
-          {grid.map((iso) => {
+          {grid.map((iso, i) => {
             const dayItems = byDate.get(iso) ?? [];
             const inMonth = Number(iso.slice(5, 7)) - 1 === cursor.month;
             const isToday = iso === todayIso;
@@ -187,6 +193,7 @@ export function CalendarView({
             return (
               <div
                 key={iso}
+                data-outside-week={(compact && (i < weekStart || i >= weekStart + 7)) || undefined}
                 className={[
                   "cp-cal-day",
                   inMonth ? "" : "cp-cal-day--muted",
@@ -214,6 +221,11 @@ export function CalendarView({
             );
           })}
         </div>
+        {thisMonth && todayIndex >= 0 ? (
+          <button type="button" className="exam-month-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Bu haftayı göster" : "Tüm ayı göster"}
+          </button>
+        ) : null}
       </section>
 
       {extra}

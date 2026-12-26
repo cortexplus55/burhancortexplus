@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useAutoLayer } from "@/lib/ui/use-auto-layer";
 import { useEffect, useState } from "react";
 import type { BadgeJourney, BadgeState } from "@/lib/gamification/badges";
@@ -106,7 +107,7 @@ export function BadgeUnlockNotice({
         if (event.target === event.currentTarget) close();
       }}
     >
-      <div className="cp-jr-unlock">
+      <div {...studioScreen(120)} className="cp-jr-unlock">
         <span className="cp-jr-unlock-art">
           <BadgeArt id={badge.id} locked={false} />
         </span>

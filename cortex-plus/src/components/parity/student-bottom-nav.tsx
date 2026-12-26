@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import type { MouseEvent, Ref } from "react";
 import { Library, Plus } from "lucide-react";
@@ -59,7 +60,7 @@ export function StudentBottomNav({
     );
   };
   return (
-    <nav className="cp-sor-bottomnav" aria-label="Ana gezinme" data-bottom-nav onClickCapture={onClickCapture}>
+    <nav className="cp-sor-bottomnav" {...studioScreen(144)} aria-label="Ana gezinme" data-bottom-nav onClickCapture={onClickCapture}>
       <div className="cp-sor-bottomnav-tray">
         {link("home")}
         {link("exams")}

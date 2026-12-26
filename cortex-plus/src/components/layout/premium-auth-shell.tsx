@@ -1,20 +1,23 @@
-﻿import { CortexMark } from "@/components/brand/cortex-mark";
+﻿import { studioScreen } from "@/lib/studio-screen";
+import { CortexMark } from "@/components/brand/cortex-mark";
 import { AuthHeroRing, AuthLogo } from "@/components/layout/auth-brand";
 import { Check } from "lucide-react";
 import Link from "next/link";
 import "@/styles/cortex-premium.css";
 
 export function PremiumAuthShell({
+  studioId,
   title,
   subtitle,
   children,
 }: {
+  studioId: 111 | 112 | 113;
   title: string;
   subtitle?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="cortex-premium-auth">
+    <div {...studioScreen(studioId)} className="cortex-premium-auth">
       <div className="cortex-premium-auth__grid">
         <aside className="cortex-premium-auth__hero" aria-hidden={true} data-web-only>
           <div className="cortex-premium-auth__hero-inner">
@@ -73,6 +76,7 @@ export function PremiumAuthShell({
             <div className="cx-auth-mark mb-5 flex justify-center">
               <CortexMark size={72} priority className="h-16 w-16 sm:h-[72px] sm:w-[72px]" />
             </div>
+            <span className={studioId === 112 ? "v2-gem v2-gem-12 fr2-auth-symbol" : "v2-gem v2-gem-15 fr2-auth-symbol"} aria-hidden />
             <h1 className="cortex-premium-auth__title">{title}</h1>
             {subtitle ? (
               <p className="cortex-premium-auth__subtitle">{subtitle}</p>

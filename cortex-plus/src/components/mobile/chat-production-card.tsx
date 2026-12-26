@@ -1,5 +1,7 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
+import { ProductionArt } from "./material-preview";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
@@ -265,10 +267,11 @@ export function ChatProductionCard({
 
   return (
     <section
-      className="cxm-prod"
+      {...studioScreen(target.job === "video" ? 88 : 87)} className="cxm-prod"
       aria-label={`${PRODUCTION_NAME[target.job]} isteği`}
       data-production={target.job}
     >
+      {state.kind === "idle" ? <ProductionArt video={target.job === "video"} /> : null}
       <div className="cxm-prod-head">
         <strong>{PRODUCTION_NAME[target.job]}</strong>
         <span>{context}</span>
