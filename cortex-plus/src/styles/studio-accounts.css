@@ -117,7 +117,7 @@
     font-weight: 700;
     align-items: baseline;
   }
-  .cpfr[data-cp-design] .st .h1 .g { color: inherit; }
+  .cpfr[data-cp-design] .st .h1 .g { color: inherit; text-shadow: none; }
   .cpfr[data-cp-design] .st :is(.h1 .s,.lk b,.fr2-sound,.fr2-sample-label .mono),
   .cpfr[data-cp-design] .bot .lk b { color: var(--v2-accent); }
   .cpfr[data-cp-design] .fr-preview-link.fr2-sample {
@@ -169,7 +169,7 @@
     color: #fbfaff; background: radial-gradient(at 94% -20%, #342753, transparent 55%), #0c0b17;
   }
   .cpfr .sheet[data-cp-design] .fr2-plan { --v2-size: 48px; }
-  .cpfr .fr2-plan + span { display: none; }
+  .cpfr .fr2-plan + span { display: none !important; }
   .cpfr .sheet[data-cp-design] .v2-gem { background-image: url(/studio/aura.webp); mix-blend-mode: screen; }
   .cpfr .sheet .fr2-docs { --v2-size: 40px; background: none; padding-top: 8px; }
   .cpfr .sheet .fr2-docs strong { font-size: 16px; }
@@ -208,6 +208,7 @@
   .cpfr .sheet:has(.fr-preview[data-cp-design="C"]) {
     color: #201d39; background: radial-gradient(at 100% -8%,#d7d1ff,transparent 60%),#f6f5fa;
   }
+  .cpfr .sheet .ib.sx { color: white; background: #28243e; }
   .cpfr .fr-preview[data-cp-design="C"] :is(.mono,.lk) { color: var(--v2-accent); }
   .cpfr .fr-preview[data-cp-design="C"] p {
     color: var(--v2-ink); border: 1px solid var(--v2-line);
@@ -346,6 +347,13 @@
     background: var(--v2-surface);
   }
   [data-cp-screen="117"] .cxm-profile-bar-track { background: var(--v2-raised); }
+  [data-cp-screen="117"] .cxm-profile-chip {
+    padding: 7px 9px; line-height: 1.3; background: var(--v2-raised); color: var(--v2-ink);
+  }
+  [data-cp-screen="117"] .cxm-profile-chip svg { flex: none; }
+  [data-cp-screen="117"] .cxm-profile-row-actions + .cxm-profile-row-actions .cxm-profile-chip {
+    background: transparent; color: var(--v2-accent); border: 1px solid var(--v2-line);
+  }
   .cp-profile-panel[data-cp-design] {
     background: var(--v2-wash) var(--v2-bg); color: var(--v2-ink);
     --c-text-muted: var(--v2-muted);
@@ -691,4 +699,30 @@
   [data-cp-screen="133"] #ek-kredi .cs-pay-card { flex-wrap: wrap; }
   [data-cp-screen="133"] #ek-kredi .cs-pay-card button { width: 100%; }
   [data-cp-screen="142"] .cx-install-card__head { --v2-size: 38px; }
+}
+
+@media (max-width: 900px) and (max-height: 700px) {
+  .cpfr[data-cp-screen="98"] .fr2-welcome { gap: 14px; padding-block: 10px; }
+  .cpfr[data-cp-screen="98"] .fr2-welcome .h1 { font-size: clamp(25px, 7.75vw, 31px) !important; }
+  .cpfr[data-cp-screen="98"] .fr2-welcome .sub { margin-top: 7px; }
+  .cpfr[data-cp-screen="98"] .fr2-note { gap: 3px; padding: 11px 16px; }
+  .cpfr[data-cp-screen="98"] .fr2-sample { gap: 7px; padding: 10px 14px; }
+  .cpfr[data-cp-screen="98"] .fr2-sound > svg:last-child { height: 23px; }
+}
+@media (max-width: 900px) and (max-height: 590px) {
+  .cpfr[data-cp-screen="98"] .fr2-note > span:last-child { display: none; }
+  .cpfr[data-cp-screen="98"] .fr2-sample > span:last-child { display: none; }
+}
+
+/* Compact the goal list without clipping the last option behind the fixed footer.
+   Keep the list scrollable for large accessibility fonts and landscape. */
+@media (max-width: 900px) and (max-height: 650px) {
+  .cpfr[data-cp-screen="100"] .goal-options { gap: 5px; margin-top: 8px; }
+  .cpfr[data-cp-screen="100"] .goal-options .opt.big {
+    min-height: clamp(50px,9svh,58px); padding-block: 4px; gap: 7px;
+  }
+  .cpfr[data-cp-screen="100"] .goal-options .opt.big .tl {
+    width: 36px; height: 36px; border-radius: 12px;
+  }
+  .cpfr[data-cp-screen="100"] .goal-options .tx { gap: 2px; }
 }

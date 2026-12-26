@@ -3,7 +3,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 /*
   Mobil ilk açılış, 12 adım (10 Aralık 2026). Uygulama kimliğiyle 375 × 667 ve 390 × 844'te akış baştan sona yürünür;
   her adımda: ekran yana taşmaz, ana düğme ekranda, dokunulan öğeler en az 44 px. Sınav & dersler ekranı tek ekranda;
-  karşılamadaki gri satır kurdelenin üstünde okunur tonda. Her adımın görüntüsü test çıktısına eklenir.
+  karşılama başlığı açık kâğıt üzerinde koyu tonda. Her adımın görüntüsü test çıktısına eklenir.
 */
 
 const APP_IOS =
@@ -110,10 +110,13 @@ for (const viewport of [
       const button = (name: string | RegExp) => flow.getByRole("button", { name }).first();
       const next = () => flow.locator(".bot .cta").click({ timeout: 2_000 });
 
-      // 1 · Karşılama: kredi modeli çağrısı; gri satır okunur tonda.
+      // 1 · Karşılama: kredi modeli çağrısı; seçilen C düzeninde koyu başlık ve açık zemin.
       await expect(button("25 Kredi Hediye · Hemen Başla")).toBeVisible();
       const dim = await flow.locator(".h1 .g").first().evaluate((node) => getComputedStyle(node).color);
-      expect(dim).toBe("rgb(203, 213, 225)");
+      await expect(flow).toHaveAttribute("data-cp-screen", "98");
+      await expect(flow).toHaveAttribute("data-cp-design", "C");
+      await expect(flow).toHaveCSS("background-color", "rgb(245, 245, 251)");
+      expect(dim).toBe("rgb(32, 29, 57)");
       await checkScreen(page, info, "01-karsilama");
 
       await stepIs(page, 1, () => button("25 Kredi Hediye · Hemen Başla").click({ timeout: 2_000 }));

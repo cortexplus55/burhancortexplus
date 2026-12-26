@@ -193,7 +193,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
 
   const previous = props.previousMessages ?? [];
   const latest = previous.at(-1);
-  const character = TEACHER_CHARACTERS.find((entry) => entry.name === props.characterName);
+  const character = props.teacherFace && TEACHER_CHARACTERS.find((entry) => entry.name === props.characterName);
   if (preview) {
     const firstQuestion = preview.selection === "ready" && !latest && props.sourceLabel === GENERAL_CONTEXT_LABEL;
     return typeof document === "undefined" ? null : createPortal(

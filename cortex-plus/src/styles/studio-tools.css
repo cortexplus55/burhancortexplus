@@ -41,6 +41,7 @@
     min-height: 54px; font-size: 16px; font-weight: 700;
     color: var(--v2-on-primary); background: var(--v2-cta); border-radius: 999px;
   }
+  .tools[data-cp-screen="68"]:has(.tools-cram) .st-shelf .st-trio { padding-block: 10px; }
   .tools[data-cp-screen="68"] #sg-title { scroll-margin-top: 92px; }
   .tools[data-cp-screen="68"] :is(.sg-heading, .sg-name, .tools-tab) { color: var(--v2-ink); }
   .tools[data-cp-screen="68"] .tools-tab[aria-selected="true"] { background: var(--v2-raised); }
@@ -121,7 +122,15 @@
   .cx-list-filter[data-cp-screen="73"] .st-folder {
     --v2-size: clamp(76px, 14svh, 138px); margin: 0 auto 10px; display: block;
   }
-  .cp-docs[data-cp-design] .cp-docs-name { color: var(--v2-ink); }
+  .cx-list-filter[data-cp-screen="73"] .cx-list-chip {
+    min-height: 44px; padding-inline: clamp(9px, 3vw, 15px);
+  }
+  .cx-list-filter[data-cp-screen="73"] .cx-list-chip.is-on {
+    box-shadow: inset 0 0 0 1px var(--v2-accent); background: var(--v2-raised);
+  }
+  .cp-docs[data-cp-design] .cp-docs-name {
+    color: var(--v2-ink); white-space: normal; overflow-wrap: anywhere;
+  }
   .cp-docs[data-cp-design] :is(.cp-docs-meta, .cp-docs-note, .cp-docs-link) { color: var(--v2-muted); }
   .cp-docs[data-cp-design] .cp-docs-card, .st-document[data-cp-design] .cs-pay-card {
     border-radius: var(--v2-radius); color: var(--v2-ink); border: 1px solid var(--v2-line); background: var(--v2-surface);
@@ -155,7 +164,11 @@
   .cxm-flow[data-cp-design], .cxm-prod[data-cp-design] {
     color: var(--v2-ink); background: var(--v2-wash) var(--v2-bg);
   }
-  .cxm-flow[data-cp-design] { padding-inline: var(--v2-space); }
+  .cxm-flow[data-cp-design] {
+    box-sizing: border-box; width: 100%; max-width: none;
+    min-height: 100vh; min-height: 100dvh;
+    padding-inline: max(var(--v2-space), calc((100% - 600px) / 2));
+  }
   .cxm-flow[data-cp-design] .cxm-flow-body { gap: clamp(12px, 2.1svh, 22px); padding-top: var(--v2-gap); }
   .cxm-flow[data-cp-design] .cxm-flow-title {
     font: 700 clamp(25px, 7.8vw, 36px)/1.15 var(--v2-head); letter-spacing: -.045em; text-wrap: balance;
@@ -252,7 +265,17 @@
     box-shadow: 0 4px 18px #56358d30;
   }
   :root .cp-pod.cx-pod[data-cp-design] .cp-pod-orb-name {
-    color: white; font-size: 12px; text-shadow: 0 1px 4px #15172b;
+    color: white; font-size: 12px; text-shadow: 0 1px 3px #15172b;
+    width: fit-content; margin-inline: auto; padding: 1px 5px;
+    border-radius: 10px; background: #181433ab;
+  }
+  :root .cp-pod.cx-pod[data-cp-design] .cp-pod-orb.is-dim { opacity: .88; filter: saturate(.45); }
+  :root .cp-pod.cx-pod[data-cp-design] :is(.cp-pod-who,.cp-pod-beat,.cp-pod-upsell) {
+    color: var(--v2-ink);
+  }
+  :root .cp-pod.cx-pod[data-cp-design] .cp-pod-finish:not(.is-heard) { color: var(--v2-muted); }
+  :root .cp-pod.cx-pod[data-cp-design] :is(.cp-pod-prev,.cx-pod-seek,.cx-pod-speed,.cp-pod-finish):disabled {
+    color: var(--v2-muted); opacity: .78;
   }
   :root .cp-pod.cx-pod[data-cp-design] :is(.cp-pod-kicker, .cp-pod-state, .cp-pod-time,
     .cp-pod-line-meter, .cp-pod-script, .cp-pod-line-jump, .cp-pod-chapter-clock) {

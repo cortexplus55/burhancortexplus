@@ -50,11 +50,21 @@
     border-radius:50%;transform:rotate(-13deg);pointer-events:none;
   }
   [data-cp-screen="1"] .v2-focus-art::after {inset:9% 13%;border-style:dashed;transform:rotate(16deg);}
-  [data-cp-screen="1"] .cxm-ring {height: 42px; width:100%; margin:0;}
-  [data-cp-screen="1"] .cxm-ring :is(svg,.cxm-ring-label), [data-cp-screen="1"] .cxm-ring::before {display:none;}
-  [data-cp-screen="1"] .cxm-ring-center {width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;}
-  [data-cp-screen="1"] .cxm-ring-center .cxm-ring-label {display:block;order:-1;letter-spacing:.09em;}
-  [data-cp-screen="1"] .cxm-ring-pct {font:600 15px/1 var(--v2-mono);color:var(--v2-accent);}
+  [data-cp-screen="1"] .cxm-focus {padding:clamp(12px, 3svh, 36px) 4px 0;gap:10px;}
+  [data-cp-screen="1"] .cxm-focus-label {text-transform:uppercase;margin-block:clamp(8px, 2.7svh, 24px) 0;}
+  [data-cp-screen="1"] .cxm-focus-label::before {
+    content:"";display:inline-block;width:7px;height:7px;border-radius:50%;
+    background:var(--v2-shine);margin-inline-end:8px;vertical-align:1px;
+  }
+  [data-cp-screen="1"] .v2-lesson-name {font:500 16px/1.45 var(--v2-font);color:var(--v2-muted);margin:0;text-wrap:balance;}
+  [data-cp-screen="1"] .v2-path {
+    color:var(--v2-ink);font:600 14px/1.4 var(--v2-font);text-decoration:none;
+    position:relative;min-height:46px;width:100%;display:flex;justify-content:space-between;
+    align-items:center;padding-block-end:10px;margin-top:clamp(8px, 3svh, 36px);
+  }
+  [data-cp-screen="1"] .v2-path strong {font:600 14px/1.4 var(--v2-mono);color:var(--v2-accent);}
+  [data-cp-screen="1"] .cxm-focus-step {margin:2px 0 clamp(6px, 2.4svh, 24px);}
+  [data-cp-screen="1"] .v2-other {min-height:44px;padding:10px;color:var(--v2-muted);text-decoration:none;font-size:14px;}
   [data-cp-screen="1"] .cxm-ring-meter {position:absolute;bottom:0;left:0;right:0;background:var(--v2-line);height:5px;border-radius:4px;overflow:hidden;}
   [data-cp-screen="1"] .cxm-ring-meter > i {display:block;height:100%;border-radius:inherit;background:var(--v2-shine);}
   [data-cp-screen="3"] .cxm-ring-pct {color:var(--v2-ink);font-weight:700;letter-spacing:-.05em;}
@@ -62,7 +72,7 @@
   [data-cp-screen="6"] .v2-gem {--v2-size:clamp(90px,17svh,160px);}
   [data-cp-screen="6"] .cxm-skel-line.cxm-ring {display:none;}
   .cxm-home[data-cp-design]:has([data-cp-screen="4"]) {background:#090911;}
-  .cxm-first[data-cp-design] {border-radius:var(--v2-radius);padding:clamp(12px,4vw,24px);gap:var(--v2-gap);}
+  .cxm-first[data-cp-design] {border-radius:var(--v2-radius);padding:12px 4px;gap:clamp(12px,1.9svh,20px);}
   .cxm-first[data-cp-design] .cxm-first-title {font-family:var(--v2-font);color: var(--v2-ink);text-wrap:balance;line-height:1.16;}
   .cxm-first[data-cp-design] .cxm-first-title em {color:var(--v2-accent);}
   .cxm-first[data-cp-screen="2"] .cxm-first-title em {font-family:var(--v2-serif);font-weight:500;font-style:italic;}
@@ -80,6 +90,19 @@
   .cxm-first[data-cp-design] .cxm-first-actions {gap:8px;flex-wrap:wrap;}
   .cxm-first[data-cp-design] .cxm-first-actions > button {padding-inline:8px;min-height:52px;white-space:nowrap;flex:1 0 auto;}
 
+  @media (max-width: 380px), (max-height: 745px) {
+    .cxm-first[data-cp-design] {padding:8px 0;gap:12px;}
+    .cxm-first[data-cp-design] .cxm-first-card {padding:14px;}
+    .cxm-first[data-cp-design] .cxm-first-actions > button {font-size:14px;gap:5px;min-width:0;}
+    .cxm-first[data-cp-design] .cxm-first-actions {flex-wrap:nowrap;}
+  }
+  @media (max-height: 730px) {
+    .cxm-first[data-cp-design] .v2-gem {display:none;}
+    .cxm-first[data-cp-design] .cxm-first-title {font-size:clamp(21px,6.4vw,26px);}
+    .cxm-first[data-cp-design] .cxm-first-actions {margin-top:10px;}
+    [data-cp-screen="1"] .v2-focus-art {--v2-size:clamp(92px,17svh,128px);}
+    [data-cp-screen="1"] .cxm-focus {padding-top:4px;gap:6px;}
+  }
   /* 05–12. Teacher identity and live conversation */
   :is(.cx-tface[data-teacher],.cx-tcp-art[data-portrait]) {position:relative;isolation:isolate;border-radius:50%;overflow:hidden;}
   :is(.cx-tface[data-teacher],.cx-tcp-art[data-portrait])::after {
@@ -221,4 +244,13 @@
   .cp-veli-wa[data-cp-design] .cp-veli-wa-hint {color:var(--v2-muted);}
   .cx-offline-bar[data-cp-design] {background:var(--v2-wash) var(--v2-bg);color:var(--v2-ink);border-block-end:1px solid var(--v2-line);}
   .cx-offline-bar[data-cp-design] .cx-offline-retry {min-height:44px;background:var(--v2-primary);color:var(--v2-on-primary);border-radius:18px;}
+}
+
+/* The board puts the minimize button where the small listening ring normally
+   lives. Do not extend the pause hit area over that separate control. */
+.cx-call[data-board=true] .cx-call-status .cx-call-interrupt::before { content:none; }
+.cx-call .cx-call-status > .cx-call-icon { flex:0 0 44px; min-inline-size:44px; }
+@media (max-height: 600px) {
+  .cxm-first[data-cp-screen="4"] {gap:8px;padding-block-start:4px;}
+  .cxm-first[data-cp-screen="4"] .cxm-first-card {padding-block:10px;}
 }

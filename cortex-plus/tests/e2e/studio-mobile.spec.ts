@@ -31,6 +31,16 @@ for (const [width, height] of [[360,800], [390,844]]) {
       if (id === 1) {
         await expect(view.locator(".v2-focus-art .v2-gem")).toBeVisible();
         await expect(view.locator(".cxm-continue")).toHaveCount(1);
+        await expect(view.locator(".cxm-focus-title")).toHaveText("Mayoz bölünme");
+        await expect(view.locator(".v2-path strong")).toHaveText("%34");
+        await expect(view.locator(".cxm-strip")).toHaveCount(0);
+      } else if (id === 3) {
+        // Some imported records have daysLeft but no calendar date.
+        const subjects = view.locator(".cxm-strip button");
+        await expect(subjects).toHaveCount(2);
+        for (const subject of await subjects.all()) await expect(subject).toHaveText(/\S/);
+        await subjects.first().click();
+        await expect(view.locator(".cxm-focus-title")).toContainText("Matematik");
       }
     }
   });

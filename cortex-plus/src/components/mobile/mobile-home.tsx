@@ -16,6 +16,7 @@ import {
   homeStepMeta,
   initialHomePrepId,
   ringPercent,
+  shortPrepLabel,
   twoToneTitle,
   type HomePrep,
   type StripItem,
@@ -51,7 +52,11 @@ export function MobileHome({
   emptyState?: ReactNode;
 }) {
   const selection = useContext(HomeSelectionContext);
-  const items = useMemo(() => examStripItems(preps), [preps]);
+  const items = useMemo(() => examStripItems(preps).map((item) => {
+    if (item.dateLabel || item.shortLabel) return item;
+    const source = preps.find(row => row.prepId === item.prepId);
+    return { ...item, shortLabel: shortPrepLabel(source?.subject, source?.title) };
+  }), [preps]);
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     initialHomePrepId(items, preps, rememberedPrepId, lastPrepId),
   );
@@ -74,8 +79,8 @@ export function MobileHome({
       <div {...studioScreen(prep ? (preps.length > 1 ? 3 : 1) : 2)} className="cxm-home" data-mobile-home data-state={prep ? "prep" : "first"}>
         {prep ? (
           <>
-            <ExamStrip items={items} selectedId={prep.prepId} onSelect={select} />
-            <PrepFocus prep={prep} switched={switched} />
+            {preps.length > 1 && <ExamStrip items={items} selectedId={prep.prepId} onSelect={select} />}
+            <PrepFocus prep={prep} switched={switched} single={preps.length === 1} />
           </>
         ) : (
           (emptyState ?? null)
@@ -160,7 +165,6 @@ function ReadinessRing({ percent }: { percent: number }) {
           />
         ) : null}
       </svg>
-      <span className="cxm-ring-meter" aria-hidden><i style={{ width: `${percent}%` }} /></span>
       <span className="cxm-ring-center" aria-hidden>
         <strong className="cxm-ring-pct">%{percent}</strong>
         <span className="cxm-ring-label">HAZIRLIK</span>
@@ -169,11 +173,12 @@ function ReadinessRing({ percent }: { percent: number }) {
   );
 }
 
-function PrepFocus({ prep, switched }: { prep: HomePrep; switched: boolean }) {
-  const title = twoToneTitle(prep.title);
+function PrepFocus({ prep, switched, single }: { prep: HomePrep; switched: boolean; single: boolean }) {
   const [first] = prep.steps;
   const target = first?.href ?? prep.href ?? `/deneme-sinavlari/${prep.prepId}`;
-  const percent = ringPercent(prep.readinessPct);
+  const meta = first ? homeStepMeta(first.minutes, first.kind ? stepCreditCost(first.kind) : 0) : "";
+  const title = twoToneTitle((single && first?.heading.trim()) || prep.title);
+  const percent = ringPercent(single ? prep.progressPct : prep.readinessPct);
   const subject = [prep.subject, prep.title, first?.heading].join(" ").toLocaleLowerCase("tr");
   const art = /biyoloji|hücre|mitoz|mayoz/.test(subject) ? 1
     : /genetik|dna|anatomi/.test(subject) ? 5
@@ -184,8 +189,10 @@ function PrepFocus({ prep, switched }: { prep: HomePrep; switched: boolean }) {
       <div aria-hidden="true" className="v2-focus-art">
         <span className={`v2-gem v2-gem-${art}`} />
       </div>
-      <ReadinessRing percent={percent} />
-      {percent === 0 ? (
+      {!single && <ReadinessRing percent={percent} />}
+      {single ? (
+        <p className="cxm-focus-label">{[prep.subject, percent ? "Kaldığın yer" : "İlk adım"].filter(Boolean).join(" · ")}</p>
+      ) : percent === 0 ? (
         <p className="cxm-focus-hint">{EMPTY_RING_LINE}</p>
       ) : prep.subject ? (
         <p className="cxm-focus-label">{prep.subject}</p>
@@ -194,24 +201,33 @@ function PrepFocus({ prep, switched }: { prep: HomePrep; switched: boolean }) {
         {title.muted ? <span className="cxm-focus-muted">{title.muted} </span> : null}
         {title.rest}
       </h2>
-      <dl className="cxm-facts">
+      {single && first && first.heading.trim() !== prep.title.trim() && (
+        <p className="v2-lesson-name">{prep.title}</p>
+      )}
+      {single ? (
+        <Link className="v2-path" href={prep.href ?? `/deneme-sinavlari/${prep.prepId}`}>
+          <span>Ders yolun</span><strong>%{percent}</strong>
+          <span className="cxm-ring-meter" aria-hidden><i style={{ width: `${percent}%` }} /></span>
+        </Link>
+      ) : <dl className="cxm-facts">
         {homeFacts(prep).map((fact) => (
           <div key={fact.id} className="cxm-fact" data-fact={fact.id}>
             <dt>{fact.label}</dt>
             <dd>{fact.value}</dd>
           </div>
         ))}
-      </dl>
+      </dl>}
       {first ? (
         <p className="cxm-focus-step">
-          {first.heading.trim() !== prep.title.trim() ? <strong>{first.heading}</strong> : null}
-          <span>{homeStepMeta(first.minutes, first.kind ? stepCreditCost(first.kind) : 0)}</span>
+          {!single && first.heading.trim() !== prep.title.trim() ? <strong>{first.heading}</strong> : null}
+          <span>{single ? meta.replace(/^ · /, "") : meta}</span>
         </p>
       ) : null}
       <Link href={target} className="cxm-continue">
         {first ? "Devam et" : "Hazırlığa git"}
         <ArrowRight aria-hidden />
       </Link>
+      {single && <Link className="v2-other" href={NEW_PREP_HREF}>{NEW_PREP_LABEL}</Link>}
     </section>
   );
 }

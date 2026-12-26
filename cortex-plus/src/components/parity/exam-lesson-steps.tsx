@@ -927,6 +927,7 @@ function LessonPreface({
   levelLabel,
   examMarks,
   live = false,
+  night,
   headingId,
   headingLevel = 1,
 }: {
@@ -935,6 +936,7 @@ function LessonPreface({
   minutes: number | null;
   levelLabel?: string | null;
   examMarks: boolean;
+  night: boolean;
   /** Canlı Defter: renk anahtarı fosforlu kalemle (vurgunun gerçek görünümü). */
   live?: boolean;
   headingId: string;
@@ -942,7 +944,7 @@ function LessonPreface({
 }) {
   const Heading = headingLevel === 1 ? "h1" : "h2";
   return (
-    <section {...studioScreen(14)} className="als-preface" aria-labelledby={headingId}>
+    <section {...(night ? {} : studioScreen(14))} className="als-preface" aria-labelledby={headingId}>
       <header className="als-preface-strip">
         <p className="als-preface-kicker">
           <ListChecks className="h-4 w-4" aria-hidden />
@@ -1350,7 +1352,8 @@ export function ExamLessonSteps({
   const reduceMotion = useReducedMotion();
   // Canlı Defter (28 Kasım 2026): tercihler hep okunur (kanca sırası sabit), yalnız canlı modda kullanılır.
   const liveOn = Boolean(live);
-  const livePrefs = useLivePrefs();
+  const livePrefs = useLivePrefs(live?.autoplay);
+  const night = liveOn && livePrefs.look === "gece";
   const liveScopeRef = useRef<HTMLDivElement | null>(null);
   useStepEnter(() => [liveScopeRef.current], index, stepMotion);
   const livePenRef = useRef<HTMLSpanElement | null>(null);
@@ -1481,7 +1484,7 @@ export function ExamLessonSteps({
     shownStep.current = stepKey;
     const root = rootRef.current;
     if (!root) return;
-    if (liveOn && livePrefs.look === "defter" && liveScopeRef.current && index > 1) {
+    if (liveOn && livePrefs.look === "defter" && liveScopeRef.current && index > 1 && step.kind !== "summary") {
       // Önsözden sonraki ilk sayfada araçları koru. Sonraki sayfayı sabit çubuğun altından başlat.
       const height = Math.ceil(topRef.current?.getBoundingClientRect().height ?? 0);
       root.style.setProperty("--als-top-h", height + "px");
@@ -1490,7 +1493,7 @@ export function ExamLessonSteps({
       if (liveOn) root.scrollIntoView?.({ block: "start", behavior: "instant" });
       else root.scrollIntoView?.({ block: "start" });
     }
-  }, [stepKey, liveOn, livePrefs.look, index]);
+  }, [stepKey, liveOn, livePrefs.look, index, step.kind]);
   const liveWriting = useLiveWriting(liveScopeRef, livePenRef, {
     enabled: liveOn,
     stepKey,
@@ -1830,7 +1833,7 @@ export function ExamLessonSteps({
 
   return (
     <article
-      {...(liveOn && livePrefs.look === "gece" ? {} : studioScreen(
+      {...(night ? {} : studioScreen(
         step.kind === "summary" ? 22
           : step.kind === "building" ? 13
             : step.kind === "overview" && prefaceOn ? 14
@@ -1950,6 +1953,7 @@ export function ExamLessonSteps({
                 minutes={readingMinutes}
                 levelLabel={brief?.levelLabel}
                 examMarks={lessonHasExamMarks(play)}
+                night={night}
                 headingId={briefDialogHeadingId}
                 headingLevel={2}
                 live={liveOn}
@@ -2066,6 +2070,7 @@ export function ExamLessonSteps({
               minutes={readingMinutes}
               levelLabel={brief?.levelLabel}
               examMarks={lessonHasExamMarks(play)}
+              night={night}
               headingId={briefHeadingId}
               live={liveOn}
             />
@@ -2276,7 +2281,7 @@ export function ExamLessonSteps({
         const checkRegion = (
           <>
       {check && (check.type === "numerical" || check.type === "explain") ? (
-        <section {...studioScreen(39)} className="als-check" aria-label="Bölüm kontrolü">
+        <section {...(night ? {} : studioScreen(39))} className="als-check" aria-label="Bölüm kontrolü">
           <p className="als-kicker">{checkKicker(check.type)}</p>
           {targetChip}
           <p className="als-check-prompt">
@@ -2423,7 +2428,7 @@ export function ExamLessonSteps({
       ) : null}
 
       {check && check.type !== "numerical" && check.type !== "explain" && presentation === "quickQuiz" ? (
-        <section {...studioScreen(39)} className="als-check" aria-label="Hızlı sınav">
+        <section {...(night ? {} : studioScreen(39))} className="als-check" aria-label="Hızlı sınav">
           <p className="als-kicker">{checkKicker(check.type)}</p>
           {targetChip}
           <p className="als-check-prompt">

@@ -59,13 +59,25 @@
   }
   [data-cp-screen="24"] .cp-prep-title-link svg { width: 18px; height: 18px; flex: none; }
   [data-cp-screen="24"] .cp-prep-when button { min-height: 44px; }
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) .cp-prep-card .cp-prep-card-days {
+    background: var(--v2-raised);
+    border-color: var(--v2-line);
+    color: var(--v2-accent);
+  }
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) .cp-prep-card .cp-prep-card-next-text small {
+    color: color-mix(in srgb, var(--next-accent, var(--v2-accent)) 42%, var(--v2-ink));
+  }
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) .cp-prep-card .cp-prep-card-meta strong,
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) .cp-prep-card .cp-prep-card-meta {
+    color: var(--v2-ink);
+  }
   :is([data-cp-screen="24"],[data-cp-screen="25"]) .cp-catalog-tile {
     background: var(--v2-surface);
     color: var(--v2-ink);
     padding: 12px 4px;
     min-width: 0;
   }
-  [data-cp-screen="25"] .cp-empty-art,
+  [data-cp-screen="25"] .cp-exam-discover .cp-empty-art,
   [data-cp-screen="25"] .cx-page-actions a[href="/deneme-sinavlari/olustur"] { display: none; }
   [data-cp-screen="25"] .cx-page-head { justify-content: center; }
   [data-cp-screen="25"] .cp-exam-discover {
@@ -267,7 +279,12 @@
     font: 600 14px/1.4 var(--v2-font);
   }
   [data-cp-screen="34"].cx-ws { border-radius: var(--v2-radius); background: transparent; }
-  [data-cp-screen="34"] .cx-ws-head .exam-orbit { --v2-size: 48px; margin: 0; }
+  [data-cp-screen="34"] .cx-ws-head { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+  [data-cp-screen="34"] .cx-ws-head .exam-orbit { --v2-size: 42px; margin: 0; }
+  [data-cp-screen="34"] .cx-ws-head .cp-cal-section-title { flex: 1 0 114px; text-wrap: balance; }
+  [data-cp-screen="34"] .cx-ws-head-actions { flex: none; gap: 4px; }
+  [data-cp-screen="34"] .cx-ws-head-actions .cx-ws-btn { white-space: nowrap; padding-inline: 12px; }
+  [data-cp-screen="34"] .cx-ws-head-actions .cx-ws-btn--quiet { padding-inline: 0; }
   [data-cp-screen="34"] .cx-ws-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(134px,100%),1fr)); gap: 8px; }
   [data-cp-screen="34"] .cx-ws-item { display: grid; gap: 6px; padding: 12px; border-radius: 16px; background: var(--v2-surface); }
   [data-cp-screen="34"] .cx-ws-time { color: var(--v2-accent); font: 500 12px/1.35 var(--v2-mono); }
@@ -566,8 +583,53 @@
   [data-cp-screen="55"] .lc-q { font-size: 19px; color: var(--v2-ink); margin: 0; }
   [data-cp-screen="55"] :is(.lc-skip,.lc-status) { grid-column: 1/-1; }
   [data-cp-screen="55"] .lc-skip { color: var(--v2-accent); min-height: 44px; }
+  [data-cp-screen="56"].cp-cram {
+    --c-surface-1: var(--v2-surface);
+    --c-surface-2: var(--v2-raised);
+    --c-surface-3: var(--v2-raised);
+    --c-text-muted: var(--v2-muted);
+    --c-text-subtle: var(--v2-muted);
+  }
+  [data-cp-screen="56"] .cp-cram-actions .cp-cram-share {
+    color: var(--v2-ink);
+    background: var(--v2-surface);
+    border: 1px solid var(--v2-line);
+    min-height: 44px;
+  }
+  [data-cp-screen="56"] .cp-cram-actions .cp-cram-print {
+    background: var(--v2-cta);
+    color: var(--v2-on-primary);
+  }
+  [data-cp-screen="56"] .cp-cram-toolbar :is(.cp-cram-chip,.cp-cram-view) {
+    min-height: 44px;
+    color: var(--v2-muted);
+  }
+  [data-cp-screen="56"] .cp-cram-toolbar :is(.cp-cram-chip,.cp-cram-view)[aria-pressed="true"] {
+    background: var(--v2-cta);
+    color: var(--v2-on-primary);
+  }
+  [data-cp-screen="56"] .cp-cram-chip .cp-cram-chip-count { color: inherit; }
+  /* Koyu görünüm yalnız çalışma notlarını değiştirir. Baskı ve A4 önizleme korunur. */
+  [data-cp-screen="56"][data-view="dark"] .cp-cram-page {
+    --c-surface-1: #1c1a2b;
+    --c-surface-2: #2a263c;
+    --c-text: #fbfaff;
+    --c-text-muted: #c0bdcf;
+    --c-border: #403b54;
+    color: var(--c-text);
+  }
+  [data-cp-screen="56"][data-view="dark"] .cp-cram-page :is(.cp-cram-section,.cp-cram-formulas,.cp-cram-rules,.cp-cram-focus) {
+    background: var(--c-surface-1);
+    color: var(--c-text);
+  }
+  [data-cp-screen="56"][data-view="dark"] .cp-cram-page h2 { color: var(--c-text); }
+  [data-cp-screen="56"][data-view="dark"] .cp-cram-page :is(.cp-cram-formula,.cp-cram-item--formula) {
+    --c-text: #1e1a39;
+    --c-text-muted: var(--v2-muted);
+    color: var(--c-text);
+  }
   [data-cp-screen="56"] .cp-cram-formula-topic { color: var(--v2-accent); font: 500 12px/1.5 var(--v2-mono); }
-  [data-cp-screen="56"] .cp-cram-item--trap { border-inline-start: 4px solid #c77846; background: var(--v2-surface); }
+  [data-cp-screen="56"] .cp-cram-item--trap { border-inline-start: 4px solid #c77846; background: var(--c-surface-1); }
 }
 
 @media screen and (max-width: 900px) {
