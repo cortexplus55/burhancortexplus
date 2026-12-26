@@ -308,7 +308,7 @@ export function SohbetlerList({
 
   return (
     <PageShell
-      studioId={12}
+      studioId={groups ? 12 : undefined}
       title="Geçmiş konuşmalar"
       actions={
         <Link href="/ogretmen" className="cx-page-btn cx-brand">

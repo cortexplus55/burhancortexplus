@@ -60,7 +60,7 @@ export function StudentBottomNav({
     );
   };
   return (
-    <nav {...studioScreen(144)} className="cp-sor-bottomnav" aria-label="Ana gezinme" data-bottom-nav onClickCapture={onClickCapture}>
+    <nav className="cp-sor-bottomnav" {...studioScreen(144)} aria-label="Ana gezinme" data-bottom-nav onClickCapture={onClickCapture}>
       <div className="cp-sor-bottomnav-tray">
         {link("home")}
         {link("exams")}

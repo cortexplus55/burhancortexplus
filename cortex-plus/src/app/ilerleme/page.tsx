@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { TrendingUp } from "lucide-react";
 import { PageShell } from "@/components/parity/page-shell";
@@ -196,8 +197,8 @@ export default async function IlerlemePage() {
       <ProgressFreshness scope={PROGRESS_SCOPE_OVERVIEW} renderedAt={Date.now()} />
       {/* Sayfanın h1'i yoktu: ekran okuyucu "burası neresi" sorusunu
           yanıtlayamıyordu, sekme başlığı dışında hiçbir işaret yoktu. 13 Kasım 2026: ortak sayfa iskeleti. */}
-      <PageShell studioId={44} title="İlerleme">
-      <div className="space-y-6">
+      <PageShell title="İlerleme">
+      <div {...studioScreen(44)} className="space-y-6">
         {prepInsights ? (
           <SectionCard
             title="Hazırlık düzeyi"

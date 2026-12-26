@@ -23,7 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
 import { TOOLS, type Tool } from "@/lib/parity/tools";
-import { StudioGallery } from "@/components/parity/studio-gallery";
+import { StudioGallery, StudioShortcut } from "@/components/parity/studio-gallery";
 import { PageShell } from "@/components/parity/page-shell";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { Gate } from "@/components/entitlements/gate";
@@ -240,6 +240,7 @@ export function ToolsHub({
               </UsageGate>
             ) : null}
       
+            <StudioShortcut href={studioHrefs?.flashcard} />
             <StudioGallery freeAccount={freeAccount} gated={gated} hrefs={studioHrefs} />
             </>
           }
@@ -318,6 +319,7 @@ export function ToolsHub({
             </UsageGate>
           ) : null}
     
+          <StudioShortcut href={studioHrefs?.flashcard} />
           <StudioGallery freeAccount={freeAccount} gated={gated} hrefs={studioHrefs} />
     
           <section className="tools-section">
