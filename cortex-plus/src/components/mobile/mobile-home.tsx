@@ -178,7 +178,9 @@ function PrepFocus({ prep, switched, single }: { prep: HomePrep; switched: boole
   const target = first?.href ?? prep.href ?? `/deneme-sinavlari/${prep.prepId}`;
   const meta = first ? homeStepMeta(first.minutes, first.kind ? stepCreditCost(first.kind) : 0) : "";
   const title = twoToneTitle((single && first?.heading.trim()) || prep.title);
-  const percent = ringPercent(single ? prep.progressPct : prep.readinessPct);
+  const readiness = ringPercent(prep.readinessPct);
+  const percent = single ? ringPercent(prep.progressPct) : readiness;
+  const examSummary = single && Boolean(prep.examDate || prep.targetScore != null);
   const subject = [prep.subject, prep.title, first?.heading].join(" ").toLocaleLowerCase("tr");
   const art = /biyoloji|hücre|mitoz|mayoz/.test(subject) ? 1
     : /genetik|dna|anatomi/.test(subject) ? 5
@@ -198,7 +200,7 @@ function PrepFocus({ prep, switched, single }: { prep: HomePrep; switched: boole
         <p className="cxm-focus-label">{prep.subject}</p>
       ) : null}
       <h2 key={prep.prepId} className="cxm-focus-title" aria-live="polite" aria-atomic="true">
-        {title.muted ? <span className="cxm-focus-muted">{title.muted} </span> : null}
+        {title.muted ? <><span className="cxm-focus-muted">{title.muted}</span>{" "}</> : null}
         {title.rest}
       </h2>
       {single && first && first.heading.trim() !== prep.title.trim() && (
@@ -209,14 +211,24 @@ function PrepFocus({ prep, switched, single }: { prep: HomePrep; switched: boole
           <span>Ders yolun</span><strong>%{percent}</strong>
           <span className="cxm-ring-meter" aria-hidden><i style={{ width: `${percent}%` }} /></span>
         </Link>
-      ) : <dl className="cxm-facts">
-        {homeFacts(prep).map((fact) => (
-          <div key={fact.id} className="cxm-fact" data-fact={fact.id}>
-            <dt>{fact.label}</dt>
-            <dd>{fact.value}</dd>
-          </div>
-        ))}
-      </dl>}
+      ) : null}
+      {(!single || examSummary) && (
+        <dl className="cxm-facts" data-exam-summary={examSummary || undefined}>
+          {examSummary && (
+            <div className="cxm-fact">
+              <dt>Hazırlık</dt>
+              <dd role="img" aria-label={`Hazırlık yüzde ${readiness}`}>%{readiness}</dd>
+            </div>
+          )}
+          {homeFacts(prep).map((fact) => (
+            <div key={fact.id} className="cxm-fact" data-fact={fact.id}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {examSummary && readiness === 0 && <p className="cxm-focus-hint">{EMPTY_RING_LINE}</p>}
       {first ? (
         <p className="cxm-focus-step">
           {!single && first.heading.trim() !== prep.title.trim() ? <strong>{first.heading}</strong> : null}

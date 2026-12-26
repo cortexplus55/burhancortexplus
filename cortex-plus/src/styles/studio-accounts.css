@@ -254,6 +254,25 @@
   .cortex-premium-auth[data-cp-design] .cortex-premium-btn-primary {
     min-height: 52px; background: var(--v2-cta); color: var(--v2-on-primary); border-radius: 999px;
   }
+  /* Public and signed-in entry points load different legacy card backgrounds. */
+  .cortex-premium-signup[data-cp-design="C"] .signup-wizard {
+    --mk-text: var(--v2-ink); --mk-muted: var(--v2-muted);
+    --mk-border: var(--v2-line); --cpx-surface-solid: var(--v2-surface);
+    color: var(--v2-ink);
+  }
+  .cortex-premium-signup[data-cp-design="C"] .signup-wizard .signup-choice {
+    background: var(--v2-surface); color: var(--v2-ink); border-color: var(--v2-line);
+  }
+  .cortex-premium-signup[data-cp-design="C"] .signup-wizard .signup-choice[data-suggested="true"] {
+    border-color: var(--v2-accent);
+  }
+  .cortex-premium-signup[data-cp-design="C"] .signup-wizard .signup-choice[data-selected="true"] {
+    background: var(--v2-raised); color: var(--v2-ink); border-color: var(--v2-accent);
+    box-shadow: inset 0 0 0 1px var(--v2-accent);
+  }
+  .cortex-premium-signup[data-cp-design="C"] .signup-wizard .signup-choice[data-selected="true"] .signup-choice-check {
+    background: var(--v2-accent); border-color: var(--v2-accent); color: white;
+  }
   .signup-account-panel[data-cp-design] { background: var(--v2-surface); border-radius: 18px; padding: 14px; }
   [data-cp-screen="114"].mk-card { --mk-muted: var(--v2-muted); --mk-text: var(--v2-ink); border-radius: 22px; }
   .cp-verify-bar[data-cp-design] { border-color: var(--v2-line); color: var(--v2-ink); }
@@ -446,6 +465,13 @@
   }
   [data-cp-screen="123"] :is(.cx-nl-item,.cx-bell-item).is-unread { border-color: var(--v2-accent); }
   [data-cp-screen="123"] :is(.cx-nl-time,.cx-bell-item-time) { font: 500 12px/1.45 var(--v2-mono); color: var(--v2-muted); }
+  /* The emailed preference page wraps both sections in a single marketing card. */
+  .cx-np-guest:has(.cx-np[data-cp-screen="124"]) {
+    --cx-text-primary: #201d39; --cx-text-secondary: #5e5974;
+    --cx-bg-2: #ece9fa; --cx-border: #d8d4ea;
+    background: #fff; color: var(--cx-text-primary); color-scheme: light;
+  }
+  .cx-np-guest .cx-np[data-cp-screen="124"] { background: var(--v2-surface); }
   .cx-np[data-cp-design] .v2-reminder-note { display: grid; margin: 22px 14px; }
   [data-cp-screen="124"] .cx-np-slots { gap: 8px; flex-wrap: wrap; }
   [data-cp-screen="124"] .cx-np-slot { min-height: 44px; border-color: var(--v2-line); color: var(--v2-muted); }
@@ -536,20 +562,20 @@
     color: var(--v2-ink);
     background: var(--v2-wash) var(--v2-bg);
   }
-  [data-cp-screen="133"] #planlar .cs-pay-card {
+  #planlar [data-cp-screen="133"] .cs-pay-card {
     background: var(--v2-surface); border: 1px solid var(--v2-line); border-radius: 21px;
     color: var(--v2-ink); box-shadow: 0 8px 14px #1e154509; min-width: 0;
   }
-  [data-cp-screen="133"] #planlar .cs-pay-card[data-cx-picked] { border-color: var(--v2-accent); }
-  [data-cp-screen="133"] #planlar .cs-pay-pkg-icon { background: var(--v2-raised); color: var(--v2-accent); border-radius: 13px; }
-  [data-cp-screen="133"] #planlar .cs-pay-work {
+  #planlar [data-cp-screen="133"] .cs-pay-card[data-cx-picked] { border-color: var(--v2-accent); }
+  #planlar [data-cp-screen="133"] .cs-pay-pkg-icon { background: var(--v2-raised); color: var(--v2-accent); border-radius: 13px; }
+  #planlar [data-cp-screen="133"] .cs-pay-work {
     padding-top: 12px; border-top: 1px dashed var(--v2-line); color: var(--v2-ink);
     font: 600 17px/1.4 var(--v2-head); letter-spacing: -.018em;
   }
-  [data-cp-screen="133"] #planlar .cs-pay-recommended-badge {
+  #planlar [data-cp-screen="133"] .cs-pay-recommended-badge {
     color: var(--v2-accent); background: var(--v2-raised); padding: 5px 10px; border-radius: 99px;
   }
-  [data-cp-screen="133"] #planlar :is([data-cx-main],[data-topup]) {
+  #planlar [data-cp-screen="133"] :is([data-cx-main],[data-topup]) {
     min-height: 46px; background: var(--v2-raised); color: var(--v2-ink); box-shadow: none;
   }
   .cx-store[data-cp-design] { gap: var(--v2-gap); border-radius: 17px; padding-inline: var(--v2-space); }
@@ -572,8 +598,8 @@
   [data-cp-screen="134"] .cx-store-terms { padding: 14px; border-radius: 16px; background: var(--v2-surface); line-height: 1.55; }
   [data-cp-screen="134"] :is(.cx-store-restore,.cx-store-legal a,.cx-store-manage) { color: var(--v2-accent); min-height: 44px; }
   .cx-trial[data-cp-design] { background: var(--v2-wash) var(--v2-bg); }
-  [data-cp-screen="135"] .cx-trial-title {
-    font: 700 clamp(27px,8vw,37px)/1.16 var(--v2-head); letter-spacing: -.04em;
+  .cx-trial[data-cp-screen="135"] .cx-trial-title {
+    font: 700 31px/1.16 var(--v2-head); letter-spacing: -.04em;
     text-wrap: balance; margin-bottom: var(--v2-gap);
   }
   [data-cp-screen="135"] .cx-trial-title em { color: var(--v2-accent); }
@@ -668,13 +694,22 @@
   }
   [data-cp-screen="143"] .hm-tm-who { color: var(--v2-muted); font: 500 13px/1.4 var(--v2-mono); }
 
+  /* Keep the indigo brand action for login and the single selected purchase. */
+  .cortex-premium-auth[data-cp-screen="111"] button.cortex-premium-btn-primary,
+  #planlar .cs-app[data-cp-screen="133"] {
+    --v2-cta: linear-gradient(90deg, #4f46e5, #5f62eb);
+    --v2-on-primary: white;
+    --cx-gradient-brand: var(--v2-cta);
+    --cx-text-on-brand: var(--v2-on-primary);
+  }
+
   /* Only primary actions receive the high-emphasis treatment. */
   [data-cp-screen="120"] .cp-jr-cta,
   [data-cp-screen="121"] .cx-share-go,
   form[data-cp-screen="128"] button[type="submit"],
   [data-cp-screen="130"] .cx-credit-actions .cx-brand,
-  [data-cp-screen="133"] #planlar :is([data-cx-picked] [data-cx-main],[data-cx-picked] [data-topup]),
-  [data-cp-screen="133"] #planlar:not(:has([data-cx-picked])) .cs-pay-card--recommended [data-cx-main],
+  #planlar [data-cp-screen="133"] :is([data-cx-picked] [data-cx-main],[data-cx-picked] [data-topup]),
+  #planlar [data-cp-screen="133"]:not(:has([data-cx-picked])) .cs-pay-card--recommended [data-cx-main],
   [data-cp-screen="134"] .cx-store-buy,
   [data-cp-screen="135"] .cx-trial-start,
   .cp-payact[data-cp-design] .cp-payact__btn--primary,
@@ -685,6 +720,11 @@
     border-radius: var(--v2-button-radius); min-height: 48px; font-weight: 700;
     text-align: center; text-wrap: balance; line-height: 1.35;
   }
+  .cx-share-sheet[data-cp-screen="121"] .cx-share-go,
+  .cx-trial[data-cp-screen="135"] .cx-trial-start { min-height: 54px; }
+  .cx-install-card[data-cp-screen="142"] .cx-install-card__btn:not(.cx-install-card__btn--later) {
+    background-color: var(--v2-primary);
+  }
   form[data-cp-screen="128"] button[type="submit"],
   [data-cp-screen="140"] form.cs-pay-card button[type="submit"] { width: 100%; }
 }
@@ -694,8 +734,8 @@
   [data-cp-screen="118"] .v2-profile-preview, .v2-conversation { --v2-size: 44px; padding: 15px; }
   [data-cp-screen="124"] .cx-np-slots { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   [data-cp-screen="129"] .cx-credit-pools { grid-template-columns: 1fr; }
-  [data-cp-screen="133"] #planlar .cs-pay-card--premium > .flex { flex-direction: column; }
-  [data-cp-screen="133"] #planlar .cs-pay-card--premium .flex-1 { width: 100%; }
+  #planlar [data-cp-screen="133"] .cs-pay-card--premium > .flex { flex-direction: column; }
+  #planlar [data-cp-screen="133"] .cs-pay-card--premium .flex-1 { width: 100%; }
   [data-cp-screen="133"] #ek-kredi .cs-pay-card { flex-wrap: wrap; }
   [data-cp-screen="133"] #ek-kredi .cs-pay-card button { width: 100%; }
   [data-cp-screen="142"] .cx-install-card__head { --v2-size: 38px; }

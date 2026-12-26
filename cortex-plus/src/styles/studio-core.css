@@ -254,3 +254,29 @@
   .cxm-first[data-cp-screen="4"] {gap:8px;padding-block-start:4px;}
   .cxm-first[data-cp-screen="4"] .cxm-first-card {padding-block:10px;}
 }
+
+@media (max-width:900px) {
+  .cxm-home[data-cp-design] .cxm-facts[data-exam-summary] {
+    grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.25fr);
+    gap:0;
+  }
+  .cxm-home[data-cp-design] .cxm-facts[data-exam-summary] .cxm-fact {
+    padding-inline:2px;
+    align-content:center;
+  }
+  .cxm-home[data-cp-screen="1"]:has([data-exam-summary]) .v2-focus-art {
+    --v2-size:clamp(80px,14svh,146px);
+  }
+  .cxm-home[data-cp-screen="1"]:has([data-exam-summary]) :is(.cxm-focus-label,.v2-path) {margin-top:6px;}
+  .cxm-home[data-cp-screen="1"] .cxm-focus-title {word-spacing:.05em;}
+}
+
+/* The guest tour embeds a complete lesson in a shorter, framed viewport. */
+@media (max-width: 899px) {
+  .lj-studio .tp-app .als[data-cp-design],
+  .lj-studio .tp-app .als [data-cp-design] {font-family:inherit;}
+  .lj-studio .tp-app .als[data-cp-design] .als-heading {font-family:inherit;line-height:1.13;text-wrap:pretty;}
+  .lj-studio .tp-app .als[data-cp-design] :is(.als-check, .als-slide) {padding: .6rem .8rem;}
+  .lj-studio .tp-app .als[data-cp-design] .als-step-content > .als-slide:not(:first-child) {margin-top:.45rem;}
+  .lj-studio .tp-app .als[data-cp-design] .als-feedback {margin-top:.4rem;}
+}
