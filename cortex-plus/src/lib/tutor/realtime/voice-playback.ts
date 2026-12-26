@@ -49,6 +49,11 @@ export class PcmStream {
     return out;
   }
 
+  /** İlk ses kaynağı başlatılamazsa WAV yedeği aynı örnekleri kullanır. */
+  pending(): readonly Int16Array[] {
+    return this.parts;
+  }
+
   listen(listener: (() => void) | null): void {
     this.listener = listener;
   }
@@ -263,15 +268,6 @@ export function decodeBase64(value: string): Uint8Array {
 /* Tarayıcı: tek ses öğesi (iOS'ta dokunuşla açılır) ve mikrofon işleme için paylaşılan AudioContext                  */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-/**
- * 44 baytlık boş WAV: öğeyi bir dokunuşta açmak için. `data:` adresi değil nesne adresi (`blob:`): CSP `media-src`
- * yalnız 'self', blob: ve depoya izin verir; data: adresi sessizce engellenir ve öğe hiç açılmaz.
- */
-const SILENT_WAV_BYTES = new Uint8Array([
-  0x52, 0x49, 0x46, 0x46, 0x24, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20, 0x10, 0, 0, 0, 1, 0, 1, 0, 0x44,
-  0xac, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 0x10, 0, 0x64, 0x61, 0x74, 0x61, 0, 0, 0, 0,
-]);
-
 let element: HTMLAudioElement | null = null;
 let context: AudioContext | null = null;
 let silentUrl: string | null = null;
@@ -279,7 +275,12 @@ let silentUrl: string | null = null;
 let heldClip = false;
 
 function silentWavUrl(): string {
-  if (!silentUrl) silentUrl = URL.createObjectURL(new Blob([SILENT_WAV_BYTES as BlobPart], { type: "audio/wav" }));
+  if (!silentUrl) {
+    // Boş WAV başlığını bazı telefonlar oynatamaz. İlk dokunuşta 40 ms
+    // sessizlik çal. CSP ses için blob: adreslerine izin veriyor.
+    const silence = encodeWav([new Float32Array(640)], 16_000);
+    silentUrl = URL.createObjectURL(new Blob([silence as BlobPart], { type: "audio/wav" }));
+  }
   return silentUrl;
 }
 
@@ -316,7 +317,7 @@ export function primeVoiceEngine(): void {
   // Akışlı sesin bağlamı da dokunuşla uyanır (iOS).
   if (streamPlaybackSupported()) {
     const stream = streamContext();
-    if (stream?.state === "suspended" && !streamHeld) void stream.resume().catch(() => undefined);
+    if (stream && stream.state !== "running" && !streamHeld) void stream.resume().catch(() => undefined);
   }
   const audio = audioElement();
   if (!audio || !audio.paused || heldClip) return;
@@ -412,6 +413,8 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
   let active = false;
   const detach = () => {
     clearTimeout(deadline);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", recover);
+    context.removeEventListener?.("statechange", recover);
     stream.listen(null);
     controls.pause = controls.resume = undefined;
     if (streamHeld) {
@@ -428,7 +431,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
   };
   const schedule = () => {
     if (stopped || finished || !active) return;
-    for (const part of stream.take()) {
+    for (const part of stream.pending()) {
       const buffer = context.createBuffer(1, part.length, stream.sampleRate);
       level.write(part, buffer.getChannelData(0));
       const source = context.createBufferSource();
@@ -449,6 +452,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
         if (stopped) return;
       }
     }
+    stream.take();
     finish();
   };
   const stop = () => {
@@ -470,18 +474,23 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
     stop();
     handlers.onError();
   };
-  const play = () => {
-    try { schedule(); } catch { fail(); }
+  const fallback = () => {
+    if (stopped || finished) return;
+    // Başlamış bir cümleyi baştan çalmak öğrencinin aynı sözü iki kez duymasına yol açar.
+    if (started) return fail();
+    stop();
+    stopBackup = bufferedPlayback(stream, handlers, controls, media);
+  };
+  const play = (): void => {
+    if (context.state !== "running") return recover();
+    // Web Audio "running" olsa bile ilk buffer veya source.start reddedilebilir.
+    try { schedule(); } catch { fallback(); }
   };
   // Tarayıcı sesi engellediyse altyazı ilerlemesin ve sonraki cümle kilitlenmesin.
   const begin = (resume: boolean) => {
     const current = ++attempt;
     const blocked = () => {
-      if (stopped || finished || current !== attempt) return;
-      // Başlamış bir cümleyi baştan çalmak öğrencinin aynı sözü iki kez duymasına yol açar.
-      if (started) return fail();
-      stop();
-      stopBackup = bufferedPlayback(stream, handlers, controls, media);
+      if (current === attempt) fallback();
     };
     const ready = () => {
       if (stopped || finished || current !== attempt) return;
@@ -495,6 +504,19 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
     deadline = setTimeout(blocked, 2500);
     try { void context.resume().then(ready, blocked); } catch { blocked(); }
   };
+  // Mikrofon bağlamı çalışsa bile telefon görüşmesi veya uygulama değişimi
+  // çıkışı durdurabilir. Bekleyen örnekleri koru, başlamış sesi tekrarlama.
+  const recover = (): void => {
+    if (!active || stopped || finished || streamHeld) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    // Bazı WebView'lar görünürlük olayından önce çıkışı kendisi uyandırır.
+    if (context.state === "running") return play();
+    active = false;
+    stream.listen(null);
+    begin(true);
+  };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", recover);
+  context.addEventListener?.("statechange", recover);
   controls.pause = () => {
     streamHeld = true;
     active = false;

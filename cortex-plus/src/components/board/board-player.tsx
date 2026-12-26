@@ -34,10 +34,8 @@ import "@/styles/board.css";
 import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 /**
- * Tahta oynatıcısı (11 Aralık 2026): tam ekran koyu, noktalı tahta; üstte başlık (solda) ve kapat (sağda), altında sağa
- * yaslı kontrol satırı (oynat/duraklat, ses, hız, altyazı, "…"), ortada ölçekli tahta ve kurşun kalem (öğretmenin adı
- * altında), altta büyük altyazı ve her zaman bir yazı alanı (anlatırken kapalı; soluna "Anlatımın metni"). Görünüm
- * ürün sahibinin gösterdiği ekran görüntüsüne göre.
+ * Tahta oynatıcısı. Üstte başlık ve oynatıcı, ortada Canlı Defter sayfası, altta altyazı ve giriş.
+ * Öğretmenin adı sabit şeritte kalır, hareket eden kalem çizimi kapatmaz.
  *
  * Akış: vuruşlar sırayla çizilir ve seslendirilir; "Sıra sende" sorusunda tahta durur ve giriş alanı "Yukarıdan bir
  * cevap seç" olur; yanlışta ipucu ve ikinci hak, ikinci yanlışta doğrusu yeşil. Bitince "Şimdi beni kendi ders
@@ -50,7 +48,7 @@ import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 export type BoardPlayerProps = {
   model: BoardModel;
-  /** Kalemin yanındaki ad (seçili öğretmen karakteri). */
+  /** Sayfanın üstündeki ad (seçili öğretmen karakteri). */
   teacherName: string;
   /** Ses: tahtanın kimliği ve imzalı belirteç. `null`: ses yok (örnek tahta). */
   audio: { boardId: string; token: string; endpoint?: string } | { tracks: Record<string, BoardTrack> } | null;
@@ -73,6 +71,7 @@ export type BoardPlayerProps = {
 };
 
 type UiState = {
+  beat: number;
   status: BoardPlaybackState["status"];
   caption: string | null;
   askId: string | null;
@@ -85,6 +84,7 @@ type UiState = {
 
 function uiFrom(state: BoardPlaybackState): UiState {
   return {
+    beat: state.beat,
     status: state.status,
     caption: state.caption,
     askId: state.askId,
@@ -98,6 +98,7 @@ function uiFrom(state: BoardPlaybackState): UiState {
 
 function sameUi(a: UiState, b: UiState): boolean {
   return (
+    a.beat === b.beat &&
     a.status === b.status &&
     a.caption === b.caption &&
     a.askId === b.askId &&
@@ -127,6 +128,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
   const [menuOpen, setMenuOpen] = useState(false);
   const [noteState, setNoteState] = useState<"idle" | "saved" | "failed" | "cram">("idle");
   const [soundBlocked, setSoundBlocked] = useState(false);
+  const [missingAudio, setMissingAudio] = useState(false);
   const [follow, setFollow] = useState("");
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [spoken, setSpoken] = useState<string[]>([]);
@@ -137,6 +139,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
   const geometryRef = useRef<StageGeometry>({ scale: 0.4, x: 0, y: 0 });
   const loaderRef = useRef<BoardAudioLoader | null>(null);
   const playingSpeechRef = useRef<string | null>(null);
+  const audioAttempt = useRef(0);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const askHeadingRef = useRef<HTMLParagraphElement | null>(null);
@@ -156,10 +159,26 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
   const extrasForEngine = useMemo(() => stageElements.slice(model.elements.length), [stageElements, model.elements.length]);
 
   // ── Ses ─────────────────────────────────────────────────────────────────────────────────────────────────
+  const startAudio = useCallback((element: HTMLAudioElement, speechId: string, resume = false) => {
+    const attempt = ++audioAttempt.current;
+    void element.play().then(() => {
+      if (audioAttempt.current === attempt && playingSpeechRef.current === speechId && !resume) playback.audioStarted(speechId);
+    }).catch((error: unknown) => {
+      // Duraklatma, başka satıra geçiş ve kapanış da play() isteğini iptal edebilir.
+      if (audioAttempt.current !== attempt || playingSpeechRef.current !== speechId || playback.state.status === "paused") return;
+      playingSpeechRef.current = null;
+      if (typeof error === "object" && error && "name" in error && error.name === "NotAllowedError") {
+        setSoundBlocked(true);
+        playback.setSound(false);
+      } else setMissingAudio(true);
+    });
+  }, [playback]);
+
   const playSpeech = useCallback(
     (speechId: string | null) => {
       const element = boardAudioElement();
       if (!element) return;
+      setMissingAudio(false);
       if (!speechId || !playback.state.sound) {
         element.pause();
         playingSpeechRef.current = null;
@@ -170,22 +189,16 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
         playingSpeechRef.current = null;
         element.pause();
         if (track === undefined) loaderRef.current?.prioritize(speechId);
+        else setMissingAudio(true);
         return;
       }
       playingSpeechRef.current = speechId;
       element.src = track.url;
       element.playbackRate = playback.state.speed;
       element.currentTime = 0;
-      playback.audioStarted(speechId);
-      void element.play().catch((error: unknown) => {
-        if (error && typeof error === "object" && (error as { name?: string }).name === "NotAllowedError") {
-          // Tarayıcı dokunuşsuz sese izin vermedi: tahta altyazıyla sürer; "Sesi aç" dokunuşu sesi başlatır.
-          setSoundBlocked(true);
-          playback.setSound(false);
-        }
-      });
+      startAudio(element, speechId);
     },
-    [playback],
+    [playback, startAudio],
   );
 
   const currentSpeechId = useCallback((): string | null => {
@@ -202,18 +215,18 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
     loaderRef.current = loader;
     const off = loader.onReady((id: string, track: BoardTrack | null) => {
       playback.setAudio(id, track?.durationMs ?? null);
-      // Ses vuruşun ilk yarısında geldiyse geç de olsa çalar; çizim sese uyarlanır.
+      // Geç gelen sesi sıradaki satıra taşımadan, yalnız hâlâ açık olan satırda çal.
+      // audioStarted çizim süresini sesin gerçek başlangıcına göre uzatır.
       const s = playback.state;
-      if (track && id === currentSpeechId() && playingSpeechRef.current !== id && s.sound && (s.status === "playing" || s.status === "reacting" || s.status === "asking")) {
-        const elapsed = s.reaction ? s.reaction.elapsed : s.elapsed;
-        const hold = s.reaction ? s.reaction.plan.holdMs : s.plan.holdMs;
-        if (elapsed < hold * 0.5) playSpeech(id);
+      if (id === currentSpeechId() && playingSpeechRef.current !== id && s.sound && s.status !== "paused" && s.status !== "ended") {
+        playSpeech(id);
       }
     });
     loader.start();
     return () => {
       off();
       loader.stop();
+      playingSpeechRef.current = null;
       boardAudioElement()?.pause();
     };
   }, [audio, model.speech, playback, playSpeech, currentSpeechId]);
@@ -353,7 +366,11 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
     const element = boardAudioElement();
     if (playback.state.status === "paused") {
       playback.resume();
-      if (playingSpeechRef.current && element && playback.state.sound) void element.play().catch(() => undefined);
+      if (element && playback.state.sound) {
+        const id = currentSpeechId();
+        if (id && id === playingSpeechRef.current) startAudio(element, id, true);
+        else playSpeech(id);
+      }
     } else if (playback.state.status === "ended") {
       handleEvents(playback.replay());
     } else {
@@ -361,13 +378,14 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
       element?.pause();
     }
     setUi(uiFrom(playback.state));
-  }, [handleEvents, playback]);
+  }, [currentSpeechId, handleEvents, playback, playSpeech, startAudio]);
 
   const toggleSound = useCallback(() => {
     if (!audio) return;
     const next = !playback.state.sound;
     playback.setSound(next);
     setSoundBlocked(false);
+    setMissingAudio(false);
     const element = boardAudioElement();
     if (!next) {
       element?.pause();
@@ -485,6 +503,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
   const soundOn = ui.sound && !soundBlocked;
   const caption = ended ? (returnLabel ? model.summary.at(-1) : BOARD_COPY.endLine) : ui.caption;
   const label = [model.title, ...model.summary].join(". ");
+  const step = Math.min(ui.beat + 1, model.beats.length);
 
   return (
     <div className={`cx-board ${BOARD_FONT_CLASS}`} data-status={ui.status} data-captions={captions ? "on" : "off"}>
@@ -593,13 +612,27 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
       </div>
       {notice ? <p className="cx-board-notice">{notice}</p> : null}
 
-      <div className="cx-board-viewport" ref={viewportRef}>
-        <BoardStage ref={stageRef} elements={stageElements} label={label} />
-        <div ref={penRef} className={paused ? "cx-board-pen" : "cx-board-pen is-writing"} aria-hidden>
-          <Pencil className="cx-board-pen-icon" strokeWidth={2.2} />
-          <span className="cx-board-pen-tag">{teacherName}</span>
+      <div className="cx-board-paper">
+        <div className="cx-board-lesson">
+          <strong>{teacherName}</strong>
+          <progress aria-label="Anlatım adımı" value={step} max={model.beats.length} />
+          <span>{step} / {model.beats.length}</span>
+          {demo && !audio ? <span>Sessiz örnek</span> : null}
+        </div>
+        <div className="cx-board-viewport" ref={viewportRef}>
+          <BoardStage ref={stageRef} elements={stageElements} label={label} />
+          <div ref={penRef} className={paused ? "cx-board-pen" : "cx-board-pen is-writing"} aria-hidden>
+            <Pencil className="cx-board-pen-icon" strokeWidth={2.2} />
+          </div>
         </div>
       </div>
+      {!ended && soundBlocked ? (
+        <button type="button" className="cx-board-audio-retry" onClick={toggleSound}>
+          <Volume2 size={17} aria-hidden="true" /> Sesi başlat
+        </button>
+      ) : !ended && !demo && (!audio || missingAudio) ? (
+        <p className="cx-board-notice" role="status">{audio ? "Bu adımın sesi yüklenemedi." : "Bu tahtada ses kullanılamıyor."}</p>
+      ) : null}
 
       {transcriptOpen ? (
         <section className="cx-board-transcript" id={`${menuId}-transcript`} aria-label={BOARD_COPY.transcript}>
