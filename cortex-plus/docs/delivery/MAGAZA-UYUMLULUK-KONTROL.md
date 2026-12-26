@@ -121,60 +121,60 @@ hesap açılmaz (velin açar); yaş derecesi ve hedef kitle bu kuralla tutarlı.
 
 ## 4. İnceleme ekibi için not ve demo hesap
 
-**Demo hesap** (10 Aralık 2026'dan beri betikle; şifre yalnız mağaza panelinin "Sign-in information" alanına ve
-kurucunun yerel ortamına yazılır, depoya ve belgeye yazılmaz):
+### Test hesabı kurulumu
 
-1. Ayrı bir inceleme adresi seçin (kurucu hesabının `+etiket`i değil: `+etiket` aynı kutuya katlanır, kayıt 409 verir).
-2. Yerelde `.env.local`'a `REVIEW_ACCOUNT_EMAIL` ve `REVIEW_ACCOUNT_PASSWORD` (en az 12 karakter, büyük harf, küçük
-   harf, rakam) yazın; `SUPABASE_SECRET_KEY` zaten orada olmalı.
-3. `REVIEW_SEED_ONAY=evet node scripts/seed-review-account.mjs` (önce `--dry-run` ile bakın). Betik yalnız
-   `dgjfyewgrukglsehyntc` projesinde çalışır; hesabı e-posta göndermeden açar, 30 günlük Plus ve 600 Paket Kredisi
-   tanımlar, hazır müfredattan "YKS TYT Temel Matematik Hazırlığı"nı kurulumun kendi ucuyla kurar (model çağrısı yok;
-   kurulumun 2 Kredisi paket yeniden yazılınca sıfırlanır). Tekrar çalıştırmak güvenlidir: Plus ve kredi yenilenir,
-   hazırlık ikinci kez kurulmaz.
-4. İnceleme ekibi hesabı silerse aynı komutla yeniden açın. Kaldırmak: `--remove` (yalnız inceleme işaretli hesabı siler).
+1. İnceleme için gerçek öğrenci verisi içermeyen, yalnız bu iş için ayrılmış bir adres kullanın. Kurucu hesabına
+   `+etiket` eklemeyin. Yönetici, ödeme sağlayıcısı veya otomatik test kullanıcısının hesabını paylaşmayın.
+2. Güvenli çalıştırma ortamında `REVIEW_ACCOUNT_EMAIL` ve `REVIEW_ACCOUNT_PASSWORD` tanımlayın. En az 12 karakter,
+   büyük harf, küçük harf ve rakam içeren benzersiz rastgele bir parola seçin. Servis anahtarını sunucuda tutun.
+   Giriş bilgilerini koda, belgelere, ekran görüntülerine, komut satırı geçmişine veya inceleme notuna yazmayın.
+3. `cortex-plus` dizininde `REVIEW_SEED_ONAY=evet node scripts/seed-review-account.mjs --dry-run` ile proje ve
+   hesap eşleşmesini kontrol edin. Bu prova gerçek girişi sınamaz. Yalnız hedef proje `dgjfyewgrukglsehyntc` ve
+   doğru inceleme hesabı için, onaylı kurulumda aynı komutu `--dry-run` olmadan çalıştırın. Etkin dönem içinde tekrar çalıştırmak
+   parolayı, dönem sonunu veya kullanılan kredileri yenilemez. Süresi bitmiş bir plan için yeni dönem açılabilir.
+4. Öğrenciye görünen Pro planının kimliği `plus-aylik`. İnceleme hesabı için 30 günlük, otomatik yenilenmeyen
+   erişim tanımlanır. Yeni hesapta ilk ders yolunun kurulumu için bakiye önceden hazır olmalı. Örnek hazırlık
+   “YKS TYT Temel Matematik Hazırlığı” adını taşır. İlk kurulumdan sonra 600 paket kredisini ve tek bir geçerli
+   hazırlık olduğunu kontrol edin. Bu işlem satın alma veya mağaza aboneliği başlatmaz.
+5. Gerçek uygulamada temiz bir oturumdan e-postayla giriş yapın. İlk girişte yaş ve sözleşme ekranı çıkarsa
+   inceleme yapılmadan kabul edildiğini varsaymayın. Örnek dersin açıldığını, genel konu yolunun sınav tarihi
+   istemediğini ve sınav yolunda ilk adımın kullanılabildiğini doğrulayın. Kendi örnek verinizi kullanın.
+   Ders üretimi, ses veya arka plan hazırlığı hizmet kullanımı doğurabilir.
+6. İnceleme süresince girişin ve içerik erişiminin geçerli kalmasını sağlayın. Yalnız yetki verilmişse giriş
+   bilgilerini App Store Connect'teki Sign-in Information ve Play Console'daki App access alanlarına kaydedin.
+   TestFlight ve Play test davetleri uygulama içindeki öğrenci hesabından ayrı yönetilir.
 
-**İnceleme notu (Notes for review), önerilen metin (taslak, 10 Aralık 2026):**
+### Satışların kapalı olduğu sürüm için inceleme notları
 
-> Cortex Plus is a study app for Turkish students: it turns the student's own class notes (PDF, slides, photos of a
-> notebook) or the official curriculum into lessons, quizzes, flashcards and a day-by-day study plan.
-> Demo account: use the e-mail and password in "Sign-in information". It has an active 30-day Plus subscription and a
-> ready-made study plan ("YKS TYT Temel Matematik Hazırlığı") on the Exams tab.
-> App-specific features: notebook scanning with the camera, push and on-device study reminders, live voice tutor
-> (microphone; the "Konuş" button of the tutor), exam radio and podcasts that keep playing in the
-> background with lock-screen controls, app lock with Face ID / Touch ID (Settings → Login and security), haptics,
-> share sheet and an offline screen. Version 1.0 is iPhone only.
-> Sign-in methods: e-mail and password, Google and Sign in with Apple (wherever Google is shown, Sign in with Apple is
-> shown too; on iPhone Sign in with Apple opens the system sheet). When an account created with Apple is deleted, its
-> Apple authorization (token) is revoked.
-> Account deletion: Profile → Settings → Delete account → "Hesabımı kalıcı olarak sil". Deletion without signing in:
-> https://cortexplus.app/hesap-silme. Reporting an answer of the tutor: "Bildir" under every answer. User-generated
-> content is limited to duel player names: names are filtered, every player can be reported and blocked.
-> Digital content is sold in the app only through App Store / Google Play subscriptions; there is no other payment
-> method or link to an outside purchase in the app. The monthly Plus subscription has a 3-day free trial for first-time
-> subscribers (App Store introductory offer / Google Play free trial).
-> Other features you may see: a home screen widget (days left to the exam, study streak and next step; it shows data
-> the app already has and makes no network requests), a share card generated on the device, a weekly class schedule
-> (read from a photo or entered by hand) with on-device evening reminders, and the voice tutor, labelled "Beta" in the
-> store listing, whose first 2 minutes are free once per verified account.
+Giriş başarılı olduktan sonra, yalnız gerçekten denenmiş adımları kullanın. Hesap bilgilerini aşağıdaki metinlere eklemeyin.
 
-Türkçe özet (kurucunun okuması için): demo hesap e-posta ve şifreyle girer; 30 günlük Plus ve hazır bir hazırlık var;
-uygulamaya özgü yetenekler listelenir; 1.0 yalnız iPhone; giriş yöntemleri (e-posta, Google, Apple; Apple ile açılan hesap silinince Apple yetkisi iptal edilir); hesap silme ve "Bildir" yolları; uygulamada yalnız mağaza
-aboneliği satılır; aylık Plus'ta ilk kez abone olana 3 gün ücretsiz deneme (L-2, nota eklendi); widget, paylaşım kartı,
-ders programı ve 2 dakika hediyeli sesli öğretmen (Beta) notta anlatılıyor (L-7).
+**App Store Connect**
+
+> Cortex Plus supports general learning and exam preparation. Tap “Giriş yap” (Sign in), then “E-posta ile devam et”
+> (Continue with email) if shown. Use the review credentials in the sign-in fields. The interface is in Turkish.
+> To study without an exam date, enter a topic or choose a sample PDF from Files. For exam practice, open “Sınavlar”.
+> The sample lesson “Örnek ders” is also available on the first welcome screen. Microphone access is optional for
+> the voice tutor. You can use text instead. No purchase is required. Account deletion is available in Settings
+> or at https://cortexplus.app/hesap-silme. Support is available at https://cortexplus.app/iletisim.
+
+**Google Play · App access**
+
+> Tap “Giriş yap” (Sign in). Select “E-posta ile devam et” (Continue with email) if shown. Enter the email and
+> password provided in the access fields. Tap “Giriş yap”. Enter a topic to study without an exam date or open
+> “Sınavlar” for exam practice. No purchase is required. Voice features use the microphone. Text input is available.
 
 ## 5. Mağaza panelinde yapılacaklar (kurucu aksiyonu)
 
 | Yer | İş |
 |---|---|
-| App Store Connect | Abonelik grubu ve üç ürün: `sinav_haftasi` (haftalık), `plus_monthly`, `sigma_monthly` (aylık); fiyat `plans` tablosundaki fiyatla aynı fiyat basamağı. Yerelleştirilmiş ürün adı ve açıklaması Türkçe |
+| App Store Connect | Satış aşamasında Go (`sinav_haftasi`) tek seferlik yedi gün, Pro (`plus_monthly`) ve Elite (`sigma_monthly`) aylık abonelik. Fiyatları ve Türkçe açıklamaları doğrulayın. |
 | App Store Connect | App Privacy formu (bölüm 2; `PrivacyInfo.xcprivacy` ile aynı), yaş derecelendirmesi anketi (yapay zekâ sohbeti sorusuna "Evet"; kullanıcı üretimli içerik: düelloda yalnız oyuncu adı görünür, süzgeç + bildir + engelle var), gizlilik politikası ve destek adresi, inceleme notu ve demo hesap (bölüm 4) |
 | App Store Connect | Uygulama kimliği gelince Vercel'e `APPLE_APP_STORE_ID` (zorunlu güncelleme ekranının "Güncelle" bağlantısı) |
 | App Store Connect | Uygulama açıklamasına ya da sözleşme alanına Kullanım Koşulları bağlantısı (`https://cortexplus.app/kullanim-kosullari`): otomatik yenilenen abonelikte Apple EULA bağlantısı ister |
 | Google Play Console | Data safety formu (bölüm 3), hesap silme adresi `https://cortexplus.app/hesap-silme`, içerik derecelendirmesi (IARC; kullanıcılar arası etkileşim: düelloda yalnız ad, bildir ve engelle var) |
 | Google Play Console | **Ön plan servisi beyanı** (App content → Foreground service permissions): `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, "Sınav Radyosu ve podcast arka planda çalarken oynatma denetimleri"; kısa bir ekran kaydı istenir (radyoyu başlat, ekranı kilitle, bildirimden duraklat) |
 | Google Play Console | **Hedef kitle ve içerik**: kullanıcılar arasında 13 yaş altı (ortaokul) varsa Aileler politikası uygulanır (reklam yok, yalnız Aileler'e uygun SDK, açık gizlilik politikası). Hedef yaş grubu bilinçli seçilmeli; 13 yaş altı seçilirse incelemesi uzar |
-| Google Play Console | Abonelik ürünleri (aynı kimlikler) ve temel planlar; kişisel geliştirici hesabıysa üretime çıkmadan önce kapalı testte en az 12 test kullanıcısıyla 14 gün |
+| Google Play Console | Satış aşamasında Go tek seferlik ürün, Pro ve Elite aylık abonelik (yukarıdaki kimlikler) ve temel planlar. Kişisel geliştirici hesabıysa üretime çıkmadan önce kapalı testte en az 12 test kullanıcısıyla 14 gün |
 | Her iki mağaza | Uygulamayı yalnız Türkiye'de yayınlamak (metinler Türk hukukuna göre; ABD'de COPPA, AB'de GDPR ayrıca değerlendirilir) |
 | Vercel | Aşama 2: `REVENUECAT_WEBHOOK_SECRET`; mağaza ucu canlıda doğrulanınca `STORE_BILLING_LIVE = true` (ayrı PR) |
 | Her iki mağaza | Mağaza sayfası metinleri `docs/delivery/MAGAZA-METINLERI.md`'den (ad, alt başlık, açıklama, yenilikler, abonelik açıklamaları); iOS anahtar kelime alanı için A ya da B seçeneği (karar ürün sahibinde) |
