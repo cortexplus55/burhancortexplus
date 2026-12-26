@@ -41,7 +41,7 @@ Bir konu seç ya da PDF yükle. Bilge ile öğren, kartlarla tekrar et.
 Bir konuyu anlamak için nereden başlayacağını bilmiyorsan Bilge’ye sor. İster tek bir kavramı öğren, ister bir sınava hazırlan. Cortex Plus’ta nasıl çalışacağını sen seçersin.
 
 BİR KONUYU ÖĞREN
-Merak ettiğin bir konuyu yaz. Canlı Defter’de anlatımı ve örnekleri adım adım takip et. Bir adım kafana yatmadığında farklı bir anlatım iste. Sesli öğretmen (Beta) ile konuşarak da çalışabilirsin.
+Merak ettiğin bir konuyu yaz. Canlı Defter’de anlatımı ve örnekleri adım adım takip et. Bir adım kafana yatmadığında farklı bir anlatım iste. Sesli öğretmenle konuşarak da çalışabilirsin.
 
 KENDİ NOTLARINDAN ÇALIŞ
 PDF’ini yükle veya notlarının fotoğrafını ekle. Konuyu kendi kaynağından çalış, kısa sorularla ne kadar anladığını kontrol et. Önemli bilgileri kartlarla tekrar et.
@@ -101,7 +101,7 @@ görüntü ister; ekranda olmayan bir şey gösterilmez). Yazılar kısa, görü
 | 0–3 sn | Ana ekran: sınav şeridi ve hazırlık halkası (`/e2e/ana-ekran?mobil=1&hazirlik=1`) | Notundan çalışma yolu |
 | 3–8 sn | Ders, Canlı Defter yazılırken (`/e2e/canli-defter`, "Derse başla") | Dersin kelime kelime yazılır |
 | 8–12 sn | Test ve Eğitmene Sor (`/e2e/egitmene-sor`) | Takıldığın yerde öğretmenine sor |
-| 12–16 sn | Sesli görüşme, Beta (`/e2e/sesli-gorusme?baslat=0`) | Konuşarak çalış (Beta) |
+| 12–16 sn | Sesli görüşme (`/e2e/sesli-gorusme?baslat=0`) | Konuşarak çalış |
 | 16–20 sn | Soru çöz: adım adım çözüm (`/e2e/ic-ekran?ekran=cozum`) | Fotoğrafını çek, adım adım çöz |
 | 20–24 sn | Çalışma yolu (`/e2e/hazirlik-sekmeler`) | Gün gün yolun hazır |
 | 24–27 sn | Podcast (`/e2e/podcast-oynatici?ekran=vitrin`) | Konunu dinle |

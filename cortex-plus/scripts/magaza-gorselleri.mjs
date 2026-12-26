@@ -28,7 +28,7 @@ export const STORE_FRAMES = [
   { id: "01-ana-ekran", path: "/e2e/ana-ekran?mobil=1&hazirlik=1", title: "Sınavına kalan gün ve sıradaki adımın tek ekranda" },
   { id: "02-ders", path: "/e2e/canli-defter", title: "Canlı Defter: dersin kelime kelime yazılır", action: "lesson" },
   { id: "03-test-koc", path: "/e2e/egitmene-sor", title: "Takıldığın soruda öğretmenine sor", action: "coach" },
-  { id: "04-sesli-gorusme", path: "/e2e/sesli-gorusme?baslat=0", title: "Sesli öğretmen (Beta): konuşarak çalış", action: "voice" },
+  { id: "04-sesli-gorusme", path: "/e2e/sesli-gorusme?baslat=0", title: "Sesli öğretmenle konuş", action: "voice" },
   { id: "05-soru-coz", path: "/e2e/ic-ekran?ekran=cozum", title: "Sorunun fotoğrafını çek, çözüm adım adım gelsin" },
   { id: "06-calisma-yolu", path: "/e2e/hazirlik-sekmeler", title: "Notundan gün gün çalışma yolu" },
   { id: "07-podcast", path: "/e2e/podcast-oynatici?ekran=vitrin", title: "Konunu iki sesli podcast olarak dinle" },

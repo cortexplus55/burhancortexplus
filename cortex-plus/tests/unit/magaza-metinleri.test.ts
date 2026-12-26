@@ -7,7 +7,7 @@ import { FEATURE_GRAPHIC, STORE_FRAMES, STORE_SIZES } from "../../scripts/magaza
 /*
   Mağaza sayfası paketi (L-7, 11 Aralık 2026). Mağaza metni bugün çalışan özellikten söz eder: kredi, fiyat ve süre
   dışında sayı yok; yorum, puan, kullanıcı sayısı ve abartı yok; görünür metinde "yapay zekâ" ve "AI" yok (yalnız iOS
-  anahtar kelime seçeneği B'de, karar ürün sahibinde); sesli öğretmen "Beta". Görsel betiği sekiz kareyi mağazaların
+  anahtar kelime seçeneği B'de, karar ürün sahibinde); sesli öğretmende sürüm etiketi yok. Görsel betiği sekiz kareyi mağazaların
   doğrulanmış ölçülerinde üretir.
 */
 
@@ -68,11 +68,11 @@ describe("mağaza metinleri", () => {
     for (const key of ["ios-anahtar-a", "ios-anahtar-b"]) expect(BLOCKS[key]).not.toMatch(/,\s|\s,/);
   });
 
-  it("sesli öğretmen her geçtiği yerde 'Beta'", () => {
+  it("sesli öğretmen tanıtımında Beta etiketi görünmez", () => {
     for (const [key, text] of VISIBLE) {
       for (const match of text.matchAll(/sesli öğretmen/gi)) {
         const around = text.slice(match.index!, match.index! + 40);
-        expect(around, key).toMatch(/beta/i);
+        expect(around, key).not.toMatch(/beta/i);
       }
     }
   });
@@ -122,7 +122,7 @@ describe("mağaza görselleri betiği", () => {
       const page = frame.path.split("?")[0]!.replace(/^\/e2e\//, "");
       expect(existsSync(path.join(root, "src/app/e2e", page, "page.tsx")), frame.path).toBe(true);
     }
-    expect((STORE_FRAMES as { title: string }[]).find((frame) => /sesli öğretmen/i.test(frame.title))?.title).toMatch(/Beta/);
+    expect((STORE_FRAMES as { title: string }[]).find((frame) => /sesli öğretmen/i.test(frame.title))?.title).toBe("Sesli öğretmenle konuş");
   });
 
   it("ölçüler mağazaların yardım sayfalarıyla aynı (11 Aralık 2026)", () => {

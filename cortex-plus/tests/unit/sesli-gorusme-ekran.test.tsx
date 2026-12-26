@@ -163,7 +163,7 @@ describe("tam ekran görüşme ekranı", () => {
     renderCall(tutor);
     const dialog = screen.getByRole("dialog", { name: CALL_COPY.dialog });
     expect(dialog.getAttribute("data-state")).toBe("speaking");
-    expect(screen.getByText("BETA")).toBeTruthy();
+    expect(screen.queryByText(/^beta$/i)).toBeNull();
     expect(screen.getByText("Bilge anlatıyor")).toBeTruthy();
     const ring = screen.getByRole("button", { name: CALL_COPY.interrupt });
     expect(ring.getAttribute("aria-disabled")).toBeNull();

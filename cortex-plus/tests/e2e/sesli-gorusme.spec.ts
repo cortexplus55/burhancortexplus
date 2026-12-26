@@ -135,7 +135,7 @@ for (const size of [
       await expect(call).toBeVisible();
       await expect(call.locator(".cx-call-headline")).toHaveText("Dinliyorum", { timeout: 10_000 });
       await expect(call.locator("[data-call-clock]")).toHaveText(/^\d\d:\d\d · KALAN \d+ DK$/);
-      await expect(call.locator(".cx-call-beta")).toHaveText("BETA");
+      await expect(call.getByText(/^beta$/i)).toHaveCount(0);
       const ring = call.locator(".cx-call-ring");
       await expect.poll(() => ring.evaluate((node) => (node as HTMLElement).offsetWidth)).toBeLessThanOrEqual(24);
       const interrupt = call.getByRole("button", { name: "Sözünü kes" });
@@ -172,6 +172,20 @@ for (const size of [
       await callTargets(page);
       await shot(page, `sesli-gorusme-${size.width}x${size.height}-anlatiyor`);
 
+      // Tahtanın yazısını büyütmek görüşmeyi kapatmaz, yeni bir konuşma başlatmaz.
+      await expect(call.locator(".cx-call-board-number")).toHaveText(["1", "2", "3"]);
+      const boardTitle = call.locator(".cx-call-board-title");
+      const titleSize = () => boardTitle.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+      const initial = await titleSize();
+      const turns = mocks.turns.length;
+      await call.getByRole("button", { name: "Tahtayı büyüt" }).click();
+      expect(await titleSize()).toBeGreaterThan(initial);
+      expect(await transcript.evaluate((log) => log.clientHeight)).toBeGreaterThan(110);
+      await callTargets(page);
+      await noOverflow(page);
+      await call.getByRole("button", { name: "Tahtayı küçült" }).click();
+      expect(await titleSize()).toBe(initial);
+      expect(mocks.turns.length).toBe(turns);
       await page.keyboard.press("Escape");
       await expect(call.locator(".cx-call-board")).toHaveCount(0);
       await interrupt.click();
@@ -204,7 +218,7 @@ for (const size of [
       const mocks = await setup(page, { giftSeconds: 4 });
       await page.goto("/e2e/sesli-gorusme?baslat=0&hediye=1");
       await page.getByRole("button", { name: "Konuşmaya başla" }).click();
-      expect(mocks.created[0]).toMatchObject({ gift: true });
+      await expect.poll(() => mocks.created[0]).toMatchObject({ gift: true });
       const call = page.getByRole("dialog", { name: "Sesli görüşme" });
       await expect(call.locator("[data-call-clock]")).toHaveText(/HEDİYE · 0:0\d$/, { timeout: 10_000 });
       const sheet = page.locator("[data-gift-end]");

@@ -5,7 +5,29 @@ let supported: Promise<boolean> | undefined;
 
 export function acceptsOpus() {
   if (typeof AudioDecoder === "undefined" || typeof EncodedAudioChunk === "undefined") return false;
-  return supported ??= AudioDecoder.isConfigSupported(config).then(result => !!result.supported).catch(() => false);
+  return supported ??= probeOpus();
+}
+
+// isConfigSupported does not guarantee that we can obtain samples. Test a
+// single 20 ms mono packet (silence from our 24 kHz encoder) locally before
+// negotiating either transport. A broken decoder must not delay the first turn.
+async function probeOpus(): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let probe: ReturnType<typeof openOpus> | undefined;
+  const timeout = new Promise<false>(done => { timer = setTimeout(() => done(false), 350); });
+  try {
+    const info = await Promise.race([AudioDecoder.isConfigSupported(config), timeout]);
+    if (!info || !info.supported) return false;
+    let count = 0;
+    probe = openOpus(samples => { count += samples.length; });
+    probe.push(["2P/+"]);
+    return await Promise.race([probe.finish(), timeout]) && count === 960;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    probe?.close();
+  }
 }
 
 // Keep a continuous decoder per sentence. Do not wait for flush before
@@ -13,27 +35,38 @@ export function acceptsOpus() {
 export function openOpus(output: (pcm: Int16Array) => void) {
   let failed = false;
   let timestamp = 0;
+  let decoded = false;
   const fail = () => {
     failed = true;
     supported = Promise.resolve(false); // use PCM for later turns
   };
-  const decoder = new AudioDecoder({
-    error: fail,
-    output: frame => {
-      try {
-        if (frame.sampleRate !== config.sampleRate || frame.numberOfChannels !== 1) return fail();
-        const samples = new Int16Array(frame.numberOfFrames);
-        frame.copyTo(samples, { planeIndex: 0, format: "s16-planar" });
-        output(samples);
-      } catch {
-        fail();
-      } finally {
-        frame.close();
-      }
-    },
-  });
-  const close = () => { if (decoder.state !== "closed") decoder.close(); };
+  let decoder: AudioDecoder | undefined;
+  const close = () => { if (decoder && decoder.state !== "closed") decoder.close(); };
   try {
+    decoder = new AudioDecoder({
+      error: fail,
+      output: frame => {
+        try {
+          if (failed || frame.sampleRate !== config.sampleRate || frame.numberOfChannels !== 1) return fail();
+          // WebCodecs guarantees f32-planar conversion. s16-planar is optional
+          // and can throw even on a browser that advertises Opus support.
+          const floats = new Float32Array(frame.numberOfFrames);
+          frame.copyTo(floats, { planeIndex: 0, format: "f32-planar" });
+          const samples = new Int16Array(floats.length);
+          for (let i = 0; i < floats.length; i++) {
+            samples[i] = Math.max(-32768, Math.min(32767, Math.round(floats[i]! * 32768)));
+          }
+          if (samples.length) {
+            decoded = true;
+            output(samples);
+          }
+        } catch {
+          fail();
+        } finally {
+          frame.close();
+        }
+      },
+    });
     decoder.configure(config);
   } catch {
     fail();
@@ -41,7 +74,7 @@ export function openOpus(output: (pcm: Int16Array) => void) {
   }
   return {
     push(packets: string[]) {
-      if (failed) return;
+      if (failed || !decoder) return;
       try {
         for (const packet of packets) {
           decoder.decode(new EncodedAudioChunk({ type: "key", timestamp, data: decodeBase64(packet) as Uint8Array<ArrayBuffer> }));
@@ -53,7 +86,8 @@ export function openOpus(output: (pcm: Int16Array) => void) {
     },
     async finish() {
       try {
-        if (!failed) await decoder.flush();
+        if (!failed && decoder) await decoder.flush();
+        if (!decoded) fail();
       } catch {
         fail();
       } finally {

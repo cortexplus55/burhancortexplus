@@ -47,9 +47,9 @@ it("başlamadan duraklayan öğenin gecikmiş hatası yeni çalmayı kesmez", as
     play() { this.paused = false; return ++calls === 1 ? first.promise : Promise.resolve(); }
     pause() { this.paused = true; }
   }
-  let audio: Media;
+  const elements: Media[] = [];
   vi.stubGlobal("window", {});
-  vi.stubGlobal("Audio", class extends Media { constructor() { super(); audio = this; } });
+  vi.stubGlobal("Audio", class extends Media { constructor() { super(); elements.push(this); } });
   const sink = elementSink();
   const handlers = events();
   sink.play(clip, 1, handlers);
@@ -57,8 +57,8 @@ it("başlamadan duraklayan öğenin gecikmiş hatası yeni çalmayı kesmez", as
   sink.resume!();
   first.reject(new Error("iptal"));
   await Promise.resolve();
-  audio!.onplaying?.();
-  audio!.onended?.();
+  elements[0]!.onplaying?.();
+  elements[0]!.onended?.();
   sink.resume!();
   expect(calls).toBe(2);
   expect(handlers.log).toEqual(["start:1000", "end"]);
@@ -68,8 +68,9 @@ async function playback(state = "running", resume = () => Promise.resolve()) {
   const api = await import("@/lib/tutor/realtime/voice-playback");
   const sources: { onended?: (() => void) | null }[] = [];
   const buffers: Float32Array[] = [];
+  const context = { state };
   class Context {
-    state = state;
+    get state() { return context.state; }
     currentTime = 0;
     suspend() { return Promise.resolve(); }
     resume = resume;
@@ -89,8 +90,53 @@ async function playback(state = "running", resume = () => Promise.resolve()) {
   const stream = new api.PcmStream();
   const handlers = events();
   const stop = sink.playStream!(stream, handlers);
-  return { stream, handlers, stop, sink, sources, buffers };
+  return { stream, handlers, stop, sink, sources, buffers, context };
 }
+
+it("arka plandan dönünce kesilen çıkışı uyandırır, ilk heceyi yinelemez ve öğrenci konuşurken başlatmaz", async () => {
+  const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+  vi.stubGlobal("document", page);
+  const resume = vi.fn(async () => { context.state = "running"; });
+  const { context, stream, buffers, handlers, sources, sink } = await playback("running", resume);
+  stream.push(Int16Array.of(1024));
+  context.state = "interrupted";
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(resume).not.toHaveBeenCalled();
+  page.visibilityState = "visible";
+  page.dispatchEvent(new Event("visibilitychange"));
+  await Promise.resolve();
+  expect(resume).toHaveBeenCalledTimes(1);
+  sink.pause!();
+  context.state = "suspended";
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(resume).toHaveBeenCalledTimes(1);
+  stream.push(Int16Array.of(2048));
+  stream.end();
+  sink.resume!();
+  await Promise.resolve();
+  for (const source of sources) source.onended?.();
+  expect(buffers.map(row => row[0])).toEqual([1024 / 32768, 2048 / 32768]);
+  expect(handlers.log).toEqual(["start:null", "end"]);
+  context.state = "interrupted";
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(resume).toHaveBeenCalledTimes(2);
+});
+
+it("telefon kendi uyandıysa arka planda tamamlanan söz sıradan kaybolmaz", async () => {
+  const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+  vi.stubGlobal("document", page);
+  const { context, stream, handlers, sources } = await playback();
+  context.state = "interrupted";
+  stream.push(Int16Array.of(1024));
+  stream.end();
+  expect(sources).toHaveLength(0);
+  context.state = "running";
+  page.visibilityState = "visible";
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(sources).toHaveLength(1);
+  sources[0].onended?.();
+  expect(handlers.log).toEqual(["start:" + 1000 / 24000, "end"]);
+});
 
 it("tarayıcı ses izni vermezse sessiz kalıp kuyruğu kilitlemez", async () => {
   const { handlers, sources } = await playback("suspended", () => Promise.reject(new Error("engel")));

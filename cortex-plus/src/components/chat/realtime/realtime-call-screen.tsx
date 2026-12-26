@@ -1,22 +1,19 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AudioLines, BookOpen, Camera, ChevronDown, ChevronRight, Keyboard, Mic, MicOff, Pause, PhoneOff, X } from "lucide-react";
+import { AudioLines, BookOpen, Camera, ChevronDown, Keyboard, Mic, MicOff, Pause, PhoneOff } from "lucide-react";
 import { TeacherFace } from "@/components/chat/teacher-v3/teacher-face";
-import { RichBody } from "@/components/parity/lesson-rich-text";
-import { UnicodeFormulaText } from "@/components/parity/unicode-formula";
+import { RealtimeCallBoard } from "@/components/chat/realtime/realtime-call-board";
 import { GENERAL_CONTEXT_LABEL } from "@/lib/mobile/teacher-context";
 import { TEACHER_CHARACTERS } from "@/lib/teacher/characters";
-import { lessonBoard, type LessonBoard } from "@/lib/tutor/realtime/live-board";
+import { lessonBoard } from "@/lib/tutor/realtime/live-board";
 import type { BoardCard } from "@/lib/tutor/realtime/config";
 import {
   CALL_CHIPS,
   CALL_COPY,
   VOICE_BETA,
   VOICE_BETA_LABEL,
-  boardItems,
-  boardKicker,
   type CallLines,
 } from "@/lib/tutor/realtime/call-screen";
 import type { RealtimeTutorController } from "@/lib/tutor/realtime/use-realtime-tutor";
@@ -121,63 +118,6 @@ function MicBars({ readLevels }: { readLevels: () => { input: number; output: nu
   );
 }
 
-// Tahta yanıt metninden önce, söz kabul edildiğinde açılır. Model kart üretmezse
-// öğretmenin gerçekten seslendirdiği adımlar tahtada kalır.
-function SpokenBoard({ board, waiting }: { board: LessonBoard; waiting: boolean }) {
-  // Soru uzunsa ilk adım ekranın altında kalabilir. Yalnızca seslendirilen
-  // adımları izle, öğrenci yukarı kaydırdıysa okuduğu yeri değiştirme.
-  const panel = useRef<HTMLElement>(null);
-  const follow = useRef(true);
-  useLayoutEffect(() => {
-    const node = panel.current;
-    if (node && board.spoken && follow.current) node.scrollTop = node.scrollHeight;
-  }, [board.spoken]);
-  const pieces = board.spoken.split(/(?<=[.!?])\s+/u).filter(Boolean);
-  return (
-    <aside className="cx-call-board" aria-label="Ders tahtası" tabIndex={0} ref={panel}
-      onScroll={({ currentTarget: node }) => {
-        follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 12;
-      }}>
-      <p className="cx-call-board-kicker">TAHTA · SORU</p>
-      <p className="cx-call-board-title">{board.question}</p>
-      {pieces.length ? (
-        <ol className="cx-call-board-list">
-          {pieces.map((step, index) => <li key={index}>{step}</li>)}
-        </ol>
-      ) : waiting ? <p className="cx-call-board-body" role="status">Açıklama hazırlanıyor…</p> : null}
-    </aside>
-  );
-}
-
-function BoardPanel({ card }: { card: BoardCard }) {
-  const items = card.kind === "summary" ? boardItems(card) : [];
-  return (
-    <aside className="cx-call-board" tabIndex={0} data-kind={card.kind} aria-label={`${boardKicker(card.kind)}: ${card.title}`}>
-      <p className="cx-call-board-kicker">{boardKicker(card.kind)}</p>
-      <p className="cx-call-board-title">
-        <RichBody text={card.title} inline />
-      </p>
-      {card.kind === "formula" ? (
-        <div className="cx-call-board-formula">
-          <UnicodeFormulaText text={card.body} />
-        </div>
-      ) : card.kind === "summary" ? (
-        <ul className="cx-call-board-list">
-          {items.map((item, index) => (
-            <li key={index}>
-              <RichBody text={item} inline />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="cx-call-board-body">
-          <RichBody text={card.body} inline />
-        </p>
-      )}
-    </aside>
-  );
-}
-
 /** Odak tuzağı: Tab ve Shift+Tab kökün içinde döner. */
 function trapFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (event.key !== "Tab") return;
@@ -216,7 +156,6 @@ export function RealtimeCallScreen(props: CallScreenProps) {
     return () => window.clearInterval(id);
   }, [tutor.status, tutor.muted, tutor.reconnecting]);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const matchId = useId();
   const transcript = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const savedScroll = useRef<number | null>(null);
@@ -401,25 +340,14 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           <div className="cx-call-deck" hidden={!!props.deckShortcut}>{props.deckPanel}</div>
         ) : null}
         {board ? (
-          <div className="cx-call-topic" data-open={open}>
-            <button type="button" ref={toggleRef} className="cx-call-toggle"
-              aria-expanded={open} aria-label={open ? "Tahtayı kapat" : undefined}
-              aria-describedby={open && card?.match ? matchId : undefined} onClick={toggleBoard}>
-              <BookOpen size={18} aria-hidden="true" />
-              <span>
-                <strong>{open ? "Tahtayı kapat" : card?.match ? "Kaynağı ve tahtayı gör" : "Tahtayı aç"}</strong>
-                {open && card?.match ? (
-                  <small className="cx-call-match" id={matchId} title={card.match.name}>
-                    <span>Eşleşen belge · {card.match.name}</span>{card.match.page ? " · s. " + card.match.page : ""}
-                  </small>
-                ) : null}
-                {!open ? <small>{card?.match ? card.match.name + (card.match.page ? " · s. " + card.match.page : "") : card?.title ?? board.question}</small> : null}
-              </span>
-              {open ? <X size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}
-            </button>
-            {open && (card ? <BoardPanel key={card.id} card={card} /> :
-              <SpokenBoard key={board.key} board={board} waiting={mode === "thinking" || mode === "speaking"} />)}
-          </div>
+          <RealtimeCallBoard
+            key={board.key}
+            board={board}
+            open={open}
+            onToggle={toggleBoard}
+            toggleRef={toggleRef}
+            waiting={mode === "thinking" || mode === "speaking"}
+          />
         ) : null}
         <div className="cx-call-transcript" ref={transcript} tabIndex={0} role="region" aria-label="Konuşma dökümü"
           onScroll={(event) => {

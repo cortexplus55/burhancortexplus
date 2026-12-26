@@ -11,7 +11,7 @@ import { voiceGiftClock } from "@/lib/tutor/realtime/voice-gift-rules";
 /**
  * "Beta" etiketi: görüşme ekranında ve "Konuş" girişlerinde. Tek sabit: false yapılınca bütün etiketler kalkar.
  */
-export const VOICE_BETA = true;
+export const VOICE_BETA = false;
 export const VOICE_BETA_LABEL = "BETA";
 
 /** Tam ekran: uygulamada ve bu genişlikte ya da altında (masaüstünde bugünkü ince çubuk). */
