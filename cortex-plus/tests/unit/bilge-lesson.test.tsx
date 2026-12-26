@@ -47,6 +47,8 @@ describe("Tahta sayfaları", () => {
   it("oluşan kısa altyazı son cümleyi izler, birim ve sözcükleri bölmez", () => {
     expect(currentPhrase("Üç taban. Dört üs.")).toBe("Dört üs.");
     expect(currentPhrase("Üç çarpı üç eşittir dokuz.", 13)).toBe("dokuz.");
+    expect(currentPhrase("Dik üçgende dik kenarların kareleri toplamı hipotenüsün karesine eşittir.")).toBe("hipotenüsün karesine eşittir.");
+    expect(currentPhrase("İki dokuzu çarptığımızda seksen bir sonucuna ulaşırız.")).toBe("seksen bir sonucuna ulaşırız.");
     expect(currentPhrase("3,14 × 2 = 6,28")).toBe("3,14 × 2 = 6,28");
   });
 });

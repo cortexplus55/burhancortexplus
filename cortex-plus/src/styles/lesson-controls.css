@@ -143,3 +143,26 @@
   .cx-call-board .cx-call-board-list > li > .cx-lesson-line { min-height: 54px; }
 }
 .cx-call-topic[data-expanded="true"] .cx-call-board-title { font-size: 2.25em; }
+/* Şekil ve adımları yatay telefonda eşleştir. Altyazı çizimle aynı satırı paylaşmaz. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .cx-call[data-board="true"] .cx-call-stage[data-view="board"] > .cx-call-transcript { font-size: 1rem; }
+  .cx-call[data-board="true"] .cx-call-stage[data-view="board"]:has(.cx-call-topic[data-expanded="false"] .cx-call-figure + .cx-call-board-list) {
+    grid-template-rows: auto minmax(0,1fr) auto;
+    grid-template-columns: minmax(0,1fr);
+  }
+  .cx-call[data-board="true"] .cx-call-stage[data-view="board"]:has(.cx-call-topic[data-expanded="false"] .cx-call-figure + .cx-call-board-list) > .cx-call-transcript {
+    grid-area: 3 / 1 / 4 / 2;
+    margin-block: 2px 5px;
+  }
+  .cx-call-topic[data-expanded="false"] .cx-lesson-paper:has(> .cx-call-figure + .cx-call-board-list) {
+    display: grid;
+    grid-template-columns: minmax(0,1.15fr) minmax(0,1fr);
+    align-items: center;
+    gap: .35rem;
+  }
+  .cx-call-topic[data-expanded="false"] .cx-lesson-paper:has(> .cx-call-figure) .cx-call-board-title { grid-column: 1 / -1; }
+  .cx-call-topic[data-expanded="false"] .cx-call-figure + .cx-call-board-list { gap: 2px; }
+  .cx-call-topic[data-expanded="false"] .cx-call-figure + .cx-call-board-list li { gap: .3rem; }
+  .cx-call-topic[data-expanded="false"] .cx-call-figure + .cx-call-board-list .cx-lesson-line { font-size: 1.19rem; padding-inline: 0; }
+  .cx-call[data-board="true"] .cx-call-board .cx-lesson-paper:has(> .cx-call-board-list) .cx-call-figure { max-height: 37dvh; margin: 0 auto; }
+}

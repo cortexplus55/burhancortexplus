@@ -50,13 +50,19 @@ export function receiveBoardCard(lines: CallLines, card: BoardCard): CallLines {
 
 // Show the last short phrase at the playback cursor. Full sentences remain in Chat.
 // Use word boundaries so a formula or a number is not cut halfway.
-export function currentPhrase(spoken: string, maxChars = 56) {
+export function currentPhrase(spoken: string, maxChars = 44) {
   const value = spoken.trim().replace(/\s+/gu, " ");
   const last = value.split(/(?<=[!?…]|\p{L}\.)\s+(?=\p{Lu}|\d)/u).at(-1) ?? "";
   let line = "";
   for (const word of last.split(" ")) {
     if (line && line.length + word.length >= maxChars) line = "";
     line += (line ? " " : "") + word;
+  }
+  // Do not leave a single stranded word after a long sentence finishes.
+  if (line.length < 15 && last.length > line.length && /[.!?…]$/u.test(last)) {
+    const tail = last.split(" ").slice(-4);
+    while (tail.length > 1 && tail.join(" ").length > Math.min(maxChars, 34)) tail.shift();
+    if (tail.join(" ").length > line.length) return tail.join(" ");
   }
   return line;
 }

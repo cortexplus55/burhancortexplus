@@ -231,6 +231,8 @@ for (const size of [
       if (size.height === 640) {
         await page.setViewportSize({ width: 640, height: 360 });
         await expect.poll(() => board.evaluate(n => n.clientHeight)).toBeGreaterThan(120);
+        await expect(board.locator(".cx-call-board-title")).toBeInViewport({ ratio: .99 });
+        await expect(board.locator(".cx-call-board-formula")).toBeInViewport({ ratio: .99 });
         await expect.poll(() => board.evaluate(node =>
           node.getBoundingClientRect().bottom - node.querySelector(".cx-call-figure")!.getBoundingClientRect().bottom
         )).toBeGreaterThanOrEqual(0);
@@ -319,6 +321,9 @@ test.describe("Bilge · işlemle konuş", () => {
     await call.getByRole("button", { name: "Anlatıma devam et" }).click();
     await expect(chalk).toContainText("81", { timeout: 10_000 });
     await callTargets(page);
+    // The Next dev indicator covers the bottom-left tools button when running locally.
+    await expect(page.locator("nextjs-portal [data-nextjs-dialog]")).toHaveCount(0);
+    if (!SHOTS) await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
     await shot(page, "bilge-390-uslu");
     await page.setViewportSize({ width: 844, height: 390 });
     await expect(call.locator(".cx-call-board-title")).toBeInViewport({ ratio: .99 });
