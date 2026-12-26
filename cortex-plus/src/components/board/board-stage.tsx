@@ -69,6 +69,10 @@ function PathElement({ element }: { element: Extract<BoardElement, { kind: "path
   return (
     <g data-board-el={element.id} data-kind="path" data-started="0">
       <g transform={t ? `translate(${t.x} ${t.y}) scale(${t.scale})` : undefined}>
+        {/* İlk şemayı taslak olarak göster. Metinler, sonraki adımlar ve yanıtlar çizim saatine bağlı kalır. */}
+        {t && element.beat === 0 && (
+          <path className="cx-board-sketch" d={element.parts.map((part) => part.d).join(" ")} aria-hidden="true" />
+        )}
         {element.parts.map((part, index) => (
           <path
             key={index}

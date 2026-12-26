@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 // Aynı sayfada mikrofon çalışıyor, ikinci Web Audio bağlamı ise açılamıyor.
-async function device(block: "create" | "resume" = "create") {
+async function device(block: "create" | "resume" | "schedule" = "create") {
   const api = await import("@/lib/tutor/realtime/voice-playback");
   let attempts = 0;
   const suspend = vi.fn(async () => {});
@@ -20,7 +20,7 @@ async function device(block: "create" | "resume" = "create") {
     constructor() {
       if (++attempts === 1) return;
       if (block === "create") throw Error("ikinci bağlam yok");
-      this.state = "suspended";
+      if (block === "resume") this.state = "suspended";
     }
     createBuffer() { throw Error("engelli bağlama yazılmamalı"); }
     createBufferSource() { throw Error("engelli bağlama yazılmamalı"); }
@@ -29,6 +29,7 @@ async function device(block: "create" | "resume" = "create") {
   }
   const blobs = new Map<string, Blob>();
   const plays: Blob[] = [];
+  let primer: Blob | undefined;
   vi.spyOn(URL, "createObjectURL").mockImplementation(blob => {
     const key = "blob:" + blobs.size;
     blobs.set(key, blob as Blob);
@@ -45,7 +46,7 @@ async function device(block: "create" | "resume" = "create") {
     pause() { this.paused = true; }
     async play() {
       const data = blobs.get(this.src)!;
-      if (data.size === 44) return;
+      if (!primer) { primer = data; return; }
       this.paused = false;
       plays.push(data);
       queueMicrotask(() => this.onplaying?.());
@@ -54,8 +55,39 @@ async function device(block: "create" | "resume" = "create") {
   vi.stubGlobal("window", { AudioContext: MicContext });
   vi.stubGlobal("Audio", Media);
   api.primeVoiceEngine();
-  return { api, plays, suspend, revoked, finish() { finish(); } };
+  return { api, plays, primer, suspend, revoked, finish() { finish(); } };
 }
+
+it("dokunuşta açılan WAV çözülebilir, kısa ve tamamen sessizdir", async () => {
+  const { primer } = await device();
+  const view = new DataView(await primer!.arrayBuffer());
+  const bytes = view.getUint32(40, true);
+  expect(bytes).toBe(view.byteLength - 44);
+  expect(bytes).toBeGreaterThan(0);
+  expect(bytes / view.getUint32(28, true)).toBeLessThanOrEqual(0.05);
+  expect(new Uint8Array(view.buffer, 44).every(x => x === 0)).toBe(true);
+});
+
+it("çalışıyor görünen çıkış ilk parçayı reddederse ilk ve son heceler bir kez WAV olarak çalar", async () => {
+  const phone = await device("schedule");
+  const sink = phone.api.elementSink();
+  const stream = new phone.api.PcmStream();
+  const events = { onStart: vi.fn(), onEnd: vi.fn(), onError: vi.fn() };
+  sink.playStream!(stream, events);
+  stream.push(Int16Array.of(12000, 0));
+  stream.push(Int16Array.of(0, -12000));
+  stream.end();
+  await Promise.resolve();
+  expect(phone.plays).toHaveLength(1);
+  const view = new DataView(await phone.plays[0]!.arrayBuffer());
+  expect(view.byteLength).toBe(52);
+  expect(view.getInt16(44, true)).toBeGreaterThan(11000);
+  expect(view.getInt16(50, true)).toBeLessThan(-11000);
+  phone.finish();
+  expect(events.onStart).toHaveBeenCalledTimes(1);
+  expect(events.onEnd).toHaveBeenCalledTimes(1);
+  expect(events.onError).not.toHaveBeenCalled();
+});
 
 it("tek ses bağlamında selam ve iki cümle sırasıyla çalar, söz ve istek yinelenmez", async () => {
   const phone = await device();

@@ -105,7 +105,7 @@ export async function voiceEntry(context, page, denied) {
       await page.evaluate(() => { window.__phase = "first"; });
       await speakTurkish(page);
       await page.locator(".cx-call-words-read").filter({ hasText: "Ben Duru" }).waitFor();
-      await button("Tahtayı kapat").waitFor();
+      await button("Sohbet · Tahtayı kapat").waitFor();
       await controls();
       await shot("01");
       console.log("transcript clearance", await page.evaluate(() => {
@@ -123,7 +123,7 @@ export async function voiceEntry(context, page, denied) {
       await page.locator(".cx-call-last-answer").filter({ hasText: answer }).waitFor();
       await compareOutput(page);
       const count = turns.length;
-      await button("Tahtayı kapat").click();
+      await button("Sohbet · Tahtayı kapat").click();
       const source = button(/Kaynağı ve tahtayı gör/);
       await source.click();
       await page.getByText("Eşleşen belge · Biyoloji ders notu · s. 3").waitFor();
@@ -154,7 +154,7 @@ export async function voiceEntry(context, page, denied) {
         const last = node.querySelector(".cx-call-words").getBoundingClientRect();
         return last.bottom <= node.getBoundingClientRect().bottom + 1 && last.bottom > node.getBoundingClientRect().top;
       }));
-      await button("Tahtayı kapat").click();
+      await button("Sohbet · Tahtayı kapat").click();
       await page.locator(".cx-call-last-answer").filter({ hasText: example }).waitFor();
       assert.equal(await page.evaluate(() => window.__paths.filter(([phase]) => phase === "example").length), 7);
       await verifyExample(page, width);
@@ -172,7 +172,7 @@ export async function voiceEntry(context, page, denied) {
         node.dispatchEvent(new Event("scroll"));
       });
       await topic.click();
-      await button("Tahtayı kapat").click();
+      await button("Sohbet · Tahtayı kapat").click();
       assert.equal(await transcript.evaluate((node) => node.scrollTop), 19);
       await page.setViewportSize({ width, height: 800 });
       await button("Yazarak sor").click();

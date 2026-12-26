@@ -51,6 +51,12 @@ for (const width of WIDTHS) {
         });
         await open(page, konu);
         await page.waitForTimeout(1500);
+        const progress = page.getByRole("progressbar", { name: "Anlatım adımı" });
+        await expect(progress).toBeVisible();
+        await expect(page.getByText("Sessiz örnek")).toBeVisible();
+        if (process.env.CALL_SHOTS_DIR && konu === "hucre") {
+          await page.screenshot({ path: process.env.CALL_SHOTS_DIR + "/tahta-" + width + "-ilk.png", style: "nextjs-portal { display: none !important; }" });
+        }
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         expect(await visibleText(page)).not.toMatch(/[$\\^]|\*\*|==|[A-Za-z]_[A-Za-z0-9]/);
         // U4 (17 Aralık 2026): "Hepsini göster" menüde değil, kontrol satırında.
@@ -73,6 +79,10 @@ for (const width of WIDTHS) {
             }),
           )
           .toBe(true);
+        expect(await progress.evaluate((el: HTMLProgressElement) => el.value === el.max)).toBe(true);
+        if (process.env.CALL_SHOTS_DIR && konu === "hucre") {
+          await page.screenshot({ path: process.env.CALL_SHOTS_DIR + "/tahta-" + width + "-son.png", style: "nextjs-portal { display: none !important; }" });
+        }
         expect(calls).toEqual([]);
       });
     }
