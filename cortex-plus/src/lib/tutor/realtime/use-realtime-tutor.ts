@@ -767,6 +767,11 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         if (finishingRef.current || sessionRef.current !== session) return;
         if (data?.ok) {
           connectedRef.current = true;
+          // İzin veya bağlantı isteği arka planda tamamlanmış olabilir.
+          if (!pttRef.current && document.visibilityState === "hidden") {
+            mutedRef.current = true;
+            setMuted(true);
+          }
           captureRef.current?.core.setMuted(!pttRef.current && mutedRef.current);
           applyMic();
           session.connectedAt = deps().now();
@@ -995,20 +1000,17 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       },
       onSegment: (segment) => {
         if (!ready()) return;
-        if (segment.source === "ptt") {
-          const interrupted = track.muted || track.readyState === "ended" || document.visibilityState === "hidden";
-          applyMic();
-          if (interrupted) {
-            conversationRef.current?.discardSpeech();
-            return;
-          }
+        if (segment.source === "ptt") applyMic();
+        if (track.muted || track.readyState === "ended" || document.visibilityState === "hidden") {
+          conversationRef.current?.discardSpeech();
+          return;
         }
         touchActivity();
         conversationRef.current?.segment(segment);
         thinkingCue();
       },
       onSpeechAudio: (pcm, quietMs) => {
-        if (ready()) conversationRef.current?.speechAudio(pcm, quietMs);
+        if (ready() && document.visibilityState !== "hidden") conversationRef.current?.speechAudio(pcm, quietMs);
       },
       onDiscard: () => {
         if (!ready()) return;
@@ -1200,7 +1202,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   };
 
   const toggleMute = () => {
+    if (mutedRef.current && document.visibilityState === "hidden") return;
     mutedRef.current = !mutedRef.current;
+    if (mutedRef.current) setHearingPreview(null);
     setMuted(mutedRef.current);
     const midSpeech = Boolean(captureRef.current?.core.speaking);
     captureRef.current?.core.setMuted(mutedRef.current);
@@ -1360,10 +1364,15 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   // Sayfa kapanırken ya da bileşen kalkarken oturum kapanır (sunucu ayrıca bekçiyle kapatır).
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === "visible") retryMicrophone();
-      // Uygulama değişince parmağın kalktığı olay gelmeyebilir. Bas-konuşu
-      // son hece beklenirken de hemen kapat, dönüşte yeni bir basış bekle.
-      else cancelTalk();
+      if (document.visibilityState === "visible") {
+        retryMicrophone();
+      } else if (pttRef.current) {
+        // Son hece beklenirken de iptal et. Dönüşte yeni bir basış gerekir.
+        cancelTalk();
+      } else if (activeRef.current && !mutedRef.current) {
+        // Eller serbest tercihi korunur. Yarım sözü sil, öğrenci açana kadar kapalı kal.
+        toggleMute();
+      }
     };
     const onHide = () => {
       // Also cancel in-flight microphone permission and /create on bfcache entry.

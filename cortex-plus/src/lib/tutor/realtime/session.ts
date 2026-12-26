@@ -468,8 +468,8 @@ export type VoiceCreateResponse =
   | RealtimeFailure;
 
 /**
- * Oturum açılışı (yazı tabanlı motor). Kural eskisiyle aynı: paket kilidi yok, kurucu muaf, öbür herkesin bakiyesi bir
- * dakikaya (15 Kredi) yetmeli; kredi açılışta DÜŞMEZ (ilk dakika /connected'da). OpenAI'ye açılışta istek gitmez:
+ * Oturum açılışında yalnız kredili erişim için bir dakikalık bakiye aranır. Açılış ücretsizdir.
+ * İlk dakika etkin sürede ilk soruda, eski istemcilerde bağlantıda başlar. Açılışta OpenAI'ye istek gitmez.
  * yönerge (konu-tarafsız), kayıtlı son mesajlar ve açılış selamı oturum durumuna bir kez yazılır.
  */
 export async function createVoiceSession(
@@ -486,10 +486,12 @@ export async function createVoiceSession(
     if (giftStatus === "eligible") access = "gift";
     else if (body.gift === true) return giftRefusal(giftStatus);
   }
-  let balance: number | null = null;
+  let initialBalance: number | null = null;
   if (access === "paid") {
-    balance = await deps.balance(service, userId);
+    const balance = await deps.balance(service, userId);
     if (balance !== null && balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
+    // Ücretsiz bağlantı sırasında gösterilecek bakiye. Eski istemci ilk kesintiden sonraki bakiyeyi alır.
+    if (body.activeBilling) initialBalance = balance;
   }
   const voice = realtimeVoice(body.voice);
   const prepId = body.sourceMode === "general" ? null : body.prepId ?? null;
@@ -527,7 +529,7 @@ export async function createVoiceSession(
     status: "active",
     minutes: [],
     exempt: access === "founder",
-    balance: body.activeBilling ? balance : null,
+    balance: initialBalance,
     ...(body.activeBilling && access !== "gift" ? { activity: { elapsedMs: 0, since: null, sequence: 0 } } : {}),
     endedAt: null,
     endReason: null,

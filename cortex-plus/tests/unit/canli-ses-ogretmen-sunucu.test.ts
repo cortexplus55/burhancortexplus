@@ -612,7 +612,8 @@ describe("Bilge etkin süre • sunucu saati ve gerçek dakika defteri", () => {
   it("sessizken dolan bakiye yeni dakika düşürmez, kullanım ödenen süreyi geçemez", async () => {
     const h = harness({}, { balance: 15 });
     const id = sessionIdOf(await open(h, { activeBilling: true }));
-    await connect(h, id);
+    expect((await connect(h, id)).body).toMatchObject({ balance: 15, minute: 0, active: false });
+    expect(h.deps.charge).not.toHaveBeenCalled();
     expect((await activity(h, id, 1, true)).body).toMatchObject({ balance: 0, nextAffordable: false });
     h.clock.now += 75_000;
     expect((await activity(h, id, 2, false)).body).toMatchObject({ activeMs: 60_000, minute: 1 });
@@ -649,8 +650,9 @@ describe("Bilge etkin süre • sunucu saati ve gerçek dakika defteri", () => {
   });
 
   it("otuz dakika duvar saati katı sınırdır, kurucu muafiyeti korunur", async () => {
-    const h = harness({}, { exempt: true });
+    const h = harness({}, { balance: 0, exempt: true });
     const id = sessionIdOf(await open(h, { activeBilling: true }));
+    expect(h.deps.balance).not.toHaveBeenCalled();
     await connect(h, id);
     await activity(h, id, 1, true);
     h.clock.now += 5000;
@@ -669,6 +671,7 @@ describe("Bilge etkin süre • sunucu saati ve gerçek dakika defteri", () => {
     const gift = await open(h, { activeBilling: true });
     expect(gift.body).toMatchObject({ ok: true, access: "gift" });
     expect(gift.body).not.toHaveProperty("activeBilling");
+    expect(h.deps.balance).not.toHaveBeenCalled();
     const id = sessionIdOf(gift);
     await connect(h, id);
     expect((await activity(h, id, 1, true)).status).toBe(400);

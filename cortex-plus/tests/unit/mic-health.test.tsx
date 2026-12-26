@@ -307,6 +307,42 @@ it("geçici kesintiyi kendisi düzeltir, kalıcı kesintide yeni dakika başlatm
   expect(track.stop).toHaveBeenCalledTimes(1);
 });
 
+it("eller serbest arka planda yarım sözü siler, dönüşte öğrenci açana kadar dinlemez", async () => {
+  const { view, track, result, start, state } = microphone();
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  const change = (value: DocumentVisibilityState) => {
+    visibility.mockReturnValue(value);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  };
+  try {
+    await start();
+    act(() => view.sink.end());
+    const frame = (level: number) => {
+      view.clock.now += 40;
+      view.capture().core.process(new Float32Array(640).fill(level), view.clock.now);
+    };
+    act(() => { [0.14, 0.22, 0.15, 0.26, 0.09].forEach(frame); });
+    expect(state()).toBe("speech");
+    change("hidden");
+    change("hidden");
+    act(() => result.current.toggleMute());
+    expect(track.enabled).toBe(false);
+    expect(view.capture().core.speaking).toBe(false);
+    act(() => { for (let i = 0; i < 40; i++) frame(i < 10 ? 0.2 : 0); });
+    change("visible");
+    expect(track.enabled).toBe(false);
+    expect(result.current.muted).toBe(true);
+    expect(result.current.pushToTalk).toBe(false);
+    expect(view.turns().map(t => t.kind)).toEqual(["greeting"]);
+    act(() => result.current.toggleMute());
+    expect(track.enabled).toBe(true);
+    expect(state()).toBe("quiet");
+    expect(view.deps.getUserMedia).toHaveBeenCalledOnce();
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
 it.each(["basılı", "son hece"])("uygulama arka plana geçince yarım bas-konuş kaydı gönderilmez (%s)", async phase => {
   const { view, result, frame } = await browserMic();
   const state = vi.spyOn(document, "visibilityState", "get");
