@@ -11,6 +11,11 @@ import "@/styles/mobile-tap-targets.css";
 import "@/styles/native-theme.css";
 // Titanyum ana düğme (18 Aralık 2026, bayrak ui.v2.titanyum): kurallar yalnız bayrak kökünün altında (web); kapalıyken etkisiz.
 import "@/styles/ui-v2-titanyum.css";
+import "@/styles/studio-system.css";
+import "@/styles/studio-core.css";
+import "@/styles/studio-exams.css";
+import "@/styles/studio-tools.css";
+import "@/styles/studio-accounts.css";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { Providers } from "@/components/providers";
 import { InAppBrowserBanner } from "@/components/layout/in-app-browser-banner";

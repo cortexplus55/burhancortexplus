@@ -43,7 +43,7 @@ export default async function ProfilPage() {
 
   return (
     <ParitySorShell {...shell}>
-      <PageShell width="read">
+      <PageShell studioId={117} width="read">
         {week ? (
           <MobileProfile
             name={name}

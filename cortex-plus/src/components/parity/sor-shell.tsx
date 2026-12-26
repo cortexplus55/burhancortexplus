@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { syncLearningPrefsOnce } from "@/lib/client/learning-prefs-store";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -666,7 +667,7 @@ export function ParitySorShell({
           onClick={closeMenu}
         >
           {/* Kütüphane (13 Kasım 2026, Faz 2): ortalanmış 480 px diyalog, satırlar 60 px (skill §6 liste satırı). */}
-          <div className="cx-lib-panel cx-surface-1" onClick={(e) => e.stopPropagation()}>
+          <div {...studioScreen(144)} className="cx-lib-panel cx-surface-1" onClick={(e) => e.stopPropagation()}>
             <div className="cx-lib-head">
               <h2 id="cx-lib-title" className="cx-lib-title">Kütüphane</h2>
               <button type="button" className="cx-lib-close cx-glass" aria-label="Kapat" onClick={closeMenu}>

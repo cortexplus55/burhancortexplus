@@ -27,6 +27,16 @@ export function StudioGallery({
 }) {
   return (
     <section className="sg" aria-labelledby="sg-title">
+      <div className="st-shelf">
+        <div className="st-trio" aria-hidden>
+          <span><span className="v2-gem v2-gem-10" />Çözüm</span>
+          <span><span className="v2-gem v2-gem-7" />Kartlar</span>
+          <span><span className="v2-gem v2-gem-4" />Podcast</span>
+        </div>
+        <p>Kısa tekrarlar için bilgi kartları</p>
+        <Link className="st-deck" href={hrefs.flashcard ?? "/studio/flashcard"}>Kartlarla çalış <ArrowRight size={19} aria-hidden /></Link>
+        <a className="st-more" href="#sg-title">Tüm araçlar</a>
+      </div>
       <h2 id="sg-title" className="sg-heading">
         Stüdyolar
         <span>{STUDIOS.length}</span>

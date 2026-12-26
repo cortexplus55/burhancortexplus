@@ -38,7 +38,7 @@ export function DailyDrillView({
   if (done) {
     const score = total > 0 ? Math.round((correct / total) * 100) : 0;
     return (
-      <PageShell title="Bugünü bitirdin">
+      <PageShell studioId={32} title="Bugünü bitirdin">
 
         <div className="cs-pay-card p-6 text-center">
           <p className="text-4xl font-bold text-[var(--cs-text)]">
@@ -71,7 +71,7 @@ export function DailyDrillView({
   }
 
   return (
-    <PageShell title="Günün turu">
+    <PageShell studioId={32} title="Günün turu">
 
       {/* İlerleme çubuğu: turun sonu görünsün diye. Kaç soru kaldığını
           bilmeyen öğrenci bırakıyor. */}

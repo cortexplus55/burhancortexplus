@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -63,7 +64,7 @@ export function SupportForm({
   }
 
   return (
-    <form onSubmit={submit} className="max-w-xl space-y-4">
+    <form onSubmit={submit} {...studioScreen(128)} className="max-w-xl space-y-4">
       <div className="space-y-2">
         <Label htmlFor="support-category">Konu türü</Label>
         <select
@@ -127,6 +128,7 @@ export function SupportForm({
           />
         )}
       </div>
+      <p className="v2-support-hint">Şifreni veya kart bilgilerini paylaşma.</p>
       {parity ? (
         <button
           type="submit"

@@ -1,6 +1,7 @@
 "use client";
 
 /** Sonuç: yıldız, yazılı deneme sonucu, "+%X kazandın" ve etkinliğin sonuç ekranı. */
+import { studioScreen } from "@/lib/studio-screen";
 import { dedupePathLabels } from "@/lib/learning/path-labels";
 import { MoreHorizontal, Swords } from "lucide-react";
 import { ExamFinishButton } from "@/components/parity/exam-finish-button";
@@ -94,11 +95,17 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
 
       {stage === "result" && !gainOpen && !isOral && !isTimedExam && payload.type !== "readiness" && payload.type !== "practice_empty" ? (
         <section
+          {...studioScreen(payload.type === "lesson" ? 50 : payload.type === "podcast" ? 52 : 51)}
           className={cn(
             "cp-exam-node-result",
             `cp-exam-node-result--${unscored ? "done" : resultMood(heroScore, heroTotal).tone}`,
           )}
         >
+          {payload.type === "podcast" ? (
+            <span aria-hidden className="v2-gem v2-gem-4 exam-orbit" />
+          ) : payload.type === "quiz" && !unscored && heroTotal > 0 && heroScore === heroTotal ? (
+            <span aria-hidden className="v2-gem v2-gem-6 exam-orbit" />
+          ) : null}
           {payload.type === "lesson" ? (
             <h1 className="cp-exam-result-title">Dersin tamamı bu kadar</h1>
           ) : null}

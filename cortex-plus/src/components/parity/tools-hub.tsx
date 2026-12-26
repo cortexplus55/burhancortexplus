@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -155,6 +156,7 @@ export function ToolsHub({
 
   return (
     <PageShell
+      studioId={68}
       className="tools"
       eyebrow={
         <>
@@ -217,7 +219,7 @@ export function ToolsHub({
               <UsageGate action="cram.export">
               <Link
                 href={cram.href}
-                className="tools-deck tools-cram"
+                {...studioScreen(131)} className="tools-deck tools-cram"
                 aria-label={`Sınav Sabahı Kağıdı, ${cram.prepTitle}`}
               >
                 <span className="tools-cram-icon" aria-hidden>
@@ -295,7 +297,7 @@ export function ToolsHub({
             <UsageGate action="cram.export">
             <Link
               href={cram.href}
-              className="tools-deck tools-cram"
+              {...studioScreen(131)} className="tools-deck tools-cram"
               aria-label={`Sınav Sabahı Kağıdı, ${cram.prepTitle}`}
             >
               <span className="tools-cram-icon" aria-hidden>

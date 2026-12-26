@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -142,9 +143,12 @@ function OrderStatus({ signedIn, orderId, homeHref = APP_HOME_PATH, returnPath }
   const unresolved = phase === "unverified" || phase === "failed" || phase === "refunded";
 
   return (
-    <section className="cp-payact" data-phase={phase} aria-busy={phase === "waiting"}>
+    <section {...studioScreen(phase === "active" ? 137 : unresolved ? 138 : 136)} className="cp-payact" data-phase={phase} aria-busy={phase === "waiting"}>
       <div className="cp-payact__glow" aria-hidden />
 
+      {phase === "active" || phase === "waiting" ? (
+        <span aria-hidden className={phase === "active" ? "v2-gem v2-gem-16" : "v2-gem v2-gem-8"} />
+      ) : null}
       <div className="cp-payact__orb" aria-hidden>
         <span className="cp-payact__ring" />
         <span className="cp-payact__core">

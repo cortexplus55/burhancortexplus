@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import type { PrepRadarView } from "@/lib/learning/prep-radar";
 import { safePct } from "@/lib/learning/chart-safe";
 
@@ -51,7 +52,7 @@ export function PrepRadarChart({
   const targetPath = ringPath(n, targetScore / 100);
 
   return (
-    <figure className={compact ? "cp-radar cp-radar--compact" : "cp-radar"}>
+    <figure {...studioScreen(23)} className={compact ? "cp-radar cp-radar--compact" : "cp-radar"}>
       <svg
         className="cp-radar-svg"
         viewBox={`${-PAD_X} 0 ${SIZE + PAD_X * 2} ${SIZE}`}

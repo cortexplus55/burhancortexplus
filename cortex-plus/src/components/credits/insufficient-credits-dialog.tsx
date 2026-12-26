@@ -96,7 +96,8 @@ export function InsufficientCreditsDialog({
   // Mağaza bu hesaba ücretsiz denemeyi sunuyorsa (yalnız uygulamada; `TrialOfferHost` doğruladı) teklif buradan da açılır.
   const trial = useTrialOffer();
   return (
-    <CreditSheet titleId={titleId} title="Yetersiz Kredi" onClose={onClose} testId="insufficient-credits-dialog">
+    <CreditSheet studioId={130} titleId={titleId} title="Yetersiz Kredi" onClose={onClose} testId="insufficient-credits-dialog">
+      <span className="v2-gem v2-gem-4 v2-need-credits" aria-hidden />
       <p className="cx-credit-lead">{lead}</p>
       {emptyLine ? <p className="cx-credit-note" data-testid="credit-empty-line">{emptyLine}</p> : null}
       <dl className="cx-credit-shortfall" data-testid="credit-shortfall">

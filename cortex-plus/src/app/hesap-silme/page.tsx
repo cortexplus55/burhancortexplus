@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { MarketingPage } from "@/components/layout/marketing-page";
 import { PageShell } from "@/components/parity/page-shell";
@@ -51,7 +52,8 @@ export default async function HesapSilmePage() {
 
 function HesapSilmeContent({ signedIn }: { signedIn: boolean }) {
   return (
-    <div className="cx-del" data-testid="public-account-deletion">
+    <div {...studioScreen(126)} className="cx-del" data-testid="public-account-deletion">
+      <span className="v2-gem v2-gem-12" aria-hidden />
       <section className="cx-del-section" aria-labelledby="del-in-app">
         <h2 id="del-in-app">1. Uygulamadan ya da web sitesinden sil</h2>
         <ol className="cx-del-steps">

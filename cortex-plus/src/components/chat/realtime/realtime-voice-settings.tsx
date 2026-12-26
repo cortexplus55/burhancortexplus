@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useId, useRef, useState } from "react";
 import { LessonMemorySettings } from "./lesson-memory-settings";
 import { Settings2 } from "lucide-react";
@@ -95,6 +96,7 @@ export function RealtimeVoiceSettings(props: {
         <div
           ref={panelRef}
           id={`${id}-panel`}
+          {...studioScreen(9)}
           className="cx-rv-settings-panel"
           data-placement={placement}
           role="dialog"

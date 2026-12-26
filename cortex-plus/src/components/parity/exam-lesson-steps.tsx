@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { splitTargetTime, stripOptionLetters } from "@/lib/learning/option-text";
 import { feedback } from "@/lib/feedback/feedback";
 import { dedupePathLabels } from "@/lib/learning/path-labels";
@@ -941,7 +942,7 @@ function LessonPreface({
 }) {
   const Heading = headingLevel === 1 ? "h1" : "h2";
   return (
-    <section className="als-preface" aria-labelledby={headingId}>
+    <section {...studioScreen(14)} className="als-preface" aria-labelledby={headingId}>
       <header className="als-preface-strip">
         <p className="als-preface-kicker">
           <ListChecks className="h-4 w-4" aria-hidden />
@@ -1829,6 +1830,12 @@ export function ExamLessonSteps({
 
   return (
     <article
+      {...(liveOn && livePrefs.look === "gece" ? {} : studioScreen(
+        step.kind === "summary" ? 22
+          : step.kind === "building" ? 13
+            : step.kind === "overview" && prefaceOn ? 14
+              : liveOn ? 16 : 15
+      ))}
       className={liveOn ? "als als-live" : "als"}
       ref={rootRef}
       onClickCapture={voice.active ? event => {
@@ -2269,7 +2276,7 @@ export function ExamLessonSteps({
         const checkRegion = (
           <>
       {check && (check.type === "numerical" || check.type === "explain") ? (
-        <section className="als-check" aria-label="Bölüm kontrolü">
+        <section {...studioScreen(39)} className="als-check" aria-label="Bölüm kontrolü">
           <p className="als-kicker">{checkKicker(check.type)}</p>
           {targetChip}
           <p className="als-check-prompt">
@@ -2416,7 +2423,7 @@ export function ExamLessonSteps({
       ) : null}
 
       {check && check.type !== "numerical" && check.type !== "explain" && presentation === "quickQuiz" ? (
-        <section className="als-check" aria-label="Hızlı sınav">
+        <section {...studioScreen(39)} className="als-check" aria-label="Hızlı sınav">
           <p className="als-kicker">{checkKicker(check.type)}</p>
           {targetChip}
           <p className="als-check-prompt">

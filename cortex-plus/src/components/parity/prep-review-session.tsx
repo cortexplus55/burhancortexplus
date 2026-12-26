@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -127,7 +128,7 @@ export function PrepReviewSession({
     // Hedefli turda takvim değişmez: yenileme aynı soruları getirir, "kalan" yok.
     const left = practice ? 0 : (remaining ?? Math.max(0, total - items.length));
     return (
-      <div className="cp-review">
+      <div {...studioScreen(46)} className="cp-review">
         {close}
         <section className="cp-review-done" aria-live="polite">
           <h1>{items.length ? (left > 0 ? copy.roundDone : copy.done) : copy.title}</h1>
@@ -221,7 +222,7 @@ export function PrepReviewSession({
   const Prompt = embedded ? "h4" : "h2";
 
   return (
-    <div className={rootClass}>
+    <div {...studioScreen(item.mode === "recall" ? 47 : 46)} className={rootClass}>
       {close}
       <header className="cp-review-head">
         <Kicker className="cp-review-kicker">{copy.title}</Kicker>

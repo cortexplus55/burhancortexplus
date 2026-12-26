@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Copy, Share2 } from "lucide-react";
@@ -114,7 +115,7 @@ export function ParentWhatsAppLink({
   }
 
   return (
-    <section className="cp-veli-wa" aria-label="Velime ödeme linki" data-testid="veli-wa" ref={rootRef}>
+    <section {...studioScreen(149)} className="cp-veli-wa" aria-label="Velime ödeme linki" data-testid="veli-wa" ref={rootRef}>
       {guestMode ? null : (
         <div className="cp-veli-wa-choices" role="radiogroup" aria-label="Velinin ödeyeceği paket">
           {choices.map((item) => (

@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { duringChat, INCOMPLETE_REPLY, readChatReply } from "@/lib/chat/read-chat-reply";
 import { dropSourceLabels } from "@/lib/ai/chat-answer-settle";
 import { ONE_MOVE_MAX_CHIPS } from "@/lib/ai/teacher-v2";
@@ -3240,7 +3241,7 @@ function ChatPanelSession({
 
     return (
       <>
-        <div ref={v3Ref} className="cx-v3" data-welcome={welcomeOpen || undefined}>
+        <div {...studioScreen(prepId ? 62 : welcomeOpen ? 5 : 7)} ref={v3Ref} className="cx-v3" data-welcome={welcomeOpen || undefined}>
           <TeacherV3Bar
             onBack={() => leaveThread("back")}
             onHistory={openHistoryFromBar}
@@ -3504,7 +3505,7 @@ function ChatPanelSession({
   if (isParitySor) {
     return (
       <>
-        <div ref={viewRef} className={cn("cp-sor-view", examChrome && "cp-exam-chat", v2Main && "cx-teacher-v2")}>
+        <div {...(!mobileHomeMode && !cockpitMode ? studioScreen(examChrome && prepId ? 62 : showParityEmpty ? 5 : 7) : {})} ref={viewRef} className={cn("cp-sor-view", examChrome && "cp-exam-chat", v2Main && "cx-teacher-v2")}>
           {documentNotice}
           {showParityThread && !examChrome ? (
             <div className="cp-thread-bar">

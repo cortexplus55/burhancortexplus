@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type UIEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { loadMobileConfig } from "@/lib/platform/mobile-config-client";
@@ -853,6 +854,10 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             ? COPY.save
             : COPY.next;
   const vignette = ui.progress < 34 ? 0 : ui.progress < 67 ? 1 : 2;
+  const intro = step === STEP.welcome ? 98 : step === STEP.name ? 99 : step === STEP.goal ? 100
+    : step === STEP.detail ? 101 : step === STEP.focus ? 102 : null;
+  const panel = ui.sheet === "save" || ui.sheet === "signup" ? (general ? 103 : 104)
+    : ui.sheet === "login" || ui.sheet === "email" ? 111 : null;
   const rootStyle = { "--fr-k": scale } as CSSProperties;
 
   let screen: ReactNode = null;
@@ -864,65 +869,37 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo-mark.png" alt="" width={38} height={38} style={{ display: "block" }} />
           <span style={{ fontWeight: 700, fontSize: 17, letterSpacing: "-.02em" }}>{COPY.brand}</span>
+        </div>
+        <div className="fr2-welcome">
+          <div className="paper e fr2-note" style={delay(180)} aria-hidden="true">
+            <span className="mono">Defterinden · Fizik</span>
+            <div className="hw">G = m × g</div>
+            <span>Bu örnekte g = 10 m/s²</span>
+          </div>
+          <div>
+            <Headline source={headlineFor(step, answers)} size={36} id="cpfr-title" />
+            <p className="sub e" style={delay(280)}>Bilge, defterinden bir sayfayı adım adım anlatsın.</p>
+          </div>
           <button
             type="button"
-            className="fr-preview-link"
+            className="fr-preview-link fr2-sample"
             aria-haspopup="dialog"
             aria-label="Örnek ders · 30 saniye"
             onClick={event => openSheet("preview", event.currentTarget)}
           >
-            <Icon name="izle" size={17} color="#c4b5fd" />
-            Örnek ders
+            <span className="fr2-sample-label">
+              <strong>Örnek ders</strong><span className="mono">30 sn</span>
+            </span>
+            <span className="fr2-sound" aria-hidden>
+              <Icon name="play" size={18} />
+              <svg viewBox="0 0 296 38" preserveAspectRatio="none" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+                {[7,10,19,25,14,5,14,24,33,18,10,13,18,21,8,6,14,18,10,12,29,32,15,8,11,23,26,19,8,10,23,14,17,10,7,16,18,31,17,22,11,16,21,16,10,8,14,6,9].map((height, i) =>
+                  <path key={i} d={`M${i * 6 + 3} ${19 - height / 2}v${height}`} />
+                )}
+              </svg>
+            </span>
+            <span>Kütleyi yer çekimi ivmesiyle çarpalım.</span>
           </button>
-        </div>
-        <div style={{ flex: 1, minHeight: 250, position: "relative", marginTop: 10 }} aria-hidden="true">
-          <div className="e" style={{ ...delay(250), position: "absolute", left: 0, top: "5%", width: "64%" }}>
-            <div className="bob">
-              <div className="paper" style={{ padding: "14px 16px 18px", transform: "rotate(-6deg)" }}>
-                <div className="hw" style={{ fontSize: 16, color: "#7A7263" }}>
-                  Fizik · 2. hafta
-                </div>
-                <div className="hw" style={{ fontSize: 25, lineHeight: 1.08, marginTop: 6, whiteSpace: "nowrap" }}>
-                  Sınavda <span className="mk">g = 10</span>
-                  <br />
-                  alınacak!
-                </div>
-                <div className="hw" style={{ fontSize: 19, color: "#4A4336", marginTop: 10 }}>
-                  G = m · g
-                </div>
-                <div className="beam" />
-              </div>
-            </div>
-          </div>
-          <div className="e" style={{ ...delay(650), position: "absolute", right: 0, top: "36%", width: "60%" }}>
-            <div className="bob" style={{ animationDelay: "-2s" }}>
-              <div className="gc" style={{ transform: "rotate(4deg)" }}>
-                <span className="mono tag" data-hue="o">
-                  Hocanın kuralı
-                </span>
-                <div style={{ fontSize: 27, fontWeight: 700, letterSpacing: "-.03em", marginTop: 10 }}>g = 10 m/s²</div>
-                <div style={{ fontSize: 12, color: "#8F8F99", marginTop: 4 }}>Sayfa 4 · senin notundan</div>
-              </div>
-            </div>
-          </div>
-          <div className="e" style={{ ...delay(950), position: "absolute", left: "4%", top: "68%", width: "66%" }}>
-            <div className="bob" style={{ animationDelay: "-4s" }}>
-              <div className="gc" style={{ transform: "rotate(-2deg)" }}>
-                <span className="mono tag" data-hue="m">
-                  Sınav tuzağı
-                </span>
-                <div style={{ fontSize: 13.5, lineHeight: 1.4, marginTop: 8, color: "#E7E7EC" }}>
-                  9,8 alırsan 49 N bulursun. Hocan 50 N istiyor.
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div style={{ paddingTop: 18 }}>
-          <Headline source={headlineFor(step, answers)} size={38} id="cpfr-title" />
-          <p className="sub e" style={delay(520)}>
-            {COPY.welcomeBody}
-          </p>
         </div>
       </div>
     );
@@ -1027,7 +1004,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         <p className="sub e" style={delay(230)}>
           {subFor(step, answers)}
         </p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 9, marginTop: 22 }}>
+        <div className="fr2-directory" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 9, marginTop: 22 }}>
           {DETAILS[answers.goal || "okul"].map((item, index) => {
             const on = answers.detail === item.id;
             return (
@@ -1594,7 +1571,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className={`cpfr ${scene} ${FIRST_RUN_FONT_CLASS}`} data-d={ui.dir} data-p={platform} data-step={step} data-phase={step === STEP.ready ? ui.phase : undefined} role="dialog" aria-modal="true" aria-labelledby="cpfr-title" style={rootStyle} onScroll={pinRoot} ref={rootRef}>
+    <div className={`cpfr ${scene} ${FIRST_RUN_FONT_CLASS}`} {...(intro && studioScreen(intro))} data-d={ui.dir} data-p={platform} data-step={step} data-phase={step === STEP.ready ? ui.phase : undefined} role="dialog" aria-modal="true" aria-labelledby="cpfr-title" style={rootStyle} onScroll={pinRoot} ref={rootRef}>
       <FirstRunRibbon />
       {step === STEP.time ? <div className="tg" style={{ background: slot.color }} /> : null}
       <div className="vg" />
@@ -1716,6 +1693,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             ref={sheetRef}
             tabIndex={-1}
             className={`sheet${ui.sheetOut ? " out" : ""}`}
+            {...(panel && studioScreen(panel))}
             data-sheet={ui.sheet}
             role="dialog"
             aria-modal="true"
@@ -1919,6 +1897,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 </p>
                 {ui.sheet === "save" ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 12, borderRadius: 18, background: "#151519", padding: "10px 12px", marginTop: 16 }}>
+                    <span className={general ? "v2-gem v2-gem-9 fr2-plan" : "v2-gem v2-gem-14 fr2-plan"} aria-hidden />
                     <Initial name={name} size={38} />
                     <span className="tx">
                       <b style={{ fontSize: 14.5 }}>{name || "Senin planın"}</b>
@@ -1954,6 +1933,10 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                   <div className="cs" data-consent>
                     <div className="cr" data-row="age" data-missing={liveGap?.key === "age" || undefined}>
                       <AgeDeclarationField value={age} onChange={setAge} under13Gate={under13Gate} />
+                    </div>
+                    <div {...studioScreen(105)} className="fr2-docs">
+                      <span className="v2-gem v2-gem-14" aria-hidden />
+                      <strong>Kayıt metinleri</strong>
                     </div>
                     <div className="cr" data-row="kvkk" data-missing={liveGap?.key === "kvkk" || undefined}>
                       <ReadGate

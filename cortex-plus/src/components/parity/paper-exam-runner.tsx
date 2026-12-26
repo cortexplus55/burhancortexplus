@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, ImagePlus, Loader2, Printer, Smartphone, Trash2, X } from "lucide-react";
@@ -183,7 +184,7 @@ export function PaperExamRunner({
   const ring = totalTime && timeLeft != null ? Math.max(0, Math.min(1, timeLeft / totalTime)) : 1;
 
   return (
-    <div className="cp-paper">
+    <div {...studioScreen(stage === "sheet" ? 65 : stage === "solve" ? 66 : 67)} className="cp-paper">
       <Worksheet title={title} questions={questions} />
 
       {stage === "sheet" ? (
@@ -296,6 +297,10 @@ export function PaperExamRunner({
               }}
             />
           </div>
+          {photos.length ? (
+            <progress className="exam-level-meter" max={PAPER_MAX_PHOTOS} value={photos.length}
+              aria-label={`Yükleme kapasitesi, ${PAPER_MAX_PHOTOS} fotoğraftan ${photos.length} eklendi`} />
+          ) : null}
           {photos.length ? (
             <ul className="cp-paper-photos" aria-label="Eklenen fotoğraflar">
               {photos.map((item, index) => (

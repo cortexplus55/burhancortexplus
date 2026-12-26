@@ -200,7 +200,7 @@ export function WrittenStudio({
   }
 
   return (
-    <StudioFrame tool="yazili" kicker="Yazılı deneme">
+    <StudioFrame tool="yazili" screen={phase === "entry" ? 81 : 96} kicker="Yazılı deneme">
       {phase === "entry" ? (
         <StudioEntry
           tool="yazili"

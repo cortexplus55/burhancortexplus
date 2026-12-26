@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useState } from "react";
 import { ChevronLeft, X } from "lucide-react";
 import { toast } from "sonner";
@@ -194,7 +195,7 @@ export function ProfileDialog({
       <div className="cp-profile-scrim">
         <p className="cp-profile-scrim-title">Ayarlar</p>
       </div>
-      <div className="cp-profile-panel" onClick={(e) => e.stopPropagation()}>
+      <div {...studioScreen(118)} className="cp-profile-panel" onClick={(e) => e.stopPropagation()}>
         <div className="cp-profile-panel-head">
           <button type="button" className="cp-profile-back" onClick={onClose} aria-label="Geri">
             <ChevronLeft className="h-5 w-5" />
@@ -257,6 +258,14 @@ export function ProfileDialog({
 
         {tab === "account" ? (
           <div className="cp-profile-body">
+            <div className="v2-profile-preview" aria-hidden>
+              <span className="v2-gem v2-gem-10" />
+              <div>
+                <small>Profil ön izlemesi</small>
+                <strong>{fullName.trim() || "Adın"}</strong>
+                {gradeLevel ? <span>{gradeLevel}</span> : null}
+              </div>
+            </div>
             <label className="cp-field">
               <span>İsim</span>
               <input value={fullName} maxLength={80} onChange={(e) => setFullName(e.target.value)} />

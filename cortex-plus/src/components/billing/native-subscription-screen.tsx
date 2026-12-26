@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useStoreCheckout } from "./use-store-checkout";
@@ -128,7 +129,7 @@ export function NativeSubscriptionScreen({
   }, [live, billing.apiKey, userId, productKey]);
 
   return (
-    <section className="cx-store" aria-labelledby="cx-store-title">
+    <section {...studioScreen(134)} className="cx-store" aria-labelledby="cx-store-title">
       <header className="cx-store-head">
         <h1 id="cx-store-title">Paketler ve abonelikler</h1>
         <p className="cx-store-current" data-testid="store-current-plan">

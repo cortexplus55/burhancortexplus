@@ -1,6 +1,7 @@
 "use client";
 
 /** Kartlar ve kartlarla tekrar: kart destesi, tekrar turu teklifi. */
+import { studioScreen } from "@/lib/studio-screen";
 import { CardGradeButtons } from "@/components/parity/review-grade-buttons";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { cn } from "@/lib/utils";
@@ -91,7 +92,7 @@ export function CardsPlay({ life }: { life: NodeLifecycle }) {
           Aralıklı tekrarın kuralı önce hatırla, sonra cevabı gör, sonra
           dürüstçe değerlendir.
         */
-        <section className="cp-exam-card-stage">
+        <section {...studioScreen(47)} className="cp-exam-card-stage">
           {savedDeck ? <SavedDeckBar regenerateHref={regenerateHref} /> : null}
           <SessionTools life={life} />
           <CardProgress

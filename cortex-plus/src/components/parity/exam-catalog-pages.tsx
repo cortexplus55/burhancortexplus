@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, GraduationCap, type LucideIcon, Star } from "lucide-react";
@@ -78,7 +79,7 @@ export function SchoolPrepsPage({
   }
 
   return (
-    <div className="cp-exam-page cp-exam-page--list cp-exam-subpage">
+    <div {...studioScreen(picking || !schoolName ? 59 : 60)} className="cp-exam-page cp-exam-page--list cp-exam-subpage">
       <h1 className="cp-exam-subpage-title">Okulum</h1>
       {schoolName && !picking ? <SchoolPodium rows={podium} /> : null}
       {picking || !schoolName ? (
@@ -134,7 +135,7 @@ export function SchoolPrepsPage({
 export function CurriculumPage({ gradeLevel }: { gradeLevel: string | null }) {
   const curriculum = curriculumFor(gradeLevel);
   return (
-    <section className="cp-exam-page cp-exam-page--list cp-exam-subpage cp-catalog" aria-label="Müfredat">
+    <section {...studioScreen(28)} className="cp-exam-page cp-exam-page--list cp-exam-subpage cp-catalog" aria-label="Müfredat">
       <p className="cp-catalog-level">
         <GraduationCap className="h-4 w-4" aria-hidden />
         Eğitim seviyen · {curriculum.levelLabel}
@@ -157,8 +158,9 @@ export function CurriculumPage({ gradeLevel }: { gradeLevel: string | null }) {
 
 export function OfficialExamsPage() {
   return (
-    <section className="cp-exam-page cp-exam-page--list cp-exam-subpage cp-catalog" aria-label="Resmî sınavlar">
+    <section {...studioScreen(26)} className="cp-exam-page cp-exam-page--list cp-exam-subpage cp-catalog" aria-label="Resmî sınavlar">
       <h1 className="cp-exam-subpage-title">Resmî sınavlar</h1>
+      <span aria-hidden="true" className="v2-gem v2-gem-2 exam-orbit" />
       <p className="cp-catalog-lead">Hazırlandığın sınavı seç; konuları birlikte netleştirip yolunu kuralım.</p>
       <CatalogGrid items={OFFICIAL_EXAMS} icon />
     </section>

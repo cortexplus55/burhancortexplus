@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
@@ -85,7 +86,7 @@ export function MobileFirstScreen({
   };
 
   return (
-    <section className="cxm-first" aria-labelledby="cxm-first-title" data-mobile-first-screen>
+    <section {...studioScreen(general ? 4 : 2)} className="cxm-first" aria-labelledby="cxm-first-title" data-mobile-first-screen>
       <h2 id="cxm-first-title" className="cxm-first-title">
         {FIRST_SCREEN_COPY.titleBefore}
         <em>{FIRST_SCREEN_COPY.titleEmphasis}</em>
@@ -115,6 +116,7 @@ export function MobileFirstScreen({
       <div className="cxm-first-card" aria-busy={busy}>
         <span className="cxm-first-glow" aria-hidden />
         <span className="cxm-first-ring" aria-hidden />
+        <span className={general ? "v2-gem v2-gem-13" : "v2-gem v2-gem-2"} aria-hidden />
         <strong className="cxm-first-card-title">{general ? "Notunu paylaş" : FIRST_SCREEN_COPY.noteTitle}</strong>
         <span className="cxm-first-card-body" role="status">
           {busy ? "Notun hazırlanıyor…" : general ? "PDF veya defter fotoğrafı" : FIRST_SCREEN_COPY.noteBody}

@@ -196,7 +196,7 @@ export default async function IlerlemePage() {
       <ProgressFreshness scope={PROGRESS_SCOPE_OVERVIEW} renderedAt={Date.now()} />
       {/* Sayfanın h1'i yoktu: ekran okuyucu "burası neresi" sorusunu
           yanıtlayamıyordu, sekme başlığı dışında hiçbir işaret yoktu. 13 Kasım 2026: ortak sayfa iskeleti. */}
-      <PageShell title="İlerleme">
+      <PageShell studioId={44} title="İlerleme">
       <div className="space-y-6">
         {prepInsights ? (
           <SectionCard

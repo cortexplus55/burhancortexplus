@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useContext, useId, useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, Plus } from "lucide-react";
@@ -70,7 +71,7 @@ export function MobileHome({
 
   return (
     <>
-      <div className="cxm-home" data-mobile-home data-state={prep ? "prep" : "first"}>
+      <div {...studioScreen(prep ? (preps.length > 1 ? 3 : 1) : 2)} className="cxm-home" data-mobile-home data-state={prep ? "prep" : "first"}>
         {prep ? (
           <>
             <ExamStrip items={items} selectedId={prep.prepId} onSelect={select} />
@@ -159,6 +160,7 @@ function ReadinessRing({ percent }: { percent: number }) {
           />
         ) : null}
       </svg>
+      <span className="cxm-ring-meter" aria-hidden><i style={{ width: `${percent}%` }} /></span>
       <span className="cxm-ring-center" aria-hidden>
         <strong className="cxm-ring-pct">%{percent}</strong>
         <span className="cxm-ring-label">HAZIRLIK</span>
@@ -172,8 +174,16 @@ function PrepFocus({ prep, switched }: { prep: HomePrep; switched: boolean }) {
   const [first] = prep.steps;
   const target = first?.href ?? prep.href ?? `/deneme-sinavlari/${prep.prepId}`;
   const percent = ringPercent(prep.readinessPct);
+  const subject = [prep.subject, prep.title, first?.heading].join(" ").toLocaleLowerCase("tr");
+  const art = /biyoloji|hücre|mitoz|mayoz/.test(subject) ? 1
+    : /genetik|dna|anatomi/.test(subject) ? 5
+    : /bitki|fotosentez|ekoloji/.test(subject) ? 13
+    : /matematik|geometri|türev|integral/.test(subject) ? 3 : 2;
   return (
     <section className="cxm-focus" data-switched={switched || undefined} aria-label={prep.title}>
+      <div aria-hidden="true" className="v2-focus-art">
+        <span className={`v2-gem v2-gem-${art}`} />
+      </div>
       <ReadinessRing percent={percent} />
       {percent === 0 ? (
         <p className="cxm-focus-hint">{EMPTY_RING_LINE}</p>
@@ -212,13 +222,14 @@ function PrepFocus({ prep, switched }: { prep: HomePrep; switched: boolean }) {
  */
 export function MobileHomeSkeleton({ className }: { className?: string } = {}) {
   return (
-    <div className={className ? `cxm-home cxm-skel ${className}` : "cxm-home cxm-skel"} aria-hidden data-mobile-home-skeleton>
+    <div {...studioScreen(6)} className={className ? `cxm-home cxm-skel ${className}` : "cxm-home cxm-skel"} aria-hidden data-mobile-home-skeleton>
       <div className="cxm-strip" aria-hidden>
         {[0, 1, 2].map((index) => (
           <span key={index} className="cxm-skel-line cxm-strip-box" />
         ))}
       </div>
       <div className="cxm-focus" aria-hidden>
+        <span className="v2-gem v2-gem-3" aria-hidden />
         <span className="cxm-skel-line cxm-ring" style={{ borderRadius: "50%" }} />
         <span className="cxm-skel-line" style={{ width: 96, height: 14 }} />
         <span className="cxm-skel-line" style={{ width: "72%", height: 30 }} />

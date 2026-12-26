@@ -52,7 +52,10 @@ function subscribe(listener: () => void) {
 const SERVER_SNAPSHOT = `${DEFAULT_LIVE_LOOK}|${DEFAULT_LIVE_SPEED}`;
 
 function snapshot(): string {
-  return `${parseLiveLook(read(LIVE_PREF_KEYS.look))}|${parseLiveSpeed(read(LIVE_PREF_KEYS.speed))}`;
+  const saved = read(LIVE_PREF_KEYS.look);
+  // Respect an explicit Gece choice, including after rotation.
+  const look = saved ?? (window.matchMedia?.("(max-width: 900px)")?.matches ? "defter" : DEFAULT_LIVE_LOOK);
+  return `${parseLiveLook(look)}|${parseLiveSpeed(read(LIVE_PREF_KEYS.speed))}`;
 }
 
 export function useLivePrefs(): {

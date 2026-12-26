@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useState } from "react";
 import { X } from "lucide-react";
 import { useGrowthPrompt } from "@/lib/growth/use-growth-prompt";
@@ -25,7 +26,7 @@ export function InviteStrip({ url, plan, v2 = false }: { url: string; plan: stri
   }
 
   return (
-    <section className="cx-growth" role="region" aria-label="Arkadaşını getir">
+    <section {...studioScreen(148)} className="cx-growth" role="region" aria-label="Arkadaşını getir">
       <p className="cx-t-label-13 cx-growth-text">{v2 ? INVITE_STRIP_TEXT_V2 : INVITE_STRIP_TEXT_NEUTRAL}</p>
       <button type="button" className="cx-glass cx-growth-action" onClick={() => void copy()}>
         {copied ? "Kopyalandı" : "Bağlantıyı kopyala"}

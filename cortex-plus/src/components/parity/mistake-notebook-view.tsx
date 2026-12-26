@@ -54,6 +54,7 @@ export function MistakeNotebookView({
 
     return (
       <PageShell
+        studioId={45}
         title={activeTopic}
         actions={
           <button type="button" onClick={leave} className="cx-page-btn cx-weak">
@@ -111,6 +112,7 @@ export function MistakeNotebookView({
 
   return (
     <PageShell
+      studioId={45}
       title="Yanlışlar Defteri"
       lead={
         <>

@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { RichBody } from "@/components/parity/lesson-rich-text";
@@ -160,7 +161,7 @@ export function LevelCheckRunner({
   }
 
   return (
-    <div className="lc-box" data-testid="level-runner">
+    <div {...studioScreen(36)} className="lc-box" data-testid="level-runner">
       <div className="lc-head">
         <p className="lc-kicker">
           {title} · {index + 1} / {total}
@@ -169,6 +170,7 @@ export function LevelCheckRunner({
           Atla
         </button>
       </div>
+      <progress className="exam-level-meter" max={total} value={index + 1} aria-label="Tarama ilerlemesi" />
       <p className="lc-unit">{item.unitTitle}</p>
       <p className="lc-q" data-testid="level-question">
         <RichBody text={item.stem} inline />

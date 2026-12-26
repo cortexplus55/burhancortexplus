@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Share2, X } from "lucide-react";
@@ -160,7 +161,7 @@ export function ShareCardDialog({
     <div className="cx-share" role="presentation" onClick={(event) => event.target === event.currentTarget && onClose()}>
       <div
         ref={rootRef}
-        className="cx-share-sheet"
+        {...studioScreen(121)} className="cx-share-sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

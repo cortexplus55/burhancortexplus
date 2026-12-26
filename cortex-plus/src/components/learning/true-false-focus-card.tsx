@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useCallback, useEffect, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -88,11 +89,12 @@ export function TrueFalseFocusCard({
   const right = picked === correct;
   const streakNow = revealed && right ? streakBefore + 1 : 0;
   return (
-    <section className="tf-focus" aria-labelledby="tf-focus-statement">
+    <section {...studioScreen(97)} className="tf-focus" aria-labelledby="tf-focus-statement">
       <p className="tf-focus-count">
         Önerme {index + 1} / {total}
         {revealed ? <StreakBadge streak={streakNow} className="tf-focus-streak" /> : null}
       </p>
+      <span className="v2-gem v2-gem-1 st-claim" aria-hidden />
       <div className="tf-focus-card">
         <div id="tf-focus-statement" className="tf-focus-statement">
           {statement}

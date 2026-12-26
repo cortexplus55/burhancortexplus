@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import { ListChecks } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { QuizGeneratePanel } from "@/components/learning/learning-generate-panels";
@@ -25,7 +26,7 @@ export default async function QuizlerPage() {
 
   return (
     <AppShell title="Quizler">
-      <div className="space-y-6">
+      <div {...studioScreen(64)} className="space-y-6">
         <SectionCard
           variant="parity"
           title="Yeni quiz üret"

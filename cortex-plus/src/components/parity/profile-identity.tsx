@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { levelInfo } from "@/lib/stars/level";
 import { shareCardFor } from "@/lib/share/share-card";
@@ -158,7 +159,7 @@ export function ProfileCard({
   };
 
   return (
-    <div className={cn("cx-pp", `cx-pp--${identity.look}`)}>
+    <div {...studioScreen(117)} className={cn("cx-pp", `cx-pp--${identity.look}`)}>
       {hideSummary ? null : (
       <div className="cx-pp-head">
         <ProfileRing initial={initial} identity={identity} size="l" />

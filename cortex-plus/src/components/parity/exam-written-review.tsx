@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import type { WrittenExamReview } from "@/lib/learning/written-exam-review";
 
@@ -14,7 +15,7 @@ export function ExamWrittenReview({
 }) {
   const pct = Math.round((review.score / Math.max(1, review.total)) * 100);
   return (
-    <section className="cp-written-review">
+    <section {...studioScreen(42)} className="cp-written-review">
       <p className="cp-lesson-kicker">Yazılı deneme sonucu</p>
       <h1>
         {review.score}/{review.total}

@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -41,7 +42,7 @@ export function WeakAreaDeck({ cards, prepId, backHref }: { cards: WeakAreaCard[
   }
 
   return (
-    <div className="cx-result-deck-wrap">
+    <div {...studioScreen(53)} className="cx-result-deck-wrap">
       <div
         ref={trackRef}
         className="cx-result-deck"

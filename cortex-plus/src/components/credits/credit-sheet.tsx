@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useDismiss } from "@/lib/ui/use-dismiss";
@@ -13,12 +14,14 @@ const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1
  * Pencere sayfanın üstünde durur: altındaki çalışma (yazılan metin, açık ders) yerinde kalır.
  */
 export function CreditSheet({
+  studioId,
   titleId,
   title,
   onClose,
   children,
   testId,
 }: {
+  studioId: 129 | 130;
   titleId: string;
   title: ReactNode;
   onClose: () => void;
@@ -52,6 +55,7 @@ export function CreditSheet({
     <div className="cx-credit-scrim" onClick={onClose}>
       <div
         ref={panelRef}
+        {...studioScreen(studioId)}
         className="cx-credit-sheet cx-surface-1"
         role="dialog"
         aria-modal="true"

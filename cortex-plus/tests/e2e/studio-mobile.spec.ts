@@ -1,0 +1,37 @@
+import { test, expect } from "@playwright/test";
+import { studioChoices, type StudioScreenId } from "../../src/lib/studio-screen";
+
+const native = "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0 Mobile Safari/537.36 CortexPlusApp/1 (android)";
+const samples = [
+  ["ana-ekran?durum=hazirlik", 1], ["ana-ekran?durum=iki", 3], ["arti", 69],
+] as const;
+
+test.use({ userAgent: native, isMobile: true, hasTouch: true });
+
+for (const [width, height] of [[360,800], [390,844]]) {
+  test(`Studio II · ana ekran ve araç seçimi · ${width} @public`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(() => {
+      localStorage.setItem("CapacitorStorage.cp.native.onboarding.v1", "1");
+      localStorage.setItem("cp.native.onboarding.done", "1");
+      localStorage.setItem("cortex-gamification-v1", "1");
+    });
+    for (const [target, id] of samples) {
+      await page.goto("/e2e/mobil/" + target);
+      const view = page.locator(`[data-cp-screen="${id}"]`).first();
+      await expect(view).toBeVisible();
+      await expect(view).toHaveAttribute("data-cp-design", studioChoices[id]);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      const visibleScreens = await page.locator("[data-cp-screen]:visible").evaluateAll(nodes =>
+        nodes.map(node => [node.getAttribute("data-cp-screen"), node.getAttribute("data-cp-design")]));
+      for (const [screen, choice] of visibleScreens) {
+        expect(choice).toBe(studioChoices[Number(screen) as StudioScreenId]);
+      }
+      if (id === 1) {
+        await expect(view.locator(".v2-focus-art .v2-gem")).toBeVisible();
+        await expect(view.locator(".cxm-continue")).toHaveCount(1);
+      }
+    }
+  });
+}

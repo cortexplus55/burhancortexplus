@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { NetCard } from "@/components/level-check/mastery-map";
 import { REPORT_CARD_COPY, type ReadinessScreen, type ReadinessTopicRow } from "@/lib/learning/readiness-screen";
 import { BADGE_LABEL, ILLUSION_OF_COMPETENCE_LINE, type MasteryBadge } from "@/lib/learning/mastery-policy";
@@ -64,8 +65,13 @@ export function ExamReadinessScreen({
   const hero = screen.hero ?? { learned: 0, total: screen.topics.length, line: REPORT_CARD_COPY.heroLine(0, screen.topics.length) };
   const pct = hero.total > 0 ? Math.round((hero.learned / hero.total) * 100) : 0;
   return (
-    <section className={screen.ready ? "cp-readiness cp-report cp-report--ready" : "cp-readiness cp-report"} aria-labelledby="cp-report-title">
+    <section {...studioScreen(54)} className={screen.ready ? "cp-readiness cp-report cp-report--ready" : "cp-readiness cp-report"} aria-labelledby="cp-report-title">
       <header className="cp-report-hero">
+        {hero.total > 0 ? (
+          <div className="exam-goal-ring" aria-hidden style={{ "--exam-score": `${pct}%` } as React.CSSProperties}>
+            <strong>%{pct}</strong>
+          </div>
+        ) : null}
         <p className="cp-report-kicker">{REPORT_CARD_COPY.kicker}</p>
         <h1 id="cp-report-title" className="cp-report-count">
           {hero.line}

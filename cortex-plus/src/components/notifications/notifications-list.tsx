@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useState } from "react";
 import { BellOff, CheckCheck, ChevronRight } from "lucide-react";
@@ -88,7 +89,7 @@ export function NotificationsList({
   const hasUnread = unread > 0 || items.some((item) => !item.isRead);
 
   return (
-    <div className="cx-nl">
+    <div {...studioScreen(123)} className="cx-nl">
       <div className="cx-nl-bar">
         <span className="cx-nl-count" aria-live="polite">
           {hasUnread ? `${Math.max(unread, items.filter((item) => !item.isRead).length)} okunmamış` : "Hepsi okundu"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 
@@ -49,7 +50,7 @@ export function ExamPrepReviews({
 }) {
   const resolved = resolvedLine(resolvedCount);
   return (
-    <div className="cp-exam-page">
+    <div {...studioScreen(46)} className="cp-exam-page">
       <Link href={`/deneme-sinavlari/${prepId}`} className="cp-back-pill">
         <CtaArrow direction="back" />
         Yola dön

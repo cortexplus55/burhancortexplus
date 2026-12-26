@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -353,7 +354,7 @@ export function SubscriptionCards({
   const packageOrder: PackageKey[] = ["week", "plus", "sigma"];
 
   return (
-    <div className={cn("cs-app relative pb-8", embedded ? "pt-2" : "min-h-dvh px-4 pt-6")}>
+    <div {...studioScreen(133)} className={cn("cs-app relative pb-8", embedded ? "pt-2" : "min-h-dvh px-4 pt-6")}>
       {/* Kapatma düğmesi yalnız dönülecek BELİRLİ bir yer varken (katman olarak açıldığında). */}
       {!embedded && (returnTo || closeHref) ? (
         <button

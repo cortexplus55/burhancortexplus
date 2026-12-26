@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
@@ -78,7 +79,7 @@ export function TrialOfferScreen({
   return (
     <div
       ref={rootRef}
-      className="cx-trial"
+      {...studioScreen(135)} className="cx-trial"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}

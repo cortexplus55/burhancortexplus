@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LevelCheckRunner, type LevelResult } from "@/components/level-check/level-check-runner";
@@ -85,9 +86,10 @@ export function UnitLevelCheck({
   if (phase === "hidden") return null;
 
   return (
-    <section className="lc-box" aria-label="Ünite Seviye Kontrolü" data-testid="unit-check">
+    <section {...studioScreen(35)} className="lc-box" aria-label="Ünite Seviye Kontrolü" data-testid="unit-check">
       {phase === "offer" ? (
         <>
+          <span aria-hidden="true" className="v2-gem v2-gem-8 exam-orbit" />
           <p className="lc-kicker">Ünite Seviye Kontrolü · 3–4 soru</p>
           <p className="lc-q">
             <b>{unitTitle}</b> ünitesine başlamadan önce kısa bir kontrol: hangi kazanımı bildiğini görelim.

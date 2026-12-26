@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { TOPUP_PACKS, ZERO_CREDIT_NOTE, creditCostTable } from "@/lib/credits/config";
 import {
@@ -149,7 +150,7 @@ export function CreditUsageBody({
   headingLevel?: "h2" | "h3";
 }) {
   return (
-    <div className="cx-credit-body">
+    <div {...studioScreen(129)} className="cx-credit-body">
       <CreditPools summary={summary} />
       {summary?.unlimited ? null : <p className="cx-credit-rule">{SPENDING_ORDER_NOTE}</p>}
       {summary?.unlimited ? null : <CreditPurchaseActions returnTo={returnTo} />}
