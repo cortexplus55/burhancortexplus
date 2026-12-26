@@ -134,6 +134,7 @@ export class SentenceAudioQueue {
   private filler: AudioClip | null = null;
   private stop: (() => void) | null = null;
   private current: string | null = null;
+  private repeating = false;
   private epoch = 0;
   private rate = 1;
   private held = false;
@@ -146,6 +147,10 @@ export class SentenceAudioQueue {
 
   get playing(): boolean {
     return this.current !== null;
+  }
+
+  get replaying(): boolean {
+    return this.repeating;
   }
 
   get playingKey(): string | null {
@@ -182,7 +187,7 @@ export class SentenceAudioQueue {
     this.stop = null;
     this.held = false;
     if (clip instanceof PcmStream) clip.rewind();
-    this.start(key, clip, replace);
+    this.start(key, clip, replace, true);
     return true;
   }
 
@@ -241,6 +246,7 @@ export class SentenceAudioQueue {
     const stop = this.stop;
     this.stop = null;
     this.current = null;
+    this.repeating = false;
     this.entries.clear();
     this.filler = null;
     this.next = 0;
@@ -277,8 +283,9 @@ export class SentenceAudioQueue {
     }
   }
 
-  private start(key: string, clip: AudioClip | PcmStream, ordered: boolean): void {
+  private start(key: string, clip: AudioClip | PcmStream, ordered: boolean, replay = false): void {
     const epoch = this.epoch;
+    this.repeating = replay;
     this.current = key;
     this.forgetLast();
     if (clip instanceof PcmStream) clip.retainForReplay();
@@ -298,7 +305,10 @@ export class SentenceAudioQueue {
         if (failed) this.events.onSkip(key);
         else this.events.onEnd(key);
       }
+      // End handlers wake the clock synchronously. Keep the replay free until
+      // the queue has advanced to the next sentence or settled back to idle.
       this.pump();
+      if (this.current === null) this.repeating = false;
     };
     const handlers: PlaybackHandlers = {
       onStart: (durationMs) => {

@@ -323,6 +323,18 @@ describe("kilit ekranı medya kancası", async () => {
 describe("çıkış formu", async () => {
   const { NativePushTokenField } = await import("@/components/native/native-push-token-field");
 
+  it.each([true, false])("çıkışta mikrofon izni sonraki öğrenciye kalmaz, uygulama %s", async native => {
+    const { readVoicePrefs, writeVoicePrefs } = await import("@/lib/tutor/realtime/voice-prefs");
+    env.native = native;
+    writeVoicePrefs({voice: "cedar", speed: 1.15, pushToTalk: false});
+    const view = render(<form onSubmit={(event) => event.preventDefault()}>
+      <NativePushTokenField /><button type="submit">Çıkış yap</button>
+    </form>);
+    expect(readVoicePrefs().pushToTalk).toBe(false);
+    fireEvent.click(view.getByText("Çıkış yap"));
+    expect(readVoicePrefs()).toEqual({voice: "cedar", speed: 1.15, pushToTalk: true});
+  });
+
   it("uygulamada gönderilirken yalnız bizim aralığımızdaki yerel hatırlatmalar silinir; web'de alan yok", async () => {
     const { container, unmount } = render(
       <form onSubmit={(event) => event.preventDefault()}>

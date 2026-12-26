@@ -588,7 +588,7 @@ describe("Bilge etkin süre • sunucu saati ve gerçek dakika defteri", () => {
     h.clock.now += 20_000;
     expect((await activity(h, id, 2, false)).body).toMatchObject({ minute: 1, active: false, activeMs: 20_000 });
     h.clock.now += 180_000;
-    expect((await turn(h, id)).ok).toBe(false);
+    expect(await turn(h, id)).toMatchObject({ok: false, outcome: {status: 503, body: {code: "busy"}}});
     expect((await connect(h, id)).body).toMatchObject({ minute: 1, active: false, activeMs: 20_000 });
     expect((await activity(h, id, 1, true)).body).toMatchObject({ active: false, sequence: 2, activeMs: 20_000 });
     expect((await activity(h, id, 3, true)).body).toMatchObject({ minute: 1, activeMs: 20_000, active: true });

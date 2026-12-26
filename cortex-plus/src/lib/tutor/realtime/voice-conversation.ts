@@ -218,7 +218,7 @@ export class VoiceConversation {
   /** Local replay, greeting, waiting for the learner and holding an answer are free. */
   get billable(): boolean {
     return !this.closed && (this.probe !== null ||
-      (!this.held && !!this.active && this.active.kind !== "greeting"));
+      (!this.held && !this.queue.replaying && !!this.active && this.active.kind !== "greeting"));
   }
 
   get paused(): boolean {
@@ -704,6 +704,12 @@ export class VoiceConversation {
       }, 62_000);
       try {
         if (kind !== "greeting" && this.options.beforeTurn) {
+          // A press or pause can overtake an upload. A delayed retry must not
+          // restart the credit clock while the learner is still thinking.
+          while (this.active === active && this.held && !active.controller.signal.aborted) {
+            await defaultSleep(100);
+          }
+          if (!this.owns(active) || active.controller.signal.aborted) return;
           const approved = await this.options.beforeTurn();
           if (!approved || !this.owns(active) || active.controller.signal.aborted) {
             hearing?.cancel();

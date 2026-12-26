@@ -605,8 +605,9 @@ async function checkVoiceTurn(
       state.activity.greeted = true;
       if (!await deps.store.put(state)) return { ok: false, outcome: refusal(503, "busy") };
     } else if (input.purpose !== "listen" && !voiceActivity(state.activity, state.minutes.length, now).active) {
-      // Yalnız konuşmayı yakalayan soket erkenden açılabilir. Yanıt üretimi ayrıca doğrulanır.
-      return { ok: false, outcome: refusal(409, "quota") };
+      // A pause or minute renewal may overtake an upload. No answer is generated.
+      // Only the ledger can report exhausted credit, so allow the client to retry.
+      return { ok: false, outcome: refusal(503, "busy") };
     }
     return { ok: true, state };
   }

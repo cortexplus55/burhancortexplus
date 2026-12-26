@@ -7,12 +7,13 @@ import { clearLocalReminders } from "@/lib/platform/native-reminders";
 import { clearCustomReminders } from "@/lib/platform/native-custom-reminders";
 import { logOutStorePurchases } from "@/lib/platform/native-purchases";
 import { clearOfflineStudy } from "../../../mobile/www/offline-study.js";
+import { readVoicePrefs, writeVoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
 import { clearWidget } from "@/lib/platform/native-widget";
 
 /**
  * Çıkış formunun gizli alanı (26 Kasım 2026): mobil uygulamada bu cihazın bildirim anahtarı, sunucu çıkışta onu siler
  * (`/api/auth/signout`). Form gönderilirken telefondaki yerel çalışma hatırlatmaları ve özel hatırlatıcılar da silinir (aynı telefonda başka
- * bir öğrenci eski hesabın hazırlık adını görmesin). Web'de hiçbir şey çizmez.
+ * bir öğrenci eski hesabın hazırlık adını görmesin). Web'de yalnız gizli bir işaret bırakır.
  */
 export function NativePushTokenField() {
   const [token, setToken] = useState<string | null>(null);
@@ -31,11 +32,14 @@ export function NativePushTokenField() {
   }, []);
 
   useEffect(() => {
-    if (!native) return;
     const form = markerRef.current?.closest("form");
     if (!form) return;
     // Mağaza satın alması da hesaptan ayrılır (4 Aralık 2026): sonraki satın alma başka bir hesaba yazılmasın.
     const clear = () => {
+      // Shared devices must not carry hands-free permission to the next learner.
+      const voice = readVoicePrefs();
+      if (!voice.pushToTalk) writeVoicePrefs({ ...voice, pushToTalk: true });
+      if (!native) return;
       void clearLocalReminders();
       // Öğrencinin kendi hatırlatıcıları da (L-5, 62000–62099) ve cihazdaki listesi.
       void clearCustomReminders();
@@ -48,11 +52,10 @@ export function NativePushTokenField() {
     return () => form.removeEventListener("submit", clear);
   }, [native]);
 
-  if (!native) return null;
   return (
     <>
       <span ref={markerRef} hidden />
-      {token ? <input type="hidden" name="push_token" value={token} /> : null}
+      {native && token ? <input type="hidden" name="push_token" value={token} /> : null}
     </>
   );
 }

@@ -143,6 +143,24 @@ it.each([true,false])("duraklatma ve tekrar dinleme etkin süreye eklenmez, bas 
   expect(charged).toHaveLength(1);
 });
 
+it.each([true, false])("59. saniyede bitmemiş cümleyi tekrarlamak yeni dakika açmaz, mola %s", async paused => {
+  const {result,charged,ask,endAudio,activity} = await lesson();
+  await endAudio();
+  await ask();
+  await advance(59_000);
+  if (paused) act(() => { result.current.togglePause?.(); });
+  act(() => { expect(result.current.replay?.()).toBe(true); });
+  await advance(8_000);
+  expect(result.current.elapsed).toBe(59);
+  expect(result.current.billingPaused).toBe(true);
+  await endAudio();
+  expect(charged).toHaveLength(1);
+  expect(activity.map(item => item.active)).toEqual([true, false]);
+  await ask();
+  await advance(1_000);
+  expect(charged).toHaveLength(2);
+});
+
 it("son dakika beklerken tükenmez, gerçekten tükendiğinde bakiyeyi eksiye düşürmez", async () => {
   const {result,charged,ask,endAudio} = await lesson({balance:15});
   await endAudio();

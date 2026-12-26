@@ -17,6 +17,7 @@ const SUMMARY = { kind: "summary", title: "Pisagor bağıntısı", body: "Dik ke
 const SHOTS = process.env.CALL_SHOTS_DIR ?? "";
 
 type Setup = {
+  activity: boolean[];
   ended: Record<string, unknown>[];
   created: Record<string, unknown>[];
   turns: (TurnInfo & { body: string })[];
@@ -24,6 +25,9 @@ type Setup = {
 };
 
 async function setup(page: Page, options: { giftSeconds?: number; power?: boolean; useDefault?: boolean } = {}): Promise<Setup> {
+  const activity: boolean[] = [];
+  let since: number | null = null;
+  let activeMs = 0;
   const ended: Record<string, unknown>[] = [];
   const created: Record<string, unknown>[] = [];
   const turns: (TurnInfo & { body: string })[] = [];
@@ -37,13 +41,23 @@ async function setup(page: Page, options: { giftSeconds?: number; power?: boolea
       ended.push(route.request().postDataJSON() as Record<string, unknown>);
       return route.fulfill({ json: { ok: true, conversationId: "conv-e2e", seconds: 12, chargedMinutes: 0, saved: true } });
     }
+    if (url.endsWith("/activity") && options.useDefault) {
+      const { active, sequence } = route.request().postDataJSON();
+      activity.push(active);
+      if (since !== null) activeMs += Date.now() - since;
+      since = active ? Date.now() : null;
+      return route.fulfill({ json: {
+        ok: true, activeBilling: true, active, sequence, activeMs,
+        minute: 1, paidSeconds: 60, balance: 85, nextAffordable: true,
+      } });
+    }
     if (url.endsWith("/connected")) {
       return route.fulfill({
         json: {
           ok: true,
-          minute: 1,
-          paidSeconds: options.giftSeconds ?? 60,
-          balance: 85,
+          minute: options.useDefault ? 0 : 1,
+          paidSeconds: options.useDefault ? 0 : options.giftSeconds ?? 60,
+          balance: options.useDefault ? 100 : 85,
           nextAffordable: true,
           ...(options.giftSeconds ? { giftSeconds: options.giftSeconds } : {}),
         },
@@ -68,6 +82,7 @@ async function setup(page: Page, options: { giftSeconds?: number; power?: boolea
       json: {
         ok: true,
         sessionId: "00000000-0000-4000-8000-0000000000aa",
+        activeBilling: options.useDefault,
         access: options.giftSeconds ? "gift" : "paid",
         ...(options.giftSeconds ? { giftSeconds: options.giftSeconds } : {}),
         minuteSeconds: 60,
@@ -80,6 +95,7 @@ async function setup(page: Page, options: { giftSeconds?: number; power?: boolea
     });
   });
   const setup: Setup = {
+    activity,
     ended,
     created,
     turns,
@@ -366,6 +382,8 @@ test.describe("Bilge · bas-konuş", () => {
     await expect(mic).toBeVisible();
     await callTargets(page);
     await noOverflow(page);
+    const clock = call.locator("[data-call-clock]");
+    await expect(clock).toHaveText("00:00 · Kredi durdu");
     await shot(page, "bilge-360-bekliyor");
     const speech = () => mocks.turns.filter(turn => turn.kind === "speech");
     // This sustained audio would trigger a hands-free turn.
@@ -403,6 +421,8 @@ test.describe("Bilge · bas-konuş", () => {
     await speak(page, 750);
     await page.waitForTimeout(900);
     expect(speech()).toHaveLength(0);
+    expect(mocks.activity).toEqual([]);
+    await expect(clock).toHaveText("00:00 · Kredi durdu");
     await call.getByRole("button", { name: "Soruyu gönder" }).click();
     await expect.poll(() => speech().length).toBe(1);
     expect(speech()[0]).toMatchObject({ kind: "speech", audioParts: 1 });
@@ -410,7 +430,15 @@ test.describe("Bilge · bas-konuş", () => {
     await expect(call.locator(".cx-call-headline")).toHaveText("Bilge anlatıyor", { timeout: 10_000 });
     await page.setViewportSize({ width: 390, height: 844 });
     await callTargets(page);
+    expect(mocks.activity).toEqual([true]);
     await shot(page, "bilge-390-bas-konus-tahta");
+    await call.getByRole("button", { name: "Anlatımı duraklat" }).click();
+    await expect.poll(() => mocks.activity).toEqual([true, false]);
+    await expect(clock).toContainText("Kredi durdu");
+    await expect(call.getByText("Anlatım durdu. Süre işlemiyor.")).toBeVisible();
+    await shot(page, "bilge-390-mola");
+    await call.getByRole("button", { name: "Anlatıma devam et" }).click();
+    await expect.poll(() => mocks.activity).toEqual([true, false, true]);
     await speak(page, 650);
     await page.waitForTimeout(1500);
     expect(speech()).toHaveLength(1);
