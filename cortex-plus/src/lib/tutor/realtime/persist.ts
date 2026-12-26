@@ -1,4 +1,6 @@
 import "server-only";
+import type { LessonMemory } from "./lesson-memory";
+import { lessonHints, previousVoiceLesson } from "./lesson-resume";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parityGreetingName } from "@/components/parity/app-utils";
 import { resolveVoiceSource, sameVoiceConversation, type VoiceSource, type VoiceSourceSelection } from "./voice-source";
@@ -63,7 +65,7 @@ function daysLeft(examDate: unknown, now: Date): number | null {
 export async function loadVoiceContext(
   service: SupabaseClient,
   userId: string,
-  input: VoiceSourceSelection & { conversationId: string | null; now?: Date; character?: TeacherCharacterId | null },
+  input: VoiceSourceSelection & { conversationId: string | null; memory?: LessonMemory; now?: Date; character?: TeacherCharacterId | null },
 ): Promise<VoiceContext> {
   const now = input.now ?? new Date();
   const [profile, conversation, prep, todayMood, moderationV2] = await Promise.all([
@@ -136,10 +138,17 @@ export async function loadVoiceContext(
   const turns: VoiceHistoryTurn[] = history.slice(lastOtherNote + 1)
     .filter((row) => row.role === "user" || row.role === "assistant")
     .map((row) => ({ role: row.role as "user" | "assistant", text: String(row.content ?? "") }));
+  const canUsePrior = input.memory && (input.memory.resume || input.memory.style === "auto")
+    && !input.conversationId && !input.documentId && !source.documentIds.length && source.mode !== "only" && !source.unavailable;
+  const past = canUsePrior
+    ? await settle(previousVoiceLesson(service, userId, prepId, now), [], "lesson_resume")
+    : history.slice(lastOtherNote + 1);
+  const hints = lessonHints(input.memory, past);
+  const intro = voiceGreeting(greeting === "Merhaba" || !/^\p{L}\p{Ll}{1,23}$/u.test(greeting) || !/[aeıioöuü]/iu.test(greeting) ? null : greeting);
   const prepMeta = prepId && prep?.exam_type !== "local_general" ? { title: prepTitle || "Sınav hazırlığı", daysLeft: daysLeft(prep?.exam_date, now) } : null;
   return {
     instructions: buildVoiceInstructions({
-      authorizedContext: ["Öğretmen adın " + teacherCharacter(input.character).name + ".", checkpoint].filter(Boolean).join("\n"),
+      authorizedContext: ["Öğretmen adın " + teacherCharacter(input.character).name + ".", checkpoint, hints.style].filter(Boolean).join("\n"),
       prep: prepMeta,
       mood: todayMood ? dailyMoodFromStored(todayMood) : null,
       character: input.character ?? null,
@@ -148,8 +157,12 @@ export async function loadVoiceContext(
     conversationId,
     prepId,
     source,
-    seedHistory: turns.filter((turn) => turn.text.trim()),
-    greeting: voiceGreeting(greeting === "Merhaba" ? null : greeting),
+    // No cross-conversation transcript in the model. A "yes" should still resolve the offered topic.
+    seedHistory: canUsePrior && hints.title
+      ? [{ role: "assistant", text: "Son dersin konusu " + hints.title + ". Buradan devam edelim mi?" }]
+      : turns.filter((turn) => turn.text.trim()),
+    greeting: hints.title ? intro.split("!")[0] + "! Son konumuz " + hints.title +
+      (hints.revisit ? ". Takıldığın adımı birlikte açalım mı?" : ". Buradan devam edelim mi, başka bir şey mi çalışalım?") : intro,
   };
 }
 

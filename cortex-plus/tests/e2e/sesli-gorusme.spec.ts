@@ -23,7 +23,7 @@ type Setup = {
   release: () => void;
 };
 
-async function setup(page: Page, options: { giftSeconds?: number } = {}): Promise<Setup> {
+async function setup(page: Page, options: { giftSeconds?: number; power?: boolean } = {}): Promise<Setup> {
   const ended: Record<string, unknown>[] = [];
   const created: Record<string, unknown>[] = [];
   const turns: (TurnInfo & { body: string })[] = [];
@@ -56,7 +56,10 @@ async function setup(page: Page, options: { giftSeconds?: number } = {}): Promis
       if (turn.kind === "greeting") return route.fulfill(ndjson(greetingEvents(GREETING)));
       if (hold) await hold;
       // Uzun ses: anlatma ekranı görüntüsü alınabilsin.
-      const events = answerEvents(HEARD, ANSWER, SUMMARY, 18_000);
+      const events = options.power
+        ? answerEvents("Üslü sayıları anlat.", "Üç üzeri dört. Dört tane üçü ikişer gruplayalım. Dokuz kere dokuz, seksen bir eder.",
+          { kind: "formula", title: "Üslü sayılar", body: "$3^4=3\\times3\\times3\\times3=81$" }, 4_000)
+        : answerEvents(HEARD, ANSWER, SUMMARY, 18_000);
       return route.fulfill(ndjson(events));
     }
     created.push(route.request().postDataJSON() as Record<string, unknown>);
@@ -132,7 +135,7 @@ for (const size of [
     test("dinliyor, düşünüyor, anlatıyor; kesme düğmesi sözü keser; çip; küçült ve Bitir @public", async ({ page }) => {
       const mocks = (await setup(page)) as Setup & { holdNext: () => void };
       await page.goto("/e2e/sesli-gorusme?baslat=0");
-      await page.getByRole("button", { name: "Konuşmaya başla" }).click();
+      await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
       const call = page.getByRole("dialog", { name: "Sesli görüşme" });
       await expect(call).toBeVisible();
       await expect(call.locator(".cx-call-headline")).toHaveText("Dinliyorum", { timeout: 10_000 });
@@ -186,12 +189,16 @@ for (const size of [
         const footer = box(".cx-call-actions");
         const formula = box(".cx-call-board-formula");
         return { width: board.width, height: board.height, below: text.top - board.bottom,
+          captionHeight: text.height, stageHeight: box(".cx-call-stage").height,
           footerGap: footer.top - text.bottom, formulaGap: board.bottom - formula.bottom,
           overflow: node.querySelector(".cx-call-board")!.scrollWidth - board.width };
       });
       console.log("Tahta", size, measurements);
       expect(measurements.overflow).toBeLessThanOrEqual(1);
       expect(measurements.below).toBeGreaterThanOrEqual(-1);
+      expect(measurements.below).toBeLessThanOrEqual(16);
+      expect(measurements.captionHeight).toBeLessThanOrEqual(56);
+      expect(measurements.stageHeight).toBeGreaterThan(size.height * .84);
       expect(measurements.footerGap).toBeGreaterThanOrEqual(0);
       expect(measurements.formulaGap).toBeGreaterThanOrEqual(-1);
       await noOverflow(page);
@@ -265,7 +272,7 @@ for (const size of [
     test("hediye: süre dolunca temiz bitiş, Devam et kredili yeni oturum açar @public", async ({ page }) => {
       const mocks = await setup(page, { giftSeconds: 4 });
       await page.goto("/e2e/sesli-gorusme?baslat=0&hediye=1");
-      await page.getByRole("button", { name: "Konuşmaya başla" }).click();
+      await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
       await expect.poll(() => mocks.created[0]).toMatchObject({ gift: true });
       const call = page.getByRole("dialog", { name: "Sesli görüşme" });
       await expect(call.locator("[data-call-clock]")).toHaveText(/HEDİYE · 0:0\d$/, { timeout: 10_000 });
@@ -287,9 +294,54 @@ test.describe("masaüstü", () => {
   test("1280 px'te tam ekran yok, ince çubuk @public", async ({ page }) => {
     await setup(page);
     await page.goto("/e2e/sesli-gorusme?baslat=0");
-    await page.getByRole("button", { name: "Konuşmaya başla" }).click();
+    await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
     await expect(page.locator("section.cx-rv")).toBeVisible();
     await expect(page.getByText("Eğitmen dinliyor")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("dialog", { name: "Sesli görüşme" })).toHaveCount(0);
+  });
+});
+
+test.describe("Bilge · işlemle konuş", () => {
+  test.use({ viewport: { width: 390, height: 844 }, userAgent: APP_UA, hasTouch: true });
+  test("üslü sayılar, seçim, duraklatma ve araçlar @public", async ({ page }) => {
+    await page.route("**/api/teacher/lesson-memory", route => route.fulfill({ json: { memory: null } }));
+    const mocks = await setup(page, { power: true });
+    await page.goto("/e2e/sesli-gorusme?baslat=0");
+    await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
+    const call = page.getByRole("dialog", { name: "Sesli görüşme" });
+    await expect(call.locator(".cx-call-headline")).toHaveText("Dinliyorum", { timeout: 12_000 });
+    expect(await speak(page, 700)).toBe(true);
+    const chalk = call.locator('[data-visual="power"]');
+    await expect(chalk).toBeVisible({ timeout: 12_000 });
+    await expect(chalk).not.toContainText("times");
+    await call.getByRole("button", { name: "Anlatımı duraklat" }).click();
+    await expect(call.getByText(/Görüşme süresi devam ediyor/)).toBeVisible();
+    await call.getByRole("button", { name: "Anlatıma devam et" }).click();
+    await expect(chalk).toContainText("81", { timeout: 10_000 });
+    await callTargets(page);
+    await shot(page, "bilge-390-uslu");
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(call.locator(".cx-call-board-title")).toBeInViewport({ ratio: .99 });
+    await expect(chalk.locator(".cx-lv-result")).toBeInViewport({ ratio: .99 });
+    await noOverflow(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await chalk.getByRole("button", { name: /9 × 9/ }).click();
+    await expect(call.getByText("Bu adımı sorabilirsin")).toBeVisible();
+    await call.getByRole("button", { name: "Ders araçları" }).click();
+    await expect(call.getByRole("button", { name: "Yazarak sor" })).toBeVisible();
+    await call.getByRole("button", { name: "Ses ayarları" }).click();
+    const settings = call.getByRole("dialog", { name: "Ses ayarları" });
+    await expect(settings).toBeInViewport({ ratio: .99 });
+    const memory = settings.getByRole("button", { name: "Ders hafızasına izin ver" });
+    await memory.scrollIntoViewIfNeeded();
+    await expect(memory).toBeInViewport({ ratio: .99 });
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+    await call.getByRole("button", { name: "Araçları kapat" }).click();
+    await call.getByRole("button", { name: "Burayı anlat" }).click();
+    await expect.poll(() => mocks.turns.at(-1)?.body).toContain('name="pointedStep"');
+    expect(mocks.turns.at(-1)?.body).toContain("9 × 9");
+    await noOverflow(page);
+    await call.getByRole("button", { name: "Görüşmeyi bitir" }).click();
   });
 });

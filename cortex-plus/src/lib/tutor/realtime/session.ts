@@ -1,3 +1,4 @@
+import type { LessonMemory } from "./lesson-memory";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -448,7 +449,7 @@ export type VoiceCreateResponse =
 export async function createVoiceSession(
   service: SupabaseClient,
   deps: RealtimeDeps,
-  input: { userId: string; body: z.infer<typeof voiceCreateBodySchema> },
+  input: { userId: string; memory?: LessonMemory; body: z.infer<typeof voiceCreateBodySchema> },
 ): Promise<Outcome<VoiceCreateResponse>> {
   if (!deps.apiKey) return refusal(503, "unavailable");
   const { userId, body } = input;
@@ -474,6 +475,7 @@ export async function createVoiceSession(
       ...(documentId ? { documentId } : {}),
       ...(body.sourceMode ? { sourceMode: body.sourceMode } : {}),
       character: teacherCharacterByVoice(voice).id,
+      ...(input.memory ? { memory: input.memory } : {}),
     });
   } catch {
     return refusal(503, "failed");

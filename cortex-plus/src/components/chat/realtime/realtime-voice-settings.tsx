@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { LessonMemorySettings } from "./lesson-memory-settings";
 import { Settings2 } from "lucide-react";
 import { REALTIME_SPEED_OPTIONS, type RealtimeVoiceId } from "@/lib/tutor/realtime/config";
 import { TeacherCharacterPicker } from "@/components/teacher/teacher-character-picker";
@@ -151,6 +152,7 @@ export function RealtimeVoiceSettings(props: {
               <span aria-hidden="true" />
             </button>
           </div>
+          <LessonMemorySettings />
         </div>
       ) : null}
     </span>

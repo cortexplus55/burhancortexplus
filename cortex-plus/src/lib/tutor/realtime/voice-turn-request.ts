@@ -15,6 +15,7 @@ import type { VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
     kind          "speech" | "greeting" | "image"
     audio         ses parçaları (en çok VOICE_AUDIO_PARTS_MAX; birleşen sözler); yalnız ses türleri
     priorText     birleşen önceki sözlerin metni (JSON dizi)
+    pointedStep   öğrenci tarafından yalnız bu soru için seçilen satır (en çok 160 karakter)
     history       oturumun son satırları (JSON [{role,text}])
     image         öğrencinin fotoğrafı (JPEG / PNG / WEBP)
     speed         konuşma hızı (0.9 / 1 / 1.15)
@@ -27,7 +28,9 @@ import type { VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 const AUDIO_TYPES = /^audio\/(wav|x-wav|wave|webm|ogg|mp4|mpeg|mp3|m4a|x-m4a|aac)(;.*)?$/i;
 const IMAGE_TYPES = /^image\/(jpeg|png|webp)$/i;
 
+const stepSchema = z.string().trim().min(1).max(160).optional();
 const fieldsSchema = z.object({
+  pointedStep: stepSchema,
   sessionId: z.string().uuid(),
   deckOperationId: z.string().uuid().optional(),
   kind: z.enum(["speech", "greeting", "image"]),
@@ -39,6 +42,7 @@ const historySchema = z
   .max(VOICE_HISTORY_TURNS * 2);
 const priorSchema = z.array(z.string().max(2000)).max(VOICE_AUDIO_PARTS_MAX);
 export const liveSpeechSchema = z.object({
+  pointedStep: stepSchema,
   sessionId: z.string().uuid(),
   history: historySchema,
   speed: z.number().min(0.5).max(1.5),
@@ -48,6 +52,7 @@ export const TEACHER_RECENT_MAX_CHARS = 2400;
 const timingSchema = z.record(z.string(), z.union([z.number(), z.string(), z.null()])).optional();
 
 export type VoiceTurnRequest = {
+  pointedStep?: string;
   sessionId: string;
   deckOperationId?: string;
   priorDeckUncertain?: boolean;
@@ -76,6 +81,7 @@ function json(raw: FormDataEntryValue | null): unknown {
 
 export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurnRequest } | { ok: false; error: string } {
   const fields = fieldsSchema.safeParse({
+    pointedStep: form.get("pointedStep") ?? undefined,
     sessionId: form.get("sessionId"),
     deckOperationId: form.get("deckOperationId") ?? undefined,
     kind: form.get("kind"),
@@ -113,6 +119,7 @@ export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurn
     ok: true,
     value: {
       sessionId: fields.data.sessionId,
+      ...(kind === "speech" && fields.data.pointedStep ? { pointedStep: fields.data.pointedStep } : {}),
       kind,
       ...(kind === "speech" && !image && fields.data.deckOperationId
         ? { deckOperationId: fields.data.deckOperationId, priorDeckUncertain: form.get("priorDeckUncertain") === "1" }

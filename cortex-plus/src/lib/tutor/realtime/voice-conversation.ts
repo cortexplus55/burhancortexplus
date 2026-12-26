@@ -15,6 +15,7 @@ import {
   type VoiceTurnTiming,
 } from "@/lib/tutor/realtime/config";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
+import { voiceCommand } from "./voice-command";
 import { SpeechPacer } from "@/lib/tutor/realtime/speech-pacer";
 import type { CapturedSegment } from "@/lib/tutor/realtime/voice-capture";
 import {
@@ -74,11 +75,13 @@ type Pending = {
   userTurnId: string;
   parts: Part[];
   lastSpeechEnd: number;
+  pointedStep?: string;
   deckOperationId?: string;
   deckUncertain?: boolean;
 };
 
 type Active = {
+  speed: number;
   controller: AbortController;
   kind: VoiceTurnKind;
   reply: Reply;
@@ -123,6 +126,7 @@ export type VoiceConversationCallbacks = {
   /** Transient first sentence. Never persist words before playback. */
   preview?: (text: string | null) => void;
   hearing?: (text: string | null) => void;
+  speed?: (value: number) => void;
 };
 
 export type VoiceConversationOptions = {
@@ -139,6 +143,7 @@ export type VoiceConversationOptions = {
   /** İlk cümlenin sesi akışla istensin (çalıcı `playStream` destekliyorsa; 11 Aralık 2026). */
   streamAudio?: boolean;
   liveInput?: boolean;
+  pointedStep?: () => string | null | undefined;
   boardCardMax?: number;
   sleep?: (ms: number) => Promise<void>;
   callbacks: VoiceConversationCallbacks;
@@ -158,6 +163,9 @@ export class VoiceConversation {
   private probe: Active | null = null;
   /** Öğretmen bekletiliyor (ses durdu, kesilmedi). */
   private held: { at: number; duringPlayback: boolean } | null = null;
+  private pausedByUser = false;
+  private generatedSpeed = 1;
+  private deferredCards: { card: BoardCard; replyId: string }[] = [];
   private pending: Pending | null = null;
   private userSpeaking = false;
   private listener: WebSocket | null = null;
@@ -200,7 +208,16 @@ export class VoiceConversation {
 
   /** Öğrenci ya da öğretmen konuşuyor ya da cevap hazırlanıyor (sessizlik sayacı saymaz). */
   get busy(): boolean {
-    return this.userSpeaking || this.active !== null || this.probe !== null || this.held !== null || this.queue.playing;
+    // Duraklatma dakika ve sessizlik sınırlarını uzatmaz.
+    return this.userSpeaking || this.probe !== null || (!this.pausedByUser && this.responding);
+  }
+
+  get paused(): boolean {
+    return this.pausedByUser;
+  }
+
+  get canReplay(): boolean {
+    return !this.closed && !this.userSpeaking && !this.probe && (!this.active || this.queue.playing) && this.queue.canReplay;
   }
 
   /** Öğretmen bekletiliyor (karar bekleniyor). */
@@ -228,6 +245,7 @@ export class VoiceConversation {
 
   /** Açılmayı bekleyen söz var (çizim döngüsü sürsün). */
   get pacing(): boolean {
+    if (this.held) return false;
     return this.pacer.active || [...this.replies.values()].some((reply) => !reply.discarded && !reply.shown?.final && (reply.frozen || reply.done));
   }
 
@@ -264,6 +282,10 @@ export class VoiceConversation {
     // Karar bekleyen yoklama varsa bırakılır: yeni parça öncekilerle birlikte yeniden yoklanır.
     if (this.probe) this.dropProbe();
     const active = this.active;
+    if (!active && this.queue.playing && !this.held) {
+      // Yanıt bittikten sonra tekrar dinlenirken de mikrofon önceliklidir.
+      this.hold(true);
+    }
     if (active && !this.held) {
       const pending = this.pending;
       const unknownText = Boolean(pending?.parts.some((part) => part.text === null));
@@ -297,6 +319,10 @@ export class VoiceConversation {
     this.hearing = null;
   }
 
+  private selectedStep(): string | undefined {
+    return this.options.pointedStep?.()?.replace(/\s+/gu, " ").trim().slice(0, 160) || undefined;
+  }
+
   speechAudio(pcm: Uint8Array, quietMs: number): void {
     // Overlapping speech, echo probes, merged turns and pictures need the
     // existing full-file context, confidence checks and ordering.
@@ -307,7 +333,7 @@ export class VoiceConversation {
       this.listener = null;
       if (!peer) return;
       this.hearing = beginListening(peer, {
-        sessionId: this.options.sessionId, history: this.historyFor([]), speed: this.options.speed(),
+        sessionId: this.options.sessionId, history: this.historyFor([]), pointedStep: this.selectedStep(), speed: this.options.speed(),
         draft: text => this.options.callbacks.hearing?.(text),
       });
     }
@@ -325,11 +351,24 @@ export class VoiceConversation {
   }
 
   /** Bekletilen öğretmen kaldığı yerden sürer. */
+  private resumePresentation(): void {
+    this.held = null;
+    this.pausedByUser = false;
+    this.pacer.resume(this.options.now());
+    for (const { card, replyId } of this.deferredCards) {
+      this.cards.push({ ...card, afterTurnId: replyId });
+      this.options.callbacks.card(card);
+    }
+    this.deferredCards = [];
+  }
+
   private releaseHold(): void {
     if (!this.held) return;
-    this.held = null;
-    const now = this.options.now();
-    this.pacer.resume(now);
+    if (this.pausedByUser) {
+      this.setStatus("listening");
+      return;
+    }
+    this.resumePresentation();
     this.queue.release();
     if (this.queue.playing) {
       this.options.callbacks.echo(true);
@@ -339,6 +378,32 @@ export class VoiceConversation {
       if (this.active && !this.userSpeaking) this.setStatus("thinking");
     }
     this.options.callbacks.wake();
+  }
+
+  /** Ekranda duraklatma, VAD bekletmesinden bağımsızdır. Gürültü dersi yeniden başlatamaz. */
+  togglePause(): boolean {
+    if (this.closed || this.userSpeaking || this.probe || (!this.responding && !this.pausedByUser)) return false;
+    if (this.queue.playing && !(this.options.sink.pause && this.options.sink.resume)) return this.interruptNow();
+    if (this.pausedByUser) {
+      this.pausedByUser = false;
+      this.releaseHold();
+    } else {
+      this.pausedByUser = true;
+      this.pending = null;
+      if (!this.held) this.hold(this.queue.playing);
+      this.setStatus("listening");
+    }
+    this.options.callbacks.wake();
+    return true;
+  }
+
+  /** Ses yalnız mevcut oturumun belleğinden gelir. Yeni tur, kart ya da ücretli işlem başlatmaz. */
+  replay(): boolean {
+    if (!this.canReplay) return false;
+    this.resumePresentation();
+    const played = this.queue.replay();
+    this.options.callbacks.wake();
+    return played;
   }
 
   private dropProbe(): void {
@@ -360,7 +425,7 @@ export class VoiceConversation {
     // Yoklama başlamadan önceki arama hâlâ sürüyor olabilir. Durumu
     // asıl turun status/done olayı kapatır.
     this.options.callbacks.retrying(false);
-    if (this.held?.duringPlayback) this.options.callbacks.falseTrigger?.(why);
+    if (this.held?.duringPlayback && !this.pausedByUser) this.options.callbacks.falseTrigger?.(why);
     this.releaseHold();
   }
 
@@ -394,7 +459,7 @@ export class VoiceConversation {
     if (!pending) {
       const id = this.nextId("u");
       this.turns.push({ id, role: "user", text: "", final: false });
-      pending = { userTurnId: id, parts: [], lastSpeechEnd: segment.endedAt };
+      pending = { userTurnId: id, parts: [], lastSpeechEnd: segment.endedAt, pointedStep: this.selectedStep() };
       this.pending = pending;
     }
     pending.parts.push({ text: null, wav: segment.wav });
@@ -419,7 +484,7 @@ export class VoiceConversation {
     this.imageTurnsLeft = VOICE_IMAGE_CONTEXT_TURNS;
     // Öğrenci konuşuyorsa fotoğraf o sözle birlikte gider.
     if (this.userSpeaking) return "sent";
-    if (this.active) this.cut("barge");
+    if (this.active || this.held || this.queue.playing) this.cut("barge");
     this.pending = null;
     void this.runTurn("image", null, image, id);
     return "sent";
@@ -448,12 +513,15 @@ export class VoiceConversation {
     const clean = text.trim();
     if (this.closed || !clean) return false;
     this.cancelHearing();
-    if (this.active || this.probe || this.held || this.queue.playing) this.cut("barge");
     this.userSpeaking = false;
+    const command = voiceCommand(clean);
+    if (command && this.localCommand(command)) return true;
+    const pointedStep = this.selectedStep();
+    if (this.active || this.probe || this.held || this.queue.playing) this.cut("barge");
     const id = this.nextId("u");
     this.turns.push({ id, role: "user", text: clean, final: true });
     this.options.callbacks.transcript({ id, role: "user", text: clean, final: true });
-    const pending: Pending = { userTurnId: id, parts: [{ text: clean, wav: null }], lastSpeechEnd: this.options.now() };
+    const pending: Pending = { userTurnId: id, pointedStep, parts: [{ text: clean, wav: null }], lastSpeechEnd: this.options.now() };
     this.pending = pending;
     void this.runTurn("speech", pending, null);
     return true;
@@ -482,6 +550,8 @@ export class VoiceConversation {
     if (active) active.controller.abort();
     this.dropProbe();
     this.held = null;
+    this.pausedByUser = false;
+    this.deferredCards = [];
     this.queue.clear();
     const now = this.options.now();
     this.pacer.interrupt(now);
@@ -518,6 +588,7 @@ export class VoiceConversation {
     this.turns.push({ id: reply.id, role: "assistant", text: "", final: false });
     const now = this.options.now();
     const active: Active = {
+      speed: this.options.speed(),
       controller: new AbortController(),
       kind,
       reply,
@@ -534,14 +605,15 @@ export class VoiceConversation {
       this.probe = active;
     } else {
       this.active = active;
-      this.queue.begin(this.options.playbackRate?.() ?? 1);
+      // Henüz tanınmayan söz "tekrar dinlet" olabilir. Son cümleyi yalnız bu karara kadar sakla.
+      this.queue.begin(this.options.playbackRate?.() ?? 1, kind === "speech" && !pending?.parts[0]?.text);
       this.ttsNoticeShown = false;
       this.options.callbacks.notice(null);
     }
     this.setStatus("thinking");
     // Henüz çalınmamış bir cümle yankı karşılaştırmasına giremez.
-    const teacherRecent = held?.duringPlayback ? this.teacherRecentText() : "";
-    const afterHoldMs = held?.duringPlayback && pending ? Math.max(0, pending.lastSpeechEnd - held.at) : null;
+    const teacherRecent = held?.duringPlayback && !this.pausedByUser ? this.teacherRecentText() : "";
+    const afterHoldMs = held?.duringPlayback && !this.pausedByUser && pending ? Math.max(0, pending.lastSpeechEnd - held.at) : null;
     let attach: Blob | null = image;
     if (!attach && kind === "speech" && this.lastImage && this.imageTurnsLeft > 0) {
       attach = this.lastImage;
@@ -558,7 +630,7 @@ export class VoiceConversation {
     }
     const clientTiming = this.lastTiming;
     this.lastTiming = null;
-    const speed = this.options.speed();
+    const speed = active.speed;
     for (let attempt = 1; attempt <= VOICE_TURN_TRIES; attempt += 1) {
       const form = new FormData();
       form.set("sessionId", this.options.sessionId);
@@ -570,6 +642,7 @@ export class VoiceConversation {
       }
       if (this.options.streamAudio && this.options.sink.playStream) form.set("stream", "1");
       form.set("history", JSON.stringify(history));
+      if (pending?.pointedStep) form.set("pointedStep", pending.pointedStep);
       form.set("priorText", JSON.stringify(parts.filter((part) => part.text !== null).map((part) => part.text)));
       parts.forEach((part, index) => {
         if (part.text === null && part.wav) {
@@ -728,8 +801,48 @@ export class VoiceConversation {
     this.options.callbacks.transcript({ id, role: "user", text: "", final: true });
   }
 
+  private localCommand(command: NonNullable<ReturnType<typeof voiceCommand>>, request?: Active): boolean {
+    if (!request && this.probe) return false;
+    const isProbe = request && request === this.probe;
+    const hasLesson = (!request || isProbe) && this.responding;
+    if (command === "resume" && !this.pausedByUser) return false;
+    // Gerçek duraklatma desteği olmayan eski çıkışlarda "dur" normal kesme yoluna gider.
+    if (command === "pause" && (!hasLesson || (this.queue.playing && !(this.options.sink.pause && this.options.sink.resume)))) return false;
+    if (command === "repeat" && !this.queue.canReplay) return false;
+    if (command === "slow") {
+      this.options.callbacks.speed?.(0.9);
+      if (!hasLesson && !this.queue.canReplay) return false;
+      this.queue.setRate(0.9 / (hasLesson ? this.active?.speed ?? this.generatedSpeed : this.generatedSpeed));
+    }
+    if (request) {
+      if (isProbe) {
+        this.dropProbe();
+        if (request.userTurnId) this.dropEmptyUserTurn(request.userTurnId);
+        this.pending = null;
+        this.options.callbacks.retrying(false);
+      } else {
+        this.ignoreTurn(request);
+      }
+    }
+    if (command === "pause") {
+      if (!this.pausedByUser) return this.togglePause();
+      this.setStatus("listening");
+      return true;
+    }
+    if (command === "resume") return this.togglePause();
+    if (!this.replay() && this.held) {
+      this.pausedByUser = false;
+      this.releaseHold();
+    }
+    return true;
+  }
+
   private onEvent(active: Active, event: VoiceTurnEvent | { t: "samples"; index: number; samples: Int16Array }): void {
-    if (active.done || active.controller.signal.aborted) return;
+    if (active.done || active.controller.signal.aborted || !this.owns(active)) return;
+    if (event.t === "stt" && !event.ignored && !event.uncertain?.length && !event.deckUncertain && !active.audioStarted && active.kind === "speech") {
+      const command = voiceCommand(event.text);
+      if (command && this.localCommand(command, active)) return;
+    }
     if (this.probe === active) {
       if (event.t === "done") return this.resumeAfterProbe(active, "noise");
       // Yoklama: ilk olay yazıya dökümdür. Söz değilse öğretmen sürdürür; sözse araya girme kesinleşir.
@@ -758,7 +871,10 @@ export class VoiceConversation {
         if (turn) {
           turn.text = event.text.trim();
           turn.final = true;
-          this.options.callbacks.transcript({ id: turn.id, role: "user", text: turn.text, final: true });
+          this.options.callbacks.transcript({
+            id: turn.id, role: "user", text: turn.text, final: true,
+            ...(event.uncertain?.length || event.deckUncertain ? { uncertain: true } : {}),
+          });
         }
         // Birleşen sözlerin metni artık biliniyor: sonraki birleşmede ses yeniden gönderilmez.
         if (this.pending && this.pending.userTurnId === active.userTurnId) {
@@ -817,11 +933,14 @@ export class VoiceConversation {
       }
       case "card": {
         const max = Math.min(this.options.boardCardMax ?? BOARD_CARD_MAX, BOARD_CARD_MAX);
-        if (this.cards.length >= max) break;
+        if (this.cards.length + this.deferredCards.length >= max) break;
         this.cardSeq += 1;
         const card: BoardCard = { id: `card_${this.cardSeq}`, ...event.card };
-        this.cards.push({ ...card, afterTurnId: active.reply.id });
-        this.options.callbacks.card(card);
+        if (this.held) this.deferredCards.push({ card, replyId: active.reply.id });
+        else {
+          this.cards.push({ ...card, afterTurnId: active.reply.id });
+          this.options.callbacks.card(card);
+        }
         break;
       }
       case "timing":
@@ -857,6 +976,7 @@ export class VoiceConversation {
     const active = this.active;
     if (active && replyOf(key) === active.reply.id && !active.audioStarted) {
       active.audioStarted = true;
+      this.generatedSpeed = active.speed;
       // Öğretmen konuşmaya başladı: artık birleşme yok, yeni söz araya girmedir.
       this.pending = null;
       if (active.kind !== "greeting") {
@@ -869,7 +989,11 @@ export class VoiceConversation {
         this.options.callbacks.timing?.(this.lastTiming);
       }
     }
-    this.pacer.audioStarted(now, durationMs);
+    if (active && replyOf(key) === active.reply.id) {
+      this.pacer.audioStarted(now, durationMs);
+      this.pacer.restart(key, now, durationMs);
+    }
+    if (this.held) return;
     this.options.callbacks.echo(true);
     // Pay the handshake during the greeting or closing sentence, even for
     // a one-word follow-up. Only speechAudio can start sending mic samples.
@@ -947,7 +1071,11 @@ export class VoiceConversation {
         turn.text = text;
         turn.final = final;
       }
-      updates.push({ id: reply.id, role: "assistant", text, final, ...(upcoming ? { upcoming } : {}) });
+      updates.push({
+        id: reply.id, role: "assistant", text, final,
+        ...(reply.frozen ? { interrupted: true } : {}),
+        ...(upcoming ? { upcoming } : {}),
+      });
     }
     return updates;
   }

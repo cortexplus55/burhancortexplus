@@ -28,6 +28,7 @@ export function openListener(endpoint: string, sessionId: string): WebSocket | n
 type ListenOptions = {
   sessionId: string;
   history: VoiceHistoryTurn[];
+  pointedStep?: string;
   speed: number;
   draft: (text: string | null) => void;
 };
@@ -94,7 +95,7 @@ export function beginListening(peer: WebSocket, options: ListenOptions): Listeni
   void Promise.resolve(acceptsOpus()).then(opus => {
     if (closed) return;
     initialized = true;
-    waiting.unshift(JSON.stringify({ sessionId: options.sessionId, history: options.history, speed: options.speed, opus }));
+    waiting.unshift(JSON.stringify({ sessionId: options.sessionId, history: options.history, pointedStep: options.pointedStep, speed: options.speed, opus }));
     flush();
   }).catch(cancel);
   const seal = () => {

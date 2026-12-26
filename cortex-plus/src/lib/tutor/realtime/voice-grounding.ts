@@ -66,7 +66,8 @@ const VERIFY_CUE = new RegExp(
 export function planGrounding(input: { text: string; uncertain: readonly string[] }): GroundingPlan {
   const text = input.text.trim();
   const reasons: string[] = [];
-  const documents = !independentVoiceQuestion(text) && MATERIAL_CUE.test(text);
+  const selected = /(?:^| )(?:(?:seçili|seçtiğim|sadece|yalnızca|yalnız|bu|o) (?:tek )?kayna(?:ktan|kta|ğa|ğı)|kaynağımdan|kaynağımda|kaynağıma)(?: |$)/u.test(words(text));
+  const documents = !independentVoiceQuestion(text) && (MATERIAL_CUE.test(text) || selected);
   if (documents) reasons.push("material");
   const uncertain = input.uncertain.filter((word) => word.trim());
   if (uncertain.length) reasons.push("uncertain");

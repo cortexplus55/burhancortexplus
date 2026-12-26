@@ -101,6 +101,8 @@ export type RealtimeClientDeps = {
 };
 
 export type UseRealtimeTutorOptions = {
+  /** Sadece bu soru için seçilen tahta satırı. Konuşma metnine ve kalıcı geçmişe eklenmez. */
+  pointedStep?: string | null;
   conversationId?: string | null;
   prepId?: string | null;
   documentId?: string | null;
@@ -197,6 +199,12 @@ export type RealtimeTutorController = {
    * titreşim. Öğretmen cevap vermiyorsa false.
    */
   interrupt: () => boolean;
+  /** Anlatımı ve altyazıyı bekletir. Mikrofon, dakika ve sessizlik sınırları sürer. */
+  paused?: boolean;
+  togglePause?: () => boolean;
+  /** Son öğretmen cümlesi sadece bu oturumda ve cihazda yeniden dinlenebilir. */
+  canReplay?: boolean;
+  replay?: () => boolean;
   /** Çip cümlesi öğrencinin sözü olarak gider ("Daha basit anlat", "Örnek ver", "Beni yokla"). */
   sendText: (text: string) => boolean;
 };
@@ -387,6 +395,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const [hearingPreview, setHearingPreview] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [idleWarning, setIdleWarning] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [canReplay, setCanReplay] = useState(false);
   const [speed, setSpeedState] = useState(() => normalizeSpeed(options.speed));
   const [pushToTalk, setPushToTalkState] = useState(Boolean(options.pushToTalk));
   const [talkHeld, setTalkHeld] = useState(false);
@@ -477,6 +487,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const pump = () => {
     const conversation = conversationRef.current;
     if (!conversation) return;
+    setPaused(conversation.paused);
+    setCanReplay(conversation.canReplay);
     for (const update of conversation.drain(deps().now())) optionsRef.current.onTranscript?.(update);
     if (conversation.pacing && activeRef.current && !finishingRef.current && frameRef.current === null) {
       frameRef.current = deps().requestFrame(() => {
@@ -785,6 +797,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setTalkHeld(false);
     setLowCredit(false);
     setGiftEnding(false);
+    setPaused(false);
+    setCanReplay(false);
     setNotice(null);
     setEndReason(reason);
     if (reason === "user" || reason === "replaced") {
@@ -876,6 +890,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setProblem(null);
     setMessage(null);
     setNotice(null);
+    setPaused(false);
+    setCanReplay(false);
     setCards([]);
     setElapsed(0);
     setMuted(false);
@@ -1034,6 +1050,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       streamAudio: true,
       liveInput: endpoint === DEFAULT_REALTIME_ENDPOINT,
       speed: () => speedRef.current,
+      pointedStep: () => optionsRef.current.pointedStep,
       boardCardMax: answer.boardCardMax,
       sleep: d.sleep,
       callbacks: {
@@ -1056,6 +1073,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         researching: (on) => setResearching(on),
         preview: setAnswerPreview,
         hearing: setHearingPreview,
+        speed: setSpeed,
         retrying: (on) => {
           reconnectingRef.current = on;
           setReconnecting(on);
@@ -1215,6 +1233,15 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     return true;
   };
 
+  const control = (action: "togglePause" | "replay"): boolean => {
+    const conversation = conversationRef.current;
+    if (!conversation || finishingRef.current || !connectedRef.current) return false;
+    if (action === "replay" || conversation.paused) deps().prime();
+    if (!conversation[action]()) return false;
+    keepAlive();
+    return true;
+  };
+
   const sendText = (text: string): boolean => {
     const conversation = conversationRef.current;
     if (!conversation || finishingRef.current || !connectedRef.current) return false;
@@ -1303,6 +1330,10 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     getListeningState,
     retryMicrophone,
     interrupt,
+    paused,
+    togglePause: () => control("togglePause"),
+    canReplay,
+    replay: () => control("replay"),
     sendText,
   };
 }

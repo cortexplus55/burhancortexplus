@@ -23,6 +23,8 @@ export const STREAM_PCM_RATE = 24_000;
 export class PcmStream {
   constructor(readonly sampleRate: number = STREAM_PCM_RATE) {}
   private parts: Int16Array[] = [];
+  // Yalnızca şu anki öğretmen cümlesi. İkinci kopya veya kalıcı ses kaydı yok.
+  private played: Int16Array[] | null = null;
   private listener: (() => void) | null = null;
   ended = false;
   failed = false;
@@ -33,6 +35,7 @@ export class PcmStream {
     if (this.ended || !part.length) return;
     this.parts.push(part);
     this.samples += part.length;
+    if (this.samples > this.sampleRate * 30) this.played = null;
     this.listener?.();
   }
 
@@ -43,8 +46,28 @@ export class PcmStream {
     this.listener?.();
   }
 
+  retainForReplay(): void {
+    if (this.samples <= this.sampleRate * 30) this.played = [];
+  }
+
+  forgetReplay(): void {
+    this.played = null;
+  }
+
+  get replayable(): boolean {
+    return !this.failed && this.samples > 0 && this.played !== null;
+  }
+
+  /** Aynı akışı geri sar. İndirme sürüyorsa sonraki paketler de aynı kuyruğa gelmeli. */
+  rewind(): void {
+    if (!this.played) return;
+    this.parts = this.played.concat(this.parts);
+    this.played = null;
+  }
+
   take(): Int16Array[] {
     const out = this.parts;
+    if (this.played) for (const part of out) this.played.push(part);
     this.parts = [];
     return out;
   }
@@ -86,7 +109,7 @@ export type PlaybackSink = {
    * Akışlı cümle sesi (11 Aralık 2026): ilk parça gelince çalmaya başlar, akış bitip son parça çalınınca `onEnd`.
    * Olmayan çalıcıda (testler, Web Audio'suz ortam) akış istenmez.
    */
-  playStream?: (stream: PcmStream, handlers: PlaybackHandlers) => () => void;
+  playStream?: (stream: PcmStream, handlers: PlaybackHandlers, rate?: number) => () => void;
   /** Çalan sesi olduğu yerde bekletir / sürdürür (yoksa kuyruk yalnız yeni cümle başlatmaz). */
   pause?: () => void;
   resume?: () => void;
@@ -114,6 +137,7 @@ export class SentenceAudioQueue {
   private epoch = 0;
   private rate = 1;
   private held = false;
+  private last: { key: string; clip: AudioClip | PcmStream; ordered: boolean } | null = null;
 
   constructor(
     private readonly sink: PlaybackSink,
@@ -129,9 +153,37 @@ export class SentenceAudioQueue {
   }
 
   /** Yeni cevap: sıra 0'dan başlar (önceki cevabın sesi zaten bitti ya da kesildi). */
-  begin(rate = 1): void {
+  begin(rate = 1, keepLast = false): void {
+    const last = !this.playing && keepLast ? this.last : null;
+    if (last) this.last = null;
     this.clear();
     this.rate = rate;
+    this.last = last;
+  }
+
+  get canReplay(): boolean {
+    if (!this.last || (this.current && this.current !== this.last.key)) return false;
+    const { clip } = this.last;
+    return clip instanceof PcmStream ? clip.replayable && (clip.ended || this.current === this.last.key) : clip.data.length > 0;
+  }
+
+  setRate(rate: number): void {
+    this.rate = rate;
+  }
+
+  /** Çalan cümleyi baştan al, sonrakilerin sırasını ve sesini koru.
+   * Bitmiş cümlenin tekrarı sıradaki cümlenin numarasını tüketmez. */
+  replay(): boolean {
+    if (!this.canReplay || !this.last) return false;
+    const { key, clip, ordered } = this.last;
+    const replace = this.current === key && ordered;
+    this.epoch++;
+    this.stop?.();
+    this.stop = null;
+    this.held = false;
+    if (clip instanceof PcmStream) clip.rewind();
+    this.start(key, clip, replace);
+    return true;
   }
 
   pushFiller(clip: AudioClip): void {
@@ -176,8 +228,14 @@ export class SentenceAudioQueue {
     else this.pump();
   }
 
+  private forgetLast(): void {
+    if (this.last?.clip instanceof PcmStream) this.last.clip.forgetReplay();
+    this.last = null;
+  }
+
   /** Çalanı keser, bekleyenleri atar. */
   clear(): void {
+    this.forgetLast();
     this.held = false;
     this.epoch += 1;
     const stop = this.stop;
@@ -214,6 +272,7 @@ export class SentenceAudioQueue {
       }
       this.entries.delete(this.next);
       this.next += 1;
+      this.forgetLast();
       this.events.onSkip(entry.key);
     }
   }
@@ -221,6 +280,10 @@ export class SentenceAudioQueue {
   private start(key: string, clip: AudioClip | PcmStream, ordered: boolean): void {
     const epoch = this.epoch;
     this.current = key;
+    this.forgetLast();
+    if (clip instanceof PcmStream) clip.retainForReplay();
+    this.last = key !== FILLER_KEY && (clip instanceof PcmStream || clip.data.byteLength <= 3_000_000)
+      ? { key, clip, ordered } : null;
     let settled = false;
     const done = (failed: boolean) => {
       if (settled || epoch !== this.epoch) return;
@@ -246,7 +309,7 @@ export class SentenceAudioQueue {
       onError: () => done(true),
     };
     // Eşzamanlı hata sırasında bir sonraki cümle başlamış olabilir.
-    const stop = clip instanceof PcmStream ? this.sink.playStream!(clip, handlers) : this.sink.play(clip, this.rate, handlers);
+    const stop = clip instanceof PcmStream ? this.sink.playStream!(clip, handlers, this.rate) : this.sink.play(clip, this.rate, handlers);
     if (settled) return;
     if (epoch === this.epoch) this.stop = stop;
     else stop();
@@ -365,7 +428,7 @@ type Controls = Pick<PlaybackSink, "pause" | "resume">;
 
 // Bazı WebView'lar mikrofon bağlamını açar, ikinci bağlamı reddeder. Mikrofonu
 // duraklatmadan, eldeki cümleyi tek WAV olarak çal. Sunucudan tekrar ses isteme.
-function bufferedPlayback(stream: PcmStream, handlers: PlaybackHandlers, controls: Controls, media: PlaybackSink): () => void {
+function bufferedPlayback(stream: PcmStream, handlers: PlaybackHandlers, controls: Controls, media: PlaybackSink, rate = 1): () => void {
   if (!audioElement()) {
     handlers.onError();
     return () => undefined;
@@ -387,7 +450,7 @@ function bufferedPlayback(stream: PcmStream, handlers: PlaybackHandlers, control
       return samples;
     });
     const data = encodeWav(parts, stream.sampleRate, stream.sampleRate);
-    stop = media.play({ data, mime: "audio/wav" }, 1, handlers);
+    stop = media.play({ data, mime: "audio/wav" }, rate, handlers);
   };
   controls.pause = () => { held = true; };
   controls.resume = () => { held = false; flush(); };
@@ -561,16 +624,19 @@ export function storedWavStream({ data, mime }: AudioClip) {
 export function elementSink(): PlaybackSink {
   const controls: Controls = {};
   const media = mediaSink(controls);
-  const playStream = (stream: PcmStream, handlers: PlaybackHandlers) => playPcmStream(stream, handlers, controls, media);
+  // Hazır cümleyi yavaşlatırken Web Audio ile perdeyi düşürme.
+  // Medya öğesi sesin tınısını korur ve gerçek süreyi hızla birlikte bildirir.
+  const playStream = (stream: PcmStream, handlers: PlaybackHandlers, rate = 1) =>
+    rate === 1 ? playPcmStream(stream, handlers, controls, media) : bufferedPlayback(stream, handlers, controls, media, rate);
   return {
     ...media,
     ...(streamPlaybackSupported() ? { playStream } : {}),
     play: (clip, rate, handlers) => {
-      const stream = rate === 1 ? storedWavStream(clip) : null;
+      const stream = storedWavStream(clip);
       if (!stream) return media.play(clip, rate, handlers);
       return playbackContext?.state === "running"
-        ? playStream(stream, handlers)
-        : bufferedPlayback(stream, handlers, controls, media);
+        ? playStream(stream, handlers, rate)
+        : bufferedPlayback(stream, handlers, controls, media, rate);
     },
   };
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Camera, Maximize2, Mic, MicOff, Plus, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
+import { receiveBoardCard } from "@/lib/tutor/realtime/board-pages";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { CREDIT_COSTS } from "@/lib/credits/config";
@@ -125,7 +126,7 @@ export type RealtimeVoiceBarProps = {
   fullscreen?: boolean;
 };
 
-const NARROW_QUERY = `(max-width: ${CALL_FULLSCREEN_MAX_WIDTH}px)`;
+const NARROW_QUERY = `(max-width: ${CALL_FULLSCREEN_MAX_WIDTH}px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px)`;
 
 function subscribeNarrow(listener: () => void) {
   if (typeof window === "undefined" || !window.matchMedia) return () => undefined;
@@ -291,7 +292,9 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [paidContinuation, setPaidContinuation] = useState(false);
   const gift = paidContinuation ? false : (props.gift ?? null);
 
+  const [pointedStep, setPointedStep] = useState<string | null>(null);
   const tutor = useRealtimeTutor({
+    pointedStep,
     onDeckRequest: props.onDeckRequest,
     conversationId: continuedConversation ?? props.conversationId ?? null,
     prepId: props.prepId ?? null,
@@ -300,11 +303,12 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     endpoint: props.endpoint,
     deps: props.deps,
     onTranscript: (turn) => {
+      if (turn.role === "user" && turn.final && turn.text.trim()) setPointedStep(null);
       setCall((current) => applyCallUpdate(current.lines, turn, current.userIds));
       props.onTranscript(turn);
     },
     onBoardCard: (card) => {
-      setCall((current) => ({ ...current, lines: { ...current.lines, currentCard: card } }));
+      setCall((current) => ({ ...current, lines: receiveBoardCard(current.lines, card) }));
       props.onBoardCard?.(card);
     },
     voice: chosenVoice,
@@ -416,6 +420,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     setTyping(false);
     setExpanded(true);
     setClosedBoard(null);
+    setPointedStep(null);
     setCall({ lines: EMPTY_CALL_LINES, userIds: [] });
     // Yeni görüşme: seçilen ses artık bu görüşmenin sesi.
     setSessionVoice(chosenVoice);
@@ -546,15 +551,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       </div>
     ) : null;
 
-  const callNotice = tutor.reconnecting
-    ? REALTIME_RECONNECTING_TEXT
-    : tutor.idleWarning
-      ? REALTIME_IDLE_WARNING
-      : tutor.giftEnding
-        ? VOICE_GIFT_ENDING_NOTICE
-        : tutor.lowCredit
-          ? LOW_CREDIT_WARNING
-          : (notice ?? tutor.notice);
+  const callNotice = [
+    tutor.reconnecting ? REALTIME_RECONNECTING_TEXT : null,
+    tutor.giftEnding ? VOICE_GIFT_ENDING_NOTICE : tutor.lowCredit ? LOW_CREDIT_WARNING : null,
+    tutor.idleWarning ? REALTIME_IDLE_WARNING : null,
+  ].filter(Boolean).join(" ") || notice || tutor.notice;
   const remainingMinutes = (() => {
     const value = remainingTalk({
       unlimited,
@@ -609,6 +610,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       notice={callNotice}
       idleWarning={live && tutor.idleWarning}
       lines={call.lines}
+      pointedStep={pointedStep}
+      onPoint={setPointedStep}
       card={call.lines.currentCard ?? null}
       previousMessages={props.previousMessages}
       boardPreference={{ closed: closedBoard, setClosed: setClosedBoard }}

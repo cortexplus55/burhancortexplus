@@ -2,7 +2,8 @@
 // 20 ms ölçüm penceresi ağ paketlerinden bağımsızdır. Bir sonraki paketi bekletmez.
 const FRAME_SECONDS = 0.020;
 const MIN_SPEECH_RMS = 0.005;
-const QUIET_RMS = 0.105; // En güçlü 20 ms bile yaklaşık −20 dBFS altındaysa.
+const QUIET_RMS = 0.105; // Yaklaşık −20 dBFS.
+const DECAY = Math.exp(-FRAME_SECONDS / 0.25);
 const MAX_GAIN = 10 ** (10 / 20); // +10 dB
 const HEADROOM = 0.8;
 
@@ -34,13 +35,14 @@ export class VoiceOutputLevel {
         const rms = Math.sqrt(this.energy / this.frame);
         this.count = 0;
         this.energy = 0;
-        // Bir ünsüz ya da duraklama tek başına yükseltmeyi tetiklemesin.
-        // Cümle içindeki en güçlü heceyi unutma, sessiz aralarda ses şişmesin.
-        this.strongest = Math.max(this.strongest, rms);
-        if (rms >= MIN_SPEECH_RMS) this.speechFrames++;
-        if (this.speechFrames >= 4) {
-          // Her 1 dB eksiğe 1,5 dB destek. Yalnızca belirgin kısık seste tavana ulaşır.
-          this.target = Math.max(1, Math.min(MAX_GAIN, (QUIET_RMS / this.strongest) ** 1.5));
+        // Güçlü bir hece cümlenin kalanını bastırmasın. Tepe ve seviye yalnız
+        // konuşma sürerken gevşer. Aradaki sessizliği büyütmeyiz.
+        if (rms >= MIN_SPEECH_RMS) {
+          this.strongest = Math.max(rms, this.strongest * DECAY);
+          this.peak = Math.max(Math.abs(sample), this.peak * DECAY);
+          if (++this.speechFrames >= 4) {
+            this.target = Math.max(1, Math.min(MAX_GAIN, (QUIET_RMS / this.strongest) ** 1.5));
+          }
         }
       }
       this.gain += (this.target - this.gain) * (this.target > this.gain ? this.rise : this.fall);

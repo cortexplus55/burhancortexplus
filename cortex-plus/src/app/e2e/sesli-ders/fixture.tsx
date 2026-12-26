@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RealtimeBoardCard } from "@/components/chat/realtime/realtime-board-card";
 import { RealtimeVoiceBar } from "@/components/chat/realtime/realtime-voice-bar";
 import type { BoardCard } from "@/lib/tutor/realtime/config";
@@ -30,6 +30,8 @@ export function SesliDersFixture({
   fullscreen?: boolean | "auto";
   gift?: boolean | null;
 }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [ended, setEnded] = useState<RealtimeEndResult | null>(null);
 
@@ -48,7 +50,7 @@ export function SesliDersFixture({
 
   return (
     <div className={theme === "dark" ? "dark" : undefined}>
-      <main
+      <main data-call-ready={ready}
         style={{
           minHeight: "100dvh",
           background: "var(--cx-bg-0)",

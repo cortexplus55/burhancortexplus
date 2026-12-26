@@ -81,6 +81,7 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
         kind: "speech", audioParts: [], liveSpeech: speech, priorText: [], imageDataUrl: null,
         history: request.history.map(t => ({ role: t.role, text: t.text.slice(0, VOICE_HISTORY_TURN_CHARS) })),
         source: current.source,
+        pointedStep: request.pointedStep,
         speed: normalizeTurnSpeed(request.speed), voice: current.voice ?? "",
         instructions: current.instructions ?? "", seedHistory: current.seedHistory ?? [], greeting: "", stream: true,
       }, { ...deps, filler: async () => null }, delivery.send, signal);

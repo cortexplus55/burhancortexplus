@@ -1,3 +1,4 @@
+import { isVoiceConversationTitle } from "@/lib/tutor/realtime/voice-recap";
 import { randomUUID } from "node:crypto";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
 import { ChatPanel } from "@/components/chat/chat-panel";
@@ -112,7 +113,7 @@ export default async function OgretmenPage({
     hasConversation
       ? supabase
           .from("conversations")
-          .select("id")
+          .select("id, title")
           .eq("id", params.sohbet!)
           .eq("user_id", user.id)
           .is("deleted_at", null)
@@ -144,7 +145,7 @@ export default async function OgretmenPage({
     rating?: 1 | -1 | null;
   }[] = [];
   let conversationId: string | undefined;
-  const conversation = (conversationRead as { data: { id: string } | null }).data;
+  const conversation = (conversationRead as { data: { id: string; title: string | null } | null }).data;
 
   // Merkezi Kredi (3 Aralık 2026): ücretsiz hesabın konu kilidi ve "ilk ders" durumu kalktı (kilitli adım yok).
   const withPreps = !hasConversation && (prepCount ?? 0) > 0;
@@ -311,6 +312,7 @@ export default async function OgretmenPage({
         showSubjectPicker
         placeholder="Sor, konuş veya dosya gönder"
         initialConversationId={conversationId}
+        initialVoiceLesson={isVoiceConversationTitle(conversation?.title)}
         initialDocumentId={document?.status === "selected" ? document.documentId : undefined}
         initialDocumentTitle={document?.status === "selected" ? document.documentTitle : undefined}
         initialDocumentsOnly={document?.status === "selected" && document.documentsOnly}

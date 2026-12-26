@@ -1,3 +1,4 @@
+import { isVoiceConversationTitle } from "@/lib/tutor/realtime/voice-recap";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
 import { notFound } from "next/navigation";
 import { ChatPanel } from "@/components/chat/chat-panel";
@@ -94,12 +95,13 @@ export default async function ExamPrepChatPage({
     rating?: 1 | -1 | null;
   }[] = [];
   let conversationId: string | undefined;
+  let initialVoiceLesson = false;
   const requested = query.sohbet && SOHBET_ID.test(query.sohbet) ? query.sohbet : undefined;
 
   if (requested) {
     const { data: conversation } = await supabase
       .from("conversations")
-      .select("id")
+      .select("id, title")
       .eq("id", requested)
       .eq("user_id", user.id)
       .is("deleted_at", null)
@@ -107,6 +109,7 @@ export default async function ExamPrepChatPage({
 
     if (conversation) {
       conversationId = conversation.id;
+      initialVoiceLesson = isVoiceConversationTitle(conversation.title);
       const { data: rows } = feedbackOn
         ? await supabase
             .from("messages")
@@ -169,6 +172,7 @@ export default async function ExamPrepChatPage({
         initialTutorStyle={style}
         starterPrompts={context.starters.length ? context.starters : EXAM_CHAT_STARTERS}
         initialConversationId={conversationId}
+        initialVoiceLesson={initialVoiceLesson}
         initialMessages={initialMessages}
       />
     </ParitySorShell>
