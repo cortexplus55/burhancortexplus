@@ -32,6 +32,7 @@ vi.mock("@/lib/tutor/realtime/session", async (importOriginal) => {
 });
 
 import { POST as createPOST } from "@/app/api/tutor/realtime-session/route";
+import { POST as activityPOST } from "@/app/api/tutor/realtime-session/activity/route";
 import { POST as tickPOST } from "@/app/api/tutor/realtime-session/tick/route";
 import { POST as endPOST } from "@/app/api/tutor/realtime-session/end/route";
 import { watchdogDueMs } from "@/lib/tutor/realtime/billing";
@@ -87,6 +88,7 @@ describe("canlı ses uçlarının kapısı", () => {
     state.signedIn = false;
     expect((await createPOST(request({}))).status).toBe(401);
     expect((await tickPOST(request({}))).status).toBe(401);
+    expect((await activityPOST(request({}))).status).toBe(401);
     expect((await endPOST(request({}))).status).toBe(401);
     expect((await connectedPOST(request({}))).status).toBe(401);
     expect((await turnPOST(turnRequest({ sessionId: SESSION, kind: "greeting" }))).status).toBe(401);
@@ -98,6 +100,7 @@ describe("canlı ses uçlarının kapısı", () => {
     expect(response.status).toBe(404);
     expect(state.created).toBe(0);
     expect((await tickPOST(request({ sessionId: SESSION, minute: 2 }))).status).toBe(404);
+    expect((await activityPOST(request({ sessionId: SESSION, sequence: 1, active: true }))).status).toBe(404);
     expect((await endPOST(request({ sessionId: SESSION }))).status).toBe(404);
     expect((await connectedPOST(request({ sessionId: SESSION }))).status).toBe(404);
     expect((await turnPOST(turnRequest({ sessionId: SESSION, kind: "greeting" }))).status).toBe(404);
@@ -105,6 +108,7 @@ describe("canlı ses uçlarının kapısı", () => {
 
   it("geçersiz gövde 400; geçerli gövde oturum akışına gider (SDP yok), önbelleğe alınmaz", async () => {
     expect((await createPOST(request({ voice: 5 }))).status).toBe(400);
+    expect((await activityPOST(request({ sessionId: SESSION, sequence: 1, active: true, activeMs: 1 }))).status).toBe(400);
     expect((await createPOST(request({ speed: 9 }))).status).toBe(400);
     expect((await tickPOST(request({ sessionId: "x", minute: 2 }))).status).toBe(400);
     expect((await connectedPOST(request({ sessionId: "x" }))).status).toBe(400);

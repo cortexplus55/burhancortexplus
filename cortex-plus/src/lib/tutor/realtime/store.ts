@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { rateLimitBackend, redisPipeline } from "@/lib/rate-limit";
 import type { VoiceSource } from "./voice-source";
-import type { MinuteCharge } from "@/lib/tutor/realtime/billing";
+import type { ActiveVoiceClock, MinuteCharge } from "@/lib/tutor/realtime/billing";
 import {
   REALTIME_MAX_SESSION_SECONDS,
   type RealtimeAccess,
@@ -37,6 +37,8 @@ export type RealtimeSessionState = {
   connectedAt: number | null;
   status: "active" | "ended";
   minutes: MinuteCharge[];
+  /** Yalnız yeni ücretli ve kurucu oturumlar. Yoksa eski sekme veya hediye süresi işler. */
+  activity?: ActiveVoiceClock;
   /** Kurucu / yönetici: dakika 0 Kredi düşer (SQL). */
   exempt: boolean;
   /** Son kesintiden sonraki bakiye (uyarı için); bilinmiyorsa null. */

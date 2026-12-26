@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { answerEvents, fakeMicInit, greetingEvents, ndjson, parseTurn, speak, type TurnInfo, type TurnScript } from "./voice-fake";
+import { answerEvents, fakeMicInit, handsFreePreference, greetingEvents, ndjson, parseTurn, speak, type TurnInfo, type TurnScript } from "./voice-fake";
 
 /*
   Canlı sesli öğretmen çubuğu, /e2e/sesli-ders fikstüründe (4 Aralık 2026'dan beri yazı tabanlı ses motoru). Mikrofon
@@ -26,6 +26,7 @@ async function setup(page: Page, mock: Mock = {}) {
   page.on("console", (message) => {
     if (/Content Security Policy/i.test(message.text())) cspErrors.push(message.text());
   });
+  await page.addInitScript(handsFreePreference);
   await page.addInitScript(fakeMicInit);
   await page.route("**/api/e2e/realtime-session/**", async (route) => {
     const url = route.request().url();
@@ -222,7 +223,7 @@ for (const width of [375, 1280]) {
 
     // Bas-Konuş: basılı değilken konuşmak hiçbir şey göndermez.
     await settings.click();
-    await page.getByRole("dialog", { name: "Ses ayarları" }).getByRole("switch", { name: "Bas-Konuş" }).click();
+    await page.getByRole("dialog", { name: "Ses ayarları" }).getByRole("switch", { name: "Eller serbest" }).click();
     await page.keyboard.press("Escape");
     const hold = page.getByRole("button", { name: "Basılı tut ve konuş" });
     await expect(hold).toBeVisible();

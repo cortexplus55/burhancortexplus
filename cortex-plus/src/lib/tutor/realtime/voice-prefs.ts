@@ -16,7 +16,7 @@ export const VOICE_PREFS_KEY = "cp:sesli-ogretmen:ayarlar";
 
 export type VoicePrefs = { voice: RealtimeVoiceId; speed: number; pushToTalk: boolean };
 
-export const DEFAULT_VOICE_PREFS: VoicePrefs = { voice: REALTIME_VOICE, speed: REALTIME_DEFAULT_SPEED, pushToTalk: false };
+export const DEFAULT_VOICE_PREFS: VoicePrefs = { voice: REALTIME_VOICE, speed: REALTIME_DEFAULT_SPEED, pushToTalk: true };
 
 /** Turun konuşma hızı: yalnız seçeneklerden biri (0.9 / 1 / 1.15) TTS isteğine birebir gider; değilse normal. */
 export function normalizeTurnSpeed(value: unknown): number {
@@ -28,12 +28,15 @@ export function normalizeTurnSpeed(value: unknown): number {
 export function parseVoicePrefs(raw: string | null | undefined): VoicePrefs {
   if (!raw) return { ...DEFAULT_VOICE_PREFS };
   try {
-    const value = JSON.parse(raw) as Partial<Record<keyof VoicePrefs, unknown>> | null;
+    const value = JSON.parse(raw) as Partial<Record<keyof VoicePrefs | "micMode", unknown>> | null;
     if (!value || typeof value !== "object") return { ...DEFAULT_VOICE_PREFS };
     const voice = REALTIME_VOICE_IDS.find((id) => id === value.voice) ?? DEFAULT_VOICE_PREFS.voice;
     const speed =
       typeof value.speed === "number" && REALTIME_SPEED_VALUES.includes(value.speed) ? value.speed : DEFAULT_VOICE_PREFS.speed;
-    return { voice, speed, pushToTalk: value.pushToTalk === true };
+    // Eski sürüm, öğrenci sadece sesi değiştirse bile pushToTalk:false yazıyordu.
+    // O değer sürekli dinleme izni sayılmaz. Yalnız yeni, açık tercih mikrofonu serbest bırakır.
+    const handsFree = value.micMode === "hands-free" && value.pushToTalk === false;
+    return { voice, speed, pushToTalk: !handsFree };
   } catch {
     return { ...DEFAULT_VOICE_PREFS };
   }
@@ -49,7 +52,7 @@ export function readVoicePrefs(): VoicePrefs {
 
 export function writeVoicePrefs(prefs: VoicePrefs): void {
   try {
-    window.localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(prefs));
+    window.localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify({ ...prefs, micMode: prefs.pushToTalk ? "press" : "hands-free" }));
   } catch {
     // depolama kapalı: ayar bu görüşmede geçerli kalır
   }

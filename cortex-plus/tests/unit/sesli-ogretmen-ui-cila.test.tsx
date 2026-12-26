@@ -10,6 +10,7 @@
  *   5. kapsül odağı, statik yazıda imleç, davet bandı metni.
  * Model, kredi ve canlı API yok. Akıllı otomatik kaydırma `ogretmen-faz11-arayuz.test.tsx` "akıllı otomatik kaydırma"da.
  */
+import { DEFAULT_VOICE_PREFS, writeVoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -174,6 +175,7 @@ async function ask(view: ReturnType<typeof voiceClient>) {
 
 describe("ses çubuğu: sesle eşzamanlı söz, araya girme, durdurma", () => {
   beforeEach(() => {
+    writeVoicePrefs({ ...DEFAULT_VOICE_PREFS, pushToTalk: false });
     resetCreditStoreForTests();
   });
   afterEach(() => cleanup());

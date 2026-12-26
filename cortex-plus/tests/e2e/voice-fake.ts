@@ -7,6 +7,14 @@ import type { Page, Route } from "@playwright/test";
   tarayıcının gerçek ses öğesinde çalar. OpenAI'ye ve veritabanına istek yok.
 */
 
+/** Explicit opt-in for the free-conversation scenarios. Other tests use the real default. */
+export const handsFreePreference = () => {
+  const key = "cp:sesli-ogretmen:ayarlar";
+  if (!window.localStorage.getItem(key)) window.localStorage.setItem(key, JSON.stringify({
+    pushToTalk: false, micMode: "hands-free",
+  }));
+};
+
 export const fakeMicInit = () => {
   const w = window as unknown as {
     __voiceMic: { requests: number };

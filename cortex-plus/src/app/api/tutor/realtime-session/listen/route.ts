@@ -21,8 +21,8 @@ export async function GET(request: Request) {
   const { service, userId } = guard.ctx;
   const deps = routeDeps();
   return upgradeWebSocket(peer => serveLiveVoice(peer, {
-    async session(sessionId) {
-      const result = await loadVoiceTurnState(deps, { userId, sessionId });
+    async session(sessionId, purpose) {
+      const result = await loadVoiceTurnState(deps, { userId, sessionId, purpose });
       return result.ok ? result.state : null;
     },
     async engine() {

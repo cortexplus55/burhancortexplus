@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from "react-dom";
 import { AudioLines, BookOpen, Camera, ChevronDown, Ellipsis, Keyboard, Mic, MicOff, Pause, Play, RotateCcw, Square, PhoneOff, X, Captions } from "lucide-react";
 import { TeacherFace } from "@/components/chat/teacher-v3/teacher-face";
+import { MicBars, PushToTalk } from "./push-to-talk";
 import { RealtimeCallBoard } from "@/components/chat/realtime/realtime-call-board";
 import { GENERAL_CONTEXT_LABEL } from "@/lib/mobile/teacher-context";
 import { TEACHER_CHARACTERS } from "@/lib/teacher/characters";
@@ -80,44 +81,6 @@ function CallSource({ label }: { label?: string | null }) {
     <div className="cx-call-source">
       <BookOpen size={14} aria-hidden="true" />
       <span title={label}>Kaynak · {label}</span>
-    </div>
-  );
-}
-
-/** Gerçek mikrofon düzeyine tepki veren çubuklar (hareket azaltmada sabit). */
-function MicBars({ readLevels }: { readLevels: () => { input: number; output: number } }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const readRef = useRef(readLevels);
-  readRef.current = readLevels;
-  useEffect(() => {
-    const node = ref.current;
-    if (!node || typeof window === "undefined") return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    const bars = Array.from(node.children) as HTMLElement[];
-    let frame = 0;
-    let smooth = 0;
-    let phase = 0;
-    const loop = () => {
-      const level = readRef.current().input;
-      smooth += (level - smooth) * (level > smooth ? 0.4 : 0.15);
-      phase += 0.22;
-      bars.forEach((bar, index) => {
-        const wave = 0.55 + 0.45 * Math.abs(Math.sin(phase + index * 0.9));
-        bar.style.transform = `scaleY(${Math.max(0.12, Math.min(1, smooth * 2.2 * wave)).toFixed(3)})`;
-      });
-      frame = requestAnimationFrame(loop);
-    };
-    frame = requestAnimationFrame(loop);
-    return () => {
-      cancelAnimationFrame(frame);
-      bars.forEach((bar) => (bar.style.transform = ""));
-    };
-  }, []);
-  return (
-    <div ref={ref} className="cx-call-bars" aria-hidden="true">
-      {Array.from({ length: 7 }, (_, index) => (
-        <span key={index} />
-      ))}
     </div>
   );
 }
@@ -262,6 +225,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             <div><strong>Görüşme ücreti</strong><small>{preview.detail}</small></div>
             <span>{preview.cost}</span>
           </div>
+          <small>{tutor.pushToTalk ? "Basılı tutarak konuş. Bırakınca gönderilir." : "Eller serbest açık. Mikrofon görüşme boyunca dinler."}</small>
           <small>Söylediklerin yazıya çevrilip sohbetine kaydedilir.</small>
           <button type="button" disabled={preview.selection === "pending"} onClick={preview.onStart}>
             <AudioLines size={18} aria-hidden="true" /> Konuşmaya başla
@@ -307,13 +271,13 @@ export function RealtimeCallScreen(props: CallScreenProps) {
       <span className="cx-call-tag cx-call-headline" role="status">
         {tutor.paused ? "Duraklatıldı" : mode === "speaking" ? props.characterName + " anlatıyor" :
           mode === "listening" && tutor.muted ? "Mikrofon kapalı" :
-            !unavailable && mode === "listening" && tutor.pushToTalk && !tutor.talkHeld ? CALL_COPY.micHold : headline}
+            !unavailable && mode === "listening" && tutor.pushToTalk && !tutor.talkHeld ? "Mikrofon kapalı" : headline}
       </span>
       {open && <span className="cx-call-clock" data-call-clock="">{props.clockLine}</span>}
       </div>
       {unavailable && tutor.retryMicrophone ? (
         <button type="button" className="cx-call-notice-action" onClick={tutor.retryMicrophone}>Yeniden bağla</button>
-      ) : listening ? <MicBars readLevels={tutor.readLevels} /> : null}
+      ) : listening && !tutor.pushToTalk ? <MicBars readLevels={tutor.readLevels} /> : null}
       <button
         type="button" className="cx-call-interrupt"
         aria-label={CALL_COPY.interrupt} title={CALL_COPY.interrupt}
@@ -363,7 +327,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           {heard && (
             <div className={hearing ? "cx-call-line" : "cx-call-line cx-call-capturing"} data-speaker="user" data-capturing="" data-live-hearing={hearing ? "" : undefined} aria-live="off">
               <span className="cx-call-tag">Sen · Canlı</span>
-              <p>{hearing || (tutor.pushToTalk ? "Bitirince bırak" : "Konuşuyorsun…")}</p>
+              <p>{hearing || "Konuşuyorsun…"}</p>
             </div>
           )}
           {previewText && (
@@ -401,7 +365,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
 
       {props.notice || props.idleWarning || tutor.paused ? (
         <div className="cx-call-notice" role="status">
-          <span>{props.notice || (tutor.paused ? "Anlatım durdu. Görüşme süresi devam ediyor." : "")}</span>
+          <span>{props.notice || (tutor.paused ? (tutor.activeBilling ? "Anlatım durdu. Süre işlemiyor." : "Anlatım durdu. Görüşme süresi devam ediyor.") : "")}</span>
           {props.idleWarning ? (
             <button type="button" className="cx-call-notice-action" onClick={() => { if (tutor.paused) tutor.togglePause?.(); else tutor.keepAlive(); }}>
               Devam et
@@ -503,40 +467,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         </button>)}
 
         {tutor.pushToTalk ? (
-          <button
-            type="button"
-            className="cx-call-action cx-call-action--mic"
-            data-held={tutor.talkHeld ? "true" : undefined}
-            aria-pressed={tutor.talkHeld}
-            aria-label={CALL_COPY.micHold}
-            disabled={!live}
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture?.(event.pointerId);
-              tutor.holdToTalk();
-            }}
-            onPointerUp={tutor.releaseTalk}
-            onPointerCancel={tutor.releaseTalk}
-            onLostPointerCapture={tutor.releaseTalk}
-            onKeyDown={(event) => {
-              if ((event.key === " " || event.key === "Enter") && !event.repeat) {
-                event.preventDefault();
-                tutor.holdToTalk();
-              }
-            }}
-            onKeyUp={(event) => {
-              if (event.key === " " || event.key === "Enter") {
-                event.preventDefault();
-                tutor.releaseTalk();
-              }
-            }}
-            onBlur={tutor.releaseTalk}
-            onContextMenu={(event) => event.preventDefault()}
-          >
-            <span className="cx-call-action-btn" aria-hidden="true">
-              <Mic />
-            </span>
-            <span className="cx-call-action-label">{CALL_COPY.micHold}</span>
-          </button>
+          <PushToTalk tutor={tutor} disabled={!live} />
         ) : (
           <button
             type="button"

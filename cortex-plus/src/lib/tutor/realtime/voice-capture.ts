@@ -1,5 +1,5 @@
 import { REALTIME_PTT_MIN_MS, VOICE_PTT_TAIL_MS } from "@/lib/tutor/realtime/config";
-import { ECHO_MIN_SPEECH_MS, EnergyVad, encodeWav, hasSpeechEdge, rmsOf, VAD_PREFIX_MS } from "@/lib/tutor/realtime/voice-vad";
+import { ECHO_MIN_SPEECH_MS, EnergyVad, encodeWav, hasSpeechEdge, rmsOf, VAD_MIN_RMS, VAD_PREFIX_MS } from "@/lib/tutor/realtime/voice-vad";
 
 /*
   Mikrofondan söz yakalama (4 Aralık 2026, yazı tabanlı ses motoru). Mikrofon her zaman yankı giderme, gürültü
@@ -29,7 +29,7 @@ export type CaptureCallbacks = {
   onSpeechStart: (at: number) => void;
   onSpeechAudio?: (pcm: Uint8Array, quietMs: number) => void;
   onSegment: (segment: CapturedSegment) => void;
-  /** Bas-konuş çok kısa basıldı (yanlışlıkla dokunuş): kayıt atıldı. */
+  /** Bas-konuş kısa, sessiz veya iptal edildi. */
   onDiscard?: () => void;
 };
 
@@ -71,7 +71,7 @@ export class CaptureCore {
   private held = false;
   private tailUntil: number | null = null;
   private pttStart = 0;
-  private pttAudible = false;
+  private pttAudibleMs = 0;
   private readonly vad = new EnergyVad();
   private liveGain = MAX_MIC_GAIN;
   private level = 0;
@@ -100,6 +100,7 @@ export class CaptureCore {
   setMode(mode: "vad" | "ptt"): void {
     if (this.mode === mode) return;
     this.mode = mode;
+    this.level = 0;
     // Kip değişince yarım söz ve arabellek atılır (bas-konuşta basmadan önceki ses kayda girmez).
     this.ring = [];
     this.segment = null;
@@ -133,7 +134,7 @@ export class CaptureCore {
   pressStart(now: number): void {
     if (this.mode !== "ptt" || this.muted || this.held) return;
     this.finishPress(now);
-    this.pttAudible = false;
+    this.pttAudibleMs = 0;
     this.held = true;
     this.tailUntil = null;
     this.pttStart = now;
@@ -152,9 +153,10 @@ export class CaptureCore {
   process(samples: Float32Array, now: number): void {
     this.frameTime = now;
     if (this.muted || !samples.length) return;
+    if (this.mode === "ptt" && !this.speaking) return;
     // 16 kHz bir aygıtta 2048 örnek 128 ms tutar. Tek tık tüm bir hece sayılmasın.
     // Alt kareleri eşit bölerek sonda çok kısa ve gürültülü bir örnek bırakma.
-    const parts = this.mode === "vad" ? Math.ceil(samples.length / (this.sampleRate * 0.048)) : 1;
+    const parts = Math.ceil(samples.length / (this.sampleRate * 0.048));
     if (parts <= 1) return this.processFrame(samples, now);
     let start = 0;
     for (let i = 1; i <= parts; i += 1) {
@@ -167,17 +169,27 @@ export class CaptureCore {
   private processFrame(samples: Float32Array, now: number): void {
     if (this.muted) return;
     const durationMs = (samples.length / this.sampleRate) * 1000;
-    const frame: Frame = { samples, start: now - durationMs, end: now, echo: this.echo };
-    const rms = rmsOf(samples);
-    this.level = Math.min(1, Math.sqrt(rms * 4));
     if (this.mode === "ptt") {
-      if (!this.held && this.tailUntil === null) return;
-      // Tam sessizlikte ses tanımaya sahte bir söz göndermeyelim.
-      if (rms > 0.0001) this.pttAudible = true;
-      this.segment?.push(frame);
+      if (!this.speaking) return;
+      // Bir sistem karesi basıştan önce ya da son hece payından sonra ses içerebilir.
+      // Yalnız izinli aralık yerel kayda girer. Bırakılana kadar sunucuya ses akmaz.
+      const start = Math.max(now - durationMs, this.pttStart);
+      const end = Math.min(now, this.tailUntil ?? now);
+      if (end > start) {
+        const first = Math.max(0, samples.length - Math.round((now - start) * this.sampleRate / 1000));
+        const last = samples.length - Math.round((now - end) * this.sampleRate / 1000);
+        const block = first === 0 && last === samples.length ? samples : samples.slice(first, last);
+        const level = rmsOf(block);
+        this.level = Math.min(1, Math.sqrt(level * 4));
+        if (level >= VAD_MIN_RMS / 2) this.pttAudibleMs += end - start;
+        this.segment?.push({ samples: block, start, end, echo: this.echo });
+      }
       if (this.tailUntil !== null && now >= this.tailUntil) this.finishPress(now);
       return;
     }
+    const frame: Frame = { samples, start: now - durationMs, end: now, echo: this.echo };
+    const rms = rmsOf(samples);
+    this.level = Math.min(1, Math.sqrt(rms * 4));
     this.ring.push(frame);
     while (this.ring.length && this.ring[0]!.end < now - RING_MS) this.ring.shift();
     const event = this.vad.frame(rms, durationMs, now, { echo: this.echo, samples });
@@ -235,13 +247,16 @@ export class CaptureCore {
     if (this.tailUntil === null) return;
     const frames = this.segment ?? [];
     const pressed = this.tailUntil - VOICE_PTT_TAIL_MS - this.pttStart;
+    const end = Math.min(now, this.tailUntil);
     this.segment = null;
     this.tailUntil = null;
-    if (pressed < REALTIME_PTT_MIN_MS || !frames.length || !this.pttAudible) {
+    this.level = 0;
+    // Tek bir karedeki düğme sesi yanlışlıkla söz sayılmasın.
+    if (pressed < REALTIME_PTT_MIN_MS || !frames.length || this.pttAudibleMs < 50) {
       this.callbacks.onDiscard?.();
       return;
     }
-    this.emit(frames, this.segmentStart, now, "ptt");
+    this.emit(frames, this.segmentStart, end, "ptt");
   }
 
   private emit(frames: Frame[], startedAt: number, endedAt: number, source: "vad" | "ptt"): void {

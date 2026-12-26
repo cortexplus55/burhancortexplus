@@ -91,7 +91,7 @@ export const INVITE_STRIP_TEXT = `Arkadaşını getir · İkinize de ${creditLab
 
 /** Canlı Sesli Öğretmen: paket kilidi yok, dakika başına kredi (`LIVE_VOICE_BILLING`). */
 export const LIVE_VOICE_CLAUSE = `kredisi yeten herkese açık, dakikası ${creditLabel(LIVE_VOICE_BILLING.minuteCredits)}`;
-export const LIVE_VOICE_SENTENCE = `Canlı Sesli Öğretmen ${LIVE_VOICE_CLAUSE}; ilk dakika bağlantı kurulunca düşer.`;
+export const LIVE_VOICE_SENTENCE = `Canlı Sesli Öğretmen ${LIVE_VOICE_CLAUSE}. İlk ücretli dakika ilk sorunu gönderince başlar. Düşünürken ve anlatımı duraklattığında süre işlemez.`;
 
 /** İki havuz ve harcama sırası. */
 export const CREDIT_POOLS_SENTENCE =

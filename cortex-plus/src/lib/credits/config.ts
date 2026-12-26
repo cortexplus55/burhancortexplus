@@ -60,7 +60,7 @@ export const CREDIT_COSTS_V1 = {
   podcast: 15,
   /** Resimli Video ders (1 Dk Çizimli'den ayrı). */
   video_lesson: 20,
-  /** Canlı Sesli Öğretmen: dakika başına; ilk dakika bağlantı kurulunca düşer. */
+  /** Canlı Sesli Öğretmen: dakika başına; ilk ücretli dakika ilk soru gönderilince başlar. */
   live_voice_minute: 15,
   two_option_hint: 0,
   twin_question: 0,

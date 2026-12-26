@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { answerEvents, fakeMicInit, greetingEvents, ndjson, parseTurn, speak, type TurnInfo } from "./voice-fake";
+import { answerEvents, fakeMicInit, handsFreePreference, greetingEvents, ndjson, parseTurn, speak, type TurnInfo } from "./voice-fake";
 
 /*
   Tam ekran sesli görüşme (11 Aralık 2026, T-3), /e2e/sesli-gorusme fikstüründe. Mikrofon sahte osilatör, uçlar
@@ -23,12 +23,13 @@ type Setup = {
   release: () => void;
 };
 
-async function setup(page: Page, options: { giftSeconds?: number; power?: boolean } = {}): Promise<Setup> {
+async function setup(page: Page, options: { giftSeconds?: number; power?: boolean; useDefault?: boolean } = {}): Promise<Setup> {
   const ended: Record<string, unknown>[] = [];
   const created: Record<string, unknown>[] = [];
   const turns: (TurnInfo & { body: string })[] = [];
   let release: () => void = () => undefined;
   let hold: Promise<void> | null = null;
+  if (!options.useDefault) await page.addInitScript(handsFreePreference);
   await page.addInitScript(fakeMicInit);
   await page.route("**/api/e2e/realtime-session/**", async (route) => {
     const url = route.request().url();
@@ -346,6 +347,78 @@ test.describe("Bilge · işlemle konuş", () => {
     await call.getByRole("button", { name: "Burayı anlat" }).click();
     await expect.poll(() => mocks.turns.at(-1)?.body).toContain('name="pointedStep"');
     expect(mocks.turns.at(-1)?.body).toContain("9 × 9");
+    await noOverflow(page);
+    await call.getByRole("button", { name: "Görüşmeyi bitir" }).click();
+  });
+});
+
+test.describe("Bilge · bas-konuş", () => {
+  test.use({ viewport: { width: 360, height: 640 }, userAgent: APP_UA, hasTouch: true });
+
+  test("varsayılan mikrofon, yanlış dokunma, sola iptal ve kilitli kayıt @public", async ({ page }) => {
+    test.setTimeout(70_000);
+    const mocks = await setup(page, { useDefault: true });
+    await page.goto("/e2e/sesli-gorusme?baslat=0");
+    await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
+    const call = page.getByRole("dialog", { name: "Sesli görüşme" });
+    const mic = call.getByRole("button", { name: "Basılı tut ve konuş" });
+    await expect(call.locator(".cx-call-headline")).toHaveText("Mikrofon kapalı", { timeout: 12_000 });
+    await expect(mic).toBeVisible();
+    await callTargets(page);
+    await noOverflow(page);
+    await shot(page, "bilge-360-bekliyor");
+    const speech = () => mocks.turns.filter(turn => turn.kind === "speech");
+    // This sustained audio would trigger a hands-free turn.
+    await speak(page, 700);
+    await page.waitForTimeout(1650);
+    expect(speech()).toHaveLength(0);
+    const press = async () => {
+      const box = (await mic.boundingBox())!;
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await expect(mic).toHaveAttribute("aria-pressed", "true");
+      return { x, y };
+    };
+    const lock = async () => {
+      const { x, y } = await press();
+      await page.mouse.move(x, y - 74, { steps: 4 });
+      await page.mouse.up();
+      await expect(call.getByRole("button", { name: "Soruyu gönder" })).toBeVisible();
+    };
+    const { x, y } = await press();
+    await speak(page, 500);
+    await page.waitForTimeout(680);
+    await page.mouse.move(x - 74, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(mic).toHaveAttribute("aria-pressed", "false");
+    await lock();
+    await speak(page, 500);
+    await page.waitForTimeout(680);
+    await shot(page, "bilge-360-kilit");
+    await call.getByRole("button", { name: "Kaydı iptal et" }).click();
+    await expect(mic).toHaveAttribute("aria-pressed", "false");
+    expect(speech()).toHaveLength(0);
+    await lock();
+    await speak(page, 750);
+    await page.waitForTimeout(900);
+    expect(speech()).toHaveLength(0);
+    await call.getByRole("button", { name: "Soruyu gönder" }).click();
+    await expect.poll(() => speech().length).toBe(1);
+    expect(speech()[0]).toMatchObject({ kind: "speech", audioParts: 1 });
+    await expect(call.locator(".cx-call-question")).toHaveText(HEARD);
+    await expect(call.locator(".cx-call-headline")).toHaveText("Bilge anlatıyor", { timeout: 10_000 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await callTargets(page);
+    await shot(page, "bilge-390-bas-konus-tahta");
+    await speak(page, 650);
+    await page.waitForTimeout(1500);
+    expect(speech()).toHaveLength(1);
+    await expect(call.locator(".cx-call-headline")).toHaveText("Bilge anlatıyor");
+    // No voice or inadvertent touch may discard the teacher's in-progress sentence.
+    await mic.tap();
+    await expect(call.locator(".cx-call-headline")).toHaveText("Bilge anlatıyor");
+    expect(speech()).toHaveLength(1);
     await noOverflow(page);
     await call.getByRole("button", { name: "Görüşmeyi bitir" }).click();
   });

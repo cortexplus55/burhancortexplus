@@ -144,6 +144,8 @@ export type VoiceConversationOptions = {
   streamAudio?: boolean;
   liveInput?: boolean;
   pointedStep?: () => string | null | undefined;
+  /** Wait for the server to approve this active interval before requesting a paid answer. */
+  beforeTurn?: () => Promise<boolean>;
   boardCardMax?: number;
   sleep?: (ms: number) => Promise<void>;
   callbacks: VoiceConversationCallbacks;
@@ -168,6 +170,7 @@ export class VoiceConversation {
   private deferredCards: { card: BoardCard; replyId: string }[] = [];
   private pending: Pending | null = null;
   private userSpeaking = false;
+  private pushToTalk = false;
   private listener: WebSocket | null = null;
   private hearing: ListeningTurn | null = null;
   private seq = 0;
@@ -210,6 +213,12 @@ export class VoiceConversation {
   get busy(): boolean {
     // Duraklatma dakika ve sessizlik sınırlarını uzatmaz.
     return this.userSpeaking || this.probe !== null || (!this.pausedByUser && this.responding);
+  }
+
+  /** Local replay, greeting, waiting for the learner and holding an answer are free. */
+  get billable(): boolean {
+    return !this.closed && (this.probe !== null ||
+      (!this.held && !!this.active && this.active.kind !== "greeting"));
   }
 
   get paused(): boolean {
@@ -259,8 +268,17 @@ export class VoiceConversation {
     if (next === "listening") this.warmListener();
   }
 
+  setPushToTalk(on: boolean): void {
+    this.pushToTalk = on;
+    if (!on) return;
+    // Bas-konuş yerel kayıttır. Boşta bile canlı yazıya döküm bağlantısı açmayız.
+    this.cancelHearing();
+    this.listener?.close();
+    this.listener = null;
+  }
+
   private warmListener(): void {
-    if (!this.options.liveInput || this.userSpeaking || this.held || this.closed || this.hearing ||
+    if (this.pushToTalk || !this.options.liveInput || this.userSpeaking || this.held || this.closed || this.hearing ||
         (this.lastImage && this.imageTurnsLeft > 0)) return;
     if (!this.listener || this.listener.readyState > 1) {
       this.listener = openListener(this.options.endpoint, this.options.sessionId);
@@ -279,6 +297,13 @@ export class VoiceConversation {
     if (this.closed) return;
     this.cancelHearing();
     this.userSpeaking = true;
+    if (this.pushToTalk) {
+      // Dokunmak, önceki soruyu iptal etmek değildir. Henüz yazıya dökülmemiş
+      // soru ve bekleyen öğretmen yanıtı, yeni söz gönderilene kadar korunur.
+      if (this.responding && !this.held) this.hold(this.active?.audioStarted || this.queue.playing);
+      this.setStatus("listening");
+      return;
+    }
     // Karar bekleyen yoklama varsa bırakılır: yeni parça öncekilerle birlikte yeniden yoklanır.
     if (this.probe) this.dropProbe();
     const active = this.active;
@@ -326,7 +351,7 @@ export class VoiceConversation {
   speechAudio(pcm: Uint8Array, quietMs: number): void {
     // Overlapping speech, echo probes, merged turns and pictures need the
     // existing full-file context, confidence checks and ordering.
-    if (!this.options.liveInput || !this.userSpeaking || this.closed || this.held || this.pending ||
+    if (this.pushToTalk || !this.options.liveInput || !this.userSpeaking || this.closed || this.held || this.pending ||
         this.active || (this.lastImage && this.imageTurnsLeft > 0)) return;
     if (!this.hearing) {
       const peer = this.listener && this.listener.readyState <= 1 ? this.listener : openListener(this.options.endpoint, this.options.sessionId);
@@ -364,7 +389,7 @@ export class VoiceConversation {
 
   private releaseHold(): void {
     if (!this.held) return;
-    if (this.pausedByUser) {
+    if (this.pausedByUser || (this.pushToTalk && this.userSpeaking)) {
       this.setStatus("listening");
       return;
     }
@@ -437,6 +462,12 @@ export class VoiceConversation {
     this.queue.begin(this.options.playbackRate?.() ?? 1);
     this.ttsNoticeShown = false;
     this.options.callbacks.notice(null);
+    // Önceki cevap tam yeni basış sırasında doğrulandıysa sesi beklemeye devam etsin.
+    if (this.pushToTalk && this.userSpeaking) {
+      this.hold(false);
+      this.setStatus("listening");
+      return;
+    }
     this.setStatus("thinking");
   }
 
@@ -455,6 +486,12 @@ export class VoiceConversation {
   segment(segment: CapturedSegment): void {
     if (this.closed) return;
     this.userSpeaking = false;
+    if (this.pushToTalk && segment.source === "ptt") {
+      // İki bilinçli gönderim, VAD'deki gibi tek cümlede birleştirilmez.
+      if (this.probe?.userTurnId) this.dropEmptyUserTurn(this.probe.userTurnId);
+      this.dropProbe();
+      this.pending = null;
+    }
     let pending = this.pending;
     if (!pending) {
       const id = this.nextId("u");
@@ -666,6 +703,13 @@ export class VoiceConversation {
         else this.failTurn(active, VOICE_TURN_ERROR_MESSAGE.busy);
       }, 62_000);
       try {
+        if (kind !== "greeting" && this.options.beforeTurn) {
+          const approved = await this.options.beforeTurn();
+          if (!approved || !this.owns(active) || active.controller.signal.aborted) {
+            hearing?.cancel();
+            return;
+          }
+        }
         const prepared = attempt === 1 && hearing ? await hearing.response(active.controller.signal) : null;
         if (!this.owns(active) || active.controller.signal.aborted) return;
         await postVoiceTurn({
