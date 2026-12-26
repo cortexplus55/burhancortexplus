@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BoardPlayer } from "@/components/board/board-player";
 import { boardSampleModel } from "@/lib/board/samples";
 import { BOARD_COPY } from "@/lib/board/copy";
+import { beatCost, planBeat } from "@/lib/board/playback";
 
 /*
   "Tahtada anlat" oynatıcısı (11 Aralık 2026): kontroller (oynat/duraklat, hız, altyazı, "…" menüsü), "Sıra sende"
@@ -100,7 +101,7 @@ function player(extra: Partial<React.ComponentProps<typeof BoardPlayer>> = {}) {
 }
 
 describe("tahta oynatıcısı", () => {
-  it("üst çubuk, kalemin adı ve ilk altyazı; ham simge yok", () => {
+  it("üst çubuk, öğretmenin adı ve ilk altyazı; ham simge yok", () => {
     const { model } = player();
     clock.advance(32);
     expect(screen.getByText(BOARD_COPY.title)).toBeTruthy();
@@ -211,6 +212,55 @@ describe("tahta oynatıcısı", () => {
     clock.advance(32);
     expect(document.querySelector(".cx-board")!.getAttribute("data-status")).toBe("playing");
     expect(document.querySelector("[data-board-caption]")!.textContent).toBe(model.beats[0]!.say);
+  });
+
+  it("geç gelen sesi yalnız ilgili adımda başlatır ve bitmesini bekler", async () => {
+    const model = boardSampleModel("hucre");
+    const first = model.beats[0]!;
+    const { holdMs } = planBeat(beatCost(model.elements.filter((element) => element.beat === 0)), first.say, null);
+    player({ model, audio: { tracks: { [first.speechId!]: { url: "blob:ilk", durationMs: holdMs } } } });
+    // İlk sesin yüklenmesi gecikti, altyazı süresinin yarısından fazlası geçti.
+    clock.advance(holdMs * 0.75);
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    await act(async () => undefined);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+    clock.advance(holdMs * 0.5);
+    expect(document.querySelector("[data-board-caption]")?.textContent).toBe(first.say);
+  });
+
+  it("duraklatma sırasında gelen ses kullanıcı sürdürünce başlar", async () => {
+    const model = boardSampleModel("hucre");
+    player({ model, audio: { tracks: { [model.beats[0]!.speechId!]: { url: "blob:ilk", durationMs: 3000 } } } });
+    const play = document.querySelector<HTMLButtonElement>("[data-board-play]")!;
+    fireEvent.click(play);
+    await act(async () => undefined);
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    fireEvent.click(play);
+    await act(async () => undefined);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+  });
+
+  it("otomatik oynatma engellenince görünür düğme aynı sesi yeniden başlatır", async () => {
+    const model = boardSampleModel("hucre");
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    play.mockRejectedValueOnce(new DOMException("Engellendi", "NotAllowedError"));
+    player({ model, audio: { tracks: { [model.beats[0]!.speechId!]: { url: "blob:ilk", durationMs: 3000 } } } });
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Sesi başlat" }));
+    await act(async () => undefined);
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Sesi başlat" })).toBeNull();
+    expect(document.querySelector("[data-board-sound]")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("sesi olmayan örneği açıkça belirtir, adım göstergesi oynatma ile ilerler", () => {
+    const { model } = player({ demo: true });
+    expect(screen.getByText("Sessiz örnek")).toBeTruthy();
+    const progress = screen.getByRole("progressbar", { name: "Anlatım adımı" }) as HTMLProgressElement;
+    expect(progress.value).toBe(1);
+    expect(progress.max).toBe(model.beats.length);
+    fireEvent.click(screen.getByRole("button", { name: BOARD_COPY.showAll }));
+    expect(progress.value).toBe(model.beats.length);
   });
 
   it("hareket azaltma: ilk vuruşun yazıları anında tam çizili (kırpma yok)", () => {

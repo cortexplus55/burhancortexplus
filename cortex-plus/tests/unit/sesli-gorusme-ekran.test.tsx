@@ -114,7 +114,7 @@ describe("tam ekran görüşme ekranı", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
     const line = screen.getByText("Dik üçgende");
     fireEvent.click(toggle);
-    expect(screen.getByRole("button", { name: "Tahtayı kapat", description: "Eşleşen belge · Matematik · s. 7" })).toBe(toggle);
+    expect(screen.getByRole("button", { name: "Sohbet · Tahtayı kapat", description: "Eşleşen belge · Matematik · s. 7" })).toBe(toggle);
     expect(screen.getByText("kareler toplamı")).toBeTruthy();
     fireEvent.keyDown(toggle, { key: "Escape" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -163,7 +163,7 @@ describe("tam ekran görüşme ekranı", () => {
     renderCall(tutor);
     const dialog = screen.getByRole("dialog", { name: CALL_COPY.dialog });
     expect(dialog.getAttribute("data-state")).toBe("speaking");
-    expect(screen.getByText("BETA")).toBeTruthy();
+    expect(screen.queryByText(/^beta$/i)).toBeNull();
     expect(screen.getByText("Bilge anlatıyor")).toBeTruthy();
     const ring = screen.getByRole("button", { name: CALL_COPY.interrupt });
     expect(ring.getAttribute("aria-disabled")).toBeNull();

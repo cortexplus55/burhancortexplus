@@ -2,8 +2,8 @@
 
 App Store Connect ve Google Play Console'a girilecek metinler. **Her söz bugün çalışan bir özellikten**; kredi, fiyat ve
 süre dışında sayı yok; yorum, puan, kullanıcı sayısı ve başka uygulama adı yok. Görünür metinde "yapay zekâ" ve "AI"
-geçmez; yalnız iOS anahtar kelime alanı için iki seçenek var (bölüm 4), karar ürün sahibinde. Sesli öğretmen her
-yerde **Beta** diye anılır. Fiyatlar `plans` tablosuyla ve `PLAN_CREDIT_GRANTS` ile aynı; değişirse bu belge de değişir.
+geçmez; yalnız iOS anahtar kelime alanı için iki seçenek var (bölüm 4), karar ürün sahibinde.
+Fiyatlar `plans` tablosuyla ve `PLAN_CREDIT_GRANTS` ile aynı; değişirse bu belge de değişir.
 Bekçi: `tests/unit/magaza-metinleri.test.ts` (yasak ifadeler, uzunluk sınırları, fiyat ve kredi eşleşmesi).
 
 Sınırlar (mağazaların kendi alan sınırları): App Store ad 30, alt başlık 30, tanıtım metni 170, açıklama 4.000,
@@ -58,7 +58,7 @@ SORU ÇÖZ
 • Sorunun fotoğrafını çek; çözüm adım adım gelir.
 • Kendi çözümünü yükle; hangi satırda hata yaptığını gösterir.
 
-SESLİ ÖĞRETMEN (BETA)
+SESLİ ÖĞRETMEN
 • Öğretmeninle konuşarak çalış; söylediklerin ve tahtaya yazdıkları sohbete kaydedilir.
 • İlk sesli görüşmende 2 dakika hediye (doğrulanmış hesapta bir kez).
 
@@ -107,7 +107,7 @@ yapay zeka,lgs,yks,tyt,ayt,kpss,ders notu,sınav,soru çöz,özel ders,podcast,�
 ## 5. Yenilikler (1.0)
 
 <!-- magaza:yenilikler -->
-İlk sürüm. Notundan çalışma yolu, Canlı Defter dersleri, konu testleri ve kartlar, fotoğraftan soru çözümü, sesli öğretmen (Beta), Sınav Radyosu, ders programından hatırlatma ve ana ekran widget'ı.
+İlk sürüm. Notundan çalışma yolu, Canlı Defter dersleri, konu testleri ve kartlar, fotoğraftan soru çözümü, sesli öğretmen, Sınav Radyosu, ders programından hatırlatma ve ana ekran widget'ı.
 <!-- /magaza -->
 
 ## 6. Abonelik ürünlerinin açıklaması (mağazadaki ürün adı ve açıklaması)
@@ -130,7 +130,7 @@ görüntü ister; ekranda olmayan bir şey gösterilmez). Yazılar kısa, görü
 | 0–3 sn | Ana ekran: sınav şeridi ve hazırlık halkası (`/e2e/ana-ekran?mobil=1&hazirlik=1`) | Notundan çalışma yolu |
 | 3–8 sn | Ders, Canlı Defter yazılırken (`/e2e/canli-defter`, "Derse başla") | Dersin kelime kelime yazılır |
 | 8–12 sn | Test ve Eğitmene Sor (`/e2e/egitmene-sor`) | Takıldığın yerde öğretmenine sor |
-| 12–16 sn | Sesli görüşme, Beta (`/e2e/sesli-gorusme?baslat=0`) | Konuşarak çalış (Beta) |
+| 12–16 sn | Sesli görüşme (`/e2e/sesli-gorusme?baslat=0`) | Konuşarak çalış |
 | 16–20 sn | Soru çöz: adım adım çözüm (`/e2e/ic-ekran?ekran=cozum`) | Fotoğrafını çek, adım adım çöz |
 | 20–24 sn | Çalışma yolu (`/e2e/hazirlik-sekmeler`) | Gün gün yolun hazır |
 | 24–27 sn | Podcast (`/e2e/podcast-oynatici?ekran=vitrin`) | Konunu dinle |

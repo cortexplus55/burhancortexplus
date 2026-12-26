@@ -1,7 +1,5 @@
 /*
-  "Tahtada anlat" (11 Aralık 2026). Tam ekran koyu, noktalı ızgaralı tahta; iki temada da tahta koyudur (tebeşir
-  tahtası). Renkler tasarım sisteminin sıcak siyah paletinden ve anlam renklerinden: tebeşir beyazı, indigo vurgu,
-  kırmızı vurgu/üstü çizili, yeşil doğru, indigo ipucu (kehribar yalnız seri, Plus ve başarı). El yazısı Caveat, yalnız
+  "Tahtada anlat". Koyu oynatıcı ve Canlı Defter'in kareli kâğıdı. El yazısı Caveat, yalnız
   tahtada: depodaki dosya, tahtanın kendi yükleyicisiyle (`board-fonts.ts`; kök düzen yüklemez, başka ekran indirmez),
   yedeği Figtree. Ekranda hiçbir yazı 11 px'in altına inmez (`--board-min-font`). Dokunma hedefleri 44 px.
 */
@@ -133,6 +131,81 @@
   font: 400 13px/1.4 var(--font-ui, system-ui, sans-serif);
   color: var(--board-muted);
   text-align: center;
+}
+
+/* Oynatıcı ve altyazı koyu kalır. Yalnız çizim alanı Canlı Defter kâğıdıdır. */
+.cx-board-paper {
+  --board-chalk: #1b2238;
+  --board-muted: #485270;
+  --board-line: #c9b99b;
+  --board-surface: #faf6ee;
+  --board-surface-2: #f2eadb;
+  --board-indigo: #4338ca;
+  --board-green: #047857;
+  --board-red: #b91c1c;
+  --board-cyan: #0e7490;
+  --lw-grid: rgba(43,76,140,.08);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: min(100% - 24px, 44rem);
+  margin: .5rem auto .25rem;
+  border-radius: 20px;
+  overflow: hidden;
+  color: var(--board-chalk);
+  background:
+    linear-gradient(var(--lw-grid) 1px, transparent 1px) center/24px 24px,
+    linear-gradient(90deg, var(--lw-grid) 1px, transparent 1px) center/24px 24px,
+    var(--board-surface);
+}
+
+.cx-board-lesson {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--lw-grid);
+  background: var(--board-surface);
+  color: var(--board-muted);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.cx-board-lesson strong { color: var(--board-indigo); font-size: 15px; }
+.cx-board-lesson progress {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 5px;
+  border: 0;
+  border-radius: 12px;
+  background: #e1e4fb;
+  color: var(--board-indigo);
+}
+.cx-board-lesson progress::-webkit-progress-bar { background: #e1e4fb; border-radius: inherit; }
+.cx-board-lesson progress::-webkit-progress-value { background: currentColor; border-radius: inherit; }
+.cx-board-lesson progress::-moz-progress-bar { background: currentColor; border-radius: inherit; }
+
+.cx-board-sketch {
+  fill: none;
+  stroke: var(--board-muted);
+  stroke-width: 1.25px;
+  vector-effect: non-scaling-stroke;
+  opacity: .24;
+}
+
+.cx-board-audio-retry {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: .5rem;
+  padding: 0 1rem;
+  min-height: 44px;
+  border-radius: 999px;
+  color: var(--board-bg);
+  background: var(--board-chalk);
+  font-weight: 600;
 }
 
 .cx-board-viewport {
@@ -364,8 +437,9 @@ g[data-started="0"] .cx-board-general {
   display: block;
   width: 28px;
   height: 28px;
-  color: #a5b4fc;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+  color: var(--board-indigo);
+  fill: var(--board-surface);
+  filter: drop-shadow(0 1px 2px rgba(30, 42, 90, .22));
 }
 
 .cx-board-pen.is-writing.is-on .cx-board-pen-icon {
@@ -379,24 +453,14 @@ g[data-started="0"] .cx-board-general {
   }
 }
 
-.cx-board-pen-tag {
-  position: absolute;
-  top: 30px;
-  left: -6px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: #4f46e5;
-  font: 600 14px/1.25 var(--font-ui, system-ui, sans-serif);
-  color: #fff;
-  white-space: nowrap;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-}
-
 .cx-board-caption {
   margin: 0;
-  padding: 10px 24px 8px;
+  padding: 10px 20px 8px;
   min-height: 3.2em;
-  font: 500 19px/1.42 var(--font-ui, system-ui, sans-serif);
+  max-height: 20dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font: 500 17px/1.42 var(--font-ui, system-ui, sans-serif);
   text-align: center;
   text-wrap: balance;
   color: var(--board-chalk);
@@ -859,7 +923,13 @@ g[data-started="0"] .cx-board-general {
   }
 }
 
+@media (max-width: 355px) {
+  .cx-board-controls { padding-inline: 8px; gap: 4px; }
+  .cx-board-lesson { gap: 8px; }
+}
 @media (max-height: 700px) {
+  .cx-board-paper { margin-block: .25rem; }
+  .cx-board-lesson { padding-block: 5px; }
   .cx-board-caption {
     min-height: 2.6em;
     padding-top: 4px;
