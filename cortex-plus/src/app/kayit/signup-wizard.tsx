@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { REFERRAL_SESSION_KEY } from "@/lib/credits/referral-capture";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -37,6 +38,7 @@ import {
   AVATAR_OPTIONS,
   WEB_GOAL_OPTIONS as GOAL_OPTIONS,
   GRADE_OPTIONS,
+  GENERAL_LEARNING_GOAL,
   SIGNUP_NEXT_KEY,
   SIGNUP_STORAGE_KEY,
   SUBJECT_OPTIONS,
@@ -358,6 +360,7 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
 
   return (
     <SignupPremiumShell
+      studioId={step === "level" ? 101 : step === "tutor-style" ? 100 : draft.learningGoal === GENERAL_LEARNING_GOAL ? 103 : 104}
       progress={progress}
       stepLabel={`Adım ${stepIndex + 1}/${steps.length}`}
       headerStart={headerStart}
@@ -466,7 +469,7 @@ export function SignupWizard({ social }: { social: SocialSignInConfig }) {
               Google'la kayıt şifre kurmadan ve doğrulama e-postası beklemeden biter (Supabase'in e-posta gönderim
               sınırına da takılmaz). Onay kutusu ikisinin de üstünde: iki yol da onay ister.
             */}
-            <div className="signup-account-panel mb-4 space-y-4">
+            <div {...studioScreen(105)} className="signup-account-panel mb-4 space-y-4">
               {/*
                 Uyum paketi (7 Kasım 2026): aydınlatma bir onay değil bilgilendirmedir ("okudum ve anladım"),
                 koşullar kabul edilir; iki kutu ayrı. İkisi de metni açıp sonuna kadar okumadan işaretlenmez.
@@ -621,7 +624,7 @@ function PreviewLessonLink() {
     <p className="mt-4 text-center text-sm">
       <Link
         href="/ornek"
-        className="inline-flex items-center gap-1 text-[var(--cpx-muted)] underline-offset-4 hover:text-[var(--cpx-gold-hover)] hover:underline"
+        className="inline-flex min-h-[44px] items-center gap-1 text-[var(--cpx-muted)] underline-offset-4 hover:text-[var(--cpx-gold-hover)] hover:underline"
       >
         Önce örnek bir dersi incele
         <CtaArrow />

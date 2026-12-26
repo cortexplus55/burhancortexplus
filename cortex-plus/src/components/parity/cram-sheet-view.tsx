@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
@@ -137,6 +138,7 @@ export function CramSheetView({
 
   return (
     <article
+      {...studioScreen(56)}
       className={preview ? "cp-cram cp-cram-preview" : "cp-cram cp-cram-sheet"}
       data-view={preview ? undefined : view}
       data-filter={preview ? undefined : filter}

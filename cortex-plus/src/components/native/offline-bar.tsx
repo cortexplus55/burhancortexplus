@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useState } from "react";
 import { OfflineOpen } from "./offline-study";
 import { WifiOff } from "lucide-react";
@@ -30,7 +31,7 @@ export function OfflineBar() {
   }
 
   return (
-    <div className="cx-offline-bar cp-off-options" role="alert" data-offline-bar>
+    <div {...studioScreen(150)} className="cx-offline-bar cp-off-options" role="alert" data-offline-bar>
       <WifiOff className="cx-offline-icon" aria-hidden />
       <span className="cx-offline-text">Bağlantı koptu — tekrar dene</span>
       <OfflineOpen />

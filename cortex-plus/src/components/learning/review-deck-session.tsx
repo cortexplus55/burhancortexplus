@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useState } from "react";
 import Link from "next/link";
 import { triggerHaptic } from "@/lib/platform/native";
@@ -52,7 +53,7 @@ export function ReviewDeckSession({
 
   if (!cards.length) {
     return (
-      <div className="rd">
+      <div {...studioScreen(47)} className="rd">
         <div className="rd-empty">
           <Icon3D name="tekrar" size={88} />
           <h1>{total ? "Bugünkü tekrarın bitti" : "Tekrar destem"}</h1>
@@ -72,7 +73,7 @@ export function ReviewDeckSession({
 
   if (!card) {
     return (
-      <div className="rd">
+      <div {...studioScreen(47)} className="rd">
         <div className="rd-empty" data-finished role="status">
           <Icon3D name="yildiz" size={88} />
           <h1>Bu tur bitti</h1>
@@ -102,7 +103,7 @@ export function ReviewDeckSession({
   }
 
   return (
-    <div className="rd">
+    <div {...studioScreen(47)} className="rd">
       <header className="rd-head">
         <p className="rd-kicker">Tekrar destem</p>
         <p className="rd-count" aria-label={`${cards.length} karttan ${index + 1}.`}>

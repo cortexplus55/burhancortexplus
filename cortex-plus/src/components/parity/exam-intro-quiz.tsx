@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -241,7 +242,7 @@ export function ExamIntroQuiz({
   }
 
   return (
-    <div className="cp-exam-page cp-exam-node">
+    <div {...studioScreen(61)} className="cp-exam-page cp-exam-node">
       <div className="cp-exam-study-bar">
         <Link href={home} className="cp-back-pill">
           <CtaArrow direction="back" />
@@ -366,12 +367,16 @@ export function ExamIntroQuiz({
 
       {stage === "result" ? (
         <section className="cp-exam-node-result">
+          <span aria-hidden="true" className="v2-gem v2-gem-1 exam-orbit" />
           <p className="cp-lesson-kicker">
             {mode === "diagnostic_v2" ? "Başlangıç düzeyi" : "Doğru cevaplar"}
           </p>
           <p className="cp-exam-score-xl">
             {score.score}/{score.total}
           </p>
+          {score.total > 0 ? (
+            <progress className="exam-level-meter" value={score.score} max={score.total} aria-label="Doğru yanıtlar" />
+          ) : null}
           {mode === "diagnostic_v2" && diagnostic ? (
             <>
               <p>{diagnostic.startingLevelLabel}</p>

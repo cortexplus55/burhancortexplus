@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
@@ -191,7 +192,7 @@ export function ExamQuestionReviewClient({
   }, [filter, questions, reviewMap]);
 
   return (
-    <div className="cp-exam-suite-container exam-review-root max-w-4xl mx-auto px-4 py-6 space-y-6">
+    <div {...studioScreen(42)} className="cp-exam-suite-container exam-review-root max-w-4xl mx-auto px-4 py-6 space-y-6">
       {/* Top Navigation Bar */}
       <div className="exam-review-nav flex flex-wrap items-center justify-between gap-4 pb-2 border-b border-[var(--cp-border)]">
         <Link
@@ -235,7 +236,9 @@ export function ExamQuestionReviewClient({
 
           {/* Score Badge */}
           {score != null ? (
-            <div className="exam-review-scorebox flex-shrink-0 flex sm:flex-col items-center justify-center px-6 py-4 rounded-2xl bg-surface-2 border border-[var(--cp-border)] text-center gap-2 sm:gap-0">
+            <div
+              style={{ "--exam-score": `${Math.max(0, Math.min(100, score))}%` } as React.CSSProperties}
+              className="exam-review-scorebox flex-shrink-0 flex sm:flex-col items-center justify-center px-6 py-4 rounded-2xl bg-surface-2 border border-[var(--cp-border)] text-center gap-2 sm:gap-0">
               <span className="exam-review-meta text-xs uppercase tracking-wider text-[var(--cp-muted)] font-semibold">
                 Sınav Puanı
               </span>

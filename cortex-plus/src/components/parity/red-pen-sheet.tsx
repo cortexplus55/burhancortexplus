@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import { Check } from "lucide-react";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import {
@@ -30,7 +31,7 @@ export function RedPenSheet({
   const hasScore = typeof earned === "number" && typeof max === "number" && max > 0;
   const lost = redPen.deductionAlerts.length > 0;
   return (
-    <section className={["cp-redpen", className].filter(Boolean).join(" ")} aria-label={RED_PEN_TITLE}>
+    <section {...studioScreen(21)} className={["cp-redpen", className].filter(Boolean).join(" ")} aria-label={RED_PEN_TITLE}>
       <header className="cp-redpen-head">
         <p className="cp-redpen-kicker">{RED_PEN_TITLE}</p>
         {hasScore ? (

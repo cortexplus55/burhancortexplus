@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { MarketingPage } from "@/components/layout/marketing-page";
 import { DeletionConfirmButton } from "@/components/privacy/deletion-confirm-button";
@@ -38,16 +39,17 @@ export default async function HesapSilmeOnayPage({ searchParams }: { searchParam
   return (
     <MarketingPage title="Hesap silme onayı" variant="legal">
       {preview.ok ? (
-        <div className="cx-del" data-testid="deletion-confirm">
+        <div {...studioScreen(127)} className="cx-del" data-testid="deletion-confirm">
           <p className="cx-del-status">
             {preview.maskedEmail ? `${preview.maskedEmail} adresli hesap ` : "Bu hesap "}
             ve kişisel verileri kalıcı olarak silinecek. Bu işlem geri alınamaz.
           </p>
           <p className="cx-del-warn">{ACCOUNT_DELETION_COPY.storeWarning}</p>
+          <Link href="/" className="v2-primary v2-cancel-deletion">Vazgeç</Link>
           <DeletionConfirmButton token={token} />
         </div>
       ) : (
-        <div className="cx-del" data-testid="deletion-confirm-invalid">
+        <div {...studioScreen(127)} className="cx-del" data-testid="deletion-confirm-invalid">
           <p className="cx-del-status" role="status">
             {REASONS[preview.reason]}
           </p>

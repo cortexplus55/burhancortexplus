@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -631,6 +632,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
 
   return (
     <section
+      {...(problem === "mic_denied" || problem === "mic_missing" ? studioScreen(10) : {})}
       className={["cx-rv", props.className].filter(Boolean).join(" ")}
       data-dock={dock}
       data-status={tutor.status}

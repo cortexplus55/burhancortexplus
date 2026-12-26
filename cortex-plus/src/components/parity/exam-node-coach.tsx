@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowUp, GraduationCap } from "lucide-react";
@@ -151,7 +152,7 @@ export function ExamNodeCoach({
   }
 
   return (
-    <section className={embedded ? "cp-exam-coach cp-exam-coach--embedded" : "cp-exam-coach"} aria-label="Eğitmen">
+    <section {...studioScreen(38)} className={embedded ? "cp-exam-coach cp-exam-coach--embedded" : "cp-exam-coach"} aria-label="Eğitmen">
       {embedded ? (
         <p className="cp-coach-intro">Soru {questionIndex + 1} hakkında sor; cevabı söylemeden adım adım anlatır.</p>
       ) : (

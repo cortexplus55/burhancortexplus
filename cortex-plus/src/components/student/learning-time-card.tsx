@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import {
   favoriteSubjects,
   formatLearningDuration,
@@ -25,7 +26,7 @@ export function LearningTimeCard({ rows, today }: { rows: LearningTimeRow[]; tod
   const favorites = favoriteSubjects(rows);
 
   return (
-    <div className="space-y-3">
+    <div {...studioScreen(44)} className="space-y-3">
       <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <section className="cs-pay-card p-4" aria-labelledby="learning-time-title">
           <div className="flex items-baseline justify-between gap-2">
@@ -34,6 +35,9 @@ export function LearningTimeCard({ rows, today }: { rows: LearningTimeRow[]; tod
             </h2>
             <span className="text-xs text-[var(--cs-muted)]">Son 7 gün</span>
           </div>
+          {weekSeconds > 0 ? (
+            <p className="exam-week-total">{weekSeconds / 60} <span>dakika</span></p>
+          ) : null}
           <div className="mt-4 flex h-36 min-w-0 items-end gap-1 sm:gap-2" role="list" aria-label="Son 7 günün dakikaları">
             {week.map((day) => {
               const label = dayLabel(day.date);

@@ -1,3 +1,5 @@
+import { ConversationModeSetting } from "@/components/settings/conversation-mode-setting";
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -83,10 +85,13 @@ function SettingsRows({ rows }: { rows: Row[] }) {
   );
 }
 
-function Group({ title, description, children, tone }: { title: string; description?: string; children: React.ReactNode; tone?: "danger" }) {
+function Group({ title, description, children, tone, id, studioId }: { id?: string; studioId?: 124 | 125; title: string; description?: string; children: React.ReactNode; tone?: "danger" }) {
   return (
-    <section className={tone === "danger" ? "cp-set-group cp-set-group--danger" : "cp-set-group"}>
-      <h2 className="cp-set-group-title">{title}</h2>
+    <section id={id} {...(studioId && studioScreen(studioId))} className={tone === "danger" ? "cp-set-group cp-set-group--danger" : "cp-set-group"}>
+      <h2 className="cp-set-group-title">
+        {studioId === 125 ? <span className="v2-gem v2-gem-14" aria-hidden /> : null}
+        {title}
+      </h2>
       {description ? <p className="cp-set-group-desc">{description}</p> : null}
       <div className="cp-set-group-body">{children}</div>
     </section>
@@ -135,8 +140,14 @@ export default async function AyarlarPage() {
   const planLabel = account.isAdmin ? null : account.isPremium ? (account.subscriptionBadge ?? "Plus") : "Ücretsiz";
 
   return (
-    <AppShell title="Ayarlar" width="read">
+    <AppShell studioId={122} title="Ayarlar" width="read">
       <div className="cp-set-page">
+        <nav className="v2-settings-tabs" aria-label="Ayarlara hızlı erişim">
+          <a href="#ses">Ses</a>
+          <a href="#bildirimler">Bildirimler</a>
+          <a href="#hesap">Hesap</a>
+        </nav>
+        <ConversationModeSetting />
 
         <section className="cp-set-hero" aria-label="Hesabın">
           <span className="cp-set-avatar" aria-hidden>
@@ -218,6 +229,8 @@ export default async function AyarlarPage() {
           bu panele katıldı; kampanya izni (yasal onay kanıtıyla) kendi kartında aynen duruyor.
         */}
         <Group
+          id="bildirimler"
+          studioId={124}
           title="Bildirim ve E-Posta Tercihleri"
           description="Hesabınla ilgili bilgilendirmeler (doğrulama, ödeme, iade) her zaman gelir; aşağıdakileri istediğin gibi ayarla. Günde en fazla bir hatırlatma gönderiyoruz."
         >
@@ -225,7 +238,7 @@ export default async function AyarlarPage() {
           <EmailPreferencesCard initial={{ marketing: marketingPref?.marketing === true }} />
         </Group>
 
-        <Group title="Giriş ve güvenlik" description="Giriş yaptığın adres ve şifren.">
+        <Group id="hesap" title="Giriş ve güvenlik" description="Giriş yaptığın adres ve şifren.">
           <EmailChangeCard
             email={user.email ?? null}
             signInProvider={oauthOnlyProvider(user)}
@@ -250,7 +263,7 @@ export default async function AyarlarPage() {
           <AppLockSetting />
         </Group>
 
-        <Group title="Gizlilik ve yasal" description="Verilerinin nasıl işlendiğini ilgili metinlerden inceleyebilirsin.">
+        <Group studioId={125} title="Gizlilik ve yasal" description="Verilerinin nasıl işlendiğini ilgili metinlerden inceleyebilirsin.">
           <SettingsRows
             rows={[
               { href: "/gizlilik", icon: ShieldCheck, title: "Gizlilik politikası", hint: "Hangi veriyi neden tutuyoruz" },

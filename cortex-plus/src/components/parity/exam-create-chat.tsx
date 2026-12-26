@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dropExamWizardDraft } from "@/lib/learning/exam-wizard-draft";
 import { useRouter } from "next/navigation";
@@ -290,7 +291,7 @@ export function ExamCreateChat({
   }
 
   return (
-    <div className="cp-exam-page cp-wizard cp-wizard--flow">
+    <div {...studioScreen(27)} className="cp-exam-page cp-wizard cp-wizard--flow">
       <div className="cp-wizard-progress" aria-hidden>
         <div
           className="cp-wizard-progress-fill"

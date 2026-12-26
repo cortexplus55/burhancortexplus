@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState } from "react";
 import { unsupportedTeachingGraph } from "@/lib/learning/visual-scenes/teaching-graph";
 import { sceneArchetypeLabel } from "@/lib/learning/visual-scenes/archetype";
@@ -38,7 +39,7 @@ export function LessonVisualScene({ block, id }: { block: { scene?: unknown; vis
   }, []);
   if (!scene || unsupportedTeachingGraph(scene, domain ?? undefined)) return null;
   return (
-    <figure ref={ref} className="cp-vs-lesson" aria-label={`${sceneArchetypeLabel(scene)}: ${scene.title}`} data-archetype={scene.archetype} id={id}>
+    <figure {...studioScreen(19)} ref={ref} className="cp-vs-lesson" aria-label={`${sceneArchetypeLabel(scene)}: ${scene.title}`} data-archetype={scene.archetype} id={id}>
       <div className="cp-vs-lesson-landscape">
         <VisualSceneRenderer scene={scene} mode="16:9" chrome="lesson" domain={domain} animate="sync" playing={visible} />
       </div>

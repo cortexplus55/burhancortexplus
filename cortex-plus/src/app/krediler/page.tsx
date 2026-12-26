@@ -118,7 +118,7 @@ export default async function KredilerPage() {
     const usage = await loadUsageView(service, user.id, summary);
     return (
       <ParitySorShell {...shell} account={shell.account ? { ...shell.account, credits: usage.summary ?? shell.account.credits } : shell.account}>
-        <PageShell width="read" title="Kredi & Kullanım" lead="Kredini nereye harcadığını ve ne kadar kaldığını burada görürsün.">
+        <PageShell studioId={129} width="read" title="Kredi & Kullanım" lead="Kredini nereye harcadığını ve ne kadar kaldığını burada görürsün.">
           <UsagePageBody
             summary={usage.summary}
             unlimited={unlimited}
@@ -134,7 +134,7 @@ export default async function KredilerPage() {
 
   return (
     <ParitySorShell {...shell} account={shell.account ? { ...shell.account, credits: summary ?? shell.account.credits } : shell.account}>
-      <PageShell
+      <PageShell studioId={129}
         width="read"
         title="Kredi & Kullanım"
         lead="Her özellik krediyle açılır; paket bazlı kilit yok. Kredini ve son işlemlerini burada görürsün."

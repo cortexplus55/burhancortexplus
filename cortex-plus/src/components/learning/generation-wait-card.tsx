@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Clock, LoaderCircle, RotateCcw, X } from "lucide-react";
 import { CortexLogoMotion } from "@/components/brand/cortex-logo-motion";
@@ -170,7 +171,7 @@ export function GenerationWaitCard({
 
   if (stageView) {
     return (
-      <div className={cn("gw-card gw-card--node", className)} role="status" aria-live="polite" data-feature={feature ?? undefined} data-node-wait>
+      <div {...studioScreen(13)} className={cn("gw-card gw-card--node", className)} role="status" aria-live="polite" data-feature={feature ?? undefined} data-node-wait>
         <div className="gw-node-top">
           {onClose ? (
             <button type="button" className="gw-node-close" onClick={onClose} aria-label="Kapat">
@@ -245,7 +246,7 @@ export function GenerationWaitCard({
   }
 
   return (
-    <div className={cn("gw-card", className)} role="status" aria-live="polite" data-feature={feature ?? undefined}>
+    <div {...studioScreen(13)} className={cn("gw-card", className)} role="status" aria-live="polite" data-feature={feature ?? undefined}>
       {onClose ? (
         <button type="button" className="gw-close" onClick={onClose} aria-label="Kapat">
           <X className="h-4 w-4" aria-hidden />
@@ -253,6 +254,7 @@ export function GenerationWaitCard({
       ) : null}
       {/* Yükleniyor ekranında hareketli marka (19 Ekim 2026 kuralı: sürekli, `mode="loop"`; hareket azaltmada durur). */}
       <div className="gw-mark" aria-hidden>
+        <span className="v2-gem v2-gem-8" />
         <CortexLogoMotion size={96} mode="loop" />
       </div>
       <Heading className="gw-title">{title}</Heading>

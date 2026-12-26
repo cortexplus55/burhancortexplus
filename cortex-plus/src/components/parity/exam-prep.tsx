@@ -91,6 +91,7 @@ export function ParityExamPrep({
       hazırlık". Hazırlık yokken başlık boş durum kartının içinde kalır (sayfada tek h1).
     */
     <PageShell
+      studioId={cards.length ? 24 : 25}
       titleId={cards.length ? "my-preps-title" : undefined}
       title={
         cards.length ? (
@@ -190,10 +191,11 @@ export function ParityExamPrep({
       ) : (
         <article className="cp-exam-active-card cp-exam-discover">
           <Icon3D name="bos-hazirlik" size={72} className="cp-empty-art" />
+          <span aria-hidden="true" className="v2-gem v2-gem-12 exam-orbit" />
           <p className="cp-exam-discover-kicker">Henüz hazırlık yok</p>
           <h1 className="cp-exam-active-title">İlk sınav yolunu kur</h1>
           <p className="mt-2 text-sm text-[var(--cp-muted)]">
-            Hedef sınavını söyle, konuları topla, kısa tanı testiyle seviyeni ölç — günlük yol otomatik açılır.
+            Sınavını seç, konularını ve çalışma planını birlikte hazırlayalım.
           </p>
           <ol className="cp-exam-discover-steps" aria-label="Nasıl başlanır">
             <li><strong>1</strong><span>Sınavı anlat</span></li>

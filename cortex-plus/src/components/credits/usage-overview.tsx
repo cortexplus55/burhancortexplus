@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { Gift } from "lucide-react";
 import { CreditCostTable, CreditLedgerList, CreditPurchaseActions } from "@/components/credits/credit-usage-body";
@@ -38,7 +39,7 @@ export function UsageOverview({
   breakdownStatus: "ready" | "error";
 }) {
   return (
-    <section className="cx-usage" aria-labelledby="cx-usage-title" data-testid="usage-overview">
+    <section {...studioScreen(129)} className="cx-usage" aria-labelledby="cx-usage-title" data-testid="usage-overview">
       <h2 id="cx-usage-title" className="sr-only">
         Bu dönemki kullanım
       </h2>

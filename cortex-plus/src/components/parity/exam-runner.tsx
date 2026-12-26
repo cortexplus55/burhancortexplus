@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sendMockTiming } from "@/lib/learning/mock-exam/client-timing";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
@@ -435,7 +436,7 @@ export function ParityExamRunner({
   // Yükseklik 100dvh'den (31 Ekim 2026): telefonda 100vh tarayıcı çubukları ve klavye açıkken görünen
   // alandan uzun kalıyor, alttaki düğmeler ekranın dışına düşüyordu.
   return (
-    <div className="mock-exam-root mx-auto flex min-h-[calc(100vh-120px)] supports-[height:100dvh]:min-h-[calc(100dvh-120px)] w-full max-w-3xl flex-col px-4 pb-28 pt-2">
+    <div {...studioScreen(41)} className="mock-exam-root mx-auto flex min-h-[calc(100vh-120px)] supports-[height:100dvh]:min-h-[calc(100dvh-120px)] w-full max-w-3xl flex-col px-4 pb-28 pt-2">
       <div className="sr-only" aria-live="assertive">
         {liveMsg}
       </div>

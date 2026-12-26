@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import { CortexMark } from "@/components/brand/cortex-mark";
 import { AuthHeroRing, AuthLogo } from "@/components/layout/auth-brand";
 import { Check } from "lucide-react";
@@ -7,12 +8,14 @@ import { MAIN_CONTENT_ID } from "@/lib/ui/main-content";
 import { WELCOME_GIFT } from "@/lib/billing/free-tier-copy";
 
 export function SignupPremiumShell({
+  studioId,
   progress,
   stepLabel,
   headerStart,
   loginHref = "/giris",
   children,
 }: {
+  studioId: 100 | 101 | 103 | 104;
   progress: number;
   stepLabel: string;
   headerStart: React.ReactNode;
@@ -21,7 +24,7 @@ export function SignupPremiumShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="cortex-premium-auth cortex-premium-signup min-h-dvh">
+    <div {...studioScreen(studioId)} className="cortex-premium-auth cortex-premium-signup min-h-dvh">
       <div
         className="signup-progress-track cortex-premium-signup__progress w-full"
         role="progressbar"

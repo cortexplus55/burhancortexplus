@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { ChevronRight, Flame, ListTodo, Star, Zap } from "lucide-react";
 import { OPEN_STREAK_EVENT, ProfileRing, ProfileShareRow } from "@/components/parity/profile-identity";
@@ -45,7 +46,7 @@ export function MobileProfile({
   const openStreak = () => window.dispatchEvent(new Event(OPEN_STREAK_EVENT));
 
   return (
-    <div className="cxm-profile">
+    <div {...studioScreen(117)} className="cxm-profile">
       <section className="cxm-profile-id" aria-label="Hesabın">
         <ProfileRing initial={initial} identity={identity} size="l" />
         <div className="cxm-profile-id-text">

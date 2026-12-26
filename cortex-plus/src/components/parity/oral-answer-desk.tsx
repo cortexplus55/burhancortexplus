@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Loader2, Mic, Square, Timer, Volume2 } from "lucide-react";
 import { speakTurkish, stopSpeech } from "@/lib/learning/studio-speech";
@@ -240,7 +241,7 @@ export function OralAnswerDesk({
   const orbScale = recording ? 0.92 + Math.min(0.55, level * 1.4) : 1;
 
   return (
-    <section className="cp-oral cp-oral-desk">
+    <section {...studioScreen(95)} className="cp-oral cp-oral-desk">
       <header className="cp-oral-desk-bar">
         <span className="cp-oral-chip">Soru {index + 1}/{total}</span>
         <span

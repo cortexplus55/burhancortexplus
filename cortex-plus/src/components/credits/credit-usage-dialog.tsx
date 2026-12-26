@@ -16,7 +16,7 @@ export function CreditUsageDialog({ onClose }: { onClose: () => void }) {
     void refreshCredits({ withLedger: true });
   }, []);
   return (
-    <CreditSheet titleId={titleId} title="Kredi & Kullanım" onClose={onClose} testId="credit-usage-dialog">
+    <CreditSheet studioId={129} titleId={titleId} title="Kredi & Kullanım" onClose={onClose} testId="credit-usage-dialog">
       <CreditUsageBody
         summary={credits.summary}
         ledger={credits.ledger}

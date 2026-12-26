@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useRef, type KeyboardEvent } from "react";
 import { Pause, Volume2 } from "lucide-react";
 import { CharacterRibbon } from "@/components/native/first-run/ribbon";
@@ -44,7 +45,7 @@ export function TeacherCharacterPicker({
   };
 
   return (
-    <div className={compact ? "cx-tcp cx-tcp--compact" : "cx-tcp"} role="radiogroup" aria-label={label}>
+    <div {...studioScreen(11)} className={compact ? "cx-tcp cx-tcp--compact" : "cx-tcp"} role="radiogroup" aria-label={label}>
       {TEACHER_CHARACTERS.map((character, index) => {
         const on = character.id === value;
         const playing = sample.playing === character.id;
@@ -62,7 +63,7 @@ export function TeacherCharacterPicker({
               onClick={() => choose(character.id)}
               onKeyDown={(event) => onKeyDown(event, index)}
             >
-              <span className="cx-tcp-art">
+              <span className="cx-tcp-art" data-portrait={character.id}>
                 <CharacterRibbon shape={character.id} from={character.hue.from} to={character.hue.to} size={compact ? 44 : 56} />
               </span>
               <span className="cx-tcp-text">

@@ -1,8 +1,10 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Camera, CheckCircle2, ChevronsRight, ImageUp, ListPlus, Presentation, RotateCcw, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { useDismiss } from "@/lib/ui/use-dismiss";
+import { creditLabel } from "@/lib/credits/config";
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { MathText } from "@/components/learning/math-text";
 import { RememberCard } from "@/components/chat/remember-card";
@@ -19,6 +21,7 @@ import {
 import {
   namedQuestionNumber,
   questionNote,
+  questionSolveCredits,
   sequenceLabel,
   sequenceOfferLine,
   solveAllLabel,
@@ -277,7 +280,7 @@ export function QuestionSolver({
 
   if (batch) {
     return (
-      <div className="cp-solver" data-state="batch">
+      <div {...studioScreen(72)} className="cp-solver" data-state="batch">
         <ol className="cp-solver-batch" aria-label="Sorular">
           {batch.items.map((item, index) => (
             <li key={`${item.n}-${index}`} className="cp-solver-batch-item">
@@ -318,7 +321,7 @@ export function QuestionSolver({
   }
 
   return (
-    <div className="cp-solver" data-state={phase.kind}>
+    <div {...studioScreen(phase.kind === "done" ? 72 : offer ? 71 : 70)} className="cp-solver" data-state={phase.kind}>
       {cropping ? (
         <PhotoCropper
           file={cropping}
@@ -352,6 +355,13 @@ export function QuestionSolver({
               <EmojiLabel text={`💡 ${TUTOR_STYLE_NAMES.hints_first}`} />
             </button>
           </div>
+          {!previewUrl && !text && !busy ? (
+            <div className="st-capture">
+              <Camera aria-hidden />
+              <strong>Soruyu ortala</strong>
+              <span>Şıklar da çerçevede kalsın.</span>
+            </div>
+          ) : null}
           <div className="cp-solver-pickers">
             <button type="button" className="cp-solver-pick" onClick={() => cameraRef.current?.click()}>
               <Camera aria-hidden /> Fotoğraf çek
@@ -392,6 +402,7 @@ export function QuestionSolver({
           />
           {offer ? (
             <div className="cp-solver-offer" role="group" aria-label="Kaç soru çözülsün?">
+              <strong className="st-count">Soru başına {creditLabel(questionSolveCredits())}</strong>
               <p className="cp-solver-offer-line">{sequenceOfferLine(offer.length, offer.length, false)}</p>
               <button type="button" className="cp-solver-go" disabled={busy} onClick={() => void solveAll(offer)}>
                 {solveAllLabel(offer.length)}
@@ -787,6 +798,12 @@ function FullSolutionView({
         ) : null}
       </div>
 
+      {view === "socratic" && steps.length > 0 ? (
+        <div className="st-track">
+          <span>Adım {shown} / {steps.length}</span>
+          <progress value={shown} max={steps.length} aria-label="Gösterilen adımlar" />
+        </div>
+      ) : null}
       {/* Yazım alanı: kalem bu kutunun içinde dolaşır; içerik yazılırken yerini kaplar (kart kaymaz). */}
       <div ref={scopeRef} className={live ? "cp-solver-flow cp-solver-live" : "cp-solver-flow"}>
       {view === "socratic" ? (

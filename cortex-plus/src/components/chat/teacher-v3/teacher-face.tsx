@@ -2,8 +2,7 @@ import type { CSSProperties } from "react";
 import type { TeacherCharacter } from "@/lib/teacher/characters";
 
 /*
-  Öğretmenin yüzü (P5, 17 Aralık 2026; bayrak `teacher_face`). Depoda karakter görseli yok: yüz, karakterin kurdele
-  tonunda harfli yuvarlak yer tutucudur. Görseller gelince yalnız bu dosya değişir. Eksik görseller: Aras, Bilge, Duru.
+  Mobil portre yüklenene dek öğretmenin kendi rengi ve baş harfi görünür.
   Yüz süstür (`aria-hidden`); öğretmenin adı yanında yazılıdır.
 */
 

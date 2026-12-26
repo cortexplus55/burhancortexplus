@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { uploadPreviewLine, type UploadPageKinds } from "@/lib/billing/upload-preview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -1781,7 +1782,7 @@ export function ExamCreateWizard({
   }
 
   return (
-    <div className="apw" ref={wizardRef}>
+    <div {...studioScreen(27)} className="apw" ref={wizardRef}>
       <WizardHeader
         order={STEP_ORDER}
         current={planning ? "plan" : progressStep}
@@ -1844,6 +1845,7 @@ export function ExamCreateWizard({
         <section className="apw-step">
           {/* 8 Kasım 2026: başlık "Hangi ders?" diyordu ama ilk sorulan sınav türüydü; 11 tür tek sütunda ders kutusunu
               telefonda ilk ekranın dışına itiyordu. Sınav türü küçük haplar, ders aynı ekranda. */}
+          <span aria-hidden="true" className="v2-gem v2-gem-5 exam-orbit" />
           <h1>Hangi sınava, hangi derse?</h1>
           <TeacherSay>Birlikte hazırlanalım. Önce sınavını ve dersini söyle; planı adım adım birlikte kuracağız.</TeacherSay>
           <p className="apw-sublabel">Sınav türü</p>

@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,7 @@ export function ExamQuizPlay({
   continueLabel,
   disabled,
   examMode = false,
+  challenge = false,
   onReveal,
   report,
   twin,
@@ -48,6 +50,7 @@ export function ExamQuizPlay({
   disabled?: boolean;
   /** Yazılı deneme: cevap sırasında doğru/yanlış ve açıklama yok. */
   examMode?: boolean;
+  challenge?: boolean;
   /** "Kontrol et": cevap kilitlendi (20 Ekim 2026). Bundan sonraki eğitmen yardımı ipucu sayılmaz. */
   onReveal?: () => void;
   /**
@@ -200,7 +203,7 @@ export function ExamQuizPlay({
       : continueLabel;
 
   return (
-    <div className="space-y-6">
+    <div {...studioScreen(challenge ? 48 : examMode ? 41 : 37)} className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <span className="px-3 py-1 rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] text-xs font-semibold text-[var(--cp-text)]">
           Soru {index + 1} / {Math.max(questions.length, plannedTotal ?? 0)}

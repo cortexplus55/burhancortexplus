@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { NET_MIN_RESPONSES, NET_NO_DATA, type NetEstimate } from "@/lib/mastery-map/net";
 import { type ReactNode, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -104,6 +105,11 @@ function UnitCell({
     <li className="mm-unit" data-tone={tone(unit.view)} data-open={open || undefined} data-testid="mm-unit">
       <button type="button" className="mm-unit-btn" aria-expanded={open} onClick={onToggle}>
         <span className="mm-title">{unit.title}</span>
+        {unit.view.pct != null ? (
+          <span aria-hidden className="exam-mastery-value">
+            <span style={{ width: `${Math.max(0, Math.min(unit.view.pct, 100))}%` }} />
+          </span>
+        ) : null}
         <span className="mm-pct" data-testid="mm-unit-label">{masteryText(unit.view)}</span>
         {unit.selfRating && unit.levelSource !== "self" ? <span className="mm-self">Kendi işaretin: {LEVEL_TEXT[unit.selfRating]} · plan hakimiyetine göre sıralandı</span> : null}
         {unit.levelSource === "self" && unit.level ? <span className="mm-self">Kendi işaretin: {LEVEL_TEXT[unit.level]}</span> : null}
@@ -193,7 +199,7 @@ export function MasteryAnalysis({
 
   if (!hasMapData(units)) {
     return (
-      <section className="mm-panel" aria-label="Analiz ve pekiştirme" data-testid="mastery-map">
+      <section {...studioScreen(43)} className="mm-panel" aria-label="Analiz ve pekiştirme" data-testid="mastery-map">
         {measuring && unitCheck ? (
           <UnitLevelCheck
             prepId={prepId}
@@ -228,7 +234,7 @@ export function MasteryAnalysis({
   const hidden = suggestions.length - REINFORCE_VISIBLE;
 
   return (
-    <section className="mm-panel" aria-label="Analiz ve pekiştirme" data-testid="mastery-map">
+    <section {...studioScreen(43)} className="mm-panel" aria-label="Analiz ve pekiştirme" data-testid="mastery-map">
       {unitCheck ? <UnitLevelCheck prepId={prepId} unitId={unitCheck.unitId} unitTitle={unitCheck.unitTitle} api={api} /> : null}
       <div className="mm-cards">
         <div className="mm-card">

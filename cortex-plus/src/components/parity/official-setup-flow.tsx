@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { OWN_DOCUMENT_NOTE } from "@/lib/billing/own-document-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -331,7 +332,7 @@ export function OfficialSetupFlow({
   );
 
   return (
-    <section className="osf" aria-label="Resmî sınav kurulumu">
+    <section {...studioScreen(step === "exam" ? 26 : 27)} className="osf" aria-label="Resmî sınav kurulumu">
       <div className="osf-progress" aria-hidden>
         <div className="osf-progress-fill" style={{ width: `${((stepIndex + 1) / STEPS.length) * 100}%` }} />
       </div>
@@ -345,6 +346,7 @@ export function OfficialSetupFlow({
         <div className="osf-step">
           <p className="osf-kicker">1 / 5 · Sınav</p>
           <h1 className="osf-title">Hangi sınava hazırlanıyorsun?</h1>
+          <span aria-hidden="true" className="v2-gem v2-gem-2 exam-orbit" />
           <div className="osf-cards">
             {SETUP_EXAMS.map((id) => (
               <button

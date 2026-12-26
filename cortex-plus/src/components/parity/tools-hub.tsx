@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -22,7 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
 import { TOOLS, type Tool } from "@/lib/parity/tools";
-import { StudioGallery } from "@/components/parity/studio-gallery";
+import { StudioGallery, StudioShortcut } from "@/components/parity/studio-gallery";
 import { PageShell } from "@/components/parity/page-shell";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { Gate } from "@/components/entitlements/gate";
@@ -155,6 +156,7 @@ export function ToolsHub({
 
   return (
     <PageShell
+      studioId={68}
       className="tools"
       eyebrow={
         <>
@@ -217,7 +219,7 @@ export function ToolsHub({
               <UsageGate action="cram.export">
               <Link
                 href={cram.href}
-                className="tools-deck tools-cram"
+                {...studioScreen(131)} className="tools-deck tools-cram"
                 aria-label={`Sınav Sabahı Kağıdı, ${cram.prepTitle}`}
               >
                 <span className="tools-cram-icon" aria-hidden>
@@ -238,6 +240,7 @@ export function ToolsHub({
               </UsageGate>
             ) : null}
       
+            <StudioShortcut href={studioHrefs?.flashcard} />
             <StudioGallery freeAccount={freeAccount} gated={gated} hrefs={studioHrefs} />
             </>
           }
@@ -295,7 +298,7 @@ export function ToolsHub({
             <UsageGate action="cram.export">
             <Link
               href={cram.href}
-              className="tools-deck tools-cram"
+              {...studioScreen(131)} className="tools-deck tools-cram"
               aria-label={`Sınav Sabahı Kağıdı, ${cram.prepTitle}`}
             >
               <span className="tools-cram-icon" aria-hidden>
@@ -316,6 +319,7 @@ export function ToolsHub({
             </UsageGate>
           ) : null}
     
+          <StudioShortcut href={studioHrefs?.flashcard} />
           <StudioGallery freeAccount={freeAccount} gated={gated} hrefs={studioHrefs} />
     
           <section className="tools-section">

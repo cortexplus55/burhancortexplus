@@ -232,7 +232,7 @@ export function ExplainStudio({
 
   if (phase === "loading") {
     return (
-      <StudioFrame tool="anlat" kicker={topic || EXPLAIN_STUDIO_NAME}>
+      <StudioFrame tool="anlat" screen={94} kicker={topic || EXPLAIN_STUDIO_NAME}>
         <StudioLoading
           title="Anlatımını okuyorum"
           lead="Nerede bağ kurmuşsun, nerede atlamışsın — ikisine de bakıyorum."
@@ -243,7 +243,7 @@ export function ExplainStudio({
 
   if (phase === "result" && review) {
     return (
-      <StudioFrame tool="anlat" kicker={topic}>
+      <StudioFrame tool="anlat" screen={94} kicker={topic}>
         <div className="space-y-5">
           {notice ? <p className="ls-source-notice">{notice}</p> : null}
           {closed.length ? (
@@ -361,7 +361,7 @@ export function ExplainStudio({
   // ---------- yazma ekranı ----------
 
   return (
-    <StudioFrame tool="anlat" kicker={topic}>
+    <StudioFrame tool="anlat" screen={94} kicker={topic}>
       <div className="space-y-4">
         {probe ? (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">

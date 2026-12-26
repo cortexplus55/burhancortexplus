@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Bot, Copy, MessageCircle, Swords, Timer } from "lucide-react";
@@ -272,7 +273,7 @@ export function DuelPlay({
 
   if (stage === "countdown") {
     return (
-      <section className="cp-duel-card" aria-live="assertive">
+      <section {...studioScreen(49)} className="cp-duel-card" aria-live="assertive">
         <p className="cp-duel-countdown-kicker">{bot ? `${bot.name} hazır` : "Hazır ol"}</p>
         <p className="cp-duel-countdown" aria-label={`İlk soru ${countdown} saniye sonra`}>
           {countdown}
@@ -293,7 +294,7 @@ export function DuelPlay({
     const botStep = bot?.steps[index];
     const botDone = Boolean(botStep && botStep.ms <= elapsed);
     return (
-      <section className="cp-duel-card" aria-live="polite">
+      <section {...studioScreen(49)} className="cp-duel-card" aria-live="polite">
         {bot ? (
           <div className="cp-duel-bot" data-bot-level={bot.level}>
             <span className="cp-duel-bot-name">
@@ -369,7 +370,7 @@ export function DuelPlay({
       ? headToHead({ studentScore: result.score, studentAnswers: answers, correctIndexes: duelCorrectIndexes(result, answers), bot })
       : null;
     return (
-      <section className="cp-duel-card">
+      <section {...studioScreen(49)} className="cp-duel-card">
         {versus ? <p className="cp-duel-kicker">{versus.headline}</p> : <p className="cp-duel-kicker">Puanın</p>}
         <p className="cp-duel-score">{result.score}</p>
         <p className="cp-duel-muted">
@@ -469,7 +470,7 @@ export function DuelPlay({
   }
 
   return (
-    <section className="cp-duel-card">
+    <section {...studioScreen(49)} className="cp-duel-card">
       <span className="cp-duel-icon" aria-hidden>
         <Swords className="h-8 w-8" />
       </span>

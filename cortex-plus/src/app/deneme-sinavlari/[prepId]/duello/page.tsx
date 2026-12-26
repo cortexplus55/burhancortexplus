@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Swords } from "lucide-react";
@@ -57,7 +58,7 @@ export default async function PrepDuelsPage({ params }: { params: Promise<{ prep
   return (
     <ParitySorShell {...shell} chrome="focus" backHref={`/deneme-sinavlari/${prepId}`}>
       <UiScope keys={duelloV2 ? ["duello"] : []}>
-      <div className="cp-exam-page cp-duel-list">
+      <div {...studioScreen(63)} className="cp-exam-page cp-duel-list">
         <header className="cp-duel-list-head">
           <h1>Düellolar</h1>
           <p>Aynı sorularda diğer öğrencileri yen ya da bir arkadaşına düello gönder.</p>

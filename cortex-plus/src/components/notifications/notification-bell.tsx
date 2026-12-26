@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -250,7 +251,7 @@ export function NotificationBell({ className }: { className?: string }) {
             role="dialog"
             aria-labelledby={titleId}
             tabIndex={-1}
-            className="cx-bell-panel cx-popover cx-surface-2"
+            {...studioScreen(123)} className="cx-bell-panel cx-popover cx-surface-2"
           >
             <div className="cx-bell-head">
               <h2 id={titleId} className="cx-bell-title">

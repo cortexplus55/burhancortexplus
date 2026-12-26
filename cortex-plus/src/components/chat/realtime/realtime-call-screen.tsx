@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AudioLines, BookOpen, Camera, ChevronDown, Ellipsis, Keyboard, Mic, MicOff, Pause, Play, RotateCcw, Square, PhoneOff, X, Captions } from "lucide-react";
@@ -196,7 +197,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   if (preview) {
     const firstQuestion = preview.selection === "ready" && !latest && props.sourceLabel === GENERAL_CONTEXT_LABEL;
     return typeof document === "undefined" ? null : createPortal(
-      <div className="cx-call" data-state="preview" role="dialog" aria-modal="true" aria-label="Sesli öğretmen" onKeyDown={onKeyDown}>
+      <div {...studioScreen(7)} className="cx-call" data-state="preview" role="dialog" aria-modal="true" aria-label="Sesli öğretmen" onKeyDown={onKeyDown}>
         <header className="cx-call-top">
           <button ref={minimizeRef} type="button" className="cx-call-icon" aria-label="Sohbete dön" onClick={props.onMinimize}>
             <ChevronDown aria-hidden="true" />
@@ -344,7 +345,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   const hasSelection = open && !!props.pointedStep;
   const showTools = open && more;
   const screen = (
-    <div className="cx-call" role="dialog" aria-modal="true" aria-label={CALL_COPY.dialog} data-board={open} data-state={mode} onKeyDown={onKeyDown}>
+    <div {...studioScreen(open ? (hasSelection ? 18 : 17) : unavailable ? 10 : 8)} className="cx-call" role="dialog" aria-modal="true" aria-label={CALL_COPY.dialog} data-board={open} data-state={mode} onKeyDown={onKeyDown}>
       {!open && <header className="cx-call-top">
         <button ref={minimizeRef} type="button" className="cx-call-icon" aria-label={CALL_COPY.minimize} onClick={props.onMinimize}>
           <ChevronDown aria-hidden="true" />

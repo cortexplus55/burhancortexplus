@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useState, type ReactNode } from "react";
 import { ArrowDown, Pencil } from "lucide-react";
 import { TURKEY_MAP_ASSET } from "@/lib/board/assets/maps";
@@ -259,7 +260,7 @@ export function LessonVisual({ board, onPoint, selected }: Props) {
   const diagram = lessonDiagram(board);
   if (!diagram) return null;
   return (
-    <div className="cx-lv" data-visual={diagram.kind} data-writing={board.complete === false}>
+    <div {...studioScreen(diagram.kind === "flow" || diagram.kind === "power" || diagram.kind === "root" ? 20 : 19)} className="cx-lv" data-visual={diagram.kind} data-writing={board.complete === false}>
       <VisualSteps key={board.key} board={board} diagram={diagram} onPoint={onPoint} selected={selected} />
     </div>
   );

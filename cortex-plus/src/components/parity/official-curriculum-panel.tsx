@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useState } from "react";
 import { WIZARD_COPY, redundantUnitHeader } from "@/lib/learning/exam-wizard-copy";
 import { CurriculumPickPanel } from "@/components/parity/curriculum-pick-panel";
@@ -105,6 +106,7 @@ export function OfficialCurriculumPanel({
 }) {
   const [programs, setPrograms] = useState<CurriculumProgramSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [fallback, setFallback] = useState(false);
   const [levelId, setLevelId] = useState<string | null>(null);
   /** Seçilen sınavın düzeyi dışındakiler varsayılan gizli; öğrenci isterse açar. */
@@ -118,6 +120,7 @@ export function OfficialCurriculumPanel({
   const [partId, setPartId] = useState<"TYT" | "AYT" | null | undefined>(undefined);
 
   useEffect(() => {
+    if (programs !== null) return;
     let live = true;
     fetch("/api/curriculum")
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
@@ -126,7 +129,7 @@ export function OfficialCurriculumPanel({
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt, programs]);
 
   const levels = useMemo(() => {
     const keys = [...new Set((programs ?? []).map(levelKey))];
@@ -170,7 +173,7 @@ export function OfficialCurriculumPanel({
     return () => {
       live = false;
     };
-  }, [programId]);
+  }, [programId, attempt]);
 
   const program = detail?.program ?? null;
   const schoolExams = program ? hasSchoolExams(program) : false;
@@ -201,7 +204,7 @@ export function OfficialCurriculumPanel({
   const ready = Boolean(program && map?.topics.length);
 
   return (
-    <div className="apw-import apw-official ocp" role="group" aria-label={WIZARD_COPY.pickCurriculum}>
+    <div {...studioScreen(failed ? 29 : 28)} className="apw-import apw-official ocp" role="group" aria-label={WIZARD_COPY.pickCurriculum}>
       <header className="ocp-head">
         <span className="ocp-head-icon" aria-hidden>
           🏛️
@@ -212,9 +215,15 @@ export function OfficialCurriculumPanel({
         </span>
       </header>
       {failed ? (
-        <p className="ocp-alert" role="alert">
-          {WIZARD_COPY.officialFailed}
-        </p>
+        <div className="ocp-alert" role="alert">
+          <p>{WIZARD_COPY.officialFailed}</p>
+          <button type="button" className="apw-ghost" onClick={() => {
+            setFailed(false);
+            setAttempt((current) => current + 1);
+          }}>
+            Tekrar dene
+          </button>
+        </div>
       ) : null}
       {!programs && !failed ? (
         <p className="ocp-loading" role="status">
@@ -239,6 +248,7 @@ export function OfficialCurriculumPanel({
                     aria-checked={key === activeLevel}
                     className={key === activeLevel ? "apw-chip apw-chip--on" : "apw-chip"}
                     onClick={() => {
+                      setFailed(false);
                       setLevelId(key);
                       setProgramId(null);
                       setDetail(null);
@@ -270,6 +280,7 @@ export function OfficialCurriculumPanel({
                     aria-checked={p.id === programId}
                     className={p.id === programId ? "apw-chip apw-chip--on" : "apw-chip"}
                     onClick={() => {
+                      if (programId !== p.id) setFailed(false);
                       setProgramId(p.id);
                       setPartId(undefined);
                     }}

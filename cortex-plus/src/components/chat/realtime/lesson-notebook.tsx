@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useMemo } from "react";
 import { ChevronDown, NotebookPen, AudioLines } from "lucide-react";
 import { RichBody } from "@/components/parity/lesson-rich-text";
@@ -13,7 +14,7 @@ export function LessonNotebook({ messages, onResume }: {
   const latest = notes.at(-1);
   if (!latest) return null;
   return (
-    <details className="cx-lesson-book">
+    <details {...studioScreen(145)} className="cx-lesson-book">
       <summary>
         <NotebookPen size={22} aria-hidden="true" />
         <span><strong>Ders defterim</strong><small>{notes.length} adım · Kaldığın yer</small><span className="cx-book-latest">{latest.question}</span></span>

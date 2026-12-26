@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import type { ReactNode } from "react";
 import { formatDayLong } from "@/lib/format";
 import { sharedByLine } from "@/lib/learning/class-share";
@@ -26,7 +27,7 @@ export function SharedPrepCard({ prep, action }: { prep: SharedPrepCardData; act
   const shown = prep.units.slice(0, UNIT_PREVIEW);
   const rest = prep.units.length - shown.length;
   return (
-    <section className="mk-card cp-invite-card" aria-labelledby="shared-prep-title" data-testid="shared-prep-card">
+    <section {...studioScreen(141)} className="mk-card cp-invite-card" aria-labelledby="shared-prep-title" data-testid="shared-prep-card">
       <p className="cp-invite-by">
         <span className="cp-invite-avatar" aria-hidden>
           {initial}

@@ -1,3 +1,4 @@
+import type { StudioScreenId } from "@/lib/studio-screen";
 import type { ReactNode } from "react";
 import { getRequestUser } from "@/lib/auth/session";
 import { PageShell, type PageShellWidth } from "@/components/parity/page-shell";
@@ -20,10 +21,12 @@ export async function AppShell({
   actions,
   width,
   focus = false,
+  studioId,
 }: {
   children: React.ReactNode;
   /** Tam ekran odak görünümü (fiyat, 13 Kasım 2026): üst çubuk, logo ve alt çubuk yok; sağ üstte cam kapat. */
   focus?: boolean;
+  studioId?: StudioScreenId;
   title?: string;
   /** Başlığın altında görünen kısa bilgi (ör. işlem bedeli). */
   creditHint?: string;
@@ -48,6 +51,7 @@ export async function AppShell({
       {title || width ? (
         /* Girişli sayfaların tek iskeleti (13 Kasım 2026): heading-xl başlık, liste 816 / okuma 768 px. */
         <PageShell
+          studioId={studioId}
           title={title}
           width={width ?? "list"}
           actions={actions}

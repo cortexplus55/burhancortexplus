@@ -1,3 +1,4 @@
+import { studioScreen, type StudioScreenId } from "@/lib/studio-screen";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,7 @@ export type PageShellWidth = "list" | "read";
 export function PageShell({
   title,
   titleId,
+  studioId,
   lead,
   actions,
   width = "list",
@@ -25,6 +27,7 @@ export function PageShell({
   /** Sayfanın h1'i. Yoksa (ör. boş durumda başlık kartın içinde) yalnız eylemler çizilir. */
   title?: ReactNode;
   titleId?: string;
+  studioId?: StudioScreenId;
   /** Başlığın altındaki tek açıklama (sayfanın bugünkü metni). */
   lead?: ReactNode;
   /** Başlığın sağındaki eylemler (sayfanın bugünkü düğmeleri). */
@@ -37,7 +40,7 @@ export function PageShell({
   children?: ReactNode;
 }) {
   return (
-    <div className={cn("cx-page", width === "read" ? "cx-page--read" : "cx-page--list", className)}>
+    <div {...(studioId ? studioScreen(studioId) : {})} className={cn("cx-page", width === "read" ? "cx-page--read" : "cx-page--list", className)}>
       {title || actions ? (
         <header className={cn("cx-page-head", !title && "cx-page-head--actions", headClassName)}>
           {title ? (

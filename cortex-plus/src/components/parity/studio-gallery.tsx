@@ -8,6 +8,22 @@ import { STUDIOS, studioNeedsPlus } from "@/lib/parity/studios";
 import { cn } from "@/lib/utils";
 import "@/styles/studio-gallery.css";
 
+/** Mobile introduction to the full ten-tool gallery. */
+export function StudioShortcut({ href = "/studio/flashcard" }: { href?: string }) {
+  return (
+    <div className="st-shelf">
+      <div className="st-trio" aria-hidden>
+        <span><span className="v2-gem v2-gem-10" />Çözüm</span>
+        <span><span className="v2-gem v2-gem-7" />Kartlar</span>
+        <span><span className="v2-gem v2-gem-4" />Podcast</span>
+      </div>
+      <p>Kısa tekrarlar için bilgi kartları</p>
+      <Link className="st-deck" href={href}>Kartlarla çalış <ArrowRight size={19} aria-hidden /></Link>
+      <a className="st-more" href="#sg-title">Tüm araçlar</a>
+    </div>
+  );
+}
+
 /**
  * Çalışma Stüdyosu sekmesinin ana bölümü (8 Kasım 2026). Her stüdyo kendi rengiyle bir kart: büyük 3B simge, ad,
  * ne işe yaradığı, iki kısa bilgi ve "Başla". İlk iki stüdyo (en çok kullanılanlar) masaüstünde geniş kart.

@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { formatDayLong } from "@/lib/format";
@@ -56,7 +57,7 @@ export function ExamPrepAssessment({
   const go = tracking.claimFullyReady;
 
   return (
-    <div className="cp-exam-page">
+    <div {...studioScreen(54)} className="cp-exam-page">
       <Link href={`/deneme-sinavlari/${prepId}`} className="cp-back-pill">
         <CtaArrow direction="back" />
         Yola dön

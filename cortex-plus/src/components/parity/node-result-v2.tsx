@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { MessageCircle, RotateCcw, Sparkles, X } from "lucide-react";
 import { LessonRatingCard } from "@/components/parity/lesson-rating-card";
@@ -45,10 +46,15 @@ export function NodeResultV2({
 }) {
   const withDeck = headline.tone === "gaps" && cards.length > 0;
   return (
-    <div className="cx-result" data-tone={headline.tone}>
+    <div {...studioScreen(withDeck ? 53 : nodeKind === "lesson" ? 50 : nodeKind === "podcast" ? 52 : 51)} className="cx-result" data-tone={headline.tone}>
       <Link href={backHref} className="cx-result-close" aria-label="Kapat">
         <X aria-hidden />
       </Link>
+      {nodeKind === "podcast" && !withDeck ? (
+        <span aria-hidden className="v2-gem v2-gem-4 exam-orbit" />
+      ) : headline.tone === "done" && nodeKind !== "lesson" ? (
+        <span aria-hidden className="v2-gem v2-gem-6 exam-orbit" />
+      ) : null}
       <p className="cx-result-kicker">{kicker}</p>
       <h1 className="cx-result-title">{headline.text}</h1>
       {mono ? (

@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { BookmarkPlus, Check } from "lucide-react";
@@ -66,7 +67,7 @@ export function TeacherV3Recap({ items, onClosed }: { items: string[]; onClosed:
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="cx-v3-sheet-backdrop" />
-        <Dialog.Popup className="cx-v3-sheet" data-testid="teacher-v3-recap">
+        <Dialog.Popup {...studioScreen(146)} className="cx-v3-sheet" data-testid="teacher-v3-recap">
           <Dialog.Title className="cx-v3-sheet-title">Bugün öğrendiklerin</Dialog.Title>
           <ol className="cx-v3-sheet-list">
             {items.map((item, index) => (

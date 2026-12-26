@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { dropRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
 import { estimateLabel } from "@/lib/credits/config";
 import { useEffect, useRef, useState } from "react";
@@ -445,7 +446,7 @@ export function MockExamSetup({
   if (loading || retryJobId || retryResumeId) {
     const share = progress?.total ? Math.round((progress.done / progress.total) * 100) : 0;
     return (
-      <div className="mx-auto max-w-[640px] px-4 py-16 text-center">
+      <div {...studioScreen(40)} className="mx-auto max-w-[640px] px-4 py-16 text-center">
         <Loader2 className="mx-auto h-8 w-8 animate-spin text-[var(--c-action)]" />
         <h1 className="mt-4 text-xl font-semibold">Deneme sınavın hazırlanıyor…</h1>
         <div
@@ -476,7 +477,7 @@ export function MockExamSetup({
 
   if (!answerMode) {
     return (
-      <div className="mx-auto max-w-[640px] px-4 py-8">
+      <div {...studioScreen(40)} className="mx-auto max-w-[640px] px-4 py-8">
         <p className="text-xs font-semibold tracking-widest text-[color:var(--cp-gold,#f4ae0b)]">YAZILI DENEME</p>
         <h1 className="mt-2 text-[28px] leading-tight text-[color:var(--cp-text)]">Nasıl çözmek istiyorsun?</h1>
         <p className="mt-2 text-[15px] text-[color:var(--cp-muted)]">
@@ -502,7 +503,7 @@ export function MockExamSetup({
   }
 
   return (
-    <div className="mx-auto max-w-[640px] px-4 py-8">
+    <div {...studioScreen(40)} className="mx-auto max-w-[640px] px-4 py-8">
       <button type="button" className="cp-answer-mode-back" onClick={() => setAnswerMode(null)}>
         {answerMode === "paper" ? "Kâğıtta çözülecek · değiştir" : "Uygulamada çözülecek · değiştir"}
       </button>

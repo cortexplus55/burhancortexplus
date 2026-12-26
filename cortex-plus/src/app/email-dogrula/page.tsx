@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -64,7 +65,8 @@ export default function EmailDogrulaPage() {
       title="E-posta doğrulama"
       description="Hesabın açık: doğrulama bağlantısı e-postana gelir, çalışmaya hemen başlayabilirsin."
     >
-      <div className="mk-card space-y-6 p-6">
+      <div {...studioScreen(114)} className="mk-card space-y-6 p-6">
+        <span className="v2-gem v2-gem-12 fr2-auth-symbol" aria-hidden />
         <p className="text-sm text-[var(--mk-muted)]">
           Bağlantı gelmediyse spam / gereksiz klasörünü kontrol et. Gönderen{" "}
           <span className="text-[var(--mk-text)]">cortexplus@cortexplus.app</span>. Hotmail ve Outlook&apos;ta Gelen,

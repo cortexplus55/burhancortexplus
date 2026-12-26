@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, Check, X } from "lucide-react";
@@ -105,7 +106,7 @@ export function MistakeRunner({
   }
 
   return (
-    <div className="space-y-4">
+    <div {...studioScreen(45)} className="space-y-4">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--cs-muted)]">
         <span>
           {position} / {total}

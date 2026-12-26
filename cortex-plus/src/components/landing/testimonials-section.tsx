@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import { Quote } from "lucide-react";
 import {
   TESTIMONIAL_SECTION_TITLE,
@@ -14,7 +15,7 @@ import "@/styles/home-testimonials.css";
 export function TestimonialsSection({ testimonials }: { testimonials: readonly PublicTestimonial[] }) {
   if (testimonials.length < TESTIMONIAL_SHOWCASE_MIN) return null;
   return (
-    <section className="hm-section hm-tm" aria-labelledby="lp-tm-title" data-testid="home-testimonials">
+    <section {...studioScreen(143)} className="hm-section hm-tm" aria-labelledby="lp-tm-title" data-testid="home-testimonials">
       <div className="lp-wrap" data-cinematic-reveal>
         <div className="hm-head">
           <h2 id="lp-tm-title" className="hm-h2">

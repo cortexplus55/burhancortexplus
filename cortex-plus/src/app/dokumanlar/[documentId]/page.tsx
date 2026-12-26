@@ -1,3 +1,4 @@
+import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
@@ -166,7 +167,7 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
         (completed && pdfLearningV2 && doc.topic_map_status === "pending")
           ? [documentId] : []
       } />
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 pb-24">
+      <div {...studioScreen(doc.status === "failed" ? 76 : 75)} className="st-document mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 pb-24">
         <div className="space-y-1">
           <Link
             href="/dokumanlar"
@@ -256,6 +257,7 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
           </section>
         ) : doc.status === "failed" ? (
           <section className="cs-pay-card space-y-3 p-5">
+            <div className="st-focus" aria-hidden><span className="v2-gem v2-gem-14" /></div>
             <p className="text-sm text-red-300" role="alert">
               {failedLabel}
             </p>
@@ -315,9 +317,12 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
             <h2 className="text-sm font-semibold text-[var(--cs-text)]">
               Çıkarılan konular
             </h2>
-            <ul className="space-y-1 text-sm text-[var(--cs-muted)]">
+            <ul className="st-index space-y-1 text-sm text-[var(--cs-muted)]">
               {snapshot.topics.slice(0, 12).map((t) => (
-                <li key={t.id}>· {t.title}</li>
+                <li key={t.id}>
+                  <span>{t.title}</span>
+                  {t.pageNumbers?.length ? <small>s. {t.pageNumbers.join(", ")}</small> : null}
+                </li>
               ))}
             </ul>
           </section>

@@ -186,7 +186,7 @@ export function TrueFalseStudio({
   useTrueFalseKeys({ active: phase === "play" || phase === "reveal", revealed: phase === "reveal", onPick: choose, onNext: next });
 
   return (
-    <StudioFrame tool="tf" kicker="Doğru / Yanlış">
+    <StudioFrame tool="tf" screen={phase === "entry" ? 79 : 97} kicker="Doğru / Yanlış">
       {phase === "entry" ? (
         <StudioEntry
           tool="tf"
@@ -234,6 +234,7 @@ export function TrueFalseStudio({
           <StudioProgress index={index} total={items.length} />
           {reopened ? <StudioReopenedBadge /> : null}
           {notice && index === 0 ? <p className="ls-source-notice">{notice}</p> : null}
+          <span className="v2-gem v2-gem-1 st-claim" aria-hidden />
           <h2 className="ls-question">
             <RichBody text={item.text} inline />
           </h2>

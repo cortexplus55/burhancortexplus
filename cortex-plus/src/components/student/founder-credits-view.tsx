@@ -31,10 +31,11 @@ export function FounderCreditsView({
   failed: boolean;
 }) {
   return (
-    <PageShell width="read" title="Kullanım limitleri">
+    <PageShell studioId={132} width="read" title="Kullanım limitleri">
 
       <section className="pm-card cp-founder-card" aria-labelledby="founder-card-title">
         {/* 14 Kasım 2026: Kurucu Sigma görünümünde (kırmızı halka + Σ), altın taç değil. */}
+        <span className="v2-gem v2-gem-3" aria-hidden />
         <span className="cp-founder-card__badge" aria-hidden>
           Σ
         </span>

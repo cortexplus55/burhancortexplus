@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 
 /**
  * Canlı Defter Modu (28 Kasım 2026), gerçek ders ekranıyla. Telefonda (390×844) ve masaüstünde (1280×800):
@@ -187,6 +188,11 @@ for (const viewport of VIEWPORTS) {
       // Kapanış maddeleri de kelime kelime yazıldı ve hepsi açık.
       expect(await page.locator(".als-closing .lw").count()).toBeGreaterThan(10);
       expect(await page.locator(".als-closing .lw:not(.is-in)").count()).toBe(0);
+      if (viewport.mobile) {
+        // The paper view keeps its dark ink outside the dark recap cards.
+        const recap = await new AxeBuilder({ page }).include(".als-closing").withRules(["color-contrast"]).analyze();
+        expect(recap.violations).toEqual([]);
+      }
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await page.screenshot({ path: `test-results/canli-defter-kapanis-${viewport.name}.png`, fullPage: true });
     });

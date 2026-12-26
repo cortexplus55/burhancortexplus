@@ -1,0 +1,173 @@
+/* The palette is selected at the component boundary. A dialog may be a different
+   composition from its parent. Keep UIKit, diagrams and status colours intact. */
+@font-face {
+  font-family: "Studio Grotesk";
+  src: url(/studio/space-grotesk.ttf) format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
+[data-cp-design] {
+  --v2-font: var(--font-fr-sans, var(--font-ui)), system-ui, sans-serif;
+  --v2-mono: var(--font-fr-mono, var(--font-jetbrains-mono)), monospace;
+  --v2-serif: var(--font-fr-serif, Georgia), serif;
+  --v2-hand: var(--font-fr-hand, cursive);
+  --v2-radius: 22px;
+  --v2-space: clamp(16px, 5.7vw, 26px);
+  --v2-gap: clamp(14px, 2.8svh, 26px);
+  --v2-head: var(--v2-font);
+  --v2-button-radius: 999px;
+}
+[data-cp-design="A"] {
+  --v2-ink: #fbfaff;
+  --v2-muted: #c0bdcf;
+  --v2-accent: #c3b4ff;
+  --v2-surface: #1c1a2b;
+  --v2-raised: #2a263c;
+  --v2-line: #403b54;
+  --v2-bg: #090911;
+  --v2-wash: radial-gradient(ellipse 110% 68% at 85% -18%, #352750, transparent 80%), radial-gradient(ellipse 96% 44% at 0 90%, #16133377, transparent 86%);
+  --v2-primary: #efeeff;
+  --v2-on-primary: #161227;
+  --v2-cta: linear-gradient(110deg, white 30%, #e3e3ff);
+  --v2-shine: linear-gradient(110deg,#ffd3ab,#fea2c9 34%,#b4a4ff 65%,#78dcff);
+}
+[data-cp-design="B"] {
+  --v2-ink: #f1f8fb;
+  --v2-muted: #aac2ca;
+  --v2-accent: #74edda;
+  --v2-surface: #10222b;
+  --v2-raised: #1c343d;
+  --v2-line: #304751;
+  --v2-bg: #061015;
+  --v2-wash: radial-gradient(ellipse 100% 60% at 100% 0, #123e4680, transparent), linear-gradient(#b4dfff07 1px,transparent 1px) 0 0/30px 30px,linear-gradient(90deg,#b4dfff07 1px,transparent 1px) 0 0/30px 30px;
+  --v2-primary: #80efde;
+  --v2-on-primary: #0b2226;
+  --v2-cta: linear-gradient(110deg,#abf7df,#67e5dc);
+  --v2-shine: linear-gradient(110deg,#b9ffdf,#60e9d7 45%,#5bb8f6);
+  --v2-radius: 17px;
+  --v2-button-radius: 17px;
+  --v2-head: "Studio Grotesk", var(--v2-font);
+}
+[data-cp-design="C"] {
+  --v2-ink: #201d39;
+  --v2-muted: #5e5974;
+  --v2-accent: #5940ba;
+  --v2-surface: #ffffff;
+  --v2-raised: #ece9fa;
+  --v2-line: #d8d4ea;
+  --v2-bg: #f5f5fb;
+  --v2-wash: radial-gradient(ellipse 85% 48% at 100% -4%, #d6d3ff, transparent 89%), radial-gradient(ellipse 95% 40% at 3% 25%,#fbe2dc99,transparent 92%),linear-gradient(154deg,#f8f7fe,#f6f6fb 65%,#ebeafa);
+  --v2-primary: #292347;
+  --v2-on-primary: #fff;
+  --v2-cta: linear-gradient(110deg,#241e3f,#322857);
+  --v2-shine: linear-gradient(118deg,#5639c8,#7049ac 48%,#a34778);
+  --v2-radius: 26px;
+}
+.v2-gem { display: none; }
+@media (max-width: 900px) {
+  [data-cp-design] {
+    --cx-bg-0: var(--v2-bg);
+    --cx-bg-1: var(--v2-surface);
+    --cx-bg-2: var(--v2-raised);
+    --cx-bg-3: color-mix(in srgb, var(--v2-raised), var(--v2-ink) 8%);
+    --cx-bg-4: color-mix(in srgb, var(--v2-raised), var(--v2-ink) 18%);
+    --cx-border: var(--v2-line);
+    --cx-border-2: color-mix(in srgb, var(--v2-line), var(--v2-ink) 18%);
+    --cx-text-primary: var(--v2-ink);
+    --cx-text-reading: var(--v2-ink);
+    --cx-text-tertiary: var(--v2-muted);
+    --cx-text-secondary: var(--v2-muted);
+    --cx-text-disabled: color-mix(in srgb, var(--v2-muted) 78%, var(--v2-bg));
+    --cx-text-brand: var(--v2-accent);
+    --cx-focus: var(--v2-accent);
+    --cx-font-mono: var(--v2-mono);
+    --cx-text-inverted: var(--v2-bg);
+    --cx-brand-weak: color-mix(in srgb, var(--v2-bg), var(--v2-accent) 14%);
+    --cx-brand-weak-plus: color-mix(in srgb, var(--v2-bg), var(--v2-accent) 22%);
+    --cx-gradient-brand: var(--v2-cta);
+    --cx-text-on-brand: var(--v2-on-primary);
+    --cx-weak-fill: var(--v2-raised);
+    --cx-glass-background: color-mix(in srgb, var(--v2-surface) 88%, transparent);
+    --c-text: var(--v2-ink);
+    --c-muted: var(--v2-muted);
+    --c-border: var(--v2-line);
+    --c-bg: var(--v2-bg);
+    --c-surface: var(--v2-surface);
+    --c-surface-1: var(--v2-surface);
+    --c-surface-2: var(--v2-raised);
+    --c-text-muted: var(--v2-muted);
+    --c-border-strong: var(--v2-line);
+    --cs-bg: var(--v2-bg);
+    --cs-text: var(--v2-ink);
+    --cs-surface: var(--v2-surface);
+    --cs-muted: var(--v2-muted);
+    --cs-border: var(--v2-line);
+    --cs-pill: var(--v2-raised);
+    --cp-bg: var(--v2-bg);
+    --cp-text: var(--v2-ink);
+    --cp-muted: var(--v2-muted);
+    --cp-border: var(--v2-line);
+    --cp-surface: var(--v2-surface);
+    --cp-surface-2: var(--v2-raised);
+    --cx-font-body: var(--v2-font);
+    --cx-font-heading: var(--v2-head);
+    color: var(--v2-ink);
+    background: var(--v2-wash) var(--v2-bg);
+    font-family: var(--v2-font);
+    overflow-wrap: anywhere;
+  }
+  [data-cp-design="A"], [data-cp-design="B"] {color-scheme: dark;}
+  [data-cp-design="C"] {color-scheme: light;}
+  .cx-page[data-cp-design] { padding-inline: var(--v2-space); min-block-size: 100%; }
+  [data-cp-design] :is(.v2-title, .cx-page-title) {
+    font: 700 clamp(26px, 8.2vw, 36px)/1.16 var(--v2-head);
+    color: var(--v2-ink);
+    letter-spacing: -.04em;
+    text-wrap: balance;
+  }
+  [data-cp-design] :is(.cx-page-lead,.cx-page-eyebrow) {color: var(--v2-muted);line-height: 1.5;}
+  [data-cp-design] .v2-panel {
+    background: var(--v2-surface);
+    border: 1px solid var(--v2-line);
+    border-radius: var(--v2-radius);
+    padding: clamp(14px, 4vw, 21px);
+  }
+  [data-cp-design] :is(.v2-primary,.v2-secondary) {
+    min-block-size: 48px;
+    border-radius: var(--v2-button-radius);
+    padding: .8em 1em;
+    display: inline-flex;
+    justify-content: center;
+    align-items:center;
+    gap: 8px;
+    text-align: center;
+    line-height: 1.3;
+    text-wrap: balance;
+  }
+  [data-cp-design] .v2-primary {
+    border-color: transparent;
+    background: var(--v2-cta);
+    color: var(--v2-on-primary);
+    font-weight: 700;
+  }
+  [data-cp-design] .v2-secondary {color: var(--v2-muted); background: transparent;}
+  [data-cp-design] :focus-visible {outline-color: var(--v2-accent);}
+  .v2-gem {
+    display: inline-block;
+    flex: none;
+    width: var(--v2-size, 64px);
+    max-width: 100%;
+    aspect-ratio: 1;
+    background: url(/studio/aura.webp) var(--v2-x,0%) var(--v2-y,0%) / 400% 400% no-repeat;
+    mix-blend-mode: screen;
+    mask-image: radial-gradient(ellipse 50% 50%,black 85%,transparent);
+    pointer-events: none;
+  }
+  :where([data-cp-design="C"]) .v2-gem {background-image: url(/studio/inci.webp); mix-blend-mode: multiply;}
+  :is(.v2-gem-2,.v2-gem-6,.v2-gem-10,.v2-gem-14) {--v2-x:33.3333%}
+  :is(.v2-gem-3,.v2-gem-7,.v2-gem-11,.v2-gem-15) {--v2-x:66.6667%}
+  :is(.v2-gem-4,.v2-gem-8,.v2-gem-12,.v2-gem-16) {--v2-x:100%}
+  :is(.v2-gem-5,.v2-gem-6,.v2-gem-7,.v2-gem-8) {--v2-y:33.3333%}
+  :is(.v2-gem-9,.v2-gem-10,.v2-gem-11,.v2-gem-12) {--v2-y:66.6667%}
+  :is(.v2-gem-13,.v2-gem-14,.v2-gem-15,.v2-gem-16) {--v2-y:100%}
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { studioScreen } from "@/lib/studio-screen";
 import { useMemo, useState } from "react";
 import { CURRICULUM_LEVELS, curriculumPick } from "@/lib/learning/exam-catalog";
 import { WIZARD_COPY } from "@/lib/learning/exam-wizard-copy";
@@ -31,7 +32,7 @@ export function CurriculumPickPanel({
   const pick = curriculumPick(level.id, chosen);
 
   return (
-    <div className="apw-import" role="group" aria-label={WIZARD_COPY.pickCurriculum}>
+    <div {...studioScreen(28)} className="apw-import" role="group" aria-label={WIZARD_COPY.pickCurriculum}>
       <p className="apw-drop-hint">{WIZARD_COPY.curriculumLead}</p>
       <div className="apw-chips" role="radiogroup" aria-label="Düzey">
         {CURRICULUM_LEVELS.map((item) => (

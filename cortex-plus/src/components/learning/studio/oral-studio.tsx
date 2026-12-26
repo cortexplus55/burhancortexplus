@@ -263,7 +263,7 @@ export function OralStudio({
   const question = questions[index];
 
   return (
-    <StudioFrame tool="sozlu" kicker={ORAL_STUDIO_NAME}>
+    <StudioFrame tool="sozlu" screen={phase === "entry" ? 80 : 95} kicker={ORAL_STUDIO_NAME}>
       {phase === "entry" ? (
         <StudioEntry
           tool="sozlu"
