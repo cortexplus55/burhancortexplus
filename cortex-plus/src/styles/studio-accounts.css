@@ -456,6 +456,7 @@
   .cp-set-group[data-cp-design="C"] { padding: 17px 14px; border-radius: var(--v2-radius); }
   .cp-set-group[data-cp-design="C"] .cp-set-group-title { color: var(--v2-ink); font: 700 21px/1.25 var(--v2-head); }
   [data-cp-screen="122"] :is(.cx-np,.cp-set-tm)[data-cp-design] { background: var(--v2-surface); border-radius: 18px; }
+  .cp-set-tm[data-cp-screen="125"] .cp-set-tm-text strong { color: var(--v2-ink); }
   .cx-bell-panel[data-cp-design] { background: var(--v2-wash) var(--v2-bg); }
   [data-cp-screen="123"] .cx-nl { background: transparent; }
   [data-cp-screen="123"] :is(.cx-nl-list,.cx-bell-list) { display: grid; gap: 12px; padding: 8px; }

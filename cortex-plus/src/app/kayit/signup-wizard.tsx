@@ -624,7 +624,7 @@ function PreviewLessonLink() {
     <p className="mt-4 text-center text-sm">
       <Link
         href="/ornek"
-        className="inline-flex items-center gap-1 text-[var(--cpx-muted)] underline-offset-4 hover:text-[var(--cpx-gold-hover)] hover:underline"
+        className="inline-flex min-h-[44px] items-center gap-1 text-[var(--cpx-muted)] underline-offset-4 hover:text-[var(--cpx-gold-hover)] hover:underline"
       >
         Önce örnek bir dersi incele
         <CtaArrow />
