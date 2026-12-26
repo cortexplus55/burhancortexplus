@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AudioLines, BookOpen, Camera, ChevronDown, Keyboard, Mic, MicOff, Pause, PhoneOff } from "lucide-react";
+import { AudioLines, BookOpen, Camera, ChevronDown, Keyboard, Mic, MicOff, Square, PhoneOff } from "lucide-react";
 import { TeacherFace } from "@/components/chat/teacher-v3/teacher-face";
 import { RealtimeCallBoard } from "@/components/chat/realtime/realtime-call-board";
 import { GENERAL_CONTEXT_LABEL } from "@/lib/mobile/teacher-context";
@@ -158,10 +158,10 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const savedScroll = useRef<number | null>(null);
+  // Altyazı ile döküm aynı sözleri gösterir. İkisinin kaydırma konumu bağımsızdır.
+  const savedScroll = useRef(0);
   const toggleBoard = () => {
     if (!board) return;
-    if (!open && !following.current) savedScroll.current = transcript.current?.scrollTop ?? null;
     setOpened(open ? null : board.key);
     (props.boardPreference?.setClosed ?? setClosed)(open ? board.key : null);
     toggleRef.current?.focus({ preventScroll: true });
@@ -169,20 +169,17 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   useLayoutEffect(() => {
     const node = transcript.current;
     if (!node) return;
-    if (!open && savedScroll.current !== null) {
-      node.scrollTop = savedScroll.current;
-      savedScroll.current = null;
-    } else if (following.current) node.scrollTop = node.scrollHeight;
+    node.scrollTop = open || following.current ? node.scrollHeight : savedScroll.current;
   }, [lines, open, card, sound, tutor.answerPreview, tutor.hearingPreview]);
   useEffect(() => {
     const node = transcript.current;
     if (!node || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (following.current) node.scrollTop = node.scrollHeight;
+      if (open || following.current) node.scrollTop = node.scrollHeight;
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [preview]);
+  }, [preview, open]);
   const mode = callMode(tutor);
   const inPreview = !!preview;
   const minimizeRef = useRef<HTMLButtonElement>(null);
@@ -280,6 +277,32 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         ? CALL_COPY.connecting
         : unavailable ? "Ses alınamıyor" : heard ? "Seni duyuyorum" : CALL_COPY.listening;
 
+  const status = (
+    <div className="cx-call-status" data-heard={heard}>
+      <div className="cx-call-ring" data-mode={mode} aria-hidden="true">
+        <span className="cx-call-ring-glow" /><span className="cx-call-ring-band" />
+      </div>
+      <span className="cx-call-tag cx-call-headline" role="status">
+        {mode === "speaking" ? props.characterName + " anlatıyor" :
+          mode === "listening" && tutor.muted ? "Mikrofon kapalı" :
+            !unavailable && mode === "listening" && tutor.pushToTalk && !tutor.talkHeld ? CALL_COPY.micHold : headline}
+      </span>
+      {unavailable && tutor.retryMicrophone ? (
+        <button type="button" className="cx-call-notice-action" onClick={tutor.retryMicrophone}>Yeniden bağla</button>
+      ) : listening ? <MicBars readLevels={tutor.readLevels} /> : null}
+      <button
+        type="button" className="cx-call-interrupt"
+        aria-label={CALL_COPY.interrupt} title={CALL_COPY.interrupt}
+        aria-disabled={canInterrupt ? undefined : true}
+        onClick={() => { if (canInterrupt) tutor.interrupt(); }}
+        onKeyDown={ringKey}
+      >
+        <Square size={14} fill="currentColor" aria-hidden="true" />
+      </button>
+    </div>
+  );
+
+  const welcome = !board && !props.deckPanel && !previous.length && !lines.lastUser;
   const screen = (
     <div className="cx-call" role="dialog" aria-modal="true" aria-label={CALL_COPY.dialog} data-state={mode} onKeyDown={onKeyDown}>
       <header className="cx-call-top">
@@ -311,30 +334,8 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         </div>
       ) : null}
 
-      <div className="cx-call-status" data-heard={heard}>
-        <div className="cx-call-ring" data-mode={mode} aria-hidden="true">
-          <span className="cx-call-ring-glow" /><span className="cx-call-ring-band" />
-        </div>
-        <span className="cx-call-tag cx-call-headline" role="status">
-          {mode === "speaking" ? props.characterName + " anlatıyor" :
-            mode === "listening" && tutor.muted ? "Mikrofon kapalı" :
-              !unavailable && mode === "listening" && tutor.pushToTalk && !tutor.talkHeld ? CALL_COPY.micHold : headline}
-        </span>
-        {unavailable && tutor.retryMicrophone ? (
-          <button type="button" className="cx-call-notice-action" onClick={tutor.retryMicrophone}>Yeniden bağla</button>
-        ) : listening ? <MicBars readLevels={tutor.readLevels} /> : null}
-        <button
-          type="button" className="cx-call-interrupt"
-          aria-label={CALL_COPY.interrupt}
-          aria-disabled={canInterrupt ? undefined : true}
-          onClick={() => { if (canInterrupt) tutor.interrupt(); }}
-          onKeyDown={ringKey}
-        >
-          <Pause size={14} aria-hidden="true" /> {CALL_COPY.interrupt}
-        </button>
-      </div>
-
-      <div className="cx-call-stage">
+      <div className="cx-call-stage" data-view={open ? "board" : welcome ? "welcome" : "history"}>
+        {!board && <div className="cx-call-board-tools">{status}</div>}
         {props.deckShortcut}
         {props.deckPanel ? (
           <div className="cx-call-deck" hidden={!!props.deckShortcut}>{props.deckPanel}</div>
@@ -343,6 +344,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           <RealtimeCallBoard
             key={board.key}
             board={board}
+            status={status}
             open={open}
             onToggle={toggleBoard}
             toggleRef={toggleRef}
@@ -351,7 +353,9 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         ) : null}
         <div className="cx-call-transcript" ref={transcript} tabIndex={0} role="region" aria-label="Konuşma dökümü"
           onScroll={(event) => {
+            if (open) return;
             const node = event.currentTarget;
+            savedScroll.current = node.scrollTop;
             following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 12;
             setAway(!following.current);
           }}>
@@ -380,7 +384,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             );
           })}
           {heard && (
-            <div className={hearing ? "cx-call-line" : "cx-call-line cx-call-capturing"} data-speaker="user" data-live-hearing={hearing ? "" : undefined} aria-live="off">
+            <div className={hearing ? "cx-call-line" : "cx-call-line cx-call-capturing"} data-speaker="user" data-capturing="" data-live-hearing={hearing ? "" : undefined} aria-live="off">
               <span className="cx-call-tag">Sen · Canlı</span>
               <p>{hearing || (tutor.pushToTalk ? "Bitirince bırak" : "Konuşuyorsun…")}</p>
             </div>
@@ -395,14 +399,14 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             <p className="cx-call-guide">Konunu sor. Konuşma burada, açıklama tahtada görünecek.</p>
           )}
         </div>
-        {away ? (
+        {away && !open ? (
           <button type="button" className="cx-call-chip cx-call-jump" onClick={() => {
-            savedScroll.current = null;
+            savedScroll.current = 0;
             following.current = true;
             setAway(false);
             if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
           }}>Son mesaja dön</button>
-        ) : live && mode !== "thinking" && lines.teacher?.text ? (
+        ) : !welcome && live && mode !== "thinking" && (!open || mode !== "speaking") && lines.teacher?.text ? (
           <div className="cx-call-chips" role="group" aria-label="Hızlı istekler">
             {CALL_CHIPS.map((chip) => (
               <button key={chip} type="button" className="cx-call-chip" onClick={() => tutor.sendText(chip)}>

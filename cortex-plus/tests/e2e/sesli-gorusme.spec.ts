@@ -56,7 +56,7 @@ async function setup(page: Page, options: { giftSeconds?: number } = {}): Promis
       if (turn.kind === "greeting") return route.fulfill(ndjson(greetingEvents(GREETING)));
       if (hold) await hold;
       // Uzun ses: anlatma ekranı görüntüsü alınabilsin.
-      const events = answerEvents(HEARD, ANSWER, SUMMARY, 6000);
+      const events = answerEvents(HEARD, ANSWER, SUMMARY, 18_000);
       return route.fulfill(ndjson(events));
     }
     created.push(route.request().postDataJSON() as Record<string, unknown>);
@@ -121,8 +121,10 @@ const APP_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 CortexPlusApp/1 (android)";
 
 for (const size of [
+  { width: 360, height: 640 },
   { width: 360, height: 800 },
   { width: 390, height: 844 },
+  { width: 430, height: 932 },
 ]) {
   test.describe(`tam ekran görüşme ${size.width}×${size.height}`, () => {
     test.use({ viewport: size, userAgent: APP_UA, hasTouch: true });
@@ -152,22 +154,46 @@ for (const size of [
       expect(mocks.turns.at(-1)?.audioParts).toBe(1);
       await shot(page, `sesli-gorusme-${size.width}x${size.height}-dusunuyor`);
 
-      // Anlatıyor: küçük halka, söz, tahta kartı, çipler.
+      // Anlatırken tüm tahta ve sesle ilerleyen altyazı, tek dokunuşla döküm.
       mocks.release();
       await expect(call.locator(".cx-call-headline")).toContainText("anlatıyor", { timeout: 10_000 });
       await expect(call.locator(".cx-call-board")).toBeVisible();
-      await expect(call.getByRole("button", { name: "Tahtayı kapat" })).toHaveAttribute("aria-expanded", "true");
+      await expect(call.getByRole("button", { name: "Sohbet · Tahtayı kapat" })).toHaveAttribute("aria-expanded", "true");
       await expect(call.locator(".cx-call-board-kicker")).toHaveText("TAHTA · ÖZET");
       await expect(call.locator(".cx-call-board-list li")).toHaveCount(3);
       await expect(call.locator(".cx-call-board")).not.toContainText("$");
       await expect.poll(() => ring.evaluate((node) => (node as HTMLElement).offsetWidth)).toBeLessThanOrEqual(24);
-      await expect(call.getByRole("button", { name: "Örnek ver" })).toBeVisible();
+      await expect(call.getByRole("button", { name: "Örnek ver" })).toBeHidden();
+      await expect(call.getByRole("img", { name: /Dik üçgen/ })).toBeVisible();
+      await expect(call.locator(".cx-call-question")).toHaveText(HEARD);
       const transcript = call.locator(".cx-call-transcript");
       await expect(transcript).toContainText(HEARD);
       await expect(transcript).toContainText(GREETING);
-      await expect.poll(() => transcript.evaluate((log) => log.clientHeight)).toBeGreaterThan(110);
+      await expect(call.locator(".cx-call-words-read")).toBeVisible();
+      await expect(call.getByText(GREETING)).toBeHidden();
+      await expect(call.locator(".cx-call-words-next")).toBeHidden();
+      const board = call.getByRole("complementary", { name: "Ders tahtası" });
+      await expect.poll(() => board.evaluate(node => node.clientWidth)).toBe(size.width);
+      await expect.poll(() => board.evaluate(node => node.clientHeight)).toBeGreaterThan(size.height * .54);
       await expect.poll(() => transcript.evaluate((log) => log.scrollHeight - log.scrollTop - log.clientHeight)).toBeLessThan(12);
-      await page.waitForTimeout(450);
+      await page.evaluate(async () => { await document.fonts.ready; });
+      // Görüntüyü hızdan bağımsız olarak ilk tam cümle duyulduğu anda al.
+      if (SHOTS) await expect(call.locator(".cx-call-words-read")).toContainText("eşittir.", { timeout: 12_000 });
+      const measurements = await call.evaluate(node => {
+        const box = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+        const board = box(".cx-call-board");
+        const text = box(".cx-call-transcript");
+        const footer = box(".cx-call-actions");
+        const formula = box(".cx-call-board-formula");
+        return { width: board.width, height: board.height, below: text.top - board.bottom,
+          footerGap: footer.top - text.bottom, formulaGap: board.bottom - formula.bottom,
+          overflow: node.querySelector(".cx-call-board")!.scrollWidth - board.width };
+      });
+      console.log("Tahta", size, measurements);
+      expect(measurements.overflow).toBeLessThanOrEqual(1);
+      expect(measurements.below).toBeGreaterThanOrEqual(-1);
+      expect(measurements.footerGap).toBeGreaterThanOrEqual(0);
+      expect(measurements.formulaGap).toBeGreaterThanOrEqual(-1);
       await noOverflow(page);
       await callTargets(page);
       await shot(page, `sesli-gorusme-${size.width}x${size.height}-anlatiyor`);
@@ -180,15 +206,34 @@ for (const size of [
       const turns = mocks.turns.length;
       await call.getByRole("button", { name: "Tahtayı büyüt" }).click();
       expect(await titleSize()).toBeGreaterThan(initial);
-      expect(await transcript.evaluate((log) => log.clientHeight)).toBeGreaterThan(110);
+      await expect(call.locator(".cx-call-words-read")).toBeVisible();
       await callTargets(page);
       await noOverflow(page);
       await call.getByRole("button", { name: "Tahtayı küçült" }).click();
       expect(await titleSize()).toBe(initial);
       expect(mocks.turns.length).toBe(turns);
+      await call.getByRole("button", { name: "Sohbet · Tahtayı kapat" }).click();
+      await expect(call.getByText(GREETING)).toBeVisible();
+      await expect.poll(() => transcript.evaluate((log) => log.clientHeight)).toBeGreaterThan(110);
+      await expect.poll(() => transcript.evaluate((log) => log.scrollHeight - log.scrollTop - log.clientHeight)).toBeLessThan(12);
+      await expect(call.getByRole("button", { name: "Örnek ver" })).toBeVisible();
+      await shot(page, `sesli-gorusme-${size.width}x${size.height}-sohbet`);
+      await call.getByRole("button", { name: /Tahtayı aç/ }).click();
+      await expect(board).toBeVisible();
+      expect(mocks.turns.length).toBe(turns);
+      if (size.height === 640) {
+        await page.setViewportSize({ width: 640, height: 360 });
+        await expect.poll(() => board.evaluate(n => n.clientHeight)).toBeGreaterThan(120);
+        await expect(call.getByRole("button", { name: "Görüşmeyi bitir" })).toBeInViewport();
+        await expect(call.locator(".cx-call-words-read")).toBeVisible();
+        await noOverflow(page);
+        await callTargets(page);
+        await shot(page, "sesli-gorusme-640x360-yatay");
+        await page.setViewportSize(size);
+      }
       await page.keyboard.press("Escape");
       await expect(call.locator(".cx-call-board")).toHaveCount(0);
-      await interrupt.click();
+      await interrupt.click({ timeout: 4500 });
       await expect(call.locator(".cx-call-headline")).toHaveText("Dinliyorum");
 
       // Çip öğrencinin sözü olarak gider (ses yok, metin var).

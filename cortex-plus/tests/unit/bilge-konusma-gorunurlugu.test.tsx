@@ -121,8 +121,8 @@ describe("sesli görüşme dökümü", () => {
       card: { kind: "summary", title: "Mitoz", id: "c1", body: "Özet", match: { name: "Notlarım.pdf", page: 2 } },
     }));
     expect(screen.getByRole("dialog").querySelector(".cx-tface")?.getAttribute("data-teacher")).toBe("bilge");
-    expect(screen.getByRole("button", { name: "Tahtayı kapat", description: "Eşleşen belge · Notlarım.pdf · s. 2" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Tahtayı kapat" }));
+    expect(screen.getByRole("button", { name: "Sohbet · Tahtayı kapat", description: "Eşleşen belge · Notlarım.pdf · s. 2" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sohbet · Tahtayı kapat" }));
     expect(screen.getByTitle(sourceLabel)).toBeTruthy();
     expect(screen.queryByText(/Eşleşen belge/)).toBeNull();
     expect(within(log()).getByText(question)).toBeTruthy();

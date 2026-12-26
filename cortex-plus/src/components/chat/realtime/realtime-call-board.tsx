@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { BookOpen, ChevronRight, Maximize2, Minimize2, NotebookPen, Pencil, X } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { ArrowDown, Maximize2, MessageCircle, Minimize2, Pencil, Presentation } from "lucide-react";
+import { BoardFigure } from "@/components/chat/realtime/board-figure";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { UnicodeFormulaText } from "@/components/parity/unicode-formula";
 import { splitTurkishSentences } from "@/lib/text/turkish-sentences";
@@ -10,14 +11,30 @@ import type { LessonBoard } from "@/lib/tutor/realtime/live-board";
 
 type BoardProps = {
   board: LessonBoard;
+  status?: ReactNode;
   open: boolean;
   waiting: boolean;
   toggleRef: Ref<HTMLButtonElement>;
   onToggle: () => void;
 };
 
+/** Kavram kartında zaten var olan kısa akışları sırayla yaz. Cümlelerden yeni bir ilişki türetme. */
+function Concept({ text }: { text: string }) {
+  const steps = text.split(/\s+→\s+/u).map(part => part.trim());
+  if (steps.length >= 2 && steps.length <= 4 && steps.every(part => /^[\p{L}\p{N} ,’'-]{1,42}$/u.test(part))) {
+    return (
+      <ol className="cx-call-flow" aria-label="Akış">
+        {steps.map((step, index) => (
+          <li key={index}>{index > 0 && <ArrowDown size={23} aria-hidden="true" />}{step}</li>
+        ))}
+      </ol>
+    );
+  }
+  return <p className="cx-call-board-body"><RichBody text={text} inline /></p>;
+}
+
 /** Aynı soru boyunca tek defter. Kullanıcının okuduğu satırı yeni bir ses parçasıyla kaydırma. */
-export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle }: BoardProps) {
+export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle, status }: BoardProps) {
   const { card, question, spoken } = board;
   const title = card?.title ?? question;
   const match = card?.match;
@@ -26,11 +43,17 @@ export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle }:
   const [expanded, setExpanded] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const follow = useRef(true);
+  const scroll = useRef(0);
   const lines = card ? (card.kind === "summary" ? boardItems(card) : []) : splitTurkishSentences(spoken);
 
   useLayoutEffect(() => {
+    if (open && panel.current) panel.current.scrollTop = scroll.current;
+  }, [open]);
+
+  useLayoutEffect(() => {
     follow.current = true;
-  }, [open, card?.id]);
+    scroll.current = 0;
+  }, [card?.id]);
 
   useLayoutEffect(() => {
     const node = panel.current;
@@ -40,41 +63,36 @@ export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle }:
   return (
     <div className="cx-call-topic" data-open={open} data-expanded={open && expanded}>
       <div className="cx-call-board-tools">
+        {status}
         {open && (
-          <>
-            <div className="cx-call-board-heading">
-              <NotebookPen size={16} aria-hidden="true" />
-              <span className="cx-call-board-kicker">{card ? boardKicker(card.kind) : "TAHTA · ADIMLAR"}</span>
-            </div>
-            <button
-              type="button"
-              className="cx-call-board-zoom"
-              aria-label={expanded ? "Tahtayı küçült" : "Tahtayı büyüt"}
-              aria-controls={panelId}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? <Minimize2 size={17} aria-hidden="true" /> : <Maximize2 size={17} aria-hidden="true" />}
-            </button>
-          </>
+          <button
+            type="button"
+            className="cx-call-board-zoom"
+            aria-label={expanded ? "Tahtayı küçült" : "Tahtayı büyüt"}
+            aria-controls={panelId}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? <Minimize2 size={18} aria-hidden="true" /> : <Maximize2 size={18} aria-hidden="true" />}
+          </button>
         )}
         <button
           type="button"
           ref={toggleRef}
           className="cx-call-toggle"
           aria-expanded={open}
-          aria-label={open ? "Tahtayı kapat" : undefined}
+          aria-label={open ? "Sohbet · Tahtayı kapat" : undefined}
+          title={open ? "Sohbeti göster" : "Tahtaya dön"}
           aria-controls={open ? panelId : undefined}
           aria-describedby={open && match ? matchId : undefined}
           onClick={onToggle}
         >
-          {open ? <X size={20} aria-hidden="true" /> : (
+          {open ? (
+            <><MessageCircle size={18} aria-hidden="true" /> Sohbet</>
+          ) : (
             <>
-              <BookOpen size={18} aria-hidden="true" />
-              <span>
-                <strong>{match ? "Kaynağı ve tahtayı gör" : "Tahtayı aç"}</strong>
-                <small>{match ? match.name + (match.page ? " · s. " + match.page : "") : title}</small>
-              </span>
-              <ChevronRight size={18} aria-hidden="true" />
+              <Presentation size={18} aria-hidden="true" />
+              <span>{match ? "Kaynağı ve tahtayı gör" : "Tahtayı aç"}</span>
+              <small className="cx-call-sr">{match ? match.name + (match.page ? " · s. " + match.page : "") : title}</small>
             </>
           )}
         </button>
@@ -89,14 +107,20 @@ export function RealtimeCallBoard({ board, open, waiting, toggleRef, onToggle }:
           data-kind={card?.kind ?? "spoken"}
           aria-label="Ders tahtası"
           onScroll={({ currentTarget: node }) => {
+            scroll.current = node.scrollTop;
             follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 12;
           }}
         >
+          <span className="cx-call-board-kicker cx-call-sr">{card ? boardKicker(card.kind) : "TAHTA · ADIMLAR"}</span>
+          {card && question && title.trim() !== question && (
+            <p className="cx-call-question"><RichBody text={question} inline /></p>
+          )}
           <h3 className="cx-call-board-title"><span><RichBody text={title} inline /></span></h3>
+          <BoardFigure board={board} />
           {card?.kind === "formula" ? (
             <div className="cx-call-board-formula"><UnicodeFormulaText text={card.body} /></div>
           ) : card?.kind === "concept" ? (
-            <p className="cx-call-board-body"><RichBody text={card.body} inline /></p>
+            <Concept text={card.body} />
           ) : lines.length ? (
             <ol className="cx-call-board-list">
               {lines.map((line, index) => {
