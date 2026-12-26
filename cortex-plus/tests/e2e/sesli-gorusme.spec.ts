@@ -224,6 +224,9 @@ for (const size of [
       if (size.height === 640) {
         await page.setViewportSize({ width: 640, height: 360 });
         await expect.poll(() => board.evaluate(n => n.clientHeight)).toBeGreaterThan(120);
+        await expect.poll(() => board.evaluate(node =>
+          node.getBoundingClientRect().bottom - node.querySelector(".cx-call-figure")!.getBoundingClientRect().bottom
+        )).toBeGreaterThanOrEqual(0);
         await expect(call.getByRole("button", { name: "Görüşmeyi bitir" })).toBeInViewport();
         await expect(call.locator(".cx-call-words-read")).toBeVisible();
         await noOverflow(page);

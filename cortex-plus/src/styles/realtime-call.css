@@ -928,7 +928,19 @@ html.cx-call-open .cx-tabbar {
     overflow-y: auto;
   }
   .cx-call-stage[data-view="board"] .cx-call-board-tools { grid-area: 1 / 1 / 2 / 3; }
-  .cx-call-stage[data-view="board"] .cx-call-board { grid-area: 2 / 1 / 4 / 2; }
+  .cx-call-stage[data-view="board"] .cx-call-board {
+    grid-area: 2 / 1 / 4 / 2;
+    padding-block: .3rem;
+    container-type: size;
+  }
+  .cx-call-board:has(.cx-call-figure) .cx-call-question { display: none; }
+  .cx-call-board-title { margin: 0; font-size: 1.5em; }
+  .cx-call-figure {
+    max-height: 34vh;
+    max-height: clamp(6rem, calc(100cqh - 2.75rem), 11rem);
+    margin-block: .15rem 1.125rem;
+  }
+  .cx-call-figure path[pathLength] { animation: none; }
   .cx-call-stage[data-view="board"] .cx-call-transcript {
     grid-area: 2 / 2 / 3 / 3;
     align-self: center;
