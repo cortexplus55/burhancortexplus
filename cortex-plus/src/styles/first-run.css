@@ -232,7 +232,7 @@
 @keyframes cpfr-en {
   from {
     opacity: 0;
-    transform: translateY(18px) scale(0.985);
+    transform: translateY(var(--fr-enter-y, 18px)) scale(0.985);
     filter: blur(8px);
   }
 }
@@ -1613,6 +1613,38 @@
 .cpfr.a-hero .h1 .g {
   color: #cbd5e1;
   text-shadow: 0 2px 22px #050506d9;
+}
+/* Üç kartın altındaki başlık, kısa telefonda sabit düğmelerin arkasında kalmasın. */
+.cpfr .fr-welcome-cards {
+  flex: 1;
+  min-height: 250px;
+  position: relative;
+  margin-top: 10px;
+}
+.cpfr.a-hero .scr .h1 {
+  font-size: 38px;
+  line-height: 1.06;
+}
+@media (max-height: 650px) {
+  .cpfr .fr-welcome-cards {
+    min-height: 210px;
+    --fr-enter-y: 3px;
+    --fr-paper-top: 1%;
+    --fr-rule-top: 28%;
+  }
+  .cpfr .fr-welcome-cards .gc {
+    padding: 6px 9px;
+  }
+  .cpfr .fr-welcome-cards .tag {
+    height: 20px;
+  }
+  .cpfr.a-hero .scr .h1 {
+    font-size: clamp(28px, 9vw, 34px);
+  }
+  .cpfr.a-hero .scr .sub {
+    margin-top: 8px;
+    font-size: 14px;
+  }
 }
 /* Sınav & dersler ekranı: iki bölüm, başlık satırı ve seçilebilir haplar (dokunma 44 px). */
 .cpfr .fs {

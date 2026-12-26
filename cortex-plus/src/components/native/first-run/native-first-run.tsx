@@ -190,14 +190,14 @@ function nextOnEnter(event: KeyboardEvent<HTMLInputElement>, next: () => void) {
   if (!event.repeat && event.currentTarget.reportValidity()) next();
 }
 
-function Headline({ source, size, id }: { source: string; size?: number; id?: string }) {
+function Headline({ source, id }: { source: string; id?: string }) {
   const ref = useRef<HTMLHeadingElement | null>(null);
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
   }, []);
   const words = headlineWords(source);
   return (
-    <h1 ref={ref} id={id} tabIndex={-1} className="h1" style={size ? { fontSize: size, lineHeight: 1.06 } : undefined}>
+    <h1 ref={ref} id={id} tabIndex={-1} className="h1">
       {words.map((word, index) => (
         <Fragment key={`${index}-${word.text}`}>
           {word.lineBreak ? <span className="br" /> : null}
@@ -875,8 +875,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             Örnek ders
           </button>
         </div>
-        <div style={{ flex: 1, minHeight: 250, position: "relative", marginTop: 10 }} aria-hidden="true">
-          <div className="e" style={{ ...delay(250), position: "absolute", left: 0, top: "5%", width: "64%" }}>
+        <div className="fr-welcome-cards" aria-hidden="true">
+          <div className="e" style={{ ...delay(250), position: "absolute", left: 0, top: "var(--fr-paper-top, 5%)", width: "64%" }}>
             <div className="bob">
               <div className="paper" style={{ padding: "14px 16px 18px", transform: "rotate(-6deg)" }}>
                 <div className="hw" style={{ fontSize: 16, color: "#7A7263" }}>
@@ -894,7 +894,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
               </div>
             </div>
           </div>
-          <div className="e" style={{ ...delay(650), position: "absolute", right: 0, top: "36%", width: "60%" }}>
+          <div className="e" style={{ ...delay(650), position: "absolute", right: 0, top: "var(--fr-rule-top, 36%)", width: "60%" }}>
             <div className="bob" style={{ animationDelay: "-2s" }}>
               <div className="gc" style={{ transform: "rotate(4deg)" }}>
                 <span className="mono tag" data-hue="o">
@@ -919,7 +919,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <div style={{ paddingTop: 18 }}>
-          <Headline source={headlineFor(step, answers)} size={38} id="cpfr-title" />
+          <Headline source={headlineFor(step, answers)} id="cpfr-title" />
           <p className="sub e" style={delay(520)}>
             {COPY.welcomeBody}
           </p>
