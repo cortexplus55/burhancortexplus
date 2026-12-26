@@ -538,3 +538,32 @@ test.describe("tarayıcıda (web)", () => {
     for (const content of contents) expect(content).not.toContain("viewport-fit");
   });
 });
+
+for (const [width, height, userAgent, motion] of [
+  [320, 568, APP_IOS, "no-preference"],
+  [320, 568, APP_IOS, "reduce"],
+  [360, 640, APP_ANDROID, "no-preference"],
+  [375, 667, APP_IOS, "reduce"],
+] as const) {
+  test.describe(`kısa telefon (${width}×${height}, ${motion})`, () => {
+    test.use({ userAgent, viewport: { width, height }, hasTouch: true, isMobile: true, contextOptions: { reducedMotion: motion } });
+
+    test("karşılama başlığı ve açıklaması ilk ekrana tam sığar", async ({ page }) => {
+      await page.goto("/kayit");
+      const flow = page.locator(".cpfr");
+      await expect(flow).toHaveAttribute("data-step", "0", { timeout: 30_000 });
+      await expect(flow.getByRole("heading", { name: /Notunu yükle/ })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      await expect(flow.locator(".scr .h1")).toBeInViewport({ ratio: 1 });
+      await expect(flow.locator(".scr .sub")).toBeInViewport({ ratio: 1 });
+      const title = (await flow.locator(".h1").boundingBox())!;
+      const card = (await flow.locator(".gc").last().boundingBox())!;
+      expect(card.y + card.height).toBeLessThanOrEqual(title.y);
+      for (const target of [flow.locator(".bot .cta"), flow.locator(".bot .lk"), flow.locator(".fr-preview-link")]) {
+        await expect(target).toBeInViewport({ ratio: 1 });
+        expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      await noHorizontalOverflow(page);
+    });
+  });
+}
