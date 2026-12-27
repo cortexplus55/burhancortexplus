@@ -915,13 +915,13 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             <span>Bu örnekte g = 10 m/s²</span>
           </div>
           <div>
-            <Headline source={headlineFor(step, answers)} size={36} id="cpfr-title" />
-            <p className="sub e" style={delay(280)}>Bilge, defterinden bir sayfayı adım adım anlatsın.</p>
+            <Headline source={guided ? draft ? "~Tekrar/*hoş geldin.*" : "~Hedefini seç./Bilge ile *dene.*" : headlineFor(step, answers)} size={36} id="cpfr-title" />
+            <p className="sub e" style={delay(280)}>{guided ? draft ? "Ayrıntılarını görmek için planını aç." : "İlk örnek dersini hesap açmadan dene." : "Bilge, defterinden bir sayfayı adım adım anlatsın."}</p>
           </div>
           <button
             type="button"
             className="fr-preview-link fr2-sample"
-            aria-haspopup="dialog"
+            aria-haspopup={guided && !draft ? undefined : "dialog"}
             aria-label={guided && draft ? "Kaldığım yerden devam et" : "Örnek ders · 30 saniye"}
             onClick={event => {
               if (guided && !draft) return forward(event);
@@ -940,7 +940,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 )}
               </svg>
             </span>
-            <span>{guided ? draft ? "Planın bu cihazda saklı." : "Hedefini seç, Bilge ile dene." : "Kütleyi yer çekimi ivmesiyle çarpalım."}</span>
+            <span>{guided ? draft ? "Planın bu cihazda saklı." : "Dersini sen seç." : "Kütleyi yer çekimi ivmesiyle çarpalım."}</span>
           </button>
         </div>
       </div>

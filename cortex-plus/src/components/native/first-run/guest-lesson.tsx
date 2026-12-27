@@ -62,11 +62,11 @@ export function GuestLesson({ answers, closing, resume, onSave }: Props) {
           </button>)}
         </div>
       </> : <>
-        <h2>{lesson.topic}</h2>
-        <div className="fr-guest-steps">
-          <strong>İlk ders · Yaklaşık {lesson.minutes} dk</strong>
-          {lesson.follow.map((line, i) => <span key={line}>{i + 2}. {line}</span>)}
-        </div>
+        <h2>{lesson.subject}</h2>
+        <ol className="fr-guest-steps">
+          <li><span aria-hidden="true">1</span><div><strong>{lesson.topic}</strong><small>İlk ders · Yaklaşık {lesson.minutes} dk</small></div></li>
+          {lesson.follow.map((line, i) => <li key={line}><span aria-hidden="true">{i + 2}</span>{line}</li>)}
+        </ol>
         <button type="button" className="cta mo" disabled={closing}
           onClick={() => onSave({ goal, detail, sample })}>Ücretsiz planımı oluştur</button>
       </>}

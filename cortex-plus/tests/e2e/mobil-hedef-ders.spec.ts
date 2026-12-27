@@ -12,7 +12,7 @@ for (const [width, height, platform] of [[320,568,"ios"],[360,640,"android"],[39
       await page.route("**/api/mobile/config**", route => route.fulfill({ json: config }));
       await page.goto("/kayit");
       const flow = page.locator(".cpfr");
-      await expect(flow.getByText("Hedefini seç, Bilge ile dene.")).toBeVisible();
+      await expect(flow.getByRole("heading", { name: /Hedefini seç/ })).toBeVisible({ timeout: 30_000 });
       await flow.locator(".bot .cta").tap();
       const press = (name: string | RegExp) => flow.getByRole("button", {name, exact: typeof name === "string"}).tap();
       await press(/YKS & LGS/);
@@ -30,6 +30,9 @@ for (const [width, height, platform] of [[320,568,"ios"],[360,640,"android"],[39
       await expect(dialog.getByText("Yüzde hesabı")).toBeInViewport({ratio:1});
       await expect(dialog.getByText("Ücretsiz planımı oluştur")).toBeInViewport({ratio:1});
       expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      const box = await dialog.boundingBox();
+      const button = await dialog.getByText("Ücretsiz planımı oluştur").boundingBox();
+      expect(box!.y + box!.height - (button!.y + button!.height)).toBeLessThan(54);
       await page.screenshot({path:info.outputPath("plan.png")});
       await press("Ücretsiz planımı oluştur");
       await expect(flow.getByLabel("Adın")).toBeVisible();

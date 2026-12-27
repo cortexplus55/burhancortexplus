@@ -413,6 +413,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
       // yazılınca o destelerin değerlendirmeleri sessizce düşüyordu (20 Kasım 2026).
       if (TEACHER_CARD_KINDS.has(kind)) {
         await recordNodeCardReviews(service, {
+          examDate: prep.exam_date,
           userId,
           prepId,
           topicLabel: doneTopicLabel ?? topicLabel,

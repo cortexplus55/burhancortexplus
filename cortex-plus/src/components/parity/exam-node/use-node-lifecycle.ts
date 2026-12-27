@@ -45,7 +45,7 @@ import { onGenerationSucceeded } from "@/lib/credits/spendable";
 import { difficultyFromFamiliarity, openingStage, readSavedSignals, signalsSkippedToday, stepAfterMood } from "@/lib/learning/lesson-open";
 import { useLearningTimer } from "@/components/learning/use-learning-timer";
 import type { LearningSurface } from "@/lib/learning/learning-time";
-import { missedCards } from "@/lib/learning/flashcard-round";
+import { finalRetries, missedCards, spacedRetry } from "@/lib/learning/flashcard-round";
 import { elapsedMinutes } from "@/lib/learning/activity-duration";
 import type { NodeSource } from "@/components/parity/node-sources";
 import { DEFAULT_PODCAST_LENGTH, type PodcastLength } from "@/lib/learning/podcast-formats";
@@ -487,7 +487,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   /** İlk turun sonunda "Hayır" denen kartlar: tekrar turu teklifi. */
   const [cardOffer, setCardOffer] = useState<number[] | null>(null);
   /** Tekrar turu: sıradaki kartlar, konum ve bu turda bilinenler. */
-  const [cardRepeat, setCardRepeat] = useState<{ list: number[]; pos: number; known: number[] } | null>(null);
+  const [cardRepeat, setCardRepeat] = useState<{ list: number[]; pos: number; known: number[]; resumeAt?: number } | null>(null);
   /** Kart sonucu "Bildiğin kartlar N/M" — kayıttaki puan katılım puanı. */
   const [cardSummary, setCardSummary] = useState<{ known: number; partial: number; total: number; repeated: number } | null>(null);
   const [lessonRevisitItems, setLessonRevisitItems] = useState<RevisitItem[]>([]);
@@ -2024,12 +2024,17 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
 
   /**
    * Kartı değerlendir. Bildim tam, Zorlandım kısmi, Bilemedim sıfır kredi.
-   * İlk turda hiç bilinmeyen kart sonda bir kez daha gelir; tekrar turu skoru değiştirmez.
+   * Bilinmeyen kart iki başka karttan sonra ya da sonda bir kez daha gelir; tekrar turu skoru değiştirmez.
    */
   function rateCard(quality: 1 | 3 | 5) {
     setFlipped(false);
     setRevealedCard(-1);
     if (cardRepeat) {
+      if (cardRepeat.resumeAt != null) {
+        setIndex(cardRepeat.resumeAt);
+        setCardRepeat(null);
+        return;
+      }
       if (cardRepeat.pos + 1 < cardRepeat.list.length) {
         setCardRepeat({ ...cardRepeat, pos: cardRepeat.pos + 1 });
       } else {
@@ -2039,11 +2044,16 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     }
     const nextAnswers = { ...answersRef.current, [String(index)]: quality };
     updateAnswer(String(index), quality);
+    const retry = spacedRetry(nextAnswers, index, cards.length);
+    if (retry !== null) {
+      setCardRepeat({ list: [retry], pos: 0, known: [], resumeAt: index + 1 });
+      return;
+    }
     if (index + 1 < cards.length) {
       setIndex(index + 1);
       return;
     }
-    const missed = missedCards(nextAnswers, cards.length);
+    const missed = finalRetries(nextAnswers, cards.length);
     if (missed.length) setCardOffer(missed);
     else finishCards(nextAnswers);
   }
