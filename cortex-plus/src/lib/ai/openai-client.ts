@@ -10,9 +10,9 @@ import { LIVE_MODELS, liveModel, retiredModel } from "@/lib/ai/model-retirement"
  * credits remaining"). Cevabın gövdesi kopyadan okunur: SDK'nın gördüğü cevap değişmez, uyarı isteği beklemez.
  * Uyarı modülü yalnız o anda yüklenir (sunucuya özel bağımlılıkları sıradan çağrıya girmesin).
  */
-export function openaiClient(options: ClientOptions = {}): OpenAI {
+export function openaiClient(options: ClientOptions = {}, onBackup?: (model: string) => void): OpenAI {
   alertRetiredEnvSettingsOnce();
-  return new OpenAI({ ...options, fetch: guardedFetch(options.fetch) });
+  return new OpenAI({ ...options, fetch: guardedFetch(options.fetch, undefined, onBackup) });
 }
 
 /*
@@ -345,7 +345,14 @@ export function withLiveModel(
 export function guardedFetch(
   inner?: ClientOptions["fetch"],
   deadlineMs: number | null = failoverAfterMs(),
+  onBackup?: (model: string) => void,
 ): FetchLike {
+  const observed = (response: Response, init: RequestInit) => {
+    if (response.ok && onBackup) {
+      try { onBackup(modelOf(init)); } catch { /* A notification must not trigger another request. */ }
+    }
+    return response;
+  };
   return async (input, rawInit) => {
     const call = inner ?? globalThis.fetch;
     const init = withoutUnsupportedReasoning(input, withLiveModel(input, rawInit));
@@ -360,7 +367,7 @@ export function guardedFetch(
       if (!retry) throw error;
       const reason = error instanceof PrimaryDeadlineError ? "timeout" : "network";
       console.warn("openai_failover", { from: modelOf(init), to: failoverModel(), reason });
-      return call(input, withLiveModel(input, retry));
+      return observed(await call(input, withLiveModel(input, retry)), retry);
     }
     if (!FAILOVER_STATUS.has(response.status)) return response;
     let text = "";
@@ -379,7 +386,7 @@ export function guardedFetch(
     console.warn("openai_failover", { from: modelOf(init), to: failoverModel(), reason: response.status });
     try {
       const second = await call(input, withLiveModel(input, retry));
-      return second.ok ? second : response;
+      return second.ok ? observed(second, retry) : response;
     } catch {
       return response;
     }

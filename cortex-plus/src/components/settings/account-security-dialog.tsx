@@ -147,7 +147,9 @@ export function ReauthPanel({
   onVerified,
   onCancel,
   busy,
+  reason,
 }: {
+  reason?: string;
   methods: ReauthMethods;
   onVerified: () => void;
   onCancel: () => void;
@@ -250,7 +252,7 @@ export function ReauthPanel({
         else void submit();
       }}
     >
-      <p className="cx-confirm-text">{ACCOUNT_SECURITY_COPY.reauthWhy}</p>
+      <p className="cx-confirm-text">{reason ?? ACCOUNT_SECURITY_COPY.reauthWhy}</p>
       {mode === "password" ? (
         <>
           <p className="cx-acsec-lead">{ACCOUNT_SECURITY_COPY.passwordLead}</p>

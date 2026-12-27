@@ -1,3 +1,4 @@
+import { ActiveDevices } from "@/components/settings/active-devices";
 import { SettingsOverview } from "@/components/settings/settings-overview";
 import { Group, PrivacyGroup, SettingsRows } from "@/components/settings/settings-sections";
 import {
@@ -196,6 +197,7 @@ export default async function AyarlarPage() {
           />
           {/* Mobil uygulamada yüz tanıma / parmak izi kilidi (26 Kasım 2026); web'de ve eski sürümde çizilmez. */}
           <AppLockSetting />
+          <ActiveDevices />
         </Group>
 
         <PrivacyGroup

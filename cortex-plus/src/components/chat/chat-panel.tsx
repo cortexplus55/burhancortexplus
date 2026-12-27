@@ -1,5 +1,7 @@
 "use client";
 
+import { OfflineReview } from "@/components/chat/offline-review";
+
 import { studioScreen } from "@/lib/studio-screen";
 import { duringChat, INCOMPLETE_REPLY, readChatReply } from "@/lib/chat/read-chat-reply";
 import { dropSourceLabels } from "@/lib/ai/chat-answer-settle";
@@ -3064,7 +3066,11 @@ function ChatPanelSession({
   /** Hata balonunun altındaki tek çıkış: aynı soruyu yeniden gönder. */
   function renderRetry(index: number) {
     if (index !== messages.length - 1 || loading) return null;
+    const prior = messages.slice(0, index).findLast(row => row.role === "assistant" && !row.isError && !row.local &&
+      !row.deckRequest && !row.solve && row.content.trim());
     return (
+      <>
+      <OfflineReview text={prior?.content} />
       <button
         type="button"
         className="mt-2 inline-flex min-h-[2.25rem] items-center rounded-full border border-white/15 px-3 text-xs font-semibold text-[var(--cs-text)] hover:border-amber-400/50"
@@ -3072,6 +3078,7 @@ function ChatPanelSession({
       >
         Tekrar dene
       </button>
+      </>
     );
   }
 

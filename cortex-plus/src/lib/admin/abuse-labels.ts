@@ -69,6 +69,13 @@ export function severityLabel(severity: AbuseSeverity | string): string {
  * bölüme bağlanır. Ham ad yalnız küçük ikincil yazıda kalır.
  */
 export const ABUSE_SCOPE_LABELS: Record<string, string> = {
+  "student-devices": "Cihazları görüntüleme",
+  "student-device-manage": "Cihaz oturumunu yönetme",
+  "voice-history-read": "Sesli ders geçmişi",
+  "voice-history-delete": "Sesli ders geçmişi silme",
+  "voice-preferences": "Sesli ders tercihleri",
+  "documents-delete-preview": "Belge silme önizlemesi",
+  "documents-trash": "Belge çöp kutusu",
   chat: "Sohbet",
   // G-4 (11 Aralık 2026): giriş yöntemleri.
   "account-reauth": "Kimlik doğrulama (giriş yöntemi değişikliği)",
