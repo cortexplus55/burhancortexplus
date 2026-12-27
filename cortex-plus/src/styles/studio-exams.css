@@ -1018,10 +1018,22 @@
     border-radius: 999px;
     min-height: 48px;
   }
-  /* Sabit mesaj kutusu büyüyebilir. Son yanıtın işlemleri de kaydırma alanında kalır. */
-  .cp-exam-chat[data-cp-screen="62"][data-composer-measured] .cp-exam-thread {
-    padding-bottom: calc(var(--cp-sor-composer-clearance) + 1rem);
+  /* Mesaj kutusu kendi yüksekliğini kullanır. Yalnızca konuşma bölümü kayar. */
+  .cp-sor-root .cp-sor-view.cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) {
+    padding-bottom: 0;
   }
+  .cp-sor-root .cp-sor-view.cp-exam-chat[data-cp-screen="62"] .cp-exam-thread {
+    padding-block: 1rem;
+  }
+  .cp-sor-root .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-zone {
+    position: relative;
+    inset: auto;
+    transform: none;
+    flex: none;
+    margin: 0 auto;
+    padding-bottom: .5rem;
+  }
+  .cp-exam-chat[data-cp-screen="62"] .cp-msg-actions { opacity: 1; }
   .cp-exam-chat[data-cp-screen="62"] .cp-msg-action {
     min-height: 44px;
     min-width: 44px;

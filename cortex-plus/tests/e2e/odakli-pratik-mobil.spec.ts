@@ -90,7 +90,7 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844]]) {
   test(`Sınav sohbeti · son yanıtı yazma kutusu kapatmaz · ${width} @public`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/e2e/ic-ekran?ekran=sinav-sohbet");
-    const chat = page.locator('[data-cp-screen="62"][data-composer-measured]');
+    const chat = page.locator('[data-cp-screen="62"]');
     const actions = chat.locator(".cp-msg-actions").last();
     await expect(actions).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
@@ -98,8 +98,11 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844]]) {
       const thread = el.querySelector(".cp-exam-thread")!;
       thread.scrollTop = thread.scrollHeight;
       const last = [...thread.querySelectorAll(".cp-msg-actions")].at(-1)!;
-      return el.querySelector(".cp-sor-composer-zone")!.getBoundingClientRect().top - last.getBoundingClientRect().bottom;
-    })).toBeGreaterThanOrEqual(8);
+      const controls = last.getBoundingClientRect();
+      const composer = el.querySelector(".cp-sor-composer-zone")!.getBoundingClientRect();
+      const gap = composer.top - controls.bottom;
+      return controls.top >= thread.getBoundingClientRect().top && gap >= 8 && gap <= 64;
+    })).toBe(true);
     await actions.getByRole("button").last().click({ trial: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   });
