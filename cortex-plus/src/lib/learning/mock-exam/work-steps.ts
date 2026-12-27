@@ -448,6 +448,13 @@ export function stepFeedbackLine(steps: readonly WorkStepVerdict[], total: numbe
   return `${error.n - 1}. satıra kadar kurulumun doğru; ${error.n}. satırda ${tail}`;
 }
 
+/** Yalnızca yanıttan vazgeçme bildiren satır bir çözüm adımı değildir.
+ * Açıklama içeren uzun cevapları ya da "bilmiyorum ama x = 2" gibi denemeleri eşleme. */
+export function isUnansweredStep(text: string): boolean {
+  const normalized = text.toLocaleLowerCase("tr-TR").replace(/[\s.,!?…:;]+/gu, " ").trim();
+  return /^(?:(?:ben|hiç|tam|cevabı|yanıtı) )?(?:bilmiyorum|bilemedim|bilmem|yapamadım|anlamadım|çözemedim|hatırlamıyorum|emin değilim|fikrim yok|pas|geç|boş|boş bırak|devam et)(?: sen anlat)?$/u.test(normalized);
+}
+
 /**
  * Kod ve model kararını birleştirir. Hesap, işaret ve birimde kod kazanır (deterministik); kavram ve eksik adımda
  * model. Kodun sayıyla doğruladığı ("ok") satıra model yalnız kavram ya da eksik adım diyebilir, işlem/işaret/birim
@@ -456,6 +463,7 @@ export function stepFeedbackLine(steps: readonly WorkStepVerdict[], total: numbe
 export function mergeStepVerdicts(code: readonly WorkStepVerdict[], model: readonly WorkStepVerdict[]): WorkStepVerdict[] {
   const byLine = new Map(model.map((step) => [step.n, step]));
   return code.map((step) => {
+    if (isUnansweredStep(step.text)) return { n: step.n, text: step.text, status: "unknown" };
     const judged = byLine.get(step.n);
     if (!judged || step.status === "error") return step;
     if (judged.status === "error") {
@@ -503,6 +511,7 @@ export function parseModelSteps(raw: unknown, lines: readonly string[]): WorkSte
     const text = lines[n - 1];
     if (!Number.isInteger(n) || n < 1 || text === undefined || seen.has(n) || typeof row.ok !== "boolean") continue;
     seen.add(n);
+    if (isUnansweredStep(text)) continue;
     if (row.ok) {
       out.push({ n, text, status: "ok" });
       continue;
@@ -529,7 +538,7 @@ export function parseStoredSteps(raw: unknown): WorkStepVerdict[] {
     out.push({
       n,
       text: row.text,
-      status,
+      status: isUnansweredStep(row.text) ? "unknown" : status,
       ...(isWorkStepKind(row.kind) ? { kind: row.kind } : {}),
       ...(note ? { note } : {}),
     });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("@/components/parity/review-tools", () => ({ ReviewTools: () => null }));
 
@@ -53,13 +53,20 @@ describe("deneme inceleme: kısmi doğru ve açık uçlu geri bildirim", () => {
     expect(screen.getByText("Kısmen doğru · 7/10 puan")).toBeTruthy();
     expect(screen.queryByText("Yanlış / Boş")).toBeNull();
     expect(screen.getByText(reviews[0]!.user_answer)).toBeTruthy();
+    fireEvent.click(screen.getByText("Puanlama ayrıntıları"));
     expect(screen.getByText("İkinci kalp sesinin özellikleri")).toBeTruthy();
     expect(screen.getByText("Zamanlama")).toBeTruthy();
-    expect(screen.getByText("Boş bıraktın.")).toBeTruthy();
-    expect(screen.getByText("1 Kısmen")).toBeTruthy();
-    // Çoktan seçmelide cevap kutusu yok; şıklar yine işaretli.
-    expect(container.querySelectorAll(".cp-review-open")).toHaveLength(2);
+    // Tek seferde tek yanıt. İlerleme kısmi, yanlış ve boş kararlarını karıştırmamalı.
+    expect(container.querySelectorAll(".cp-review-open")).toHaveLength(1);
+    expect(screen.queryByText("Boş bıraktın.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki soru" }));
+    expect(container.querySelectorAll(".cp-review-open")).toHaveLength(0);
     expect(screen.getByText("Yanlış")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki soru" }));
+    expect(container.querySelectorAll(".cp-review-open")).toHaveLength(1);
+    expect(screen.getByText("Boş bıraktın.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sorular" }));
+    expect(screen.getByText("1 Kısmen")).toBeTruthy();
   });
 
   it("sonuç sayfası kısmen alan cevabı yanlış saymaz; inceleme sayfası karar ve puanı okur", () => {

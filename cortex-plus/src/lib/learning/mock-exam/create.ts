@@ -58,7 +58,7 @@ import { studentOptionCount, type OptionCount } from "@/lib/learning/student-ped
 import { topicWeightsFromText } from "@/lib/learning/mock-exam/weights-from-text";
 import { exclusionPhrases } from "@/lib/learning/cross-material-topics";
 import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
-import { keepAnswerKeyed, mockDraftHasAnswerKey } from "@/lib/learning/answer-key";
+import { hasChoiceAnswerKey, keepAnswerKeyed, mockDraftHasAnswerKey } from "@/lib/learning/answer-key";
 import { narrowPagesToTopic, otherTopics } from "@/lib/learning/topic-section";
 import { loadPreviousMockQuestions } from "@/lib/learning/regeneration-items";
 
@@ -714,6 +714,10 @@ export async function persistMockExam(input: {
   const gate = assertDeliverable(input.slots, input.questions, readDraft);
   if (!gate.canPublish || gate.publishable.length !== input.blueprint.questionCount) return { ok: false };
   const questions = gate.publishable;
+  // Sonradan eklenen ya da kuyrukta beklemiş sorular da ilk plana uymalı.
+  const multiBudget = input.blueprint.slots.filter((slot) => slot.type === "multi_mcq").length;
+  if (questions.filter((q) => q.type === "multi_mcq").length > multiBudget ||
+      !questions.every(mockDraftHasAnswerKey)) return { ok: false };
   // Kurulumun söylediği konu başı sayı (Paket A): toplam tutsa da konular kaydıysa kâğıt yazılmaz.
   if (!topicCountsMatch(input.blueprint.allocation, questions)) return { ok: false };
   const { data: exam, error: examError } = await input.service
@@ -811,6 +815,7 @@ async function choiceDrafts(
   slots: TopicGenInput["slots"],
   base: DraftBase,
 ): Promise<MockExamQuestionDraft[]> {
+  const multiBudget = slots.filter((slot) => slot.type === "multi_mcq").length;
   const outcome = await generateExamQuiz({
     service: input.service,
     userId: input.userId,
@@ -827,7 +832,7 @@ async function choiceDrafts(
     urgent: true,
     rephrase: true,
     model: modelForAttempt(input.modelIndex ?? 0),
-    multi: slots.some((slot) => slot.type === "multi_mcq"),
+    multi: multiBudget > 0,
     topicLabel: input.topic.topicLabel,
     prepTitle: input.prepTitle,
     previousStems: input.avoid,
@@ -837,6 +842,7 @@ async function choiceDrafts(
       `Konu: ${input.topic.topicLabel}.`,
       `Tam ${slots.length} çoktan seçmeli soru yaz; yalnız bu konudan.`,
       "Sınav disiplini: ipucu yok, doğru cevabı soru metnine koyma.",
+      ...(multiBudget ? [] : ["Her sorunun yalnız bir doğru seçeneği olsun. Diğer seçeneklerin hepsi açıkça yanlış olsun."]),
       "Her soruda explanation ve optionWhy zorunlu.",
       "Soru doğru kalsın ve yalnız bu konudan olsun. Cümleyi aynen kopyalamak zorunda değilsin; aynı noktayı başka bağlamda, başka sayıyla ya da başka açıdan sorabilirsin. Yanlış olgu yazma.",
       "Aynı olguyu, aynı cevabı ya da aynı kökü ikinci kez sorma. Sıradaki soru farklı bir alt başlık ya da açı olsun.",
@@ -859,9 +865,13 @@ async function choiceDrafts(
     // görünce cevap anahtarını değiştirip çok cevaplıyı tek cevaplı yapıyordu (17 Ekim: bir konunun
     // tek sorusu düştü, denemede o konu hiç yoktu). Konu testi de bu süzgeçten geçmiyor.
     const options = q.options.map((option) => option.trim()).filter(Boolean);
-    const correct = q.correct.filter((answer) => options.includes(answer));
-    if (q.text.trim().length < 8 || options.length < 2 || !correct.length || (!q.multi && correct.length !== 1)) continue;
-    const vq = { ...q, options, correct, multi: q.multi && correct.length > 1 };
+    // Geçersiz bir anahtarı ilk cevaba kırpmak yerine bu adayı reddet.
+    const correct = q.correct.map((answer) => answer.trim());
+    if (q.text.trim().length < 8 || options.length !== q.options.length ||
+        !hasChoiceAnswerKey(options, correct, { multi: q.multi }) ||
+        (q.multi && (new Set(correct).size !== correct.length || correct.length < 2 ||
+          drafts.filter((draft) => draft.type === "multi_mcq").length >= multiBudget))) continue;
+    const vq = { ...q, options, correct };
     drafts.push({
       ...base,
       text: polishMockCopy(vq.text),

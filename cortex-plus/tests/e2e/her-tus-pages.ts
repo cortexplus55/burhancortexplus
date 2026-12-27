@@ -15,6 +15,7 @@ export const FIXTURE_PAGES = [
   "/e2e/canli-defter",
   "/e2e/deneme",
   "/e2e/deneme?ui=yeni&acik=1",
+  "/e2e/deneme-inceleme",
   "/e2e/deneme-teklifi",
   "/e2e/ders-programi",
   "/e2e/ders-programi?durum=dolu",

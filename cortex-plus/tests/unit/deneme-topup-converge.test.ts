@@ -96,8 +96,8 @@ describe("deneme converges to the promised count", () => {
     expect(counts.reduce((sum, count) => sum + count, 0)).toBe(20);
     expect(new Set(counts).size).toBeGreaterThan(1);
     expect(20 % 9).not.toBe(0);
-    expect(slots.filter((slot) => slot.type === "mcq")).toHaveLength(14);
-    expect(slots.some((slot) => slot.type === "multi_mcq")).toBe(true);
+    expect(slots.filter((slot) => slot.type === "mcq")).toHaveLength(16);
+    expect(slots.some((slot) => slot.type === "multi_mcq")).toBe(false);
     expect(slots.some((slot) => slot.type === "open")).toBe(true);
   });
 

@@ -193,8 +193,8 @@ describe("deneme publishes once N items exist", () => {
     expect(result.pointTotal).toBe(pointTotal(promisedPaper()));
     expect(result.openPointsKept).toBe(true);
     const slots = promisedPaper();
-    expect(slots.filter((slot) => slot.type === "mcq")).toHaveLength(14);
-    expect(slots.filter((slot) => slot.type === "multi_mcq")).toHaveLength(2);
+    expect(slots.filter((slot) => slot.type === "mcq")).toHaveLength(16);
+    expect(slots.filter((slot) => slot.type === "multi_mcq")).toHaveLength(0);
     expect(slots.filter((slot) => slot.type === "open")).toHaveLength(4);
     expect(countAccepted(slots, mismatchedBag(59), (item) => item)).toBe(59);
   });

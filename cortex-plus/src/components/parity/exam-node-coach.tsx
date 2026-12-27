@@ -91,8 +91,16 @@ export function ExamNodeCoach({
 
   useEffect(() => {
     const log = logRef.current;
-    if (log) log.scrollTop = log.scrollHeight;
-  }, [thread.length, loading]);
+    if (!log) return;
+    // Uzun açıklamanın ilk satırını göster. Kısa turda öğrenci sorusu da görünür kalır.
+    const last = log.lastElementChild;
+    if (!last || loading) {
+      log.scrollTop = log.scrollHeight;
+      return;
+    }
+    const offset = last.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    log.scrollTop = Math.min(log.scrollHeight - log.clientHeight, log.scrollTop + offset);
+  }, [thread.length, loading, scope]);
 
   async function send(text: string) {
     const clean = text.trim();
@@ -154,7 +162,7 @@ export function ExamNodeCoach({
   return (
     <section {...studioScreen(38)} className={embedded ? "cp-exam-coach cp-exam-coach--embedded" : "cp-exam-coach"} aria-label="Eğitmen">
       {embedded ? (
-        <p className="cp-coach-intro">Soru {questionIndex + 1} hakkında sor; cevabı söylemeden adım adım anlatır.</p>
+        !thread.length && !loading ? <p className="cp-coach-intro">Nerede takıldın? Cevabı vermeden birlikte ilerleyelim.</p> : null
       ) : (
         <header className="cp-coach-head">
           <span className="cp-coach-avatar" aria-hidden>
@@ -195,9 +203,9 @@ export function ExamNodeCoach({
       ) : null}
 
       <div className="cp-coach-asks" role="group" aria-label="Hızlı istekler">
-        {COACH_ASKS.map((ask) => (
-          <button key={ask.label} type="button" className="cp-exam-coach-chip" disabled={loading} onClick={() => void send(ask.message)}>
-            {ask.label}
+        {COACH_ASKS.map((ask, i) => (
+          <button key={ask.label} type="button" className="cp-exam-coach-chip" aria-label={ask.label} disabled={loading} onClick={() => void send(ask.message)}>
+            {embedded ? ["Anlat", "İpucu", "Örnek"][i] : ask.label}
           </button>
         ))}
       </div>

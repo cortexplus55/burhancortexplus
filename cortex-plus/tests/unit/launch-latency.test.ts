@@ -203,13 +203,14 @@ describe("soru çözücü: uzlaştırılan çözüm 'aynı sonucu verdi' demez",
 
 // 24 Ekim 2026: Araçlar'da 5 soruluk yazılı 5 çoktan seçmeli çıktı; tür yerleri 10'luk plandan kalıyordu.
 describe("yazılı deneme: soru türleri seçilen sayıya göre", () => {
-  it("5 ve 15 soruda da açık uçlu ve çok cevaplı yer var", async () => {
+  it("5 ve 15 soruda da açık uçlu ve tek cevaplı yer var", async () => {
     const { defaultSlots } = await import("@/lib/learning/mock-exam");
     for (const count of [5, 15]) {
       const types = defaultSlots(count, false).map((slot) => slot.type);
       expect(types).toHaveLength(count);
       expect(types).toContain("open");
-      expect(types).toContain("multi_mcq");
+      expect(types).not.toContain("multi_mcq");
+      expect(types.filter((type) => type === "mcq")).toHaveLength(count - Math.round(count * .2));
     }
     const { readFileSync } = await import("node:fs");
     // Paket A (28 Ekim 2026): tür karışımı söz verilen (gerekirse büyümüş) sayıya göre, plan kurulurken.

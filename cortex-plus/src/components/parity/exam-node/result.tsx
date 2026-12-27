@@ -111,7 +111,13 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
           ) : null}
           {/* kıyas ürünü düzeni (30 Eylül 2026): büyük skor, emoji ve tek cümle,
               altında doğruluk ve süre satırları. */}
-          {unmeasuredLine ? (
+          {payload.type === "voice" ? (
+            <>
+              <p className="cp-lesson-kicker">Soru-cevap</p>
+              <h1 className="cp-exam-result-title">Çalışmayı tamamladın.</h1>
+              <p className="cp-result-mood">Sesli alıştırma doğruluk puanını değiştirmez.</p>
+            </>
+          ) : unmeasuredLine ? (
             <>
               <p className="cp-lesson-kicker">Doğru cevaplar</p>
               <p className="cp-result-unmeasured" data-testid="result-unmeasured">
@@ -153,7 +159,7 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
             </>
           )}
           <dl className="cp-result-lines" aria-label="Oturum özeti">
-            {unmeasuredLine ? (
+            {payload.type !== "voice" && unmeasuredLine ? (
               <div>
                 <dt>Doğruluk</dt>
                 <dd>{unmeasuredLine}</dd>

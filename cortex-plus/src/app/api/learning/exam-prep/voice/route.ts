@@ -14,6 +14,7 @@ import { env } from "@/lib/env";
 import { corePageRun } from "@/lib/learning/core-pages";
 import { oralTeacherStyleLine } from "@/lib/learning/oral-exam-chrome";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
+import { pendingQuestion, qaAction, qaDirections, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { loadStudentMemory, studentMemoryLines } from "@/lib/learning/student-memory";
 import { parseSessionMeta } from "@/lib/learning/teaching-standards";
@@ -81,6 +82,21 @@ export async function POST(request: Request) {
     const screen = await screenStudentInput(service, { userId, text: last.content, scope: "exam-prep-voice", request });
     if (screen.blocked) return blockedInputResponse(screen);
   }
+  const language = prepLanguage(prep.learning_preferences);
+  const oral = parsed.data.kind === "oral";
+  const history = parsed.data.messages.slice(0, -1).map((m) => ({ role: m.role, content: m.content }));
+  const dialogue = last ? readTeacherDialogue(last.content, history, "voice", !oral) : null;
+  const action = qaAction(last?.content, dialogue);
+  const previous = history.at(-1)?.role === "assistant" ? history.at(-1)?.content : undefined;
+  // "Tamam, devam et" bir cevap değil. Bekleyen soruyu değerlendirmeden ve
+  // yeni bir model turu satın almadan geri ver. Beklemede övgü veya puan yok.
+  if (!oral && action === "repeat") {
+    const prompt = history.slice().reverse().find(m => m.role === "assistant" && m.content.endsWith("?"));
+    return NextResponse.json({
+      ok: true, done: false, repeated: true, creditsUsed: 0,
+      reply: pendingQuestion(prompt?.content, parsed.data.topicLabel, language === "en"),
+    });
+  }
   if (!env.OPENAI_API_KEY) return errorResponse(503, "generation_failed");
   const memoryEarly = loadStudentMemory(service, userId).catch(() => null);
 
@@ -100,32 +116,27 @@ export async function POST(request: Request) {
   }
   if (documentId && !pages.length) return errorResponse(503, "source_unavailable");
 
-  const language = prepLanguage(prep.learning_preferences);
-  const oral = parsed.data.kind === "oral";
   const voiceLine =
     language === "en"
       ? oral
         ? "VOICE ORAL EXAM: ask one short question, listen, give a hint if needed, then move on. Spoken English, 2-4 sentences, no markdown, no lists."
-        : "VOICE LESSON: teach one step with a concrete example. Only check understanding when useful and welcome. Do not end every turn with a question. Spoken English, 2-4 sentences, no markdown, no lists."
+        : "VOICE LESSON / Q&A: Ask one concrete question at a time, then wait. Never mark a command or request for help correct. Use plain spoken English."
       : oral
         ? "SESLİ SÖZLÜ SINAV: kısa bir soru sor, cevabı dinle, gerekirse ipucu ver, sonra sonraki soruya geç. Konuşma dili, 2-4 cümle; başlık, madde, tablo, emoji yok."
-        : "SESLİ DERS: tek adımı nedenini gösteren somut bir örnekle anlat. Kavramayı yalnız gerektiğinde ve öğrenci isterse kontrol et. Her turu soruyla bitirme. Konuşma dili, 2-4 cümle; başlık, madde, tablo, emoji yok.";
+        : "SESLİ SORU-CEVAP: Her seferinde tek bir kısa, konuya özgü soru yönelt ve öğrencinin yanıtını bekle. Geçiş komutunu, yardım talebini ve sessizliği asla doğru kabul etme. Başlık, tablo ve işaretleme kullanma.";
   const style =
     parsed.data.examinerVibe || parsed.data.teacherStyle
       ? oralTeacherStyleLine((parsed.data.examinerVibe ?? parsed.data.teacherStyle) as "helpful")
       : "";
 
-  const history = parsed.data.messages.slice(0, -1).map((m) => ({ role: m.role, content: m.content }));
-  const dialogue = last ? readTeacherDialogue(last.content, history, "voice") : null;
-  const message =
-    last?.role === "user"
-      ? last.content
-      : language === "en"
-        ? "The student has not spoken yet. Say hello and begin."
-        : "Öğrenci henüz konuşmadı; merhaba de ve başla.";
+  const opening = language === "en"
+    ? oral ? "The student has not spoken yet. Say hello and begin." : "Ask one short question on this topic and wait for my answer."
+    : oral ? "Öğrenci henüz konuşmadı; merhaba de ve başla." : "Bu konudan tek kısa soru sor ve yanıtımı bekle.";
+  const message = last?.content ?? opening;
 
   const turnLines = [
-    dialogue?.instruction,
+    oral || (action !== "next" && action !== "hint") ? dialogue?.instruction : undefined,
+    oral ? undefined : qaDirections(action),
     language === "en"
       ? "Reply only in spoken English. There is no visual board in this mode. Describe the relation aloud, without markup."
       : "Yalnız konuşma diliyle Türkçe yanıt ver. Bu modda görsel tahta yok. İlişkiyi sesle tarif et, kart veya işaretleme ekleme.",
@@ -177,7 +188,10 @@ export async function POST(request: Request) {
       return errorResponse(503, "generation_failed", { refunded: true });
     }
     const teacherTurns = parsed.data.messages.filter((m) => m.role === "assistant").length + 1;
-    const reply = outcome.content.replace(/\s+/g, " ").trim().slice(0, VOICE_REPLY_MAX);
+    const reply = (oral
+      ? spokenReply(outcome.content)
+      : qaReply(outcome.content, action, parsed.data.topicLabel, language === "en", previous)
+    ).slice(0, VOICE_REPLY_MAX);
     // Belgeden gelen yanıtın kaynağı sunucuda basılır; seslendirilmez, transkriptte görünür.
     const sourcePage = documentId ? bestSourcePage(reply, pages) : null;
     let source: string | null = null;

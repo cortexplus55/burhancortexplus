@@ -37,7 +37,9 @@ export function isMeasuredTotal(total: unknown): boolean {
 /** Kaydın içeriği "ölçülmedi" işareti taşıyor mu. */
 export function payloadScoreUnmeasured(payload: unknown): boolean {
   if (!payload || typeof payload !== "object") return false;
-  return (payload as Record<string, unknown>)[SCORE_MEASURED_KEY] === false;
+  const row = payload as Record<string, unknown>;
+  // Eski sesli oturumların otomatik 1/1 kaydı da ölçülmüş cevap değildir.
+  return row.type === "voice" || row[SCORE_MEASURED_KEY] === false;
 }
 
 /**

@@ -184,3 +184,27 @@ test.describe("Eğitmene Sor · masaüstü", { tag: ["@public"] }, () => {
     await expect(page.getByRole("button", { name: "Eğitmene Sor" })).toBeVisible();
   });
 });
+
+test.describe("Eğitmen paneli · kısa ekran", { tag: ["@public"] }, () => {
+  test.use({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+  test("uzun yanıtta ilk adım görünür, üç kısayol ve yazma alanı sabit kalır", async ({ page }) => {
+    await page.goto("/e2e/egitmene-sor");
+    await page.getByRole("button", { name: "Eğitmene Sor" }).click();
+    const sheet = drawer(page);
+    await settle(page);
+    await page.evaluate(() => {
+      const saved = window.fetch;
+      window.fetch = (input, init) => String(input).includes("/exam-prep/coach")
+        ? Promise.resolve(Response.json({ reply: "İlk adım.\n\n" + "Bu örnekte tarımın sonuçlarını düşün. ".repeat(25) }))
+        : saved(input, init);
+    });
+    await sheet.getByRole("button", { name: "Bilmiyorum, sen anlat" }).click();
+    await expect(sheet.getByText("İlk adım.")).toBeInViewport({ ratio: 1 });
+    const chips = sheet.locator(".cp-exam-coach-chip");
+    await expect(chips).toHaveCount(3);
+    const rows = await chips.evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top)));
+    expect(new Set(rows).size).toBe(1);
+    await expect(sheet.getByRole("textbox", { name: "Eğitmene yaz" })).toBeInViewport({ ratio: 1 });
+    await noOverflow(page);
+  });
+});

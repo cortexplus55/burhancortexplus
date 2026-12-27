@@ -117,6 +117,7 @@ export default async function ExamQuestionReviewPage({
     question_text: q.question_text as string,
     options: (q.options as string[]) ?? [],
     correct_answer: q.correct_answer as string | null,
+    model_answer: q.model_answer as string | null,
     // Çok cevaplı soruda bütün doğrular (Paket A): eski sütun yalnız ilk doğruyu tutuyor.
     correct_answers: Array.isArray(q.correct_answers)
       ? (q.correct_answers as unknown[]).filter((item): item is string => typeof item === "string")
@@ -166,66 +167,9 @@ export default async function ExamQuestionReviewPage({
     : "—";
 
   return (
-    <ParitySorShell {...shell}>
+    <ParitySorShell {...shell} chrome="session">
       {/* P11: yeni görünüm analiz kartını ve süre satırını da kapsar (bayrak kapalıyken sarmalayıcı yok). */}
       <UiScope keys={deneme ? ["deneme"] : []}>
-        {analysis.summary ? (
-          <section className="exam-review-analysis mb-6 rounded-2xl border border-white/10 p-5">
-            <h2 className="text-base font-semibold text-[var(--cs-text)]">
-              Bu sınav sana ne söylüyor
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--cs-muted)]">
-              {analysis.summary}
-            </p>
-
-            {analysis.weakTopics.length ? (
-              <div className="mt-4">
-                <p className="exam-review-meta text-xs font-semibold uppercase tracking-wide text-[var(--cs-muted)]">
-                  Puanı burada kaybettin
-                </p>
-                <ul className="mt-2 flex flex-wrap gap-2">
-                  {analysis.weakTopics.map((topic) => (
-                    <li
-                      key={topic}
-                      className="exam-review-weak rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300"
-                    >
-                      {topic}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
-            {analysis.nextSteps.length ? (
-              <div className="mt-4">
-                <p className="exam-review-meta text-xs font-semibold uppercase tracking-wide text-[var(--cs-muted)]">
-                  Sırada ne yapmalısın
-                </p>
-                <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5 text-sm text-[var(--cs-muted)]">
-                  {analysis.nextSteps.map((step) => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
-              </div>
-            ) : null}
-
-            {wrongCount > 0 ? (
-              <Link
-                href="/yanlislarim"
-                className="exam-review-notebook mt-5 inline-flex items-center gap-2 rounded-xl bg-action px-5 py-2.5 text-sm font-bold text-action-foreground transition-colors hover:bg-action-hover"
-              >
-                {wrongCount} soru tekrar defterine düştü ({notebookParts.join(", ")}) — tekrar et
-              </Link>
-            ) : null}
-          </section>
-        ) : null}
-
-        {elapsed !== "—" ? (
-          <p className="mb-4 text-sm text-[var(--cs-muted)]">
-            Çözüm süresi: <span className="font-semibold tabular-nums text-[var(--cs-text)]">{elapsed}</span>
-          </p>
-        ) : null}
-
         <ExamQuestionReviewClient
           prepId={prepId}
           examId={examId}
@@ -234,7 +178,64 @@ export default async function ExamQuestionReviewPage({
           questions={mappedQuestions}
           reviews={mappedReviews}
           initialFilter={filtre === "yanlis" ? "wrong" : "all"}
-        />
+        >
+          {analysis.summary ? (
+            <section className="exam-review-analysis mb-6 rounded-2xl border border-white/10 p-5">
+              <h2 className="text-base font-semibold text-[var(--cs-text)]">
+                Bu sınav sana ne söylüyor
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[var(--cs-muted)]">
+                {analysis.summary}
+              </p>
+
+              {analysis.weakTopics.length ? (
+                <div className="mt-4">
+                  <p className="exam-review-meta text-xs font-semibold uppercase tracking-wide text-[var(--cs-muted)]">
+                    Puanı burada kaybettin
+                  </p>
+                  <ul className="mt-2 flex flex-wrap gap-2">
+                    {analysis.weakTopics.map((topic) => (
+                      <li
+                        key={topic}
+                        className="exam-review-weak rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300"
+                      >
+                        {topic}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {analysis.nextSteps.length ? (
+                <div className="mt-4">
+                  <p className="exam-review-meta text-xs font-semibold uppercase tracking-wide text-[var(--cs-muted)]">
+                    Sırada ne yapmalısın
+                  </p>
+                  <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5 text-sm text-[var(--cs-muted)]">
+                    {analysis.nextSteps.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ol>
+                </div>
+              ) : null}
+
+              {wrongCount > 0 ? (
+                <Link
+                  href="/yanlislarim"
+                  className="exam-review-notebook mt-5 inline-flex items-center gap-2 rounded-xl bg-action px-5 py-2.5 text-sm font-bold text-action-foreground transition-colors hover:bg-action-hover"
+                >
+                  {wrongCount} soru tekrar defterine düştü ({notebookParts.join(", ")}) — tekrar et
+                </Link>
+              ) : null}
+            </section>
+          ) : null}
+
+          {elapsed !== "—" ? (
+            <p className="mb-4 text-sm text-[var(--cs-muted)]">
+              Çözüm süresi: <span className="font-semibold tabular-nums text-[var(--cs-text)]">{elapsed}</span>
+            </p>
+          ) : null}
+        </ExamQuestionReviewClient>
       </UiScope>
     </ParitySorShell>
   );

@@ -2,21 +2,25 @@
 
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import "@/styles/exam-focus-review.css";
 import {
-  ArrowLeft,
   CheckCircle2,
   RotateCcw,
-  Sparkles,
+  ChevronLeft,
+  ChevronRight,
+  Grid2X2,
+  X,
   XCircle,
 } from "lucide-react";
 import { ReviewTools } from "@/components/parity/review-tools";
 import { QuestionReportButton } from "@/components/learning/question-report-button";
 import { cn } from "@/lib/utils";
 import { rowVerdict, verdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
+import { hasChoiceAnswerKey } from "@/lib/learning/answer-key";
 import { answerOptionState } from "@/lib/learning/answer-option";
 import { KEY_TERMS_TITLE } from "@/lib/learning/mock-exam/key-terms";
-import { firstErrorSentence, type WorkStepKind, type WorkStepVerdict } from "@/lib/learning/mock-exam/work-steps";
+import { firstErrorSentence, isUnansweredStep, type WorkStepKind, type WorkStepVerdict } from "@/lib/learning/mock-exam/work-steps";
 import type { RedPen } from "@/lib/learning/mock-exam/red-pen";
 import { RedPenSheet } from "@/components/parity/red-pen-sheet";
 import { RichBody } from "@/components/parity/lesson-rich-text";
@@ -71,7 +75,8 @@ export function WorkStepList({ steps, firstError, note }: { steps: WorkStepVerdi
   const sentence = firstError ? note ?? firstErrorSentence(firstError) : null;
   return (
     <ol className="cp-review-steps space-y-1.5" aria-label="Çözümünün satırları">
-      {steps.map((step) => {
+      {steps.map((raw) => {
+        const step = isUnansweredStep(raw.text) ? { ...raw, status: "unknown" as const } : raw;
         const highlighted = step.n === errorLine;
         return (
           <li
@@ -122,6 +127,7 @@ type QuestionItem = {
   question_text: string;
   options: string[];
   correct_answer: string | null;
+  model_answer?: string | null;
   /** Çok cevaplı soruda bütün doğrular. Eski kayıtta yok; o zaman `correct_answer`. */
   correct_answers?: string[] | null;
   question_type?: string | null;
@@ -135,10 +141,11 @@ type QuestionItem = {
  * okuyordu: çok cevaplı soruda yalnız ilk doğru "Doğru yanıt" rozetini alıyor, öğrencinin işaretlediği
  * ikinci doğru şık "Senin yanıtın" diye kırmızı görünüyordu.
  */
-export function correctOptionSet(question: Pick<QuestionItem, "correct_answer" | "correct_answers">): Set<string> {
+export function correctOptionSet(question: Pick<QuestionItem, "correct_answer" | "correct_answers" | "question_type">): Set<string> {
   const list = (question.correct_answers ?? []).map((answer) => answer.trim()).filter(Boolean);
   if (list.length) return new Set(list);
-  return new Set(question.correct_answer?.trim() ? [question.correct_answer.trim()] : []);
+  // Eski çoklu anahtarlar, notlandırmadaki gibi tek sütunda "a|b" biçiminde saklanmış olabilir.
+  return userAnswerSet(question.correct_answer, question.question_type === "multi_mcq");
 }
 
 /** Öğrencinin işaretledikleri: çok cevaplıda "a|b" olarak kayıtlı. */
@@ -149,458 +156,343 @@ export function userAnswerSet(answer: string | null | undefined, multi: boolean)
   return new Set(raw.split("|").map((part) => part.trim()).filter(Boolean));
 }
 
-export function ExamQuestionReviewClient({
-  prepId,
-  examId,
-  examTitle,
-  score: initialScore,
-  questions: initialQuestions,
-  reviews: initialReviews,
-  initialFilter = "all",
-}: {
+
+/** Görünür bölümde yalnız seçimle doğru cevabı karşılaştır. Diğer seçenekler isteğe bağlı açılır. */
+function AnswerGroup({ title, answers, options, tone, keyAnswers }: {
+  title: string;
+  answers: Set<string>;
+  options: string[];
+  tone: Verdict;
+  keyAnswers?: Set<string>;
+}) {
+  return (
+    <section className="er-answer" data-result={tone}>
+      <h3>{title}</h3>
+      {!answers.size ? <p>Boş bıraktın.</p> : null}
+      {[...answers].map((answer) => {
+        const index = options.findIndex((option) => option.trim() === answer);
+        return (
+          <div className="er-answer-line" key={answer}
+            data-result={keyAnswers ? (keyAnswers.has(answer) ? "dogru" : "yanlis") : undefined}>
+            {keyAnswers && <strong className="sr-only">{keyAnswers.has(answer) ? "Doğru seçim" : "Yanlış seçim"}</strong>}
+            {index >= 0 && <span>{String.fromCharCode(65 + index)}</span>}
+            <p><RichBody text={answer} inline /></p>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function OpenDetails({ review, question }: { review?: ReviewItem; question: QuestionItem }) {
+  const feedback = review?.feedback;
+  const redPen = liveRedPen(review);
+  const steps = feedback?.steps ?? [];
+  const showSteps = steps.some((step) => !isUnansweredStep(step.text) && step.status !== "unknown");
+  const detail = redPen || showSteps || feedback?.met.length || feedback?.missed.length || feedback?.note || question.key_terms?.length;
+  if (!detail) return null;
+  return (
+    <details className="er-detail">
+      <summary>Puanlama ayrıntıları</summary>
+      {showSteps && (
+        <WorkStepList steps={steps} firstError={feedback?.firstError} note={feedback?.note} />
+      )}
+      {redPen ? (
+        <RedPenSheet redPen={redPen} earned={review?.points_earned} max={review?.points_max} />
+      ) : (
+        <>
+          {feedback?.missed.length ? (
+            <div className="er-criteria" data-result="yanlis">
+              <h3>Eksik kalanlar</h3>
+              <ul>{feedback.missed.map((point) => (
+                <li key={point}><XCircle size={16} aria-hidden /><span><RichBody text={point} inline /></span></li>
+              ))}</ul>
+            </div>
+          ) : null}
+          {feedback?.met.length ? (
+            <div className="er-criteria" data-result="dogru">
+              <h3>Karşıladığın noktalar</h3>
+              <ul>{feedback.met.map((point) => (
+                <li key={point}><CheckCircle2 size={16} aria-hidden /><span><RichBody text={point} inline /></span></li>
+              ))}</ul>
+            </div>
+          ) : null}
+        </>
+      )}
+      {review?.feedback?.note && !(showSteps && feedback?.firstError) ? (
+        <p className="text-sm text-[var(--cp-muted)]">
+          <RichBody text={review.feedback.note} inline />
+        </p>
+      ) : null}
+      {question.key_terms?.length ? (
+        <div className="er-criteria">
+          <h3>Anahtar kavramlar ve birimler</h3>
+          <ul aria-label={KEY_TERMS_TITLE}>
+            {question.key_terms.map((term) => <li key={term}><RichBody text={term} inline /></li>)}
+          </ul>
+        </div>
+      ) : null}
+    </details>
+  );
+}
+
+type ReviewProps = {
   prepId: string;
   examId: string;
   examTitle: string;
   score: number | null;
   questions: QuestionItem[];
   reviews: ReviewItem[];
-  /** P11: sonuçtaki "Yanlışlarımı çalış" doğru olmayanlarla açar (`?filtre=yanlis`). */
+  /** Sonuçtaki "Yanlışlarımı çalış" doğru olmayanlarla açar. */
   initialFilter?: "all" | "correct" | "wrong";
-}) {
-  // Bildirilip düzeltilen soru (Paket J2 #10) sayfa yenilenmeden yerinde güncellenir.
+  children?: ReactNode;
+};
+
+export function ExamQuestionReviewClient({
+  prepId, examId, examTitle, score: initialScore, questions: initialQuestions,
+  reviews: initialReviews, initialFilter = "all", children,
+}: ReviewProps) {
   const [score, setScore] = useState(initialScore);
   const [questions, setQuestions] = useState(initialQuestions);
   const [reviews, setReviews] = useState(initialReviews);
   const [filter, setFilter] = useState<"all" | "correct" | "wrong">(initialFilter);
+  const [only, setOnly] = useState<Exclude<Verdict, "dogru"> | null>(null);
+  const [position, setPosition] = useState(0);
+  const [overview, setOverview] = useState(false);
+  const reviewMap = useMemo(() => new Map(reviews.map((r) => [r.question_id, r])), [reviews]);
+  const stats = useMemo(() =>
+    verdictCounts(questions.map((q) => reviewVerdict(reviewMap.get(q.id)))), [questions, reviewMap]);
+  const items = useMemo(() => questions.map((q, index) => ({
+    question: q, displayNum: index + 1, review: reviewMap.get(q.id), verdict: reviewVerdict(reviewMap.get(q.id)),
+  })).filter(({ verdict }) => {
+    if (only) return verdict === only;
+    if (filter === "correct") return verdict === "dogru";
+    if (filter === "wrong") return verdict !== "dogru";
+    return true;
+  }), [filter, only, questions, reviewMap]);
 
-  const reviewMap = useMemo(() => {
-    return new Map(reviews.map((r) => [r.question_id, r]));
-  }, [reviews]);
+  // Bir itiraz onaylandığında soru filtre dışına çıkabilir. Aynı sıradaki soruya, yoksa önceki soruya geç.
+  const index = Math.max(0, Math.min(position, items.length - 1));
+  const item = items[index];
+  const resultHref = `/deneme-sinavlari/${prepId}/sonuc?examId=${examId}${score != null ? `&score=${score}` : ""}`;
+  const filterOptions = [
+    { value: "all", label: "Tümü", count: stats.total },
+    { value: "wrong", label: "Tekrar", count: stats.total - stats.correct },
+    { value: "yanlis", label: "Yanlışlar", count: stats.wrong },
+    { value: "bos", label: "Boşlar", count: stats.blank },
+    { value: "kismen", label: "Kısmen", count: stats.partial },
+    { value: "correct", label: "Doğrular", count: stats.correct },
+  ];
+  function selectFilter(value: string) {
+    setOnly(value === "yanlis" || value === "bos" || value === "kismen" ? value : null);
+    setFilter(value === "all" || value === "correct" ? value : "wrong");
+    setPosition(0);
+  }
 
-  const stats = useMemo(() => {
-    // Sonuç sayfası ve notlandırmayla aynı sayım (30 Ekim 2026, Paket I #7): boş yanlış sayılmaz.
-    return verdictCounts(questions.map((q) => reviewVerdict(reviewMap.get(q.id))));
-  }, [questions, reviewMap]);
-
-  const filteredQuestions = useMemo(() => {
-    if (filter === "all") return questions;
-    return questions.filter((q) => {
-      const r = reviewMap.get(q.id);
-      if (filter === "correct") return reviewVerdict(r) === "dogru";
-      return reviewVerdict(r) !== "dogru";
-    });
-  }, [filter, questions, reviewMap]);
+  function showQuestion(i: number) {
+    setPosition(i);
+    setOverview(false);
+  }
 
   return (
-    <div {...studioScreen(42)} className="cp-exam-suite-container exam-review-root max-w-4xl mx-auto px-4 py-6 space-y-6">
-      {/* Top Navigation Bar */}
-      <div className="exam-review-nav flex flex-wrap items-center justify-between gap-4 pb-2 border-b border-[var(--cp-border)]">
-        <Link
-          href={`/deneme-sinavlari/${prepId}/sonuc?examId=${examId}${
-            score != null ? `&score=${score}` : ""
-          }`}
-          className="cp-tap inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-[var(--cp-border)] text-xs font-medium text-[var(--c-text-muted)] hover:text-[var(--cp-text)] transition-all shadow-sm exam-review-back"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Sonuca dön</span>
-        </Link>
-
-        <div className="flex items-center gap-2">
-          <Link
-            href={`/deneme-sinavlari/${prepId}/deneme/${examId}`}
-            className="cp-tap inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-action-soft hover:bg-action-soft border border-action/30 text-xs font-semibold text-action transition-all exam-review-retry"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Tekrar Çöz</span>
+    <div {...studioScreen(42)} className="er-focus">
+      <div className="er-shell">
+        <header className="er-header">
+          <Link className="cp-tap inline-flex items-center er-back" href={resultHref} aria-label="Sonuca dön">
+            <ChevronLeft size={22} aria-hidden />
           </Link>
-        </div>
-      </div>
-
-      {/* Header Summary Hero */}
-      <div className="exam-review-hero rounded-3xl border border-[var(--cp-border)] bg-[var(--cp-surface)] backdrop-blur-xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-        <div className="exam-review-glow absolute top-0 right-0 -mr-16 -mt-16 w-48 h-48 bg-action-soft rounded-full blur-3xl pointer-events-none" />
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div>
-            <div className="exam-review-kicker inline-flex items-center gap-2 px-3 py-1 rounded-full bg-action-soft border border-action/20 text-xs font-semibold text-action mb-3">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span className="exam-review-full">Soru Soru Çözüm Analizi</span>
-              <span className="exam-review-compact">{examTitle} · {questions.length} soru</span>
-            </div>
-            <h1 className="exam-review-title text-2xl sm:text-3xl font-bold text-[var(--cp-text)] tracking-tight">
-              <span className="exam-review-full">{examTitle}</span>
-              <span className="exam-review-compact">{stats.correct} doğru</span>
-            </h1>
-            <p className="text-sm text-[var(--cp-muted)] mt-1">
-              Soruların doğru cevaplarını ve Cortex Plus çözüm açıklamalarını incele.
-            </p>
+          <div className="er-heading">
+            <h1>{overview ? "Soru haritası" : "Cevap inceleme"}</h1>
+            <div title={examTitle}>{examTitle}</div>
           </div>
-
-          {/* Score Badge */}
-          {score != null ? (
-            <div
-              style={{ "--exam-score": `${Math.max(0, Math.min(100, score))}%` } as React.CSSProperties}
-              className="exam-review-scorebox flex-shrink-0 flex sm:flex-col items-center justify-center px-6 py-4 rounded-2xl bg-surface-2 border border-[var(--cp-border)] text-center gap-2 sm:gap-0">
-              <span className="exam-review-meta text-xs uppercase tracking-wider text-[var(--cp-muted)] font-semibold">
-                Sınav Puanı
-              </span>
-              <span className="exam-review-score text-3xl sm:text-4xl font-bold text-violet-400">
-                {score}
-              </span>
-            </div>
-          ) : null}
-        </div>
-
-        {/* Filter Tabs & Quick Stats */}
-        <dl className="exam-setting-facts">
-          <div><dt>Yanlış sayısı</dt><dd>{stats.wrong}</dd></div>
-          <div><dt>Boş</dt><dd>{stats.blank}</dd></div>
-        </dl>
-        <div className="exam-review-filters mt-8 pt-6 border-t border-[var(--cp-border)] flex flex-wrap items-center justify-between gap-4">
-          <div className="exam-review-tabs inline-flex p-1 rounded-xl bg-surface-2 border border-[var(--cp-border)]">
-            <button
-              type="button"
-              onClick={() => setFilter("all")}
-              data-active={filter === "all" ? "" : undefined}
-              className={cn(
-                "exam-review-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all",
-                filter === "all"
-                  ? "bg-action text-white shadow-md shadow-glow-action"
-                  : "text-[var(--cp-muted)] hover:text-[var(--cp-text)]",
-              )}
-            >
-              Tüm Sorular ({stats.total})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter("correct")}
-              data-active={filter === "correct" ? "" : undefined}
-              className={cn(
-                "exam-review-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all",
-                filter === "correct"
-                  ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/30"
-                  : "text-[var(--cp-muted)] hover:text-emerald-400",
-              )}
-            >
-              Doğrular ({stats.correct})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter("wrong")}
-              data-active={filter === "wrong" ? "" : undefined}
-              className={cn(
-                "exam-review-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all",
-                filter === "wrong"
-                  ? "bg-rose-600 text-white shadow-md shadow-rose-600/30"
-                  : "text-[var(--cp-muted)] hover:text-rose-400",
-              )}
-            >
-              Doğru olmayanlar ({stats.wrong + stats.blank + stats.partial})
+          <div className="exam-review-tabs">
+            <button type="button" onClick={() => setOverview(!overview)} aria-expanded={overview} aria-controls="er-questions">
+              {overview ? <X size={17} aria-hidden /> : <Grid2X2 size={16} aria-hidden />}
+              {overview ? "Kapat" : "Sorular"}
             </button>
           </div>
-
-          <div className="exam-review-counts flex flex-wrap items-center gap-4 text-xs font-medium text-[var(--cp-muted)]">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              {stats.correct} Doğru
-            </span>
-            {stats.partial ? (
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-amber-400" />
-                {stats.partial} Kısmen
-              </span>
-            ) : null}
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-rose-400" />
-              {stats.wrong} Yanlış
-            </span>
-            {stats.blank ? (
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[var(--cp-muted)]" />
-                {stats.blank} Boş
-              </span>
-            ) : null}
+        </header>
+        <div className="er-strip">
+          <select aria-label="Soru filtresi" value={only ?? filter} onChange={(e) => selectFilter(e.target.value)}>
+            {filterOptions.map(({ value, label, count }) =>
+              <option key={value} value={value} disabled={!count}>{label} ({count})</option>)}
+          </select>
+          <div className="er-track" aria-hidden>
+            <div style={{ width: `${items.length ? (index + 1) * 100 / items.length : 0}%` }} />
           </div>
+          <span aria-label="Seçilen gruptaki sıra">{items.length ? index + 1 : 0} / {items.length}</span>
         </div>
-      </div>
 
-      {/* Questions List */}
-      <div className="space-y-6">
-        {filteredQuestions.map((question) => {
-          const review = reviewMap.get(question.id);
-          const options = question.options ?? [];
-          const verdict = reviewVerdict(review);
-          const open = options.length === 0;
-          const points =
-            review?.points_max != null && review.points_earned != null
-              ? `${Number.isInteger(review.points_earned) ? review.points_earned : review.points_earned.toFixed(1)}/${review.points_max} puan`
-              : null;
-          const correctSet = correctOptionSet(question);
-          const multi = question.question_type === "multi_mcq" || correctSet.size > 1;
-          const picked = userAnswerSet(review?.user_answer, multi);
-          const explanation =
-            review?.explanation ||
-            (correctSet.size > 1
-              ? `Doğru yanıtlar: ${[...correctSet].join(" · ")}`
-              : `Doğru yanıt: ${[...correctSet][0] ?? "—"}`);
-          const speakText = `${question.question_text}. ${explanation}`;
-
-          // Find original index in all questions
-          const displayNum = questions.findIndex((q) => q.id === question.id) + 1;
-
-          return (
-            <div
-              key={question.id}
-              className="exam-review-item rounded-3xl border border-[var(--cp-border)] bg-surface-1 backdrop-blur-xl p-6 sm:p-7 shadow-xl space-y-5 relative overflow-hidden"
-            >
-              {/* Card Header: Question Number & Result Verdict */}
-              <div className="flex items-center justify-between gap-3">
-                <span className="exam-review-qno px-3 py-1 rounded-lg bg-[var(--cp-surface-2)] text-xs font-bold text-[var(--c-text-muted)]">
-                  Soru {displayNum}
-                </span>
-
-                <div
-                  className={cn(
-                    "exam-review-verdict inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide",
-                    verdict === "dogru"
-                      ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-400"
-                      : verdict === "kismen"
-                        ? "bg-amber-500/15 border border-amber-500/30 text-amber-300"
-                        : "bg-rose-500/15 border border-rose-500/30 text-rose-400",
-                  )}
-                >
-                  {verdict === "dogru" || verdict === "kismen" ? (
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <XCircle className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {VERDICT_LABEL[verdict]}
-                    {open && points ? ` · ${points}` : ""}
-                  </span>
-                </div>
+        <div className="er-flow" id="er-questions" key={overview ? "overview" : item?.question.id ?? "empty"}>
+          {overview ? (
+            <section className="er-map">
+              <h2>{stats.total} soruda {stats.correct} doğru</h2>
+              <div className="er-counts">
+                <span data-result="yanlis">{stats.wrong} yanlış</span>
+                <span data-result="bos">{stats.blank} boş</span>
+                {stats.partial > 0 && <span data-result="kismen">{stats.partial} Kısmen</span>}
+                {score != null && <span>{score} puan</span>}
               </div>
-
-              {/* Question Text */}
-              <h3 className="text-base sm:text-lg font-medium text-[var(--cp-text)] leading-relaxed">
-                <RichBody text={question.question_text} inline />
-              </h3>
-
-              {open && question.key_terms?.length ? (
-                <div className="exam-review-box rounded-2xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] p-4 space-y-2">
-                  <p className="text-xs font-semibold text-[var(--cp-text)]">{KEY_TERMS_TITLE}</p>
-                  <ul className="flex flex-wrap gap-2" aria-label={KEY_TERMS_TITLE}>
-                    {question.key_terms.map((term) => (
-                      <li
-                        key={term}
-                        className="exam-review-term rounded-full border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] px-3 py-1 text-xs font-semibold text-[var(--cp-text)]"
-                      >
-                        <RichBody text={term} inline />
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="text-sm text-[var(--cp-muted)]">Kâğıdında bunlar geçmeli: puan bu noktalardan gelir.</p>
-                </div>
-              ) : null}
-
-              {/* Options Breakdown */}
-              <div className="space-y-2.5">
-                {options.map((option, optIdx) => {
-                  const letter = String.fromCharCode(65 + optIdx);
-                  const isOptionCorrect = correctSet.has(option.trim());
-                  const isOptionUserAnswer = picked.has(option.trim());
-
-                  return (
-                    <div
-                      key={option}
-                      // P10/P11: ortak şık kancası (inceleme: cevap açık); görünüm bayrak açıkken.
-                      data-cx-option={answerOptionState({
-                        revealed: true,
-                        selected: isOptionUserAnswer,
-                        correct: isOptionCorrect,
-                        multi,
-                      })}
-                      className={cn(
-                        "w-full flex flex-wrap items-center gap-2 sm:gap-3.5 p-3.5 sm:p-4 rounded-2xl text-left text-sm transition-all border min-w-0",
-                        isOptionCorrect
-                          ? "bg-emerald-950/30 border-emerald-500/60 text-emerald-200 shadow-sm shadow-emerald-900/20"
-                          : isOptionUserAnswer && !isOptionCorrect
-                            ? "bg-rose-950/30 border-rose-500/60 text-rose-200 shadow-sm shadow-rose-900/20"
-                            : "bg-[var(--cp-surface-2)] border-[var(--cp-border)] text-[var(--cp-muted)]",
-                      )}
-                    >
-                      {/* Letter badge */}
-                      <div
-                        data-cx-letter=""
-                        className={cn(
-                          "flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs",
-                          isOptionCorrect
-                            ? "bg-emerald-500 text-black font-bold"
-                            : isOptionUserAnswer && !isOptionCorrect
-                              ? "bg-rose-500 text-white font-bold"
-                              : "bg-[var(--cp-surface-2)] text-[var(--cp-muted)]",
-                        )}
-                      >
-                        {letter}
-                      </div>
-
-                      <span className="min-w-0 flex-1 basis-[9rem] break-words font-normal leading-snug">
-                        <RichBody text={option} inline />
-                      </span>
-
-                      {/* Status Badges */}
-                      {isOptionCorrect ? (
-                        <span className="exam-review-badge shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold">
-                          Doğru Yanıt
-                        </span>
-                      ) : null}
-
-                      {isOptionCorrect && isOptionUserAnswer && multi ? (
-                        <span className="exam-review-badge shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 text-xs font-bold">
-                          İşaretledin
-                        </span>
-                      ) : null}
-
-                      {isOptionUserAnswer && !isOptionCorrect ? (
-                        <span className="exam-review-badge shrink-0 px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-xs font-bold">
-                          Senin Yanıtın
-                        </span>
-                      ) : null}
-                    </div>
-                  );
-                })}
+              <div className="er-numbers">
+                {items.map(({ question, displayNum, verdict }, i) => (
+                  <button key={question.id} type="button" data-result={verdict}
+                    aria-current={i === index ? "true" : undefined}
+                    aria-label={`Soru ${displayNum}, ${VERDICT_LABEL[verdict]}`} onClick={() => showQuestion(i)}>
+                    {displayNum}
+                  </button>
+                ))}
               </div>
+              {!items.length && <p>Bu grupta soru kalmadı.</p>}
+              <Link href={`/deneme-sinavlari/${prepId}/deneme/${examId}`} className="cp-tap inline-flex items-center er-retry">
+                <RotateCcw size={16} aria-hidden /> Tekrar Çöz
+              </Link>
+              {children}
+            </section>
+          ) : item ? (
+            <ReviewCard {...item} examId={examId}
+              onLike={(liked) => setReviews((rows) => rows.map((row) => row.id === item.review?.id ? { ...row, liked } : row))}
+              onCorrection={(key, message, updatedScore) => {
+                if (key?.length) {
+                  setQuestions((rows) => rows.map((row) => row.id === item.question.id
+                    ? { ...row, correct_answer: key[0]!, correct_answers: key } : row));
+                }
+                setReviews((rows) => rows.map((row) => row.question_id === item.question.id
+                  ? { ...row, is_correct: true, verdict: "dogru", points_earned: row.points_max ?? row.points_earned,
+                      explanation: message || row.explanation, feedback: null }
+                  : row));
+                if (typeof updatedScore === "number") setScore(updatedScore);
+              }}
+            />
+          ) : (
+            <section className="er-empty">
+              <h2>{stats.total ? "Bu grupta soru kalmadı." : "İncelenecek soru yok."}</h2>
+              {stats.total > 0 && <button type="button" onClick={() => selectFilter("all")}>Tüm soruları göster</button>}
+            </section>
+          )}
+        </div>
 
-              {/* Açık uçlu: öğrencinin cevabı ve ölçüt ölçüt not */}
-              {open ? (
-                <div className="cp-review-open space-y-3">
-                  <div className="exam-review-box p-4 rounded-2xl bg-[var(--cp-surface-2)] border border-[var(--cp-border)]">
-                    <p className="exam-review-meta text-xs font-bold uppercase tracking-wider text-[var(--cp-muted)]">Senin cevabın</p>
-                    <p className="mt-1.5 text-sm leading-relaxed text-[var(--cp-text)] whitespace-pre-line">
-                      {review?.user_answer?.trim() || "Boş bıraktın."}
-                    </p>
-                  </div>
-                  {review?.feedback?.steps?.length ? (
-                    <div>
-                      <p className="exam-review-meta text-xs font-bold uppercase tracking-wider text-[var(--cp-muted)]">Satır satır</p>
-                      <div className="mt-1.5">
-                        <WorkStepList steps={review.feedback.steps} firstError={review.feedback.firstError} note={review.feedback.note} />
-                      </div>
-                    </div>
-                  ) : null}
-                  {/* Kırmızı Kalemli Hoca (Faz 7): puanın nereden geldiği ve nerede kırıldığı tek kâğıtta; o zaman
-                      ölçüt listeleri ikinci kez yazılmaz. Eski kayıtta blok yok, listeler bugünkü gibi. */}
-                  {liveRedPen(review) ? (
-                    <RedPenSheet redPen={liveRedPen(review)!} earned={review?.points_earned} max={review?.points_max} />
-                  ) : null}
-                  {!liveRedPen(review) && review?.feedback?.met.length ? (
-                    <div>
-                      <p className="exam-review-meta text-xs font-bold uppercase tracking-wider text-emerald-400">Karşıladığın noktalar</p>
-                      <ul className="mt-1.5 space-y-1 text-sm text-[var(--c-text-muted)]">
-                        {review.feedback.met.map((point) => (
-                          <li key={point} className="flex gap-2">
-                            <CheckCircle2 className="mt-0.5 w-4 h-4 flex-shrink-0 text-emerald-400" aria-hidden />
-                            <span>
-                              <RichBody text={point} inline />
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-                  {!liveRedPen(review) && review?.feedback?.missed.length ? (
-                    <div>
-                      <p className="exam-review-meta text-xs font-bold uppercase tracking-wider text-rose-400">Eksik kalanlar</p>
-                      <ul className="mt-1.5 space-y-1 text-sm text-[var(--c-text-muted)]">
-                        {review.feedback.missed.map((point) => (
-                          <li key={point} className="flex gap-2">
-                            <XCircle className="mt-0.5 w-4 h-4 flex-shrink-0 text-rose-400" aria-hidden />
-                            <span>
-                              <RichBody text={point} inline />
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-                  {/* Satır cümlesi ilk hatalı satırın altında yazıldı; burada yalnız hatasız çözümün puan notu kalır. */}
-                  {review?.feedback?.note && !(review.feedback.steps?.length && review.feedback.firstError) ? (
-                    <p className="text-sm text-[var(--cp-muted)]">
-                      <RichBody text={review.feedback.note} inline />
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {/* AI Explanation & Tutor Insight Card */}
-              <div className="exam-review-box p-4 sm:p-5 rounded-2xl bg-[var(--cp-surface)] border border-[var(--cp-border)] space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="exam-review-explain-icon w-6 h-6 rounded-full bg-action-soft border border-action/30 flex items-center justify-center text-action">
-                      <Sparkles className="w-3.5 h-3.5" />
-                    </div>
-                    <span className="exam-review-meta text-xs font-bold text-action uppercase tracking-wider">
-                      Cortex Plus Çözüm Açıklaması
-                    </span>
-                  </div>
-
-                  {review ? (
-                    <ReviewTools
-                      text={speakText}
-                      initialLiked={Boolean(review.liked)}
-                      likeHref="/api/learning/exam/review-like"
-                      likeBody={{ reviewId: review.id }}
-                      copyLabel="Açıklama kopyalandı."
-                      ariaLabel={`Soru ${displayNum} araçları`}
-                    />
-                  ) : null}
-                </div>
-
-                <p className="text-[0.9375rem] text-[var(--c-text-muted)] leading-relaxed">
-                  <RichBody text={explanation} inline />
-                </p>
-                {/* "🚩 Soruda hata bildir" (31 Ekim 2026, Paket J2 #10). Düzeltilince soru ve puan yerinde güncellenir. */}
-                {review ? (
-                  <div className="mt-3 flex justify-end">
-                    <QuestionReportButton
-                      source="mock"
-                      targetId={examId}
-                      questionRef={question.id}
-                      onResolved={(result) => {
-                        if (result.verdict !== "valid") return;
-                        const key = result.correctedKey;
-                        if (key?.length) {
-                          setQuestions((rows) =>
-                            rows.map((row) =>
-                              row.id === question.id
-                                ? { ...row, correct_answer: key[0], correct_answers: key.length > 1 ? key : row.correct_answers ? key : null }
-                                : row,
-                            ),
-                          );
-                        }
-                        setReviews((rows) =>
-                          rows.map((row) =>
-                            row.question_id === question.id
-                              ? {
-                                  ...row,
-                                  is_correct: true,
-                                  verdict: "dogru",
-                                  points_earned: row.points_max ?? row.points_earned,
-                                  explanation: result.explanation || row.explanation,
-                                }
-                              : row,
-                          ),
-                        );
-                        if (typeof result.score === "number") setScore(result.score);
-                      }}
-                    />
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
+        <footer className="er-footer">
+          {overview ? (
+            <button type="button" className="er-primary" onClick={() => setOverview(false)}>İncelemeye dön</button>
+          ) : (
+            <>
+              {index > 0 && <button type="button" onClick={() => showQuestion(index - 1)}><ChevronLeft size={18} aria-hidden /> Önceki</button>}
+              {index + 1 < items.length ? (
+                <button type="button" className="er-primary" onClick={() => showQuestion(index + 1)}>Sonraki soru <ChevronRight size={18} aria-hidden /></button>
+              ) : (
+                <Link className="er-primary" href={resultHref}>Sonuca dön <ChevronRight size={18} aria-hidden /></Link>
+              )}
+            </>
+          )}
+        </footer>
       </div>
     </div>
+  );
+}
+
+function ReviewCard({ question, review, verdict, displayNum, examId, onCorrection, onLike }: {
+  question: QuestionItem;
+  review?: ReviewItem;
+  verdict: Verdict;
+  displayNum: number;
+  examId: string;
+  onCorrection: (key?: string[], explanation?: string, score?: number) => void;
+  onLike: (liked: boolean) => void;
+}) {
+  const options = question.options ?? [];
+  const open = options.length === 0;
+  const correct = correctOptionSet(question);
+  const multi = question.question_type === "multi_mcq" || (!question.question_type && correct.size > 1);
+  // Eski tek seçimli bir kayıt iki anahtar taşıyorsa birini keyfî olarak doğru ilan etme.
+  const ambiguous = !open && (!hasChoiceAnswerKey(options, [...correct], { multi }) || (multi && correct.size < 2));
+  const picked = userAnswerSet(review?.user_answer, multi);
+  const exact = picked.size === correct.size && [...picked].every((answer) => correct.has(answer));
+  const points = review?.points_max != null && review.points_earned != null
+    ? `${Number.isInteger(review.points_earned) ? review.points_earned : review.points_earned.toFixed(1)}/${review.points_max} puan` : null;
+  const example = open ? (question.model_answer?.trim() || question.correct_answer?.trim()) : null;
+  const explanation = review?.explanation?.trim() ?? "";
+  const showExplanation = !ambiguous && explanation && explanation !== example;
+  const answerText = ambiguous ? "" : example || [...correct].join(" · ");
+  const speakText = [question.question_text, answerText, showExplanation ? explanation : null].filter(Boolean).join(" ");
+
+  return (
+    <article className="er-card" aria-label={`Soru ${displayNum}`}>
+      <div className="er-meta" role="status">
+        <span>Soru {displayNum}</span>
+        <strong data-result={verdict}>{VERDICT_LABEL[verdict]}{(open || verdict === "kismen") && points ? ` · ${points}` : ""}</strong>
+      </div>
+      <h2><RichBody text={question.question_text} inline /></h2>
+      {open ? (
+        <div className="er-pair cp-review-open">
+          <section className="er-answer" data-result={verdict}>
+            <h3>Senin cevabın</h3>
+            <p>{review?.user_answer?.trim() || "Boş bıraktın."}</p>
+          </section>
+          {example && <section className="er-answer" data-result="dogru">
+            <h3>Örnek cevap</h3>
+            <p><RichBody text={example} inline /></p>
+          </section>}
+        </div>
+      ) : (
+        <>
+          {multi && !ambiguous && <p className="er-type">Çoklu seçim · {correct.size} doğru seçenek</p>}
+          <div className="er-pair">
+            <AnswerGroup title={exact && !ambiguous ? "Doğru cevabın" : "Senin cevabın"}
+              answers={picked} options={options} tone={ambiguous ? "bos" : verdict}
+              keyAnswers={multi && !ambiguous && !exact ? correct : undefined} />
+            {ambiguous ? (
+              <p className="er-notice">Cevap anahtarında tutarsızlık var. Kayıtlı puanı inceletmek için soruyu bildirebilirsin.</p>
+            ) : !exact && (
+              <AnswerGroup title={multi ? "Doğru seçenekler" : "Doğru cevap"} answers={correct} options={options} tone="dogru" />
+            )}
+          </div>
+        </>
+      )}
+
+      {showExplanation ? (
+        <section className="er-reason">
+          <h3>{open ? "Çözüm açıklaması" : "Neden?"}</h3>
+          <p className="text-[0.9375rem] text-[var(--c-text-muted)] leading-relaxed">
+            <RichBody text={explanation} inline />
+          </p>
+        </section>
+      ) : null}
+
+      {open ? <OpenDetails review={review} question={question} /> : (
+        <details className="er-detail">
+          <summary>Tüm seçenekler</summary>
+          {options.map((option, i) => {
+            const right = !ambiguous && correct.has(option.trim());
+            const chosen = picked.has(option.trim());
+            return (
+              <div className="er-option" key={i} data-cx-option={answerOptionState({
+                revealed: !ambiguous, selected: chosen, correct: right, multi,
+              })}>
+                <span data-cx-letter="">{String.fromCharCode(65 + i)}</span>
+                <div>
+                  <RichBody text={option} inline />
+                  {(right || chosen) && <div className="er-annotations">
+                    {right && <span>Doğru Yanıt</span>}
+                    {chosen && <span>İşaretledin</span>}
+                  </div>}
+                </div>
+              </div>
+            );
+          })}
+        </details>
+      )}
+      {review && (
+        <details className="er-detail" open={ambiguous || undefined}>
+          <summary>Soru araçları</summary>
+          <ReviewTools text={speakText} initialLiked={Boolean(review.liked)} onLikedChange={onLike}
+            likeHref="/api/learning/exam/review-like" likeBody={{ reviewId: review.id }}
+            copyLabel="Açıklama kopyalandı." ariaLabel={`Soru ${displayNum} araçları`} />
+          <QuestionReportButton source="mock" targetId={examId} questionRef={question.id}
+            onResolved={(result) => {
+              if (result.verdict === "valid") onCorrection(result.correctedKey, result.explanation, result.score);
+            }} />
+        </details>
+      )}
+    </article>
   );
 }

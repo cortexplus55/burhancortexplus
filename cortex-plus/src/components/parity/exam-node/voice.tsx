@@ -19,6 +19,12 @@ export function VoicePlay({ life }: { life: NodeLifecycle }) {
           teacherStyle={isOral ? oralMoodId : undefined}
           submitting={loading}
           onFinish={(turns, transcript) => {
+            if (kind === "qa") {
+              // Yalnız geçiş komutu, yardım talebi veya sessizlik etkinliği tamamlamaz.
+              if (!turns) life.requestExit();
+              else void finish({});
+              return;
+            }
             if (transcript) setOralTranscript(transcript);
             void finish({ "0": turns > 0 ? "sesli yanıt" : "" });
           }}

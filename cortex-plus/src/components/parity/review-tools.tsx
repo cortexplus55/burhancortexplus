@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 export function ReviewTools({
   text,
   initialLiked,
+  onLikedChange,
   likeHref,
   likeBody,
   copyLabel = "Kopyalandı.",
@@ -15,6 +16,7 @@ export function ReviewTools({
 }: {
   text: string;
   initialLiked: boolean;
+  onLikedChange?: (liked: boolean) => void;
   likeHref: string;
   likeBody: Record<string, unknown>;
   copyLabel?: string;
@@ -89,7 +91,9 @@ export function ReviewTools({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...likeBody, liked: next }),
       });
-      if (!res.ok) {
+      if (res.ok) {
+        onLikedChange?.(next);
+      } else {
         setLiked(!next);
         toast.error("Beğeni kaydedilemedi.");
       }

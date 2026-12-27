@@ -4,7 +4,7 @@ import { studentSafeText } from "@/lib/learning/student-safe-text";
 
 export const QUESTION_TYPE_LABEL: Record<MockQuestionType, string> = {
   mcq: "Tek seçim",
-  multi_mcq: "Birden fazla doğru olabilir",
+  multi_mcq: "Çoklu seçim",
   true_false: "Doğru / yanlış",
   numeric: "Sayısal cevap",
   short_answer: "Kısa cevap",
@@ -17,7 +17,7 @@ export const QUESTION_TYPE_LABEL: Record<MockQuestionType, string> = {
  * bir açıklama.
  */
 export function openAnswerHint(stem: string): string {
-  const computational = /d/.test(stem) || /(?:hesapla|hesaplay|kaç|bulunuz|bulun|çözünüz|çöz|türet|ispatla|gösteriniz)/iu.test(stem);
+  const computational = /\d/.test(stem) || /(?:^|[^\p{L}])(?:hesapla|kaç|bulunuz|bulun\b|çözünüz|çöz\b|türet|ispatla|gösteriniz)/iu.test(stem);
   return computational ? "Adım adım yaz; ara sonuçlarını göster." : "Kendi cümlelerinle, ana noktaları sırayla yaz.";
 }
 

@@ -254,6 +254,26 @@ function resumed(attemptId: string, payload: Body, extra: Body = {}) {
 }
 
 describe("(1) konu testi · Fizik: askıdaki kayıt 15 sn'de düşer, yeniden denenir, sayaç sıfırlanır", () => {
+  it("aynı seçim farklı yazımla kaydolmuşsa kullanıcıya çakışma göstermez", async () => {
+    useFakeClock();
+    const net = fakeFetch((body) => {
+      if (body.action === "resume" && body.attemptId) {
+        return resumed("fizik-es", PHYSICS_QUIZ, { active: true, answers: { "0": " Pascal " }, contentVersion: 7 });
+      }
+      if (body.action === "resume") return resumed("fizik-es", PHYSICS_QUIZ);
+      if (body.action === "save") return body.contentVersion === 7
+        ? { data: { ok: true, contentVersion: 8 } }
+        : { status: 409, data: { code: "stale_version", error: "Kayıt değişti." } };
+      return { data: {} };
+    });
+    render(<ExamNodeSession prepId="prep-f" nodeId="node-f" kind="quiz" prepTitle="Fizik" topicLabel="Akım" resumeEnabled />);
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: /Pascal/ }));
+    await tick(400);
+    expect(net.of("save").map((body) => body.contentVersion)).toEqual([1, 7]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("'Cevapların kaydediliyor…' her terminal sonuçta kalkar", async () => {
     useFakeClock();
     const net = fakeFetch((body, call) => {
@@ -333,6 +353,28 @@ describe("(2) doğru/yanlış · Biyoloji: üç yeniden deneme de düşer", () =
     await tick(15_000);
     expect(net.of("save")).toHaveLength(2);
     expect(window.localStorage.getItem(attemptDraftKey("bio-3"))).toBeNull();
+  });
+
+  it("gerçek çakışmada başka cevabın üzerine yazmaz, yerel cevabı korur", async () => {
+    useFakeClock();
+    const net = fakeFetch((body) => {
+      if (body.action === "resume" && body.attemptId) {
+        return resumed("bio-fark", BIOLOGY_TF, { active: true, answers: { "0": true }, contentVersion: 7 });
+      }
+      if (body.action === "resume") return resumed("bio-fark", BIOLOGY_TF);
+      if (body.action === "save") return { status: 409, data: { code: "stale_version", error: "Kayıt değişti." } };
+      return { data: {} };
+    });
+    render(<ExamNodeSession prepId="prep-b" nodeId="node-b" kind="true_false" prepTitle="Biyoloji" topicLabel="Hücre" resumeEnabled />);
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: "Yanlış" }));
+    await tick(400);
+    expect(screen.getByRole("button", { name: "Güncel kaydı aç" })).toBeTruthy();
+    expect(screen.queryByText("Kaydı yeniden dene")).toBeNull();
+    fireEvent(window, new Event("online"));
+    await tick(800);
+    expect(net.of("save")).toHaveLength(1);
+    expect(readAttemptDraft(window.localStorage, "bio-fark")?.answers).toEqual({ "0": false });
   });
 
   it("kendi düşen isteği sunucuya ulaştıysa sürüm hatası 'başka sekme' sayılmaz: güncel sürümle yeniden gider", async () => {
