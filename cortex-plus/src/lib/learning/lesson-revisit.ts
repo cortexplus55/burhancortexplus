@@ -7,9 +7,10 @@ import { splitTargetTime } from "./option-text";
 
 // Yalnız bu denemedeki ölçülmüş adımlar. Öğrencinin metni, şıkkı, tekrar sorusu ve
 // cevap anahtarı burada tutulmaz. Bu kayıt puana ve bitirme isteğine girmez.
-export type RevisitMark = { prompt: string; reason: string; status: "review" | "partial" | "recovered" | "correct" };
+export type RevisitMark = { uncertain?: boolean; prompt: string; reason: string; status: "review" | "partial" | "recovered" | "correct" };
 export type RevisitMarks = Record<string, RevisitMark>;
 export type RevisitItem = RevisitMark & {
+  sectionIndex?: number;
   title: string;
   text: string;
   example?: Extract<PublicLessonBlock, { type: "example" }>["example"];
@@ -58,7 +59,11 @@ export function lessonRevisit(lesson: PublicLessonV3, marks: RevisitMarks): Revi
       }
     }
     if (text || example || mark.reason) {
-      items.push({ title, status: mark.status, prompt: splitTargetTime(mark.prompt).prompt, reason: mark.reason, text, example });
+      items.push({
+        title, sectionIndex: index, status: mark.status, prompt: splitTargetTime(mark.prompt).prompt,
+        ...(mark.uncertain === true && mark.status === "correct" ? { uncertain: true } : {}),
+        reason: mark.reason, text, example,
+      });
     }
   });
   return items.sort((a, b) => order[a.status] - order[b.status]);

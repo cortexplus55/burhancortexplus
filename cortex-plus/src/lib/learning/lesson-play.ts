@@ -509,7 +509,7 @@ export function gradeSectionCheck(
  * yazılıyordu: zaman aşımına düşüp "Okuduklarımla bitir" diyen öğrenci sonuçta "%100" görüyordu.
  */
 // Only a server-rebuilt map may accompany completed answers. A retry never changes first-pass evidence.
-function recordedGrade(check: SectionCheck, entry: LessonCheckAnswer, answers: Record<string, unknown>, index: number): GradeCheckResult {
+export function recordedGrade(check: SectionCheck, entry: LessonCheckAnswer, answers: Record<string, unknown>, index: number): GradeCheckResult {
   const grade = gradeSectionCheck(check, entry);
   if (!grade.unmeasured || grade.clarification || check.type !== "explain" || typeof entry.text !== "string" || !entry.text.trim()) return grade;
   const verified = (answers.__lessonMeaningV1 as Record<string, unknown> | undefined)?.[index];

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { FormulaDifference } from "@/components/chat/formula-difference";
 import { useEffect, useMemo, useRef } from "react";
 import { RememberCard } from "@/components/chat/remember-card";
 import { splitRememberBlock } from "@/lib/learning/remember-facts";
@@ -281,6 +282,7 @@ export function TutorReplyView({
   return (
     <>
       {/* "Materyal dışı" ayracı metindeki öbür ayraçlarla aynı yapısal rozet (1 Aralık 2026; önce sarı düz etiketti). */}
+      {!view.verifying && <FormulaDifference content={content} />}
       {view.badge ? <SourceBadge kind="general" label={view.badge} /> : null}
       {view.verdict ? (
         <VerdictChip label={view.verdict.label} verdict={view.verdict.verdict} />

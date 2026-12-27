@@ -1,3 +1,4 @@
+import { reviewedPoolChoice } from "@/lib/learning/mock-exam/reviewed-pool-choice";
 import { examReviewDigest } from "@/lib/learning/mock-exam/independent-review";
 /**
  * Faz 2 (madde 7.2): geçerli cevap anahtarı olmayan soru kaydedilmez. Kural tek yerde (`answer-key.ts`); her yazma
@@ -133,9 +134,30 @@ describe("yazma noktaları kuralı çağırır", () => {
   const read = (path: string) => readFileSync(path, "utf8");
   it("deneme, havuz, stüdyo testi", () => {
     expect(read("src/lib/learning/mock-exam/create.ts")).toContain("keepAnswerKeyed(drafts, mockDraftHasAnswerKey");
-    expect(read("src/lib/learning/mock-exam/pool-exam.ts")).toContain("isValidChoiceIndex(item.choices, item.answer)");
+    const pool = read("src/lib/learning/mock-exam/pool-exam.ts");
+    const review = read("src/lib/learning/mock-exam/reviewed-pool-choice.ts");
+    expect(pool).toContain('import { reviewedPoolChoice } from "./reviewed-pool-choice"');
+    expect(pool).toMatch(/const candidates = keepAnswerKeyed\(\s*items as PoolExamItem\[\],\s*reviewedPoolChoice,/);
+    expect(pool).toMatch(/pickPoolExamItems\(\s*candidates,/);
+    expect(review).toContain("isValidChoiceIndex(item.choices, item.answer)");
+    expect(review).toContain("singleExamKey(");
+    expect(review).toContain("examChoiceConsistent(");
     expect(read("src/lib/content-pool/supabase-store.ts")).toContain("isValidChoiceIndex(item.choices, item.answer)");
     expect(read("src/lib/content-pool/reinforce-new.ts")).toContain("isValidChoiceIndex(item.choices, item.answer)");
     expect(read("src/app/api/learning/quiz/generate/route.ts")).toContain("hasChoiceAnswerKey(q.options, q.correct[0])");
   });
+});
+
+
+it("havuz doğrulaması hem şık sınırını hem tek doğru ve inceleme şartını uygular", () => {
+  const item = {
+    id: "i", unit_id: "u", outcome_id: "o", difficulty: null,
+    stem: "Aşağıdaki doğal sayılardan hangisi bir asal sayıdır?",
+    choices: ["2", "9", "4", "6", "8"], answer: 0,
+    explanation: "2 sayısının tam olarak iki pozitif böleni vardır.", qa: { verified_by: "test" },
+  };
+  expect(reviewedPoolChoice(item)).toBe(true);
+  for (const answer of [-1, 0.5, 5, Number.NaN]) expect(reviewedPoolChoice({ ...item, answer })).toBe(false);
+  expect(reviewedPoolChoice({ ...item, qa: null })).toBe(false);
+  expect(reviewedPoolChoice({ ...item, choices: ["2", "3", "4", "6", "8"] })).toBe(false);
 });

@@ -211,7 +211,8 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
             </ul>
           ) : null}
           {payload.type === "lesson" && score.total > 0 && life.lessonRevisitItems?.length ? (
-            <LessonRevisit items={life.lessonRevisitItems} language={life.language} />
+            <LessonRevisit key={attemptId ?? "local"} items={life.lessonRevisitItems} language={life.language}
+              completed={attemptId && !life.reviewSaved ? { prepId, attemptId } : undefined} />
           ) : null}
           {resumeEnabled && (score.retried > 0 || (score.total > 0 && score.score < score.total)) ? (
             <div className="cp-exam-retry-card">

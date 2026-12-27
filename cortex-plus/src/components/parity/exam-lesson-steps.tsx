@@ -1474,6 +1474,12 @@ export function ExamLessonSteps({
     () => onRevisit && !guided && !building ? lessonRevisit(play, revisit) : [],
     [onRevisit, guided, building, play, revisit],
   );
+  function markUncertain(sectionIndex: number) {
+    setRevisit(previous => {
+      const mark = previous[sectionIndex];
+      return mark?.status === "correct" ? { ...previous, [sectionIndex]: { ...mark, uncertain: true } } : previous;
+    });
+  }
   // Canlı Defter: anlatım ve kapanış adımları yazılır; önsöz, tekrar kapısı ve bekleme kartı yazılmaz.
   const liveTypeable = liveOn && (step.kind === "section" || step.kind === "summary");
   // Yeni sayfayı yazım kancasından önce hizala. Bekleme kartı aynı sıra numarasında
@@ -1959,7 +1965,7 @@ export function ExamLessonSteps({
                 headingLevel={2}
                 live={liveOn}
               />
-              {recap.length > 0 && (!check || hasVerdict) ? <LessonRevisit items={recap} language={language} /> : null}
+              {recap.length > 0 && (!check || hasVerdict) ? <LessonRevisit items={recap} language={language} onUncertain={markUncertain} /> : null}
             </div>
             <div className="als-dialog-foot">
               <button type="button" className="als-cta" onClick={() => setBriefOpen(false)}>
@@ -2541,7 +2547,7 @@ export function ExamLessonSteps({
       ) : null}
 
       {recap.length > 0 && (step.kind === "review-gate" || (step.kind === "summary" && !missed.length)) ? (
-        <LessonRevisit items={recap} language={language} />
+        <LessonRevisit items={recap} language={language} onUncertain={markUncertain} />
       ) : null}
       {guided?.tools}
       {guided ? guided.action : check && (gradeResult?.unmeasured || (revealed && ungradable)) ? (

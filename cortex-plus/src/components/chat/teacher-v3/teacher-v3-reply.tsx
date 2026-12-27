@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { FormulaDifference } from "@/components/chat/formula-difference";
 import { useEffect, useMemo, useRef } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { ChatProductionCard } from "@/components/mobile/chat-production-card";
@@ -183,6 +184,7 @@ export function TeacherV3Reply({
           Hesaplar doğrulanıyor…
         </p>
       ) : null}
+      {revealed && !streaming && !view.verifying && !quickCheck && <FormulaDifference content={content} />}
       {analogyAt === "main" ? <AnalogyCard text={view.analogy!} /> : null}
       {ruleAt === "main" ? <RuleCard text={view.rule!} /> : null}
       {exampleAt === "main" ? <ExampleCard text={view.example!} /> : null}

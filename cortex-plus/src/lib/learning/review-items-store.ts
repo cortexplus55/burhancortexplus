@@ -293,9 +293,12 @@ export async function loadTargetedReviewItems(
     return { items: [], total: 0 };
   }
   const rows = (data ?? []) as ReviewItemRow[];
+  // Ertesi güne ayrılan yeni örnek bugün bekleme oyununda veya hedefli tekrarda açılmamalı.
+  const today = istanbulDay();
+  const available = rows.filter(row => !row.source_ref?.startsWith("uncertain:") || row.due_on <= today);
   const matching = wanted.size
-    ? rows.filter((row) => wanted.has(String(row.topic_label ?? "").trim().toLocaleLowerCase("tr-TR")))
-    : rows;
+    ? available.filter((row) => wanted.has(String(row.topic_label ?? "").trim().toLocaleLowerCase("tr-TR")))
+    : available;
   const sealed = interleaveDue(matching).flatMap((row) => {
     const item = sealReviewItem(row);
     return item ? [item] : [];

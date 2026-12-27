@@ -56,6 +56,7 @@ export type CallScreenProps = {
   lines: CallLines;
   previousMessages?: readonly { role: "assistant" | "user"; content: string }[];
   pointedStep?: string | null;
+  explainedStep?: string | null;
   onPoint?: (step: string | null) => void;
   boardPreference?: { closed: string | null; setClosed: (value: string | null) => void };
   card: BoardCard | null;
@@ -357,7 +358,8 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           )}
         </div>
   );
-  const hasSelection = open && !!props.pointedStep;
+  const followUp = !props.pointedStep && props.explainedStep && tutor.status === "listening" && !tutor.reconnecting;
+  const hasSelection = open && !!(props.pointedStep || followUp);
   const showTools = open && more;
   const screen = (
     <div {...studioScreen(open ? (hasSelection ? 18 : 17) : unavailable ? 10 : 8)} className="cx-call" role="dialog" aria-modal="true" aria-label={CALL_COPY.dialog} data-board={open} data-state={mode} onKeyDown={onKeyDown}>
@@ -400,7 +402,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           <RealtimeCallBoard
             key={board.key}
             board={board}
-            selected={props.pointedStep}
+            selected={props.pointedStep ?? props.explainedStep}
             onPoint={props.onPoint && live ? (step) => {
               props.onPoint?.(step.trim().slice(0, 160));
               if (canInterrupt && !tutor.paused) tutor.togglePause?.();
@@ -431,7 +433,13 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         ) : null}
       </div>
 
-      {hasSelection && (
+      {hasSelection && followUp ? (
+        <div className="cx-lesson-point" role="group" aria-label="Açıklanan adım">
+          <span><small>Bu satır</small><b>{props.explainedStep}</b></span>
+          <button type="button" onClick={() => tutor.sendText("Kaldığımız yerden devam et.")}>Devam et</button>
+          <button type="button" onClick={() => tutor.sendText("Bu satırı farklı anlat.")}>Farklı anlat</button>
+        </div>
+      ) : hasSelection && (
         <div className="cx-lesson-point" role="group" aria-label="Seçilen adım">
           <span><small>Bu adımı sorabilirsin</small><b>{props.pointedStep}</b></span>
           <button type="button" disabled={!live} onClick={() => tutor.sendText("Bu adımı anlamadım.")}>Burayı anlat</button>

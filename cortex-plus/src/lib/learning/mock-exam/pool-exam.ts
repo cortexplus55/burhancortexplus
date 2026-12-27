@@ -5,25 +5,13 @@ import { prepSourceDocumentIds } from "@/lib/learning/prep-source";
 import { buildBlueprint } from "@/lib/learning/mock-exam/allocate";
 import { loadMockExamSetup } from "@/lib/learning/mock-exam/create";
 import { pickPoolExamItems, type PoolExamItem, type PoolExamRow } from "@/lib/learning/mock-exam/pool-pick";
-import { examChoiceConsistent } from "./publication-key";
+import { reviewedPoolChoice } from "./reviewed-pool-choice";
 import { dropNearDuplicates } from "@/lib/learning/item-dedup";
-import { singleExamKey } from "@/lib/learning/mock-exam/single-key";
 import type { MockLengthPreset } from "@/lib/learning/mock-exam/types";
 import { applyOrder, poolChoiceOrders } from "@/lib/learning/option-balance";
-import { isValidChoiceIndex, keepAnswerKeyed } from "@/lib/learning/answer-key";
+import { keepAnswerKeyed } from "@/lib/learning/answer-key";
 
-/** Durumu "verified" olan havuz sorusunda dahi son anahtarı, açıklamayı ve bağımsız inceleme kaydını doğrula. */
-export function reviewedPoolChoice(item: PoolExamItem & { qa?: { verified_by?: unknown } | null }): boolean {
-  const reviewer = item.qa?.verified_by;
-  if (typeof reviewer !== "string" || !reviewer.trim() || !item.explanation?.trim()) return false;
-  if (!isValidChoiceIndex(item.choices, item.answer) || !item.choices.every(choice => typeof choice === "string")) return false;
-  const options = item.choices.map(choice => String(choice).trim());
-  const answer = options[item.answer];
-  if (singleExamKey({ question_type: "mcq", options, correct_answer: answer }) === null) return false;
-  return examChoiceConsistent({
-    text: item.stem, options, correctAnswers: [answer], explanation: item.explanation, optionWhy: [],
-  });
-}
+export { reviewedPoolChoice } from "./reviewed-pool-choice";
 
 /**
  * Havuz hazırlığında yazılı deneme (3 Kasım 2026): canlıda "Kısa · 10 soru" 3,5-4 dk hazırlanıyordu. Belgesiz

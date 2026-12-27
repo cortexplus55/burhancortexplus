@@ -22,7 +22,7 @@ const lesson: PublicLessonV3 = { format: 3, title: "Kesirler", screens: [
 const initial: RevisitMarks = markRevisit({}, 2, prompt, { correct: true, explanation: answer }, false);
 
 it("yalnız ölçülmüş kavramın önce gördüğü aynı kaynaklı anlatımını bulur", () => {
-  expect(lessonRevisit(lesson, initial)).toEqual([{ title: "Payda", prompt, status: "correct", text, example, reason: answer }]);
+  expect(lessonRevisit(lesson, initial)).toEqual([{ title: "Payda", sectionIndex: 2, prompt, status: "correct", text, example, reason: answer }]);
   expect(lessonRevisit(lesson, {})).toEqual([]);
   expect(lessonRevisit(lesson, markRevisit({}, 2, "Farklı bir soru", { correct: true }, false))).toEqual([]);
   for (const other of [{ concept: "Başka kavram" }, { source: { file: "başka.pdf", page: 1 } }, { source: { file: "not.pdf", page: 2 } }]) {
@@ -137,4 +137,36 @@ it("yeni test öncesi aynı konudan bitirilmiş son dersi seçer, ölçümsüz v
   expect(suggestSavedLesson(nodes, { ...next, kind: "lesson" }, last)).toBeNull();
   expect(suggestSavedLesson(nodes, { ...next, sessionMeta: { topicId: "" } }, last)).toBeNull();
   expect(suggestSavedLesson(nodes, { ...next, planLocked: true }, last)).toBeNull();
+});
+
+it("tereddüt işaretini ders bitmeden puanlama isteğine katmaz, sonuçta yalnız adım kimliğini gönderir", async () => {
+  const save = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+  vi.stubGlobal("fetch", save);
+  try {
+    const onUncertain = vi.fn();
+    const items = lessonRevisit(lesson, initial);
+    const { rerender } = render(<LessonRevisit items={items} onUncertain={onUncertain} />);
+    fireEvent.click(screen.getByText("Doğru yaptım ama emin değilim"));
+    expect(onUncertain).toHaveBeenCalledWith(2);
+    expect(save).not.toHaveBeenCalled();
+    const marked = lessonRevisit(lesson, { 2: { ...initial[2], uncertain: true } });
+    const completed = { prepId: "p", attemptId: "a" };
+    rerender(<LessonRevisit items={marked} completed={completed} />);
+    await screen.findByText(/Yarın farklı bir örnekle/);
+    expect(screen.getByText("Doğru, tekrar gerekli")).toBeTruthy();
+    rerender(<LessonRevisit items={[...marked]} completed={{ ...completed }} />);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(save.mock.calls[0][1].body)).toEqual({ ...completed, sectionIndex: 2 });
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("farklı örnek yoksa tereddüt için takvim kaydı sözü vermez", async () => {
+  const save = vi.fn().mockResolvedValue({ ok: false, json: async () => ({ code: "different_example_unavailable" }) });
+  vi.stubGlobal("fetch", save);
+  try {
+    render(<LessonRevisit items={lessonRevisit(lesson, initial)} completed={{ prepId: "p", attemptId: "a" }} />);
+    fireEvent.click(screen.getByText("Doğru yaptım ama emin değilim"));
+    await screen.findByText(/Yarına eklenmedi/);
+    expect(screen.queryByText(/Yarın farklı bir örnekle/)).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
 });
