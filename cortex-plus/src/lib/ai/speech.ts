@@ -306,15 +306,17 @@ export async function synthesizeLine(
 /** Çözümleme süre sınırı: rota 60 sn yaşıyor; SDK varsayılanı (10 dk, 2 yeniden deneme) isteği askıda bırakıyordu. */
 export const TRANSCRIBE_TIMEOUT_MS = 45_000;
 
-export async function transcribeAudio(file: File): Promise<string | null> {
+export async function transcribeAudio(file: File, onScores?: (scores: { token?: string; logprob?: number }[]) => void): Promise<string | null> {
   if (!env.OPENAI_API_KEY) return null;
   try {
     const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: TRANSCRIBE_TIMEOUT_MS, maxRetries: 1 });
     const result = await openai.audio.transcriptions.create({
       model: env.OPENAI_STT_MODEL,
+      ...(onScores && env.OPENAI_STT_MODEL === "gpt-transcribe" ? { include: ["logprobs" as const] } : {}),
       file,
       language: "tr",
     });
+    if ("logprobs" in result && Array.isArray(result.logprobs)) onScores?.(result.logprobs);
     const text = (result as { text?: string }).text?.trim() ?? "";
     return text || null;
   } catch {

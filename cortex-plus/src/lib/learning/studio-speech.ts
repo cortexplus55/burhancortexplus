@@ -3,11 +3,12 @@ import type { TutorVoice } from "@/lib/student/learning-prefs";
 
 type StudioSpeechRec = {
   lang: string;
+  maxAlternatives?: number;
   interimResults: boolean;
   continuous: boolean;
   start: () => void;
   stop: () => void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string; confidence?: number }>> }) => void) | null;
   onerror: ((event?: { error?: string }) => void) | null;
   onend: (() => void) | null;
 };

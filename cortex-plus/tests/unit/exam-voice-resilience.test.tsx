@@ -137,3 +137,21 @@ it("ses tanıma yarım kaldığında sözü taslağa taşır, otomatik gönderme
   expect(screen.queryByText("Birim kesir")).toBeNull();
   expect(h.fetch).toHaveBeenCalledTimes(1);
 });
+
+it("şüpheli sözcüğü doğrulamadan puanlamaz, düzeltince yanıtın kalanını korur", async () => {
+  const rec = { start: vi.fn(), stop: vi.fn(), onresult: vi.fn(), onend: vi.fn() };
+  h.recognizer.mockReturnValue(rec);
+  render(<ExamVoiceTutor {...props} kind="oral" />);
+  await waitFor(() => expect(rec.start).toHaveBeenCalledTimes(1));
+  const final = Object.assign([
+    { transcript: "Sıcaklık artar çünkü enerji alır.", confidence: 0.5 },
+    { transcript: "Sıcaklık azalır çünkü enerji alır.", confidence: 0.4 },
+  ], { isFinal: true });
+  act(() => { rec.onresult({ results: [final] }); });
+  expect(h.fetch).toHaveBeenCalledTimes(1);
+  const word = screen.getByDisplayValue("artar");
+  fireEvent.change(word, { target: { value: "azalır" } });
+  fireEvent.click(screen.getByRole("button", {name:"Onayla"}));
+  await screen.findByText("Soru 2");
+  expect(history().at(-1).content).toBe("Sıcaklık azalır çünkü enerji alır.");
+});

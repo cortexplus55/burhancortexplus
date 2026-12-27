@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { errorResponse, withUser } from "@/lib/api/guards";
+import { uncertainWords } from "@/lib/tutor/realtime/voice-stt";
 import { transcribeAudio } from "@/lib/ai/speech";
 import { env } from "@/lib/env";
 import { recordUsage } from "@/lib/credits/service";
@@ -42,7 +43,8 @@ export async function POST(request: Request) {
   const type = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
   if (type && !ALLOWED.includes(type)) return errorResponse(400, "invalid_input");
 
-  const text = await transcribeAudio(file);
+  let uncertain: string[] = [];
+  const text = await transcribeAudio(file, scores => { uncertain = uncertainWords(scores); });
   if (!text) return errorResponse(503, "transcribe_unavailable");
 
   /*
@@ -60,5 +62,5 @@ export async function POST(request: Request) {
     tokensOut: text.length,
   });
 
-  return NextResponse.json({ text });
+  return NextResponse.json({ text, ...(uncertain.length ? { uncertain } : {}) }, { headers: { "Cache-Control": "no-store" } });
 }
