@@ -884,3 +884,25 @@
   }
   [data-cp-screen="125"] .cp-set-tm-switch::after { content: ""; position: absolute; inset: -6px 0; }
 }
+
+/* Ortak üst menüde logo, kayıt ve menü düğmesi dar telefonlara birlikte sığar. */
+@media screen and (max-width: 379px) {
+  header.mkh .mkh-bar { padding-inline: 8px; gap: 4px; }
+  header.mkh .mkh-brand { gap: 6px; min-height: 44px; }
+  header.mkh .mkh-core { width: 40px; height: 40px; margin: 0; transform: none; }
+  header.mkh .mkh-mark { width: 32px; height: 32px; }
+  header.mkh .mkh-word { font-size: .9375rem; }
+  header.mkh .mkh-bar > div:last-child { gap: 4px; }
+  header.mkh .mkh-bar .mkh-cta { padding-inline: 9px; }
+}
+@media screen and (max-width: 430px) {
+  [data-cp-screen="141"] .cp-invite-unit:has(.cp-invite-unit-free) {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr);
+    gap: 8px 10px;
+    align-items: start;
+  }
+  [data-cp-screen="141"] .cp-invite-unit-free { grid-column: 2; justify-self: start; margin: 0; }
+  [data-cp-screen="141"] .cp-invite-unit-label { overflow-wrap: anywhere; }
+  [data-cp-screen="138"].v2-payment-check { margin-block-end: 16px; }
+}
