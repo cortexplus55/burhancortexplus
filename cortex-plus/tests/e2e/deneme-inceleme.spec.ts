@@ -26,7 +26,7 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844], [411, 803], [
     await expect(solution).toBeInViewport({ratio:1});
     await expect(card.locator(".er-mine")).toBeInViewport({ratio:1});
     await expect(card.getByText("Çoklu seçim", { exact:false })).toHaveCount(0);
-    if (height >= 740) expect(await page.locator(".er-flow").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    expect(await page.locator(".er-flow").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
     await card.getByRole("button", { name:"Tüm şıklar" }).click();
     await expect(card.locator(".er-option")).toHaveCount(5);
     await expect(card.locator('.er-option[data-result="dogru"]')).toHaveCount(1);
@@ -68,7 +68,7 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844], [411, 803], [
     await expect(card).not.toContainText("Solow");
     await expect(card).toContainText("Nakit tutma");
     await grid.click();
-    await expect(page.getByText(/1 soru tek cevaplı/)).toBeVisible();
+    await expect(page.getByText(/1 soru iptal edildi/)).toBeVisible();
     await expect(page.locator(".er-numbers button")).toHaveCount(3);
   });
 }

@@ -136,19 +136,30 @@ export function paperAnswers(
   questions: PaperQuestion[],
   read: PaperRead[],
 ): { answers: Record<string, string>; unread: number[] } {
-  const byNumber = new Map(read.map((row) => [row.n, row]));
+  // Aynı soru iki fotoğrafta görünebilir. Son okuma önceki işareti ezmemeli.
+  const byNumber = new Map<number, PaperRead[]>();
+  for (const row of read) {
+    const rows = byNumber.get(row.n);
+    if (rows) rows.push(row);
+    else byNumber.set(row.n, [row]);
+  }
   const answers: Record<string, string> = {};
   const unread: number[] = [];
   paperQuestions(questions).forEach((question, index) => {
     const n = index + 1;
-    const row = byNumber.get(n);
-    if (!row || row.unreadable) {
+    const readings = byNumber.get(n) ?? [];
+    const row = readings.at(-1);
+    const choice = isChoiceQuestion(question);
+    if (!row || row.unreadable || (choice && readings.some((reading) => reading.unreadable))) {
       unread.push(n);
       return;
     }
-    if (isChoiceQuestion(question)) {
-      const marks = [...new Set(row.choices ?? [])];
-      if (marks.length !== 1) return;
+    if (choice) {
+      const marks = [...new Set(readings.flatMap((reading) => reading.choices ?? []))];
+      if (marks.length !== 1) {
+        if (readings.length > 1 && marks.length > 1) unread.push(n);
+        return;
+      }
       const index = PAPER_LETTERS.indexOf(marks[0] as (typeof PAPER_LETTERS)[number]);
       if (index >= 0 && index < question.options.length) answers[question.id] = question.options[index]!;
       return;

@@ -61,7 +61,7 @@ describe("Deneme incelemesinde anlamlı dönüt", () => {
     expect(screen.getAllByText("Elma")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button",{name:"Sorular"}));
     expect(screen.getByText("1 soruda 0 doğru")).toBeTruthy();
-    expect(screen.getByText(/1 soru tek cevaplı/)).toBeTruthy();
+    expect(screen.getByText(/1 soru iptal edildi/)).toBeTruthy();
     expect(screen.getByText("70")).toBeTruthy();
   });
 });

@@ -124,7 +124,8 @@ export default async function ExamPrepSonucPage({
       .select("id,question_type,options,correct_answer,correct_answers")
       .eq("exam_id", attempt.exam_id).order("sort_order"),
   ]);
-  const questionOrder = (keys ?? []).filter((q) => isUsableExamQuestion(q)).map(({ id }) => ({ id }));
+  if (!keys || !recordedReviews) throw new Error("exam_result_unavailable");
+  const questionOrder = keys.filter((q) => isUsableExamQuestion(q)).map(({ id }) => ({ id }));
   const included = new Set(questionOrder.map(({ id }) => id));
   const reviews = recordedReviews?.filter((row) => included.has(row.question_id));
   const excluded = (keys ?? []).length - questionOrder.length;
@@ -224,7 +225,7 @@ export default async function ExamPrepSonucPage({
 
           {excluded > 0 && (
             <p className="my-3 text-sm text-center text-[color:var(--cp-muted)]">
-              {excluded} soru tek cevaplı olmadığı için inceleme dışında. Puan, sınavda kaydedilen sonuçtur.
+              {excluded} soru iptal edildi. İptal nedeniyle puanın düşmez.
             </p>
           )}
           <div className={cn("mt-4 grid grid-cols-2 gap-3", partial ? "sm:grid-cols-5" : "sm:grid-cols-4")}>

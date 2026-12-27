@@ -13,7 +13,7 @@ const initialActions: Partial<Record<PrepScreen, string>> = {
   30: ".exam-topic-submit",
   32: ".exam-study-plan button",
   40: ".exam-settings-next",
-  42: ".exam-review-tabs button",
+  42: ".er-header .er-grid-toggle, .er-footer .er-primary",
   58: '[aria-labelledby="psearch-results"] li:first-child .cp-exam-discover-cta',
   59: ".cp-exam-school-picker > .cp-exam-discover-cta",
   61: ".cp-exam-node-result a.cp-exam-continue",

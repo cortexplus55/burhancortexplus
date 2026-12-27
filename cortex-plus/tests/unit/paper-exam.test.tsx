@@ -47,6 +47,13 @@ describe("kâğıttan okunan cevaplar", () => {
     expect(paperAnswers(questions, [{ n: 2, choices: ["B"] }, { n: 3, text: "Tedavi" }]).answers).toEqual({ q3: "Yanlış", q4: "Tedavi" });
   });
 
+  it("aynı soru iki fotoğrafta varsa çelişkiyi son işaretle kapatmaz", () => {
+    const first = [questions[0]!];
+    const b = { n: 1, choices: ["B"] };
+    expect(paperAnswers(first, [b, { n: 1, choices: ["C"] }])).toEqual({ answers: {}, unread: [1] });
+    expect(paperAnswers(first, [b, b])).toEqual({ answers: { q1: "Krup" }, unread: [] });
+  });
+
   it("okuma istemi soru türünü ve şık harflerini verir, cevabı çözdürmez", () => {
     const prompt = paperReadUserPrompt(questions);
     expect(prompt).toContain("1. şıklı soru; şıklar: A, B, C, D");

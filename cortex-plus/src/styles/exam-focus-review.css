@@ -45,6 +45,7 @@
   color:var(--er-tone);background:color-mix(in srgb,var(--er-tone) 10%,transparent);font:600 .8125rem/1.35 var(--v2-font);
 }
 .er-focus .er-card h2 {font:600 clamp(1.18rem,5.45vw,1.48rem)/1.35 var(--v2-font);letter-spacing:-.023em;text-wrap:pretty;}
+.er-focus .er-card:has(.cp-review-open) {gap:clamp(10px,1.85svh,22px);}
 .er-focus .er-answers {display:grid;gap:clamp(10px,1.7svh,18px);}
 .er-focus .er-answer,.er-focus .er-option {display:flex;align-items:center;gap:14px;}
 .er-focus .er-answer>div,.er-focus .er-option>div {min-width:0;flex:1;}
@@ -145,7 +146,9 @@
   .er-focus .er-answer p,.er-focus .er-reason p {font-size:.925rem;line-height:1.39;}
   .er-focus .er-solution p {font-size:1.025rem;}
   .er-focus .er-header {padding-block:3px;}
-  .er-focus .er-flow {padding-top:10px;}
+  .er-focus .er-card {gap:8px;}
+  .er-focus .er-answers {gap:6px;}
+  .er-focus .er-flow {padding-block:8px 3px;}
   .er-focus .er-mine {padding-block:1px;}
   .er-focus .er-actions {padding-top:0;}
 }

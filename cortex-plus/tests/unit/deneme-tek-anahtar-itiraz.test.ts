@@ -45,7 +45,7 @@ function database(question: Record<string, unknown> = old, score = 0) {
       }
       if (table === "practice_exam_attempts") return { data: { id: "attempt", score } };
       if (table === "practice_exam_item_reviews") {
-        const review = { id: "r1", points_max: 4, points_earned: 4, question };
+        const review = { id: "r1", user_answer: "16", points_max: 4, points_earned: 4, question };
         if (single) return { data: review };
         expect(filters.get("question.exam_id")).toBe(setup.targetId);
         expect(fields).toContain("question:practice_exam_questions!inner");
@@ -110,6 +110,19 @@ describe("deneme sorusu için tek anahtar", () => {
     expect(await target.apply(fix)).toMatchObject({ correctedKey: ["14"], score: 100 });
     expect(writes.find(w => w.table === "practice_exam_questions")?.data).toMatchObject({ correct_answer: "14", correct_answers: null });
     expect(writes.find(w => w.table === "mistake_entries")?.data).toMatchObject({ correct_answer: "14" });
+    expect(writes.find(w => w.table === "practice_exam_item_reviews")?.data)
+      .toMatchObject({ verdict: "yanlis", is_correct: false, points_earned: 4, feedback: { keyFixed: true } });
+  });
+
+  it("çift doğru itirazı doğrulandığında sayfa yenilense de anahtar geri dönmez", async () => {
+    const { db, writes } = database(choice);
+    const target = await loadReportTarget(db, setup);
+    if ("error" in target) throw Error(target.error);
+    await target.apply({ ...fix, action: "void", kind: "ambiguous", correctedKey: null });
+    const patch = writes.find(w => w.table === "practice_exam_questions")?.data;
+    expect(patch).toMatchObject({ correct_answer: null, correct_answers: null });
+    const reloaded = database({ ...choice, ...patch as object });
+    expect(await loadReportTarget(reloaded.db, setup)).toEqual({ error: "unsupported" });
   });
 
   it("kabul edilen itirazda eski çoklu anahtarı dışarıda tutar ve kazanılmış puanı düşürmez", async () => {

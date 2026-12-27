@@ -59,6 +59,7 @@ type ReviewItem = {
   is_correct: boolean;
   explanation: string | null;
   liked: boolean;
+  keyFixed?: boolean;
   /** Kayıtlı karar; eski kayıtta yok, o zaman is_correct. */
   verdict?: string | null;
   points_earned?: number | null;
@@ -306,7 +307,7 @@ export function ExamQuestionReviewClient({
                 ))}
               </div>
               {!items.length && <p>Bu grupta soru kalmadı.</p>}
-              {excluded > 0 && <p className="er-notice">{excluded} soru tek cevaplı olmadığı için inceleme dışında. Puan, sınavda kaydedilen sonuçtur.</p>}
+              {excluded > 0 && <p className="er-notice">{excluded} soru iptal edildi. İptal nedeniyle puanın düşmez.</p>}
               <Link href={`/deneme-sinavlari/${prepId}/deneme/kurulum`} className="er-retry">Yeni deneme hazırla <ChevronRight size={17} aria-hidden /></Link>
               {children}
             </section>
@@ -314,18 +315,22 @@ export function ExamQuestionReviewClient({
             <ReviewCard {...item} examId={examId} total={stats.total}
               onLike={(liked) => setReviews((rows) => rows.map((row) => row.id === item.review?.id ? { ...row, liked } : row))}
               onCorrection={(key, message, updatedScore) => {
-                if (key?.length === 1 && item.question.options?.includes(key[0]!)) {
+                const hasKey = singleExamKey(item.question) !== null;
+                if (key?.length === 1 && hasKey && singleExamKey({ ...item.question, correct_answer: key[0], correct_answers: key })) {
                   setQuestions((rows) => rows.map((row) => row.id === item.question.id
-                    ? { ...row, correct_answer: key[0]!, correct_answers: key, question_type: "mcq" } : row));
-                } else if (!key?.length && item.question.options?.length) {
+                    ? { ...row, correct_answer: key[0]!, correct_answers: key } : row));
+                } else if (!key?.length && hasKey) {
                   // İptal edilen sorunun eski anahtarı bir daha gösterilmez.
                   setQuestions((rows) => rows.map((row) => row.id === item.question.id
                     ? { ...row, correct_answer: null, correct_answers: [] } : row));
                 } else if (key?.length) {
                   return;
                 }
+                const picked = item.review?.user_answer?.trim();
+                const matched = !key?.length || key[0] === picked;
                 setReviews((rows) => rows.map((row) => row.question_id === item.question.id
-                  ? { ...row, is_correct: true, verdict: "dogru", points_earned: row.points_max ?? row.points_earned,
+                  ? { ...row, is_correct: matched, verdict: matched ? "dogru" : picked ? "yanlis" : "bos",
+                      keyFixed: Boolean(key?.length), points_earned: row.points_max ?? row.points_earned,
                       explanation: message || row.explanation, feedback: null }
                   : row));
                 if (typeof updatedScore === "number") setScore(updatedScore);
@@ -334,7 +339,7 @@ export function ExamQuestionReviewClient({
           ) : (
             <section className="er-empty">
               <h2>{stats.total ? "Bu grupta soru kalmadı." : "İncelenecek soru yok."}</h2>
-              {excluded > 0 && <p className="er-notice">Tek doğru cevabı olmayan {excluded} soru inceleme dışında. Kayıtlı puanın {score ?? "–"}.</p>}
+              {excluded > 0 && <p className="er-notice">{excluded} soru iptal edildi. Kayıtlı puanın {score ?? "–"}.</p>}
               {stats.total > 0 ? <button type="button" onClick={() => selectFilter("all")}>Tüm soruları göster</button> :
                 <Link href={`/deneme-sinavlari/${prepId}/deneme/kurulum`} className="er-retry">Yeni deneme hazırla</Link>}
             </section>
@@ -436,7 +441,8 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
           )}
         </div>
       )}
-      {reason && (
+      {review?.keyFixed && <p role="status" className="er-notice">Cevap düzeltildi. Bu sorudan tam puan aldın.</p>}
+      {!showAll && reason && (
         <section className="er-reason">
           <h3><Lightbulb size={17} aria-hidden />{open ? "Çözüm açıklaması" : "Neden?"}</h3>
           <p><RichBody text={reason} inline /></p>

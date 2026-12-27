@@ -204,7 +204,7 @@ async function loadMockTarget(
   if (!attempt) return { error: "not_graded" };
   const { data: review } = await service
     .from("practice_exam_item_reviews")
-    .select("id, verdict, feedback")
+    .select("id, verdict, feedback, user_answer, points_max")
     .eq("attempt_id", attempt.id)
     .eq("question_id", row.id)
     .maybeSingle();
@@ -242,7 +242,9 @@ async function loadMockTarget(
         ? singleExamKey({ options, correct_answers: decision.correctedKey })
         : null;
       if (decision.action === "fix" && !fixedKey) throw new Error("invalid_exam_correction");
-      if (fixedKey) {
+      if (!decision.valid || decision.action === "none") return {};
+      // Şüpheli şıkkı saklayıp sayfa yenilenince yeniden doğru göstermeyelim.
+      if (choice && (fixedKey || decision.action === "void")) {
         const { error } = await service
           .from("practice_exam_questions")
           .update({
@@ -254,21 +256,20 @@ async function loadMockTarget(
         if (error) throw new Error(error.message);
       }
       if (review) {
-        const { data: full } = await service
-          .from("practice_exam_item_reviews")
-          .select("points_max")
-          .eq("id", review.id)
-          .maybeSingle();
-        await service
+        // İtirazın tam puanı öğrencinin yanlış seçeneğini doğruya dönüştürmez.
+        const picked = String(review.user_answer ?? "").trim();
+        const matched = !fixedKey || picked === fixedKey;
+        const { error } = await service
           .from("practice_exam_item_reviews")
           .update({
-            is_correct: true,
-            verdict: "dogru",
-            points_earned: Number(full?.points_max ?? 1),
+            is_correct: matched,
+            verdict: matched ? "dogru" : picked ? "yanlis" : "bos",
+            points_earned: Number(review.points_max ?? 1),
             ...(note ? { explanation: note } : {}),
-            feedback: { met: [], missed: [], note: note ?? undefined, voided: true },
+            feedback: { met: [], missed: [], note: note ?? undefined, voided: true, keyFixed: Boolean(fixedKey) },
           })
           .eq("id", review.id);
+        if (error) throw new Error(error.message);
       }
       // Başka bir soruya itiraz eski çoklu anahtarı yeniden puana katmasın.
       const { data: rows } = await service

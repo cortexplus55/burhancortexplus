@@ -113,7 +113,8 @@ export default async function ExamQuestionReviewPage({
       : Promise.resolve({ data: [] as never[] }),
   ]);
 
-  const reviewable = (questions ?? []).filter((q) => isUsableExamQuestion(q));
+  if (!questions || !reviews) throw new Error("exam_review_unavailable");
+  const reviewable = questions.filter((q) => isUsableExamQuestion(q));
   const ids = new Set(reviewable.map((q) => q.id));
   const excludedCount = (questions ?? []).length - reviewable.length;
   const mappedQuestions = reviewable.map((q) => ({
@@ -149,6 +150,7 @@ export default async function ExamQuestionReviewPage({
     verdict: (r.verdict as string | null) ?? null,
     points_earned: r.points_earned != null ? Number(r.points_earned) : null,
     points_max: r.points_max != null ? Number(r.points_max) : null,
+    keyFixed: (r.feedback as { keyFixed?: boolean } | null)?.keyFixed === true,
     feedback: reviewFeedback(r.feedback),
   }));
 

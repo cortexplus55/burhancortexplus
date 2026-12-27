@@ -105,7 +105,20 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     .limit(1)
     .maybeSingle();
   if (graded?.id) {
-    const { data: reviews } = await service.from("practice_exam_item_reviews").select("verdict").eq("attempt_id", graded.id);
+    // Eski değerlendirmede iptal edilen soru hâlâ bulunabilir. Sonuç
+    // ekranıyla aynı kapsamı say, öğrenciye ait kayıtlı puanı koru.
+    const [questions, recorded] = await Promise.all([
+      service.from("practice_exam_questions")
+        .select("id, question_type, options, correct_answer, correct_answers").eq("exam_id", examId),
+      service.from("practice_exam_item_reviews")
+        .select("question_id, verdict, is_correct, user_answer").eq("attempt_id", graded.id),
+    ]);
+    if (questions.error || recorded.error) {
+      return { ok: false, status: 503, error: "Deneme sonucu doğrulanamadı. Yeniden dene." };
+    }
+    const rows = questions.data ?? [];
+    const included = new Set(rows.filter(isUsableExamQuestion).map((q) => q.id));
+    const reviews = recorded.data?.filter((review) => included.has(review.question_id));
     const { correct, partial, wrong, blank } = rowVerdictCounts(reviews ?? []);
     const score = Math.round(Number(graded.score ?? 0));
     return {
@@ -116,7 +129,8 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
       partial,
       wrong,
       blank,
-      topicReport: (Array.isArray(graded.topic_report) ? graded.topic_report : []) as ReturnType<typeof buildTopicReport>,
+      topicReport: (included.size === rows.length && Array.isArray(graded.topic_report)
+        ? graded.topic_report : []) as ReturnType<typeof buildTopicReport>,
       analysis: polishSummary(score),
     };
   }
