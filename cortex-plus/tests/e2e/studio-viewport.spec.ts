@@ -1,0 +1,92 @@
+import { expect, test, type Page } from "@playwright/test";
+import { studioChoices } from "../../src/lib/studio-screen";
+
+test.use({
+  userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 Chrome/141.0 Mobile Safari/537.36 CortexPlusApp/1 (android)",
+  hasTouch: true,
+  isMobile: true,
+  reducedMotion: "reduce",
+  viewport: { width: 360, height: 800 },
+});
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("CapacitorStorage.cp.native.onboarding.v1", "1");
+    localStorage.setItem("cp.native.onboarding.done", "1");
+    localStorage.setItem("cortex-gamification-v1", "1");
+  });
+});
+
+const screens = [
+  [1, "/e2e/mobil/ana-ekran?durum=hazirlik", ".cxm-continue"],
+  [2, "/e2e/mobil/ana-ekran?durum=bos", ".cxm-first-pick, .cxm-first-camera, .cxm-first-row"],
+  [3, "/e2e/mobil/ana-ekran?durum=iki", ".cxm-continue"],
+  [4, "/e2e/ana-ekran?mobil=1&hedef=genel&ogretmen=v2", ".cxm-first-pick, .cxm-first-camera, .cxm-first-row"],
+] as const;
+
+// Exercise rotation on a mounted page. An action must be completely above
+// both bars and receive taps even when the browser is still resizing.
+async function measure(page: Page, selector: string) {
+  return page.evaluate((selector) => {
+    const bar = document.querySelector(".cxm-askbar")!.getBoundingClientRect();
+    const nav = document.querySelector(".cp-sor-bottomnav")?.getBoundingClientRect();
+    const hasNav = !!nav?.width && !!nav.height;
+    const limit = hasNav ? Math.min(bar.top, nav.top) : bar.top;
+    const actions = Array.from(document.querySelectorAll(selector));
+    return {
+      widthFits: document.documentElement.scrollWidth <= innerWidth,
+      heightFits: document.documentElement.scrollHeight <= innerHeight + 1,
+      separate: !hasNav || bar.bottom <= nav.top || bar.right <= nav.left,
+      barFits: bar.width > 0 && bar.left >= 0 && bar.right <= innerWidth && bar.bottom <= innerHeight,
+      reachable: actions.length > 0 && actions.every((action) => {
+        const r = action.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= limit && r.height >= 44 && r.width >= 44 &&
+          action.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }),
+    };
+  }, selector);
+}
+
+for (const [id, path, actions] of screens) {
+  test(`Studio II • ekran ${id} boyut ve yön değiştirince ana eylemler erişilebilir @public`, async ({ page }) => {
+    await page.goto(path);
+    const screen = page.locator(`[data-cp-screen="${id}"]`).first();
+    await expect(screen).toBeVisible();
+    await expect(page.locator(".cxm-askbar")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [[360, 800], [740, 360], [320, 568], [390, 844], [844, 390], [932, 430], [430, 932]]) {
+      await page.setViewportSize({ width, height });
+      await expect(screen).toHaveAttribute("data-cp-design", studioChoices[id]);
+      if (width < 768) await expect(page.locator(".cp-sor-bottomnav")).toBeVisible();
+      await expect.poll(() => measure(page, actions), { message: `${width} × ${height}` }).toEqual({
+        widthFits: true, heightFits: true, separate: true, barFits: true, reachable: true,
+      });
+    }
+  });
+}
+
+test("Studio II • klavye kapandığında Bilge ve gezinme geri gelir @public", async ({ page }) => {
+  await page.goto(screens[0][1]);
+  const bars = page.locator(".cxm-askbar:visible, .cp-sor-bottomnav:visible");
+  await expect(bars).toHaveCount(2);
+  // NativeBootstrap normally receives this state from Capacitor.
+  await page.evaluate(() => document.documentElement.classList.add("cx-keyboard-open"));
+  await expect(bars).toHaveCount(0);
+  await page.evaluate(() => document.documentElement.classList.remove("cx-keyboard-open"));
+  await expect(bars).toHaveCount(2);
+});
+
+test("Studio II • büyük metinde uzun başlık ve devam düğmesi kaybolmaz @public", async ({ page }) => {
+  await page.goto(screens[0][1]);
+  const title = page.locator(".cxm-focus-title");
+  await expect(title).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await title.evaluate(el => {
+    document.documentElement.style.fontSize = "150%";
+    el.textContent = "Makroekonomik göstergeler ve politikalar • Para, LM ve maliye politikası etkileşimi";
+  });
+  await expect.poll(() => title.evaluate(el =>
+    el.scrollHeight <= el.clientHeight + 2 && document.documentElement.scrollWidth <= innerWidth,
+  )).toBe(true);
+  await page.locator(".cxm-continue").click({ trial: true });
+});

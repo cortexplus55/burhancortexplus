@@ -16,6 +16,7 @@ import "@/styles/studio-core.css";
 import "@/styles/studio-exams.css";
 import "@/styles/studio-tools.css";
 import "@/styles/studio-accounts.css";
+import "@/styles/studio-viewport.css";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { Providers } from "@/components/providers";
 import { InAppBrowserBanner } from "@/components/layout/in-app-browser-banner";

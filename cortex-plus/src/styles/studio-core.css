@@ -1,6 +1,7 @@
 /* CortexPlus Studio · mobile views. Keep the laptop layout and system zoom intact. */
 .v2-focus-art { display: none; }
-@media (max-width: 900px) {
+@media (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   /* 01–06. Keep a single route to the next available step. Show the ring
      for several preparations, and the current subject for a single one. */
   .cxm-home[data-cp-design] {border-radius: 24px 24px 0 0; min-width: 0;}
@@ -215,7 +216,8 @@
   .cx-page[data-cp-screen="12"] .cx-hgroup :is(a,button,input) {scroll-margin-bottom:calc(96px + env(safe-area-inset-bottom,0px));}
   .cx-thist-drawer[data-cp-screen="12"] {background:var(--v2-wash) var(--v2-bg);}
 }
-@media (max-width:900px) {
+@media (max-width:900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   /* 13–23. Preserve the playhead, sheet controls and actual board ink. */
   .gw-card[data-cp-screen="13"] {background:var(--v2-wash) var(--v2-bg);border:1px solid var(--v2-line);border-radius:var(--v2-radius);}
   .gw-card[data-cp-design] .gw-title {font:700 clamp(22px,6.9vw,30px)/1.18 var(--v2-font);text-wrap:balance;color:var(--v2-ink);}
@@ -324,7 +326,8 @@
   .cxm-first[data-cp-screen="4"] .cxm-first-card {padding-block:10px;}
 }
 
-@media (max-width:900px) {
+@media (max-width:900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cxm-home[data-cp-design] .cxm-facts[data-exam-summary] {
     grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.25fr);
     gap:0;
@@ -341,7 +344,8 @@
 }
 
 /* The guest tour embeds a complete lesson in a shorter, framed viewport. */
-@media (max-width: 899px) {
+@media (max-width: 899px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .lj-studio .tp-app .als[data-cp-design],
   .lj-studio .tp-app .als [data-cp-design] {font-family:inherit;}
   .lj-studio .tp-app .als[data-cp-design] .als-heading {font-family:inherit;line-height:1.13;text-wrap:pretty;}
@@ -353,7 +357,8 @@
 /* Seçili mobil kompozisyonlar. Ana eylem ve ders bilgileri aynı akışta kalır. */
 .cxm-skel-status, .cxm-paper-sample, .cx-mic-denied-title, .cx-v3-keepsake,
 .cx-call-emblem .v2-gem, .cx-setting-heading, .cx-difficulty-title { display: none; }
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cxm-home[data-cp-screen="1"] .cxm-focus-title { font-size: clamp(26px,8.25vw,36px); }
   .cxm-home[data-cp-screen="1"] .cxm-focus-label { font: 500 .75rem/1.5 var(--v2-mono); letter-spacing: .08em; }
   .cxm-home[data-cp-screen="1"] .cxm-continue { box-shadow: 0 6px 28px #8270f336; }
@@ -475,7 +480,8 @@
 
 .cx-v3-hello, .cx-lesson-book .cx-book-intro { display:none; }
 
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cxm-first-card > input.sr-only {
     min-width:0; min-height:0; width:1px; height:1px; inset-inline-start:0;
   }
@@ -600,6 +606,9 @@
   .cx-page[data-cp-screen="12"] .cx-hgroup-title {
     white-space:normal; overflow-wrap:anywhere; line-height:1.38; text-wrap:balance;
   }
+}
+@media screen and (max-width:900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   [data-cp-screen="91"] .cp-pod-chapter-jump {
     display:flex; width:100%; justify-content:space-between; align-items:center;
     text-align:start; column-gap:12px; padding:8px 13px; border-radius:14px;
@@ -626,7 +635,8 @@
   }
 }
 
-@media (max-width:900px) {
+@media (max-width:900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cxm-first[data-cp-screen="4"] {
     gap:clamp(7px,1.05svh,11px);padding-block:5px;
     scroll-padding-block-end:calc(164px + env(safe-area-inset-bottom,0px));
@@ -639,7 +649,8 @@
     scroll-margin-block:85px calc(165px + env(safe-area-inset-bottom,0px));
   }
 }
-@media (max-width:900px) and (max-height:800px) {
+@media (max-width:900px) and (max-height:800px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cxm-first[data-cp-screen="4"] {position:relative;gap:7px;}
   .cxm-first[data-cp-screen="4"] .v2-gem {
     display:block;position:absolute;inset-inline-start:4px;top:5px;--v2-size:54px;
@@ -648,7 +659,8 @@
   .cxm-first[data-cp-screen="4"] .cxm-first-title {font-size:clamp(20px,6.6vw,27px);}
   .cxm-first[data-cp-screen="4"] .cxm-first-sub {font-size:.875rem;}
 }
-@media (max-width:900px) and (max-height:660px) {
+@media (max-width:900px) and (max-height:660px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cxm-first[data-cp-screen="4"] .cxm-first-card {padding:6px 9px;}
   .cxm-first[data-cp-screen="4"] .cxm-first-card:not([aria-busy=true]) .cxm-first-card-body,
   .cxm-first[data-cp-screen="4"] .cxm-first-row-text > span {display:none;}
