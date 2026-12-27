@@ -169,13 +169,23 @@ const screens = [
 
 for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
   test.describe(`Stüdyo ve araçlar · ${viewport.width} px`, () => {
-    test.use({ viewport, isMobile: true, hasTouch: true });
+    test.use({
+      viewport,
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "reduce",
+      userAgent: viewport.width === 360
+        ? "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0 Mobile Safari/537.36 CortexPlusApp/1 (android)"
+        : "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 CortexPlusApp/1 (ios)",
+    });
     for (const [id, tool, variant] of screens) {
       test(`${id}${variant} · ${tool}`, async ({ page }) => {
         await page.addInitScript(({ id, restored }) => {
           localStorage.setItem("cp.native.onboarding.done", "1");
           localStorage.setItem("CapacitorStorage.cp.native.onboarding.v1", "1");
           localStorage.setItem("cortex-gamification-v1", "1");
+          localStorage.setItem("cp.native.first-run.v2", "1");
+          localStorage.setItem("CapacitorStorage.cp.native.first-run.v2", "1");
           if (id === 72) {
             sessionStorage.setItem("cp:soru-coz:cozum", JSON.stringify({ ...restored, v: 1, savedAt: Date.now() }));
           }
@@ -195,14 +205,41 @@ for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }
         const screen = page.locator(`.cp-sor-root .cp-sor-main [data-cp-screen="${id}"]`);
         await expect(screen).toBeVisible();
         await expect(screen).toHaveAttribute("data-cp-design", variant);
-        await page.evaluate(() => document.fonts.ready);
+        await expect(page.locator(".cp-sor-bottomnav-tray")).toBeVisible();
+        if (id === 72) await expect(screen.locator(".cp-solver-math .katex")).toBeVisible();
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+          window.scrollTo({ top: 0, behavior: "instant" });
+        });
+        if (id === 72) {
+          const spacing = await screen.locator(".cp-solver-step").first().evaluate((step) => {
+            const title = step.querySelector("h3")!.getBoundingClientRect();
+            const math = step.querySelector(".cp-solver-math")!.getBoundingClientRect();
+            const equation = step.querySelector(".katex")!.getBoundingClientRect();
+            const reason = step.querySelector(".cp-solver-say")!.getBoundingClientRect();
+            return { before: math.top - title.bottom, after: reason.top - math.bottom,
+              inside: equation.top >= math.top && equation.bottom <= math.bottom };
+          });
+          expect(spacing.before).toBeGreaterThanOrEqual(4);
+          expect(spacing.after).toBeGreaterThanOrEqual(4);
+          expect(spacing.inside).toBe(true);
+        }
         const dimensions = await screen.evaluate((node) => {
           const rect = node.getBoundingClientRect();
+          const navTop = document.querySelector(".cp-sor-bottomnav-tray")!.getBoundingClientRect().top;
+          const covered = [...node.querySelectorAll<HTMLElement>("button,a[href],textarea,summary")]
+            .filter((control) => {
+              const box = control.getBoundingClientRect();
+              if (box.width < 2 || box.height < 2) return false;
+              const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+              return box.bottom > navTop - 4 || (!control.hasAttribute("disabled") && (!hit || !control.contains(hit)));
+            }).map((control) => control.innerText || control.id || control.className);
           const actions = node.querySelectorAll<HTMLElement>(
             ".cp-solver-pick, .cp-solver-go, .cp-solver-next, .st-document-ask, .st-index button, " +
             ".st-failed button, .ls-cta, .ls-ghost, .ls-mic-orb, #explain-text + div button",
           );
           return {
+            covered,
             overflow: Math.max(document.documentElement.scrollWidth - innerWidth, rect.right - innerWidth, -rect.left),
             undersized: [...actions].filter((button) => {
               const box = button.getBoundingClientRect();
@@ -212,6 +249,7 @@ for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }
         });
         expect(dimensions.overflow).toBeLessThanOrEqual(1);
         expect(dimensions.undersized).toEqual([]);
+        expect(dimensions.covered, "Alt menü veya başka bir öğe denetimleri kapatmamalı").toEqual([]);
         if (id === 71) {
           await page.locator(".cp-solver-preview button").click();
           await expect(page.locator(".cp-solver-offer")).toHaveCount(0);

@@ -885,3 +885,28 @@
   .ls-studio[data-cp-screen="94"] #explain-text { height: 130px; min-height: 116px; }
   .ls-studio[data-cp-screen="94"] #explain-text + div { gap: 6px; }
 }
+
+/* KaTeX satır içi bir span üretir. Defter zemini ve dikey dolgusu kendi satırında kalsın. */
+@media (max-width: 900px) {
+  :root .cp-solver[data-cp-screen="72"] .cp-solver-step .cp-solver-math {
+    display: block; box-sizing: border-box; width: 100%; min-width: 0;
+    padding: 10px 12px; margin-block: 8px; line-height: 1.6;
+    overflow-x: auto; overflow-y: auto; overflow-wrap: normal;
+  }
+  .cp-solver[data-cp-screen="72"] .cp-solver-step .cp-solver-math .katex {
+    display: inline-block; max-width: none; line-height: 1.45; vertical-align: middle;
+  }
+}
+@media (max-width: 900px) and (max-height: 790px) {
+  .cp-solver-page:has(.cp-solver[data-cp-design]) { gap: 4px; }
+  .cp-solver[data-cp-design] { padding-block: 10px; }
+  .cp-solver[data-cp-screen="70"] .st-photo-paper { min-height: 124px; }
+  .cp-solver[data-cp-screen="71"] :is(.cp-solver-input, .cp-solver-offer) { gap: 7px; }
+  .cp-solver[data-cp-screen="71"] .cp-solver-preview img { max-height: 16svh; }
+  .cp-solver[data-cp-screen="71"] .st-offer-stats { padding-block: 7px; }
+  .cp-solver[data-cp-screen="71"] .st-offer-stats span { display: flex; align-items: center; justify-content: center; gap: 7px; }
+  .cp-solver[data-cp-screen="72"] :is(.cp-solver-flow, .cp-solver-result,.cp-solver-actions) { gap: 7px; }
+  .cp-solver[data-cp-screen="72"] .cp-solver-readback { padding-block: 6px; }
+  .cp-solver[data-cp-screen="72"] .cp-solver-readback-q { font-size: 15px; line-height: 1.4; }
+  .cp-solver[data-cp-screen="72"] .cp-solver-modes { padding-block: 1px; }
+}

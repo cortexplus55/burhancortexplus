@@ -1560,7 +1560,6 @@
   [data-cp-screen="30"].cp-topic-pick-page .cp-topic-pick-item strong { padding: .75rem .25rem; }
   [data-cp-screen="30"] .cp-topic-pick-item.is-hot { box-shadow: none; }
   [data-cp-screen="30"] .cp-topic-pick-item .cp-topic-chevron { color: var(--v2-accent); }
-  .cp-topic-pick-page .exam-topic-submit { position: sticky; bottom: calc(86px + env(safe-area-inset-bottom,0px)); }
   .cp-topic-pick-page .cp-topic-pick-item { scroll-margin-bottom: calc(148px + env(safe-area-inset-bottom,0px)); }
   .cp-sor-main > .cp-topic-pick-page[data-cp-screen="30"] { padding-bottom: calc(108px + env(safe-area-inset-bottom,0px)); }
   .exam-study-session[data-overview] > :not(header,.exam-study-plan,[role="alert"]) { display: none; }
@@ -1769,4 +1768,94 @@
   .cp-readiness[data-cp-screen="54"] .cp-report-hero .cp-report-lead { color: var(--v2-muted); }
   .cp-readiness[data-cp-screen="54"] .cp-report-hero .cp-report-celebrate { color: #80efc6; }
   .cp-readiness[data-cp-screen="54"] .cp-report-meter { background: var(--v2-line); }
+}
+
+/* Başlık ve sabit alt menü aynı ekranı paylaşır. Karar düğmesi normal akışta
+   kalır, ayrıntılar açıldığında uzun metin ve düğme birlikte kayar. */
+@media screen and (max-width: 900px) {
+  [data-cp-screen="61"].cp-exam-page.cp-exam-node:has(.cp-exam-node-result) {
+    min-block-size: calc(100svh - 76px - var(--safe-top,0px));
+    padding-block: .75rem calc(98px + env(safe-area-inset-bottom,0px));
+    justify-content: flex-start;
+    gap: clamp(10px,2svh,19px);
+  }
+  [data-cp-screen="61"].cp-exam-page .cp-exam-node-result {
+    margin-block: auto;
+    gap: clamp(6px,1.25svh,12px);
+  }
+  [data-cp-screen="61"] .cp-exam-node-result .exam-diagnostic-detail {
+    padding-block: 0;
+  }
+  [data-cp-screen="61"] .cp-exam-node-result .cp-exam-continue { margin-top: .375rem; }
+  [data-cp-screen="42"].exam-review-root .exam-review-counts:not(:has(.bg-amber-400)) { display: none; }
+  .cp-topic-pick-page .exam-topic-submit { position: static; }
+}
+@media screen and (max-width: 900px) and (max-height: 710px) {
+  [data-cp-screen="61"].cp-exam-page.cp-exam-node:has(.cp-exam-node-result) {
+    gap: 6px;
+    padding-top: 6px;
+  }
+  [data-cp-screen="61"] .cp-exam-node-result .v2-gem { --v2-size: clamp(64px,12svh,86px); }
+  [data-cp-screen="61"] .cp-exam-node-result .exam-level-meter { margin: 0; }
+  [data-cp-screen="61"] .cp-exam-node-result .exam-intro-heading { font-size: 1.375rem; }
+  [data-cp-screen="61"] .cp-exam-node-result .cp-exam-continue { margin-top: 0; }
+  [data-cp-screen="61"] .cp-exam-node-result .cp-lesson-kicker { margin: 0; }
+  [data-cp-screen="40"]:has(.cp-answer-modes) { padding-block-start: 1rem; }
+  [data-cp-screen="40"] .cp-answer-modes { margin-top: .875rem; gap: .625rem; }
+  [data-cp-screen="40"] .cp-answer-mode { padding-block: 9px; }
+  [data-cp-screen="40"] .exam-setting-facts { padding-block: 10px; margin-block: 14px; }
+  [data-cp-screen="40"] .exam-settings-next { margin-top: 12px; }
+  [data-cp-screen="42"].exam-review-root { padding-top: .75rem; }
+  [data-cp-screen="42"].exam-review-root .exam-review-hero { margin-top: .625rem; }
+  [data-cp-screen="42"].exam-review-root .exam-review-kicker { margin-bottom: .375rem; }
+  [data-cp-screen="42"].exam-review-root .exam-review-hero > .flex { gap: 1rem; }
+  [data-cp-screen="42"].exam-review-root .exam-review-scorebox { width: clamp(96px,17svh,119px); padding: 0; gap: 2px; }
+  [data-cp-screen="42"].exam-review-root .exam-review-scorebox .exam-review-meta { letter-spacing: 0; }
+  [data-cp-screen="42"].exam-review-root .exam-setting-facts { padding-block: 9px; margin: 19px 0 0; }
+  [data-cp-screen="42"].exam-review-root .exam-review-filters { margin-top: .75rem; }
+  [data-cp-screen="63"] .exam-last-duel { gap: .375rem; padding-top: 0; }
+  [data-cp-screen="63"] .exam-last-duel h2 { font-size: 1.375rem; }
+  [data-cp-screen="63"] .exam-last-duel svg { width: 64px; height: 64px; padding: 14px; }
+  [data-cp-screen="63"] .exam-setting-facts { margin-block: .25rem; padding-block: .625rem; }
+  [data-cp-screen="30"].cp-topic-pick-page { padding-top: .5rem; }
+  [data-cp-screen="30"].cp-topic-pick-page .cp-topic-pick-top { margin-bottom: .25rem; }
+  [data-cp-screen="30"].cp-topic-pick-page .exam-cell-division { margin-block: .5rem; max-height: 14svh; }
+  .exam-cell-division text { font-size: 18px; }
+  [data-cp-screen="30"].cp-topic-pick-page .cp-topic-pick-item strong { padding-block: .375rem; }
+  [data-cp-screen="30"].cp-topic-pick-page .exam-topic-submit { margin-top: .75rem; }
+  .exam-study-session[data-overview] .exam-orbit.v2-gem { --v2-size: 17svh; margin-bottom: 8px; }
+  .exam-study-session[data-overview] .exam-stage-track { margin: .625rem auto; }
+  .exam-study-plan .cp-exam-continue { margin-top: .75rem; }
+  [data-cp-screen="59"] .cp-school-suggest { margin-top: 8px; gap: .375rem; }
+  [data-cp-screen="59"] .cp-school-suggest button { min-height: 44px; padding-block: 6px; }
+  [data-cp-screen="59"] .cp-exam-school-picker > .cp-exam-discover-cta { margin-top: 8px; }
+  [data-cp-screen="55"].camp-card { padding-block: 10px; gap: 5px; min-height: 64svh; }
+  [data-cp-screen="55"].camp-card .exam-orbit.v2-gem { --v2-size: 16svh; margin-bottom: 2px; }
+  [data-cp-screen="55"].camp-card .exam-stage-track { margin-block: .375rem; }
+}
+@media screen and (max-width: 900px) and (max-height: 640px) {
+  [data-cp-screen="30"].cp-topic-pick-page .exam-cell-division { margin-block: 5px; }
+  .exam-study-session[data-overview] { padding-block-start: .75rem; }
+  .exam-study-session[data-overview] .exam-study-plan { gap: 6px; }
+  [data-cp-screen="40"]:has(.cp-answer-modes) > h1 + p { display: none; }
+  [data-cp-screen="40"] .cp-answer-mode strong { font-size: .9375rem; }
+  [data-cp-screen="40"] .cp-answer-mode span { font-size: .8125rem; line-height: 1.32; }
+  [data-cp-screen="40"] .exam-setting-facts { margin-bottom: 0; }
+  [data-cp-screen="40"] .exam-settings-next { margin-top: 10px; }
+  [data-cp-screen="42"].exam-review-root .exam-review-nav { padding-bottom: 0; }
+  [data-cp-screen="63"].cp-exam-page, [data-cp-screen="59"].cp-exam-page, [data-cp-screen="58"].cp-exam-page { padding-top: .625rem; }
+  [data-cp-screen="58"].cp-psearch { gap: .625rem; }
+  [data-cp-screen="58"] .cp-psearch-head { gap: 0; }
+  [data-cp-screen="58"] .cp-school-item { padding-block: .625rem; }
+  [data-cp-screen="58"] .cp-school-item .cp-exam-discover-cta { margin-top: 0; }
+  [data-cp-screen="59"] .cp-exam-subpage-title { margin-bottom: 8px; }
+  [data-cp-screen="59"] .cp-exam-school-picker .cp-field { margin-block: 0; }
+  [data-cp-screen="59"] .cp-exam-school-picker:has(.cp-exam-discover-cta) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    column-gap: .5rem;
+  }
+  [data-cp-screen="59"] .cp-exam-school-picker > :not(button) { grid-column: 1/-1; }
+  [data-cp-screen="59"] .cp-exam-school-picker > button.cp-chip { margin-top: 8px; min-height: 48px; }
 }

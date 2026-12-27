@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ids, open } from "./mobil-hazirlik";
+import { ids, open, type PrepScreen } from "./mobil-hazirlik";
 import { studioChoices } from "../../src/lib/studio-screen";
 
 test.use({
@@ -7,6 +7,18 @@ test.use({
   hasTouch: true,
   userAgent: "Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36 CortexPlusApp/1 (android)",
 });
+
+// Uzayan içerik kaydırılabilir. Bu düğmeler ise ilk görünümde, menüye değmeden çalışmalı.
+const initialActions: Partial<Record<PrepScreen, string>> = {
+  30: ".exam-topic-submit",
+  32: ".exam-study-plan button",
+  40: ".exam-settings-next",
+  42: ".exam-review-tabs button",
+  58: '[aria-labelledby="psearch-results"] li:first-child .cp-exam-discover-cta',
+  59: ".cp-exam-school-picker > .cp-exam-discover-cta",
+  61: ".cp-exam-node-result a.cp-exam-continue",
+  63: ".cp-duel-actions button",
+};
 
 for (const id of ids) {
   test(`Hazırlık ${id} · öğrenci görünümünde açılır ve dar ekrana sığar`, async ({ page }) => {
@@ -28,6 +40,20 @@ for (const id of ids) {
     for (const width of [360, 390, 320]) {
       await page.setViewportSize({ width, height: width === 320 ? 568 : width === 360 ? 740 : 844 });
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const selector = initialActions[id];
+      if (selector) {
+        const actions = screen.locator(selector);
+        await expect(actions.first()).toBeVisible();
+        await expect.poll(() => actions.evaluateAll((nodes) => {
+          const tray = document.querySelector(".cp-sor-bottomnav-tray");
+          const edge = tray?.getBoundingClientRect().top ?? innerHeight;
+          return nodes.length > 0 && nodes.every((node) => {
+            const box = node.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return box.top >= 0 && box.bottom + 4 <= edge && node.contains(hit);
+          });
+        }), { message: `${id} · ${width}px · ana işlem kaydırmadan ve menünün üstünde erişilebilir` }).toBe(true);
+      }
     }
   });
 }

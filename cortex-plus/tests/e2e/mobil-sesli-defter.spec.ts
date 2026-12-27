@@ -21,7 +21,19 @@ for (const [width, height] of [[320,568],[360,740],[390,844]]) {
     await expect(book).toHaveAttribute("data-cp-design", studioChoices[145]);
     await expect(book.locator("li")).toHaveCount(2);
     await expect(book.locator("li").last()).toContainText("6√2");
-    await expect(book.getByRole("button", { name: "Sesli derse devam et" })).toBeVisible();
+    const resume = book.getByRole("button", { name: "Sesli derse devam et" });
+    await expect(resume).toBeVisible();
+    if (height < 700) {
+      const earlier = book.getByRole("button", { name: "Önceki adımlar (1)" });
+      await expect(book.locator("li").first()).toBeHidden();
+      await earlier.click();
+      await expect(book.locator("li").first()).toBeVisible();
+      await book.getByRole("button", { name: "Son adıma dön" }).click();
+      await expect(book.locator("li").first()).toBeHidden();
+      await book.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await expect(resume).toBeInViewport({ ratio: 0.98 });
+    }
+    await resume.click({ trial: true });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.locator('.cx-v3 [aria-label="Geri"]').first().click();
     const recap = page.getByTestId("teacher-v3-recap");

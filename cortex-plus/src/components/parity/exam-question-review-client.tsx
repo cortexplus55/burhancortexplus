@@ -253,7 +253,7 @@ export function ExamQuestionReviewClient({
 
         {/* Filter Tabs & Quick Stats */}
         <dl className="exam-setting-facts">
-          <div><dt>Yanlış</dt><dd>{stats.wrong}</dd></div>
+          <div><dt>Yanlış sayısı</dt><dd>{stats.wrong}</dd></div>
           <div><dt>Boş</dt><dd>{stats.blank}</dd></div>
         </dl>
         <div className="exam-review-filters mt-8 pt-6 border-t border-[var(--cp-border)] flex flex-wrap items-center justify-between gap-4">

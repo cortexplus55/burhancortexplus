@@ -1,7 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
-import { useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { ChevronDown, NotebookPen, AudioLines } from "lucide-react";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { lessonNotebook } from "@/lib/tutor/realtime/lesson-notebook";
@@ -12,6 +12,8 @@ export function LessonNotebook({ messages, onResume }: {
 }) {
   const notes = useMemo(() => lessonNotebook(messages), [messages]);
   const latest = notes.at(-1);
+  const [expanded, setExpanded] = useState(false);
+  const entriesId = useId();
   if (!latest) return null;
   return (
     <details {...studioScreen(145)} className="cx-lesson-book">
@@ -21,7 +23,14 @@ export function LessonNotebook({ messages, onResume }: {
         <ChevronDown size={20} aria-hidden="true" />
       </summary>
       <p className="cx-book-intro" aria-hidden="true">Bir <em>ara soru.</em></p>
-      <ol>
+      {notes.length > 1 && (
+        <button type="button" className="cx-book-previous" aria-controls={entriesId}
+          aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+          {expanded ? "Son adıma dön" : `Önceki adımlar (${notes.length - 1})`}
+          <ChevronDown size={16} aria-hidden="true" />
+        </button>
+      )}
+      <ol id={entriesId} data-expanded={expanded}>
         {notes.map((note, index) => (
           <li key={index}>
             {note.revisit && <small>Tekrar bak</small>}

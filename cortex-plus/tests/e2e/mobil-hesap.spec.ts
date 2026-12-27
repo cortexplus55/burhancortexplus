@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { studioChoices } from "../../src/lib/studio-screen";
 
-type AccountScreen = 122 | 125 | 127 | 128 | 136 | 139 | 140 | 148;
+type AccountScreen = 122 | 124 | 125 | 127 | 128 | 136 | 139 | 140 | 148;
 
 test.use({
   userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0 Mobile Safari/537.36 CortexPlusApp/1 (android)",
@@ -15,7 +15,7 @@ async function openScreen(page: Page, id: AccountScreen) {
     localStorage.setItem("cp.native.onboarding.done", "1");
     localStorage.setItem("cortex-gamification-v1", "1");
   });
-  const response = await page.goto(`/e2e/mobil-hesap?ekran=${id}`);
+  const response = await page.goto(id === 124 ? "/e2e/bildirim-cani?ekran=tercihler" : `/e2e/mobil-hesap?ekran=${id}`);
   expect(response?.status()).toBe(200);
   const root = page.locator(`main [data-cp-screen="${id}"]`).first();
   await expect(root).toBeVisible();
@@ -177,3 +177,40 @@ for (const [width, height] of [[320, 640], [390, 844]]) {
     });
   });
 }
+
+for (const [width, height] of [[320, 568], [390, 844]]) {
+  test(`124 · ${width} px · Saatler ve toplu kapatma alt menüye takılmaz`, { tag: "@public" }, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const root = await openScreen(page, 124);
+    const slots = root.locator(".cx-np-slot");
+    await expect(slots).toHaveCount(4);
+    const rows = await slots.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+    expect(new Set(rows).size).toBe(1);
+    const allOff = root.getByRole("button", { name: "Hepsini kapat" });
+    if (height < 800) await allOff.evaluate((button) => button.scrollIntoView({ block: "center" }));
+    await expect(allOff).toBeInViewport({ ratio: 1 });
+    const nav = await page.locator("[data-bottom-nav]").boundingBox();
+    const action = await allOff.boundingBox();
+    expect(action!.y + action!.height).toBeLessThan(nav!.y);
+    await allOff.click({ trial: true });
+    await checkWidth(page);
+  });
+}
+
+test("140 · 320 × 568 · Grup kurma formu açıkken alt düğmeye erişilir", { tag: "@public" }, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const root = await openScreen(page, 140);
+  const summary = root.locator("summary");
+  const nav = await page.locator("[data-bottom-nav]").boundingBox();
+  const box = await summary.boundingBox();
+  expect(box!.y + box!.height).toBeLessThan(nav!.y);
+  await summary.click();
+  await root.locator("#class-name").fill("Çalışma grubu");
+  const submit = root.getByRole("button", { name: "Grubu kur" });
+  await submit.evaluate((button) => button.scrollIntoView({ block: "center" }));
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await submit.click({ trial: true });
+  await summary.click();
+  await expect(root.locator("#class-name")).toBeHidden();
+  await checkWidth(page);
+});

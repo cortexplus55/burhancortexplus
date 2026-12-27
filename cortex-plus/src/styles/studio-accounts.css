@@ -547,7 +547,7 @@
   .cx-np-guest .cx-np[data-cp-screen="124"] { background: var(--v2-surface); }
   /* Standalone, account and email views have different outer padding.
      Only the standalone version needs its own inset. */
-  .cx-np[data-cp-screen="124"] { padding: 16px; border-radius: var(--v2-radius); }
+  .cx-np[data-cp-screen="124"] { gap: 12px; padding: clamp(12px,3.5vw,16px); border-radius: var(--v2-radius); }
   .cx-np-guest .cx-np[data-cp-screen="124"] { padding: 0; }
   .cx-np[data-cp-design] .v2-reminder-note { display: grid; margin: 9px 3px; }
   [data-cp-screen="124"] .cx-np-row { gap: 12px; }
@@ -856,7 +856,7 @@
 @media (max-width: 359px) {
   [data-cp-screen="117"] :is(.cxm-profile-id,.cx-pp-head) { gap: 8px; padding-inline: 10px; }
   [data-cp-screen="118"] .v2-profile-preview, .v2-conversation { --v2-size: 44px; padding: 15px; }
-  [data-cp-screen="124"] .cx-np-slots { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .cx-np-guest [data-cp-screen="124"] .cx-np-slots { grid-template-columns: repeat(2,minmax(0,1fr)); }
   [data-cp-screen="129"] .cx-credit-pools { grid-template-columns: 1fr; }
   #planlar [data-cp-screen="133"] .cs-pay-card--premium > .flex { flex-direction: column; }
   #planlar [data-cp-screen="133"] .cs-pay-card--premium .flex-1 { width: 100%; }
@@ -1165,7 +1165,7 @@
       border-color: var(--v2-accent); background: var(--v2-raised);
     }
     [data-cp-screen="140"] form.cs-pay-card .v2-join-code[data-cells] #join-code {
-      position: relative; text-align: left; font-family: ui-monospace, monospace;
+      position: relative; text-align: left; font-family: var(--v2-mono);
       text-indent: calc(100cqi / 7 - 0.5ch); letter-spacing: calc(100cqi / 7 - 1ch);
       padding-inline: 0; border: 0; background: transparent; font-variant-ligatures: none;
     }
@@ -1198,16 +1198,19 @@
 
 @media (max-width: 900px) {
   .cx-np[data-cp-screen="124"] .v2-reminder-note {
-    display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 12px; row-gap: 3px;
-    margin-block: 6px 4px; padding: 16px;
+    display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 6px; row-gap: 3px;
+    margin-block: 6px 4px; padding: 12px;
   }
   .cx-np[data-cp-screen="124"] .v2-reminder-note > strong {
     grid-area: 1 / 2 / 3 / 3; align-self: center; font-size: 26px; line-height: 1.2;
   }
-  .cx-np[data-cp-screen="124"] .cx-np-time { gap: 10px; }
+  .cx-np[data-cp-screen="124"] .cx-np-row-text { gap: 2px; }
+  .cx-np[data-cp-screen="124"] .cx-np-time { gap: 8px; }
+  .cx-np[data-cp-screen="124"] .cx-np-status:empty { position: absolute; }
+  .cx-np[data-cp-screen="124"] :is(button,[role="switch"]) { scroll-margin-block: 90px; }
   .cx-np[data-cp-screen="124"] .cx-np-row { align-items: center; scroll-margin-block: 90px; }
   .cx-np[data-cp-screen="124"] .cx-np-row-title { font-weight: 600; }
-  .cx-np[data-cp-screen="124"] .cx-np-rows { gap: 12px; }
+  .cx-np[data-cp-screen="124"] .cx-np-rows { gap: 10px; }
   .cx-np[data-cp-screen="124"] .cx-np-note { padding-block: 9px; }
   [data-cp-screen="127"] .v2-deletion-facts {
     padding-inline: 14px; background: var(--v2-surface); border: 1px solid var(--v2-line);
@@ -1264,4 +1267,23 @@
   [data-cp-screen="117"] .cxm-profile-day { gap: 4px; }
   [data-cp-screen="117"] .cxm-profile-day-dot { width: min(28px,100%); }
   [data-cp-screen="117"] .cxm-profile-chip { padding-block: 4px; }
+}
+
+@media (max-width: 900px) {
+  /* Keep the standalone panel separate from the preferences group in settings. */
+  .cp-sor-main .cx-page:has(> .cx-np[data-cp-screen="124"]) {
+    padding-top: 12px; gap: 14px;
+  }
+  .cp-sor-main .cx-page:has(> .cx-np[data-cp-screen="124"]) .cx-page-head-text h1 {
+    font-size: clamp(20px, 5.95vw, 27px); max-width: none; text-wrap: balance;
+  }
+  .v2-group-entry details:not([open]) > form { display: none; }
+  /* Keep expanded forms scrollable between the top bar and floating navigation. */
+  .cp-sor-root:has(.cp-sor-bottomnav) .cp-sor-main .cx-page:has(> .cx-np[data-cp-screen="124"]),
+  .cp-sor-root:has(.cp-sor-bottomnav) .cp-sor-main .cx-page[data-cp-screen="140"]:has(.v2-group-entry details[open]) {
+    min-block-size: 0;
+    max-block-size: max(180px, calc(100dvh - 164px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    overflow-y: auto;
+    padding-bottom: 12px;
+  }
 }
