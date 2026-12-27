@@ -1,10 +1,10 @@
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { MarketingPage } from "@/components/layout/marketing-page";
-import { DeletionConfirmButton } from "@/components/privacy/deletion-confirm-button";
+import { DeletionConfirmation } from "@/components/privacy/deletion-confirmation";
 import { createServiceClient } from "@/lib/supabase/server";
 import { previewDeletionToken } from "@/lib/privacy/public-deletion";
-import { ACCOUNT_DELETION_COPY, PUBLIC_DELETION_PATH } from "@/lib/privacy/account-deletion-copy";
+import { PUBLIC_DELETION_PATH } from "@/lib/privacy/account-deletion-copy";
 import "@/styles/account-deletion.css";
 
 export const dynamic = "force-dynamic";
@@ -39,15 +39,7 @@ export default async function HesapSilmeOnayPage({ searchParams }: { searchParam
   return (
     <MarketingPage title="Hesap silme onayı" variant="legal">
       {preview.ok ? (
-        <div {...studioScreen(127)} className="cx-del" data-testid="deletion-confirm">
-          <p className="cx-del-status">
-            {preview.maskedEmail ? `${preview.maskedEmail} adresli hesap ` : "Bu hesap "}
-            ve kişisel verileri kalıcı olarak silinecek. Bu işlem geri alınamaz.
-          </p>
-          <p className="cx-del-warn">{ACCOUNT_DELETION_COPY.storeWarning}</p>
-          <Link href="/" className="v2-primary v2-cancel-deletion">Vazgeç</Link>
-          <DeletionConfirmButton token={token} />
-        </div>
+        <DeletionConfirmation maskedEmail={preview.maskedEmail} token={token} />
       ) : (
         <div {...studioScreen(127)} className="cx-del" data-testid="deletion-confirm-invalid">
           <p className="cx-del-status" role="status">

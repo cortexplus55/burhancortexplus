@@ -206,6 +206,8 @@ export type SaveJob = {
 
 /** `ExamNodeSession` özellikleri. */
 export type ExamNodeSessionProps = {
+  /** Yalnız kurulumda, ilk sorudan önce sunulan ücretsiz tekrar veya atlama. */
+  reviewOffer?: React.ReactNode;
   /** Yalnız yerel E2E oynatıcısı. Kayıt ve bitiş gerçek uçlara gitmez. */
   preview?: { toolbar?: React.ReactNode; finish: () => void; close: () => void };
   /** Kavram birimli derste dersin kendi adı; kurulum ekranları bunu gösterir. */

@@ -5,8 +5,8 @@ export const LEARNED_SKIP_KINDS: ReadonlySet<string> = new Set(["spaced", "gaps"
 
 export const LEARNED_SKIP_COPY = {
   title: "Bu konuyu öğrendin",
-  body: "Kanıtların bu konuda hedefini tutturduğunu gösteriyor. İstersen bu tekrar adımını atlayıp yoluna devam et.",
-  action: "Adımı Atla (0 Kredi)",
+  body: "İstersen tekrarı atlayıp devam edebilirsin.",
+  action: "Adımı atla (0 kredi)",
   busy: "Atlanıyor…",
   failed: "Adım şu an atlanamadı. Biraz sonra yeniden dene.",
 } as const;
@@ -16,7 +16,7 @@ export const LEARNED_SKIP_COPY = {
 export const TARGETED_FIRST_KINDS: ReadonlySet<string> = new Set(["gaps", "focused"]);
 
 export const TARGETED_FIRST_COPY = {
-  title: "Önce ücretsiz hedefli tekrar",
-  body: "Bu konuda eksik ya da tuzak var. Kayıtlı sorularından ve Yanlışlar Defteri'nden ücretsiz tekrarla başlayabilirsin.",
-  action: "Eksik & Tuzak Soruları Çalış (Ücretsiz)",
+  title: "Ücretsiz tekrar",
+  body: "Eksiklerini kayıtlı sorularınla çalış.",
+  action: "Ücretsiz tekrara başla",
 } as const;

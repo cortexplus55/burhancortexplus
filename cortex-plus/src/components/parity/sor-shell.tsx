@@ -11,6 +11,7 @@ import { PlusSheet } from "@/components/mobile/plus-sheet";
 import { AskBar } from "@/components/mobile/ask-bar";
 import { askBarOnPath } from "@/lib/mobile/ask-bar-routes";
 import { teacherCharacter } from "@/lib/teacher/characters";
+import { SectionLinks } from "@/components/parity/section-links";
 import { StudentBottomNav } from "@/components/parity/student-bottom-nav";
 import { cn } from "@/lib/utils";
 import { readStreakFromStorage } from "@/components/parity/gamification";
@@ -674,6 +675,7 @@ export function ParitySorShell({
                 <X aria-hidden />
               </button>
             </div>
+            <SectionLinks pathname={pathname ?? ""} onNavigate={closeMenu} />
             <nav className="cx-lib-list" aria-label="Kütüphane">
               {LIBRARY_LINKS.map((item) => {
                 const Icon = item.icon;

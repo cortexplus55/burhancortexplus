@@ -3,7 +3,7 @@
 import { studioScreen } from "@/lib/studio-screen";
 import { useState } from "react";
 import { OfflineOpen } from "./offline-study";
-import { WifiOff } from "lucide-react";
+import { WifiOff, X } from "lucide-react";
 import { triggerHaptic } from "@/lib/platform/native";
 
 /**
@@ -13,6 +13,9 @@ import { triggerHaptic } from "@/lib/platform/native";
  */
 export function OfflineBar() {
   const [checking, setChecking] = useState(false);
+  // NativeOfflineLayer unmounts us on reconnect. Never persist a dismissal
+  // across outages or change the network state used by other features.
+  const [dismissed, setDismissed] = useState(false);
 
   async function retry() {
     setChecking(true);
@@ -30,10 +33,16 @@ export function OfflineBar() {
     setChecking(false);
   }
 
+  if (dismissed) return null;
   return (
     <div {...studioScreen(150)} className="cx-offline-bar cp-off-options" role="alert" data-offline-bar>
-      <WifiOff className="cx-offline-icon" aria-hidden />
-      <span className="cx-offline-text">Bağlantı koptu — tekrar dene</span>
+      <div className="cx-offline-heading">
+        <WifiOff className="cx-offline-icon" aria-hidden />
+        <span className="cx-offline-text">Bağlantı koptu — tekrar dene</span>
+        <button type="button" className="cx-offline-close" aria-label="Bağlantı uyarısını gizle" onClick={() => setDismissed(true)}>
+          <X size={18} aria-hidden />
+        </button>
+      </div>
       <OfflineOpen />
       <button type="button" className="cx-offline-retry" onClick={() => void retry()} disabled={checking}>
         {checking ? "Deneniyor…" : "Tekrar dene"}

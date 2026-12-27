@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { ChevronRight, Sparkles, X } from "lucide-react";
+import { studioScreen } from "@/lib/studio-screen";
 import { TeacherCharacterPicker } from "@/components/teacher/teacher-character-picker";
 import { saveTeacherCharacter, TEACHER_CHARACTER_EVENT } from "@/lib/teacher/character-client";
 import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
@@ -69,7 +70,7 @@ export function TeacherCharacterSetting({ initial }: { initial: TeacherCharacter
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Portal>
           <Dialog.Backdrop className="cx-tcs-backdrop" />
-          <Dialog.Popup className="cx-tcs-dialog" finalFocus={rowRef}>
+          <Dialog.Popup className="cx-tcs-dialog" {...studioScreen(11)} finalFocus={rowRef}>
             <div className="cx-tcs-head">
               <div>
                 <Dialog.Title render={<h2 />}>{TEACHER_CHARACTER_SETTING_TITLE}</Dialog.Title>
@@ -80,11 +81,16 @@ export function TeacherCharacterSetting({ initial }: { initial: TeacherCharacter
               </Dialog.Close>
             </div>
             <TeacherCharacterPicker value={value} onChange={(id) => void choose(id)} />
+            <p className="cx-tcs-current" aria-live="polite">
+              <strong>{current.name}</strong>
+              <span>{current.tag}</span>
+            </p>
             {note ? (
               <p className="cx-tcs-note" role="status">
                 {note}
               </p>
             ) : null}
+            <Dialog.Close className="cx-tcs-done">Seçimi tamamla</Dialog.Close>
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>

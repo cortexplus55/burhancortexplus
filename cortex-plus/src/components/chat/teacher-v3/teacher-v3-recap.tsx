@@ -69,6 +69,7 @@ export function TeacherV3Recap({ items, onClosed }: { items: string[]; onClosed:
         <Dialog.Backdrop className="cx-v3-sheet-backdrop" />
         <Dialog.Popup {...studioScreen(146)} className="cx-v3-sheet" data-testid="teacher-v3-recap">
           <Dialog.Title className="cx-v3-sheet-title">Bugün öğrendiklerin</Dialog.Title>
+          <p className="cx-v3-keepsake" aria-hidden="true">Bugünden <em>aklında kalsın.</em></p>
           <ol className="cx-v3-sheet-list">
             {items.map((item, index) => (
               <li key={`${index}-${item.slice(0, 24)}`}>

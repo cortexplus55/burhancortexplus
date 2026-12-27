@@ -20,7 +20,8 @@ type Part = { url: string; durationMs: number };
 
 const ENDPOINT = "/api/tutor/tts";
 /** 44 baytlık boş WAV: öğeyi bir dokunuşta açmak için. */
-const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
+let silentUrl: string | null = null;
+const EMPTY_WAV_BASE64 = "UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
 const MEMORY_LIMIT = 24;
 
 // Sunucu imzalı bağlantıları 60 dakika geçerli. Uzun açık kalan derste süre dolmadan yenile.
@@ -43,7 +44,13 @@ export function primeTutorVoice(): void {
   const audio = audioElement();
   if (active || !audio || !audio.paused) return;
   try {
-    audio.src = SILENT_WAV;
+    // media-src allows local blobs. Keep one URL for the shared player and
+    // start synchronously while this tap still authorizes playback on iOS.
+    if (!silentUrl) {
+      const bytes = Uint8Array.from(atob(EMPTY_WAV_BASE64), (char) => char.charCodeAt(0));
+      silentUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+    }
+    audio.src = silentUrl;
     void audio.play().catch(() => undefined);
   } catch {
     // Açılamazsa ilk ses dokunuşla çalar.
@@ -189,4 +196,6 @@ export function resetTutorVoiceForTests(): void {
   memory.clear();
   stopTutorVoice();
   element = null;
+  if (silentUrl) URL.revokeObjectURL(silentUrl);
+  silentUrl = null;
 }

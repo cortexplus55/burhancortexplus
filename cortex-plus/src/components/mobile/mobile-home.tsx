@@ -236,7 +236,7 @@ function PrepFocus({ prep, switched, single }: { prep: HomePrep; switched: boole
         </p>
       ) : null}
       <Link href={target} className="cxm-continue">
-        {first ? "Devam et" : "Hazırlığa git"}
+        {first ? (single ? "Derse devam et" : "Devam et") : "Hazırlığa git"}
         <ArrowRight aria-hidden />
       </Link>
       {single && <Link className="v2-other" href={NEW_PREP_HREF}>{NEW_PREP_LABEL}</Link>}
@@ -258,6 +258,11 @@ export function MobileHomeSkeleton({ className }: { className?: string } = {}) {
       </div>
       <div className="cxm-focus" aria-hidden>
         <span className="v2-gem v2-gem-3" aria-hidden />
+        <div className="cxm-skel-status">
+          <strong>Kaldığın yer açılıyor.</strong>
+          <span>Son dersin ve notların yükleniyor.</span>
+          <i />
+        </div>
         <span className="cxm-skel-line cxm-ring" style={{ borderRadius: "50%" }} />
         <span className="cxm-skel-line" style={{ width: 96, height: 14 }} />
         <span className="cxm-skel-line" style={{ width: "72%", height: 30 }} />

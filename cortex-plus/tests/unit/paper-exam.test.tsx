@@ -64,6 +64,8 @@ describe("kurulumda çözüm yolu", () => {
     render(<MockExamSetup prepId="p1" topics={[]} formatSummary={null} isAdmin={false} />);
     expect(screen.getByRole("heading", { name: "Nasıl çözmek istiyorsun?" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Kâğıtta/ }));
+    expect(screen.getByRole("button", { name: /Kâğıtta/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Ayarlarını incele" }));
     expect(screen.getByText(/Kâğıdı yazdırıp süre tutarak çözersin/)).toBeTruthy();
     expect(readFileSync("src/components/parity/mock-exam-setup.tsx", "utf8")).toContain('answerMode === "paper" ? "?kagit=1" : ""');
   });

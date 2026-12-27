@@ -371,6 +371,7 @@ export function ExamIntroQuiz({
           <p className="cp-lesson-kicker">
             {mode === "diagnostic_v2" ? "Başlangıç düzeyi" : "Doğru cevaplar"}
           </p>
+          <h2 className="exam-intro-heading">{displayTopic}</h2>
           <p className="cp-exam-score-xl">
             {score.score}/{score.total}
           </p>
@@ -380,38 +381,41 @@ export function ExamIntroQuiz({
           {mode === "diagnostic_v2" && diagnostic ? (
             <>
               <p>{diagnostic.startingLevelLabel}</p>
-              <p className="text-sm text-[var(--cp-muted)]">
-                Ölçülen seviye öz-bildirimden ayrıdır.
-                {diagnostic.hardTopicsSelf?.length
-                  ? ` Öz-bildirim (zor): ${diagnostic.hardTopicsSelf.join(", ")}.`
-                  : ""}
-              </p>
-              {diagnostic.topicResults?.length ? (
-                <ul className="text-sm text-[var(--cp-muted)]">
-                  {diagnostic.topicResults.map((topic) => (
-                    <li key={topic.topicLabel}>
-                      {topic.topicLabel}:{" "}
-                      {topic.status === "unreadable" || topic.status === "unmeasured"
-                        ? LEVEL_TR.unknown
-                        : `ölçülen düzey: ${LEVEL_TR[topic.measuredLevel] ?? topic.measuredLevel}`}
-                      {topic.reason ? ` — ${topic.reason}` : ""}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {diagnostic.evidence?.length ? (
-                <div>
-                  <p className="cp-lesson-kicker">Hangi cevaplar seviyeyi belirledi?</p>
-                  <ul className="text-sm">
-                    {diagnostic.evidence.map((item) => (
-                      <li key={`${item.questionIndex}-${item.topicLabel}`}>
-                        {item.correct ? "✓" : "✗"} {item.topicLabel} ·{" "}
-                        {SKILL_TR[item.skill] ?? item.skill}: <RichBody text={item.questionPreview} inline />
+              <details className="exam-diagnostic-detail">
+                <summary>Tanı ayrıntılarını gör</summary>
+                <p className="text-sm text-[var(--cp-muted)]">
+                  Ölçülen seviye öz-bildirimden ayrıdır.
+                  {diagnostic.hardTopicsSelf?.length
+                    ? ` Öz-bildirim (zor): ${diagnostic.hardTopicsSelf.join(", ")}.`
+                    : ""}
+                </p>
+                {diagnostic.topicResults?.length ? (
+                  <ul className="text-sm text-[var(--cp-muted)]">
+                    {diagnostic.topicResults.map((topic) => (
+                      <li key={topic.topicLabel}>
+                        {topic.topicLabel}:{" "}
+                        {topic.status === "unreadable" || topic.status === "unmeasured"
+                          ? LEVEL_TR.unknown
+                          : `ölçülen düzey: ${LEVEL_TR[topic.measuredLevel] ?? topic.measuredLevel}`}
+                        {topic.reason ? ` — ${topic.reason}` : ""}
                       </li>
                     ))}
                   </ul>
-                </div>
-              ) : null}
+                ) : null}
+                {diagnostic.evidence?.length ? (
+                  <div>
+                    <p className="cp-lesson-kicker">Hangi cevaplar seviyeyi belirledi?</p>
+                    <ul className="text-sm">
+                      {diagnostic.evidence.map((item) => (
+                        <li key={`${item.questionIndex}-${item.topicLabel}`}>
+                          {item.correct ? "✓" : "✗"} {item.topicLabel} ·{" "}
+                          {SKILL_TR[item.skill] ?? item.skill}: <RichBody text={item.questionPreview} inline />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </details>
             </>
           ) : (
             <>

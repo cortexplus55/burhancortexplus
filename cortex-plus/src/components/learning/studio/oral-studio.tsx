@@ -355,6 +355,7 @@ export function OralStudio({
               aria-label="Mikrofonla cevapla"
               aria-pressed={listening}
             >
+              <span className="v2-gem v2-gem-11" aria-hidden />
               <Mic className="h-8 w-8" aria-hidden />
             </button>
             </div>

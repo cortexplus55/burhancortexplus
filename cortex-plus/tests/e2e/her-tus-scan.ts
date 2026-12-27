@@ -213,11 +213,14 @@ async function snapshot(page: Page, index: number): Promise<Snapshot> {
     const active = document.activeElement as HTMLElement | null;
     const target = document.querySelector<HTMLElement>(`[data-ht="${i}"]`);
     const control =
-      target instanceof HTMLInputElement
-        ? `${target.checked}|${target.value}`
-        : target instanceof HTMLSelectElement
-          ? target.value
-          : `${target?.getAttribute("aria-checked") ?? ""}|${target?.getAttribute("aria-selected") ?? ""}|${target?.getAttribute("aria-pressed") ?? ""}|${target?.getAttribute("aria-expanded") ?? ""}`;
+      // Canlı sohbet de değişirken açılır bölümün kendi durumunu ölç.
+      target?.tagName === "SUMMARY" && target.parentElement instanceof HTMLDetailsElement
+        ? String(target.parentElement.open)
+        : target instanceof HTMLInputElement
+          ? `${target.checked}|${target.value}`
+          : target instanceof HTMLSelectElement
+            ? target.value
+            : `${target?.getAttribute("aria-checked") ?? ""}|${target?.getAttribute("aria-selected") ?? ""}|${target?.getAttribute("aria-pressed") ?? ""}|${target?.getAttribute("aria-expanded") ?? ""}`;
     return {
       url: location.href,
       active: active ? `${active.tagName}#${active.getAttribute("data-ht") ?? active.id ?? ""}|${active.getAttribute("aria-label") ?? ""}` : "",

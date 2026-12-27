@@ -120,9 +120,9 @@ export default function GirisPage({ social }: { social: SocialSignInConfig }) {
         {/* Google ve Apple ile devam et: tek bileşen (10 Aralık 2026). Yeni hesap açılırsa onaylar `/onay`da alınır. */}
         <SocialSignInButtons providers={providers} appleNative={social.appleNative} next={afterSignIn} />
         {blockedApp ? (
-          <GoogleBlockedNote app={blockedApp} className="border-[var(--cpx-border)] text-[var(--cpx-muted)]" />
+          <GoogleBlockedNote resetLinkBelow app={blockedApp} className="border-[var(--cpx-border)] text-[var(--cpx-muted)]" />
         ) : platform !== "web" && !providers.length ? (
-          <GoogleBlockedNote app={NATIVE_APP_LABEL} className="border-[var(--cpx-border)] text-[var(--cpx-muted)]" />
+          <GoogleBlockedNote resetLinkBelow app={NATIVE_APP_LABEL} className="border-[var(--cpx-border)] text-[var(--cpx-muted)]" />
         ) : null}
         {providers.length ? (
           <>
@@ -208,7 +208,7 @@ export default function GirisPage({ social }: { social: SocialSignInConfig }) {
         ) : null}
         <p className="text-center text-sm text-[var(--cpx-muted)]">
           <Link href="/sifremi-unuttum" className="text-[var(--cpx-gold-hover)] underline">
-            Şifreni mi unuttun?
+            Şifremi unuttum
           </Link>
           {" · "}
           {/* Beta kodu bağlantısıyla gelen yeni öğrenci (/pay?kod=…) kayıttan sonra koda dönsün. */}

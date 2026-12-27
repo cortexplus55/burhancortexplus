@@ -1,17 +1,11 @@
-import { ConversationModeSetting } from "@/components/settings/conversation-mode-setting";
-import { studioScreen } from "@/lib/studio-screen";
-import Link from "next/link";
-import type { LucideIcon } from "lucide-react";
+import { SettingsOverview } from "@/components/settings/settings-overview";
+import { Group, PrivacyGroup, SettingsRows } from "@/components/settings/settings-sections";
 import {
   BookOpenCheck,
-  ChevronRight,
   CreditCard,
-  FileText,
   Gauge,
   GraduationCap,
   Receipt,
-  Scale,
-  ShieldCheck,
   Trash2,
   UserRound,
 } from "lucide-react";
@@ -37,8 +31,6 @@ import { signInMethodRows } from "@/lib/auth/sign-in-methods";
 import { SignInMethodsCard } from "@/components/settings/sign-in-methods-card";
 import { getStudentAccountContext } from "@/lib/student/account-context";
 import { createServiceClient } from "@/lib/supabase/server";
-import { FounderBadge } from "@/components/student/founder-chip";
-import { DialogLink } from "@/components/parity/dialog-link";
 import { WorkCapacityCard } from "@/components/profile/work-capacity-card";
 import { TutorMemoryCard } from "@/components/settings/tutor-memory-card";
 import { TeacherCharacterSetting } from "@/components/settings/teacher-character-setting";
@@ -59,45 +51,6 @@ export const metadata = { title: "Ayarlar" };
   sayfasındaki "Ayarlar" düğmesi, üst menü ve sohbetin "Tüm ayarlar"ı buraya gelir. Ad, avatar, rol, okul ve öğrenme
   tercihleri satırları düzenleme penceresini doğru sekmeyle açar (`?dialog=profile&sekme=…`).
 */
-type Row = { href: string; icon: LucideIcon; title: string; hint: string };
-
-function SettingsRows({ rows }: { rows: Row[] }) {
-  return (
-    <ul className="cp-set-rows">
-      {rows.map(({ href, icon: Icon, title, hint }) => {
-        const RowLink = href.includes("dialog=") ? DialogLink : Link;
-        return (
-        <li key={href}>
-          <RowLink href={href} className="cp-set-row">
-            <span className="cp-set-row-icon" aria-hidden>
-              <Icon className="h-[18px] w-[18px]" />
-            </span>
-            <span className="cp-set-row-text">
-              <strong>{title}</strong>
-              <span>{hint}</span>
-            </span>
-            <ChevronRight className="cp-set-row-chev h-4 w-4" aria-hidden />
-          </RowLink>
-        </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function Group({ title, description, children, tone, id, studioId }: { id?: string; studioId?: 124 | 125; title: string; description?: string; children: React.ReactNode; tone?: "danger" }) {
-  return (
-    <section id={id} {...(studioId && studioScreen(studioId))} className={tone === "danger" ? "cp-set-group cp-set-group--danger" : "cp-set-group"}>
-      <h2 className="cp-set-group-title">
-        {studioId === 125 ? <span className="v2-gem v2-gem-14" aria-hidden /> : null}
-        {title}
-      </h2>
-      {description ? <p className="cp-set-group-desc">{description}</p> : null}
-      <div className="cp-set-group-body">{children}</div>
-    </section>
-  );
-}
-
 export default async function AyarlarPage() {
   const { supabase, user } = await requireUser();
 
@@ -140,34 +93,16 @@ export default async function AyarlarPage() {
   const planLabel = account.isAdmin ? null : account.isPremium ? (account.subscriptionBadge ?? "Plus") : "Ücretsiz";
 
   return (
-    <AppShell studioId={122} title="Ayarlar" width="read">
+    <AppShell studioId={122} title="Ayarların" width="read">
       <div className="cp-set-page">
-        <nav className="v2-settings-tabs" aria-label="Ayarlara hızlı erişim">
-          <a href="#ses">Ses</a>
-          <a href="#bildirimler">Bildirimler</a>
-          <a href="#hesap">Hesap</a>
-        </nav>
-        <ConversationModeSetting />
-
-        <section className="cp-set-hero" aria-label="Hesabın">
-          <span className="cp-set-avatar" aria-hidden>
-            {avatar}
-          </span>
-          <span className="cp-set-hero-text">
-            <strong>{name}</strong>
-            <span>{[grade, school].filter(Boolean).join(" · ") || displayEmail(user.email)}</span>
-            <span className="cp-set-hero-plan">
-              {account.isAdmin ? (
-                <FounderBadge />
-              ) : (
-                <span className={account.isPremium ? "cp-set-plan cp-set-plan--plus" : "cp-set-plan"}>{planLabel}</span>
-              )}
-            </span>
-          </span>
-          <DialogLink href="/ayarlar?dialog=profile&sekme=hesap" className="cp-set-hero-edit">
-            Profili düzenle
-          </DialogLink>
-        </section>
+        <SettingsOverview
+          avatar={avatar}
+          name={name}
+          subtitle={[grade, school].filter(Boolean).join(" · ") || displayEmail(user.email)}
+          admin={account.isAdmin}
+          premium={account.isPremium}
+          planLabel={planLabel}
+        />
 
         <Group title="Profil ve öğrenme">
           <SettingsRows
@@ -263,17 +198,9 @@ export default async function AyarlarPage() {
           <AppLockSetting />
         </Group>
 
-        <Group studioId={125} title="Gizlilik ve yasal" description="Verilerinin nasıl işlendiğini ilgili metinlerden inceleyebilirsin.">
-          <SettingsRows
-            rows={[
-              { href: "/gizlilik", icon: ShieldCheck, title: "Gizlilik politikası", hint: "Hangi veriyi neden tutuyoruz" },
-              { href: "/kvkk", icon: FileText, title: "KVKK aydınlatma metni", hint: "Hakların ve başvuru yolu" },
-              { href: "/kullanim-kosullari", icon: Scale, title: "Kullanım koşulları", hint: "Hizmetin kuralları" },
-              { href: "/cerez-politikasi", icon: FileText, title: "Çerez politikası", hint: "Hangi çerezleri kullanıyoruz" },
-              { href: "/destek?konu=kvkk", icon: ShieldCheck, title: "Kişisel veri başvurusu", hint: "Verilerin hakkında talep gönder" },
-              { href: "#hesabi-sil", icon: Trash2, title: "Hesabımı kalıcı olarak sil", hint: "Hesabını ve verilerini sil" },
-            ]}
-          />
+        <PrivacyGroup
+          deletionRow={{ href: "#hesabi-sil", icon: Trash2, title: "Hesabımı kalıcı olarak sil", hint: "Hesabını ve verilerini sil" }}
+        >
           <CookiePreferencesButton className="cp-set-inline-btn" />
           {/* Düelloda engellenen oyuncular (26 Kasım 2026, App Store 1.2): liste açılınca okunur. */}
           <DuelBlocksCard />
@@ -282,7 +209,7 @@ export default async function AyarlarPage() {
           <SafetyConsentCard />
           {/* G7 (17 Aralık 2026): Verilerimi indir; bayrak `privacy_v2` kapalıyken kart kendisi gizlenir. */}
           <DataExportCard />
-        </Group>
+        </PrivacyGroup>
 
         {/*
           Silme bir ekip işi değil: talep anında işleniyor, yarım kalırsa günlük cron yeniden deniyor

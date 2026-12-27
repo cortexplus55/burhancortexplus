@@ -224,10 +224,12 @@ export function ExamQuestionReviewClient({
           <div>
             <div className="exam-review-kicker inline-flex items-center gap-2 px-3 py-1 rounded-full bg-action-soft border border-action/20 text-xs font-semibold text-action mb-3">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Soru Soru Çözüm Analizi</span>
+              <span className="exam-review-full">Soru Soru Çözüm Analizi</span>
+              <span className="exam-review-compact">{examTitle} · {questions.length} soru</span>
             </div>
             <h1 className="exam-review-title text-2xl sm:text-3xl font-bold text-[var(--cp-text)] tracking-tight">
-              {examTitle}
+              <span className="exam-review-full">{examTitle}</span>
+              <span className="exam-review-compact">{stats.correct} doğru</span>
             </h1>
             <p className="text-sm text-[var(--cp-muted)] mt-1">
               Soruların doğru cevaplarını ve Cortex Plus çözüm açıklamalarını incele.
@@ -250,6 +252,10 @@ export function ExamQuestionReviewClient({
         </div>
 
         {/* Filter Tabs & Quick Stats */}
+        <dl className="exam-setting-facts">
+          <div><dt>Yanlış sayısı</dt><dd>{stats.wrong}</dd></div>
+          <div><dt>Boş</dt><dd>{stats.blank}</dd></div>
+        </dl>
         <div className="exam-review-filters mt-8 pt-6 border-t border-[var(--cp-border)] flex flex-wrap items-center justify-between gap-4">
           <div className="exam-review-tabs inline-flex p-1 rounded-xl bg-surface-2 border border-[var(--cp-border)]">
             <button
@@ -293,7 +299,7 @@ export function ExamQuestionReviewClient({
             </button>
           </div>
 
-          <div className="flex items-center gap-4 text-xs font-medium text-[var(--cp-muted)]">
+          <div className="exam-review-counts flex flex-wrap items-center gap-4 text-xs font-medium text-[var(--cp-muted)]">
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
               {stats.correct} Doğru

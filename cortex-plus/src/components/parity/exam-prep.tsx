@@ -97,7 +97,11 @@ export function ParityExamPrep({
         cards.length ? (
           /* Başlık bütün hazırlıkların sayfasını açar. */
           <Link href="/deneme-sinavlari/hazirliklarim" className="cp-prep-title-link">
-            Sınav hazırlıklarım <ChevronRight aria-hidden />
+            <span className="exam-standard-title">Sınav hazırlıklarım</span>
+            <span className="exam-next-title">
+              {tab !== "upcoming" ? <>Önceki <em>çalışmaların</em></> : upcoming.length ? <>Sıradaki <em>sınavın</em></> : "Sınav hazırlıklarım"}
+            </span>
+            <ChevronRight aria-hidden />
           </Link>
         ) : undefined
       }
@@ -193,21 +197,21 @@ export function ParityExamPrep({
           <Icon3D name="bos-hazirlik" size={72} className="cp-empty-art" />
           <span aria-hidden="true" className="v2-gem v2-gem-12 exam-orbit" />
           <p className="cp-exam-discover-kicker">Henüz hazırlık yok</p>
-          <h1 className="cp-exam-active-title">İlk sınav yolunu kur</h1>
+          <h1 className="cp-exam-active-title">İlk sınavın için bir plan yapalım</h1>
           <p className="mt-2 text-sm text-[var(--cp-muted)]">
-            Sınavını seç, konularını ve çalışma planını birlikte hazırlayalım.
+            Sınavını seç, konuları birlikte sıralayalım.
           </p>
           <ol className="cp-exam-discover-steps" aria-label="Nasıl başlanır">
-            <li><strong>1</strong><span>Sınavı anlat</span></li>
-            <li><strong>2</strong><span>Konu seç + tanı</span></li>
-            <li><strong>3</strong><span>Yolda ilerle</span></li>
+            <li><strong>1</strong><span>Sınav</span></li>
+            <li><strong>2</strong><span>Konular</span></li>
+            <li><strong>3</strong><span>Plan</span></li>
           </ol>
           <div className="cp-exam-active-footer">
             <button type="button" className="cp-exam-how cp-exam-how--ghost" onClick={() => setHowOpen(true)}>
               Nasıl çalışır?
             </button>
             <Link href="/deneme-sinavlari/olustur" className="cp-exam-continue cp-exam-continue--primary">
-              Hazırlık oluştur
+              Sınav seç
             </Link>
           </div>
         </article>

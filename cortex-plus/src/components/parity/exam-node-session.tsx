@@ -3,7 +3,8 @@ import "@/styles/node-generation-progress.css";
 import "@/styles/session-simplify.css";
 import { useNodeLifecycle, type ExamNodeSessionProps } from "@/components/parity/exam-node/use-node-lifecycle";
 import { ExitDialog, ReopenedBadge, SaveStatus, SessionCoach, SessionCreditGate, StudyBar, WaitScreens } from "@/components/parity/exam-node/chrome";
-import { OpenSignals, SetupScreens } from "@/components/parity/exam-node/open-screens";
+import { studioChoices } from "@/lib/studio-screen";
+import { isActivitySetup, OpenSignals, SetupScreens } from "@/components/parity/exam-node/open-screens";
 import { OralPlay, OralResultScreens, OralSetup } from "@/components/parity/exam-node/oral";
 import { VoicePlay } from "@/components/parity/exam-node/voice";
 import { LessonPlay } from "@/components/parity/exam-node/lesson";
@@ -25,16 +26,17 @@ export function ExamNodeSession(props: ExamNodeSessionProps) {
 function NodeSession(props: ExamNodeSessionProps) {
   const life = useNodeLifecycle(props);
   if (life.resumeFailed) return <SaveStatus life={life} />;
+  const setup = isActivitySetup(life);
   return (
-    <div className="cp-exam-page cp-exam-node">
+    <div className="cp-exam-page cp-exam-node" data-cp-design={setup ? studioChoices[116] : undefined}>
       <SaveStatus life={life} />
-      <StudyBar life={life} />
+      <StudyBar life={life} setupTitle={setup ? life.meta.setupLabel : undefined} />
       <ReopenedBadge life={life} />
       <ExitDialog life={life} />
       <WaitScreens life={life} />
       <OpenSignals life={life} />
       <OralSetup life={life} />
-      <SetupScreens life={life} />
+      <SetupScreens life={life} reviewOffer={props.reviewOffer} />
       <VoicePlay life={life} />
       <LessonPlay life={life} listenFirst={props.listenFirst} />
       <PodcastPlay life={life} />

@@ -40,6 +40,10 @@ export const FIXTURE_PAGES = [
   "/e2e/kurucu",
   "/e2e/kurulum",
   "/e2e/liste-suzgec",
+  "/e2e/mobil-araclar?arac=anlat",
+  "/e2e/mobil-hazirlik?ekran=konu",
+  "/e2e/mobil-hesap?ekran=122",
+  "/e2e/ana-ekran?ogretmen=v2&durum=sesli-defter&plan=plus&yuz=1&mobil=1",
   "/e2e/magaza",
   // Mağaza denemesi sunuluyorken (L-2): Plus kartında deneme sözü ve "3 gün ücretsiz dene".
   "/e2e/magaza?deneme=1",

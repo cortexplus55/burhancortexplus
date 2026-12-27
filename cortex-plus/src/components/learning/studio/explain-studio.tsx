@@ -373,11 +373,13 @@ export function ExplainStudio({
             </p>
           </div>
         ) : (
-          <p className="text-sm text-[var(--cs-muted)]">
-            <strong className="text-[var(--cs-text)]">{topic}</strong>{" "}
-            konusunu bu konuyu hiç bilmeyen birine anlatır gibi anlat. Tanım
-            ezberlemene gerek yok — kendi cümlelerinle kur, örnek ver.
-          </p>
+          <div className="st-explain-prompt">
+            <h1 className="st-source-title">Şimdi <em>sen anlat.</em></h1>
+            <p className="text-sm text-[var(--cs-muted)]">
+              <strong className="text-[var(--cs-text)]">{topic}</strong>{" "}
+              konusunu bir arkadaşına nasıl açıklardın? Kendi cümlelerinle bir örnek ver.
+            </p>
+          </div>
         )}
 
         <label htmlFor="explain-text" className="sr-only">

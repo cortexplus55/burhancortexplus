@@ -30,20 +30,10 @@ export default async function DavetPage() {
 
   return (
     <ParitySorShell {...shell}>
-      <PageShell
-        width="read"
-        title="Arkadaşını davet et"
-        lead={
-          <>
-            QR’ı paylaş veya bağlantıyı kopyala. Arkadaşın kayıt olurken senin
-            kodun hesaba işlenir.
-          </>
-        }
-      >
+      <PageShell width="read">
+        <InviteShare url={inviteUrl} code={code ?? "—"} qr={inviteQr} />
         {/* Eski hediye 3 Aralık'tan beri verilmiyor: kart yalnız yeni davet ödülü (referral_v2) açıkken (17 Aralık 2026). */}
         {referralV2 ? <ReferralRewardCard summary={referral} inviteUrl={inviteUrl} v2Pitch={REFERRAL_V2_PITCH} /> : null}
-
-        <InviteShare url={inviteUrl} code={code ?? "—"} qr={inviteQr} />
       </PageShell>
     </ParitySorShell>
   );

@@ -1,9 +1,8 @@
 import { AppShell } from "@/components/layout/app-shell";
 import { SectionCard } from "@/components/ui-kit/empty-state";
-import { SupportForm } from "@/components/support/support-form";
+import { SupportRequest } from "@/components/support/support-request";
 import { requireUser } from "@/lib/auth/session";
 import { formatDate } from "@/lib/format";
-import { supportSlaLine } from "@/lib/support/sla";
 import { isSupportCategory } from "@/lib/support/categories";
 
 export const metadata = { title: "Destek" };
@@ -35,14 +34,9 @@ export default async function DestekPage({
     .limit(10);
 
   return (
-    <AppShell studioId={128} title="Destek" creditHint="Destek talebi göndermek ücretsizdir." width="read">
+    <AppShell studioId={128} title="Nasıl yardımcı olalım?" lead="Bir konu seçip yaşadığın sorunu yaz. Destek ücretsizdir." width="read">
       <div className="space-y-6">
-        <SectionCard
-          title="Yeni destek talebi"
-          description={`Sorununu yaz; ekibimiz e-posta ile dönüş yapar. ${supportSlaLine()}`}
-        >
-          <SupportForm defaultCategory={defaultCategory} />
-        </SectionCard>
+        <SupportRequest defaultCategory={defaultCategory} />
 
         {requests?.length ? (
           <SectionCard title="Taleplerin">

@@ -191,7 +191,7 @@ export function PaperExamRunner({
         <section className="cp-paper-step" aria-labelledby="paper-ready-title">
           <h1 id="paper-ready-title">Çalışma kâğıdın hazır</h1>
           <article className="cp-paper-preview" aria-label="Çalışma kâğıdı önizlemesi">
-            <p className="cp-paper-preview-kicker">Çalışma kâğıdı</p>
+            <p className="cp-paper-preview-kicker">Çalışma kâğıdı · {questions.length} soru</p>
             <h2>{title}</h2>
             <ol>
               {questions.slice(0, 3).map((question) => (
@@ -213,7 +213,8 @@ export function PaperExamRunner({
 
       {stage === "solve" ? (
         <section className="cp-paper-step" aria-labelledby="paper-solve-title">
-          <h1 id="paper-solve-title" className="cp-paper-quiet">Kâğıt üzerinde çözüm</h1>
+          <p className="exam-paper-subject">{title} · {questions.length} soru</p>
+          <h1 id="paper-solve-title" className="cp-paper-quiet">{untimed || timeLeft == null ? "Kâğıt üzerinde çözüm" : "Kalan süre"}</h1>
           <p className="cp-paper-lead">Bitirdiğinde çözümlerini değerlendirme için gönder.</p>
           <div className="cp-paper-ring" role="timer" aria-live="off">
             <svg viewBox="0 0 120 120" aria-hidden>
@@ -232,6 +233,12 @@ export function PaperExamRunner({
               {untimed || timeLeft == null ? null : <small>kaldı</small>}
             </span>
           </div>
+          {totalTime != null && timeLeft != null && !untimed ? (
+            <div className="exam-paper-elapsed">
+              <span>Bu oturumda geçen</span>
+              <span>{clock(totalTime - timeLeft)} / {clock(totalTime)}</span>
+            </div>
+          ) : null}
           <button type="button" className="cp-paper-primary" onClick={() => setStage("upload")}>
             Bitir ve çözümlerini yükle
           </button>
@@ -240,10 +247,9 @@ export function PaperExamRunner({
 
       {stage === "upload" || stage === "reading" ? (
         <section className="cp-paper-step" aria-labelledby="paper-upload-title">
-          <h1 id="paper-upload-title">Çözdüğün çalışma kâğıdını yükle</h1>
+          <h1 id="paper-upload-title">{photos.length ? "Çözümünü kontrol et" : "Çözdüğün çalışma kâğıdını yükle"}</h1>
           <p className="cp-paper-lead">
-            Çözdüğün kâğıdın her sayfasının fotoğrafını çek. El yazını okuyup çözümlerini değerlendirir ve not veririz.
-            En fazla {PAPER_MAX_PHOTOS} fotoğraf.
+            {photos.length ? "Fotoğraflarda sayfanın tamamı görünsün." : "Çözdüğün kâğıdın her sayfasının fotoğrafını çek. El yazını okuyup çözümlerini değerlendirir ve not veririz."}
           </p>
           <div
             className={`cp-paper-drop${dragging ? " is-over" : ""}`}
@@ -318,6 +324,12 @@ export function PaperExamRunner({
                 </li>
               ))}
             </ul>
+          ) : null}
+          {photos.length ? (
+            <label className="exam-paper-count">
+              Eklenen sayfa <span>{photos.length} / {PAPER_MAX_PHOTOS}</span>
+              <progress value={photos.length} max={PAPER_MAX_PHOTOS} />
+            </label>
           ) : null}
           {adding ? <p className="cp-paper-hint">Fotoğraflar hazırlanıyor…</p> : null}
           <button

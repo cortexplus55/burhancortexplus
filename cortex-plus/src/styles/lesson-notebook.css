@@ -23,3 +23,23 @@
 .cx-lesson-book .cx-book-step { margin-top:.625rem; padding-left: .75rem; border-left: 3px solid #e5ba52; overflow-x:auto; }
 .cx-lesson-book button { background:#2a283a; color:white; display:flex; align-items:center; justify-content:center; gap:.5rem; width:100%; border-radius:24px; min-height:46px; font-weight:600; }
 .cx-lesson-book .als-term { color: #5543a2; }
+
+.cx-lesson-book button.cx-book-previous {display:none;}
+@media screen and (max-width:900px) and (max-height:699px) {
+  .cx-lesson-book[data-cp-screen="145"][open] {
+    padding:10px 12px; margin-block:6px;
+  }
+  .cx-lesson-book[data-cp-screen="145"][open] .cx-book-intro {display:none;}
+  .cx-lesson-book[data-cp-screen="145"] button.cx-book-previous {
+    display:flex;align-items:center;justify-content:center;gap:.35rem;
+    background:transparent;color:var(--v2-accent);font-size:.9375rem;
+    min-height:44px;margin:0;padding:6px;border:0;
+  }
+  .cx-lesson-book button.cx-book-previous[aria-expanded=true] svg { transform:rotate(180deg); }
+  .cx-lesson-book[data-cp-screen="145"] ol {padding:0;margin:0;}
+  .cx-lesson-book ol[data-expanded=false] > li:not(:last-child) {display:none;}
+  .cx-lesson-book[data-cp-screen="145"] ol li {padding:10px;}
+  .cx-lesson-book[data-cp-screen="145"] ol li h4 {font-size:1.26rem;line-height:1.2;}
+  .cx-lesson-book[data-cp-screen="145"] ol li p {font-size:.9375rem;line-height:1.4;}
+  .cx-lesson-book[data-cp-screen="145"] ol + button { margin-top:8px;min-height:46px; }
+}

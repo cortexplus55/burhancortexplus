@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { PageShell } from "@/components/parity/page-shell";
 import { ParitySorShell } from "@/components/parity/sor-shell";
-import { CreateClassForm } from "@/components/student/create-class-form";
-import { JoinClassForm } from "@/components/student/join-class-form";
+import { GroupEntry } from "@/components/student/group-entry";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -58,8 +57,8 @@ export default async function SiniflarPage({
     <ParitySorShell {...shell}>
       <PageShell studioId={140}
         width="read"
-        title="Çalışma grupları"
-        lead="Kendi çalışma grubunu kur ya da arkadaşının paylaştığı kodla katıl."
+        title={hasAny ? "Çalışma grupları" : "Grubuna katıl"}
+        lead={hasAny ? "Kendi çalışma grubunu kur ya da arkadaşının paylaştığı kodla katıl." : "Arkadaşının paylaştığı grup kodunu gir."}
       >
 
         {hasAny ? (
@@ -92,21 +91,8 @@ export default async function SiniflarPage({
               </li>
             ))}
           </ul>
-        ) : (
-          <div className="cp-class-empty">
-            <span className="v2-gem v2-gem-12" aria-hidden />
-            <h2>İlk çalışma grubuna katıl ya da kur</h2>
-            <p>
-              Öğretmeninin verdiği kodla gir; ya da arkadaşlarınla çalışmak için
-              kendi grubunu aç.
-            </p>
-          </div>
-        )}
-
-        <div className="grid gap-4 md:grid-cols-2">
-          <JoinClassForm initialCode={initialCode} />
-          <CreateClassForm />
-        </div>
+        ) : null}
+        <GroupEntry initialCode={initialCode} empty={!hasAny} />
       </PageShell>
     </ParitySorShell>
   );

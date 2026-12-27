@@ -1,4 +1,4 @@
-import { studioScreen } from "@/lib/studio-screen";
+import { DocumentReading } from "@/components/documents/document-reading";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
@@ -167,8 +167,17 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
         (completed && pdfLearningV2 && doc.topic_map_status === "pending")
           ? [documentId] : []
       } />
-      <div {...studioScreen(doc.status === "failed" ? 76 : 75)} className="st-document mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 pb-24">
-        <div className="space-y-1">
+      <DocumentReading
+        documentId={documentId}
+        filename={doc.file_name}
+        status={doc.status}
+        management={<DocumentDeleteButton documentId={documentId} />}
+        failedLabel={failedLabel}
+        failedPhoto={doc.mime_type?.startsWith("image/") && ["no_text", "unreadable_document"].includes(doc.error_message ?? "")}
+        initialPage={initialPage}
+        pageCount={doc.page_count ?? 0}
+        topics={snapshot?.topics.map(({ id, title, pageNumbers }) => ({ id, title, pageNumbers })) ?? []}
+        back={
           <Link
             href="/dokumanlar"
             className="inline-flex min-h-8 items-center text-xs text-[var(--cs-muted)] underline"
@@ -176,17 +185,15 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
             <CtaArrow direction="back" className="mr-1 h-3.5 w-3.5" />
             Belgeler
           </Link>
-          <h1 className="truncate text-xl font-semibold text-[var(--cs-text)]">
-            {doc.file_name}
-          </h1>
-          <p className="text-sm text-[var(--cs-muted)]">
+        }
+        statusLine={
+          <>
             {statusLabels[doc.status] ?? doc.status}
             {doc.page_count ? ` · ${pageCountLabel(doc.file_name, doc.page_count)}` : ""}
             {doc.updated_at ? ` · Son işlem ${formatDate(doc.updated_at)}` : ""}
-          </p>
-        </div>
-
-        {completed ? (
+          </>
+        }
+        tools={completed ? (
           <section className="cs-pay-card space-y-3 p-5">
             <p className="text-lg font-semibold text-[var(--cs-text)]">
               Belgen hazır.
@@ -213,11 +220,6 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
               </p>
             )}
             <div className="flex flex-wrap gap-2 pt-1">
-              <ActionChip
-                href={`/ogretmen?belge=${documentId}`}
-                label="Belgeye soru sor"
-                enabled={completed}
-              />
               <ActionChip
                 href={`/studio/quiz?documentId=${documentId}`}
                 label="Konu testi"
@@ -255,23 +257,9 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
               </div>
             ) : null}
           </section>
-        ) : doc.status === "failed" ? (
-          <section className="cs-pay-card space-y-3 p-5">
-            <div className="st-focus" aria-hidden><span className="v2-gem v2-gem-14" /></div>
-            <p className="text-sm text-red-300" role="alert">
-              {failedLabel}
-            </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <DocumentRetryButton documentId={documentId} />
-              <Link
-                href="/dokumanlar"
-                className="text-xs text-[var(--cs-muted)] underline underline-offset-2"
-              >
-                Yeni belge yükle
-              </Link>
-            </div>
-          </section>
-        ) : doc.status === "pending" ? (
+        ) : null}
+      >
+        {completed || doc.status === "failed" ? null : doc.status === "pending" ? (
           <section className="cs-pay-card space-y-3 p-5" role="status">
             <p className="text-sm text-[var(--cs-muted)]">
               Dosya yüklemesi henüz tamamlanmadı. Yükleme yarıda kaldıysa dosyayı yeniden seç.
@@ -312,22 +300,6 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
           <DocumentPdfPreview signedUrl={pdfSignedUrl} initialPage={initialPage} />
         ) : null}
 
-        {snapshot?.topics?.length ? (
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold text-[var(--cs-text)]">
-              Çıkarılan konular
-            </h2>
-            <ul className="st-index space-y-1 text-sm text-[var(--cs-muted)]">
-              {snapshot.topics.slice(0, 12).map((t) => (
-                <li key={t.id}>
-                  <span>{t.title}</span>
-                  {t.pageNumbers?.length ? <small>s. {t.pageNumbers.join(", ")}</small> : null}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
         {artifacts.length ? (
           <section className="space-y-2">
             <h2 className="text-sm font-semibold text-[var(--cs-muted)]">
@@ -347,10 +319,6 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
             </ul>
           </section>
         ) : null}
-
-        <div className="flex items-center gap-3">
-          <DocumentDeleteButton documentId={documentId} />
-        </div>
 
         {pdfLearningV2 && snapshot ? (
           <section className="space-y-3 border-t border-white/10 pt-6">
@@ -394,7 +362,7 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
             />
           </section>
         ) : null}
-      </div>
+      </DocumentReading>
     </ParitySorShell>
   );
 }
