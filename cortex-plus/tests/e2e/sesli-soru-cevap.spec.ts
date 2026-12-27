@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const question = "Yerli para değer kaybettiğinde, yabancı alıcılar için yerli ürünlerin fiyatı nasıl değişir?";
-const explanation = "Yabancı alıcılar kendi paralarıyla daha çok ürün satın alabilir. Örneğin bir ürünü satın almak için dün beş avro gerekiyorsa bugün dört avro gerekebilir. İhracatçının yerel para cinsinden fiyatını ve diğer etkenleri sabit kabul edelim. Bu durumda dış talep nasıl değişir?";
+const explanation = "Yabancı alıcılar kendi paralarıyla daha çok ürün satın alabilir. Örneğin bir ürünü satın almak için dün beş avro gerekiyorsa bugün dört avro gerekebilir. İhracatçının yerel para cinsinden fiyatını ve diğer etkenleri sabit kabul edelim. Yabancı alıcıya ayrılan bütçe sabitken aynı parayla artık daha fazla ürün alınabilir. Ancak ihracatın artması, alıcıların bu fiyat değişimine ne kadar duyarlı olduğuna da bağlıdır. Yakın ikamesi olan bir ürün düşün. Bu durumda dış talep nasıl değişir?";
 const source = "[[kaynak:Makroekonomi PDF Notu (Bölüm 1–6).txt|1|sayfa|/dokumanlar/ornek?page=1#belge-onizleme]]";
 
 test.describe("Sesli soru-cevap", { tag: ["@public"] }, () => {
