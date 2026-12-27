@@ -367,7 +367,14 @@
   .cp-video-page[data-cp-design] :is(.cp-video-close,.cp-video-speed,.cp-video-icon,.cp-video-ratio button,.cp-video-finish,.cp-video-bar input) {
     min-height: 44px; min-width: 44px;
   }
-  .cp-video-page[data-cp-design] { padding-top: .75rem; }
+  /* Yatay oynatıcı kısa kaldığında oturumun koyu zemini alttan görünmesin. */
+  .cp-sor-root--session .cp-sor-main:has(.cp-video-page[data-cp-screen="93"]) { padding-block: 0; }
+  .cp-video-page[data-cp-design] {
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding-top: .75rem;
+    padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
+  }
   .cp-video-page[data-cp-design] .cp-video-ratio { padding-inline-end: 52px; }
   .cp-video-page[data-cp-design] .cp-video-ratio button { padding-inline: 8px; }
   /* Durdurulan dersin metni ve şekilleri düğmelerin altında kalmasın.
