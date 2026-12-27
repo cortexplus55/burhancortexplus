@@ -1,3 +1,4 @@
+import { readConsent } from "@/lib/tutor/realtime/retention";
 import { errorResponse } from "@/lib/api/guards";
 import { outcomeResponse, readJson, realtimeGuard, routeDeps } from "@/lib/tutor/realtime/route-guard";
 import { endBodySchema, endRealtimeSession } from "@/lib/tutor/realtime/session";
@@ -15,5 +16,5 @@ export async function POST(request: Request) {
   const parsed = endBodySchema.safeParse(await readJson(request));
   if (!parsed.success) return errorResponse(400, "invalid_input");
   const { userId, service } = guard.ctx;
-  return outcomeResponse(await endRealtimeSession(service, routeDeps(), { userId, body: parsed.data }));
+  return outcomeResponse(await endRealtimeSession(service, routeDeps(), { userId, consent: readConsent(guard.ctx.userMetadata), body: parsed.data }));
 }

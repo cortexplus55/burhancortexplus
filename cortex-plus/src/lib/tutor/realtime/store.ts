@@ -21,6 +21,7 @@ import {
 */
 
 export type RealtimeSessionState = {
+  consent?: import("./retention").Consent;
   id: string;
   userId: string;
   /**
@@ -39,6 +40,7 @@ export type RealtimeSessionState = {
   minutes: MinuteCharge[];
   /** Yalnız yeni ücretli ve kurucu oturumlar. Yoksa eski sekme veya hediye süresi işler. */
   activity?: ActiveVoiceClock;
+  maxPaidMinutes?: number;
   /** Kurucu / yönetici: dakika 0 Kredi düşer (SQL). */
   exempt: boolean;
   /** Son kesintiden sonraki bakiye (uyarı için); bilinmiyorsa null. */

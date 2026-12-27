@@ -460,6 +460,35 @@ describe("bitiş", () => {
     { role: "assistant", text: "Tabii. Pay ve paydayla başlayalım." },
   ];
 
+  it("izin olmadan ya da kapanışta izin değişince öğrenci metni ve tahta kalıcı yazılmaz", async () => {
+    for (const enabled of [true,false]) {
+      const h = harness();
+      const consent = { revision:"before", transcript:enabled, board:enabled };
+      const id = sessionIdOf(await createVoiceSession(service, h.deps, { userId:USER, consent, body:{} }));
+      await connect(h,id);
+      const outcome = await endRealtimeSession(service,h.deps,{
+        userId:USER, consent: enabled ? { ...consent, revision:"after" } : consent,
+        body:{ sessionId:id, reason:"user", connected:true, turns, cards:[{kind:"summary",title:"İpucu",body:"Kesirler"}] },
+      });
+      expect(outcome.body).toMatchObject({ ok:true, saved:false });
+      expect(h.deps.saveConversation).not.toHaveBeenCalled();
+    }
+  });
+  it("yalnız tahta izni öğrenci konuşmasını kaydetmez", async () => {
+    const h = harness();
+    const consent = { revision:"allowed", transcript:false, board:true };
+    const id = sessionIdOf(await createVoiceSession(service, h.deps, { userId:USER, consent, body:{} }));
+    await connect(h,id);
+    await endRealtimeSession(service,h.deps,{
+      userId:USER, consent,
+      body:{ sessionId:id, reason:"user", connected:true, turns, cards:[{kind:"summary",title:"İpucu",body:"Kesirler"}] },
+    });
+    expect(h.deps.saveConversation).toHaveBeenCalledTimes(1);
+    const saved = JSON.stringify(vi.mocked(h.deps.saveConversation).mock.calls[0]?.[1].messages);
+    expect(saved).toContain("İpucu");
+    expect(saved).not.toContain("Kesirleri anlatır mısın");
+  });
+
   it("konuşma sohbete bir kez yazılır; eski sekmenin kullanım alanı yok sayılır", async () => {
     const h = harness();
     const id = sessionIdOf(await open(h, { conversationId: "33333333-3333-4333-8333-333333333333" }));
@@ -574,6 +603,24 @@ describe("Bilge etkin süre • sunucu saati ve gerçek dakika defteri", () => {
     for (const extra of [{ sequence: -1 }, { sequence: 1.5 }, { sequence: 0 }, { activeMs: 0 }, { minute: 2 }]) {
       expect(activityBodySchema.safeParse({ sessionId: id, sequence: 1, active: true, ...extra }).success).toBe(false);
     }
+  });
+
+  it("öğrencinin iki dakikalık sınırında durur, düşünme ve yinelenen etkinlik ile üçüncü dakika başlamaz", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true, maxPaidMinutes: 2 }));
+    await connect(h, id);
+    h.clock.now += 180_000;
+    expect(spent(h.wallet)).toBe(0);
+    await activity(h, id, 1, true);
+    h.clock.now += 60_000;
+    await activity(h, id, 2, true);
+    h.clock.now += 60_000;
+    for (const sequence of [3, 3, 4]) {
+      expect((await activity(h, id, sequence, true)).body).toMatchObject({ ok: false, code: "spend_limit" });
+    }
+    expect(h.deps.charge).toHaveBeenCalledTimes(2);
+    expect(spent(h.wallet)).toBe(30);
+    expect((await end(h, id)).body).toMatchObject({ chargedMinutes: 2 });
   });
 
   it("20 sn anlatım + 180 sn düşünme + 40 sn anlatım tek dakikadır, devam edince ikinci dakika bir defa kesilir", async () => {

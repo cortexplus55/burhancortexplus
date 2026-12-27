@@ -161,6 +161,16 @@ describe("ödeme dönüşü: Plus tanımlanana kadar yoklama", () => {
     expect(replace).toHaveBeenCalledWith(APP_HOME_PATH);
   });
 
+  it("ders ödemesi doğrulanınca seçimi bekler, süre dolunca ders veya harcama başlamaz", async () => {
+    const href = "/deneme-sinavlari/prep/dugum/node?adim=4";
+    mockStatus(() => ({ status: 200, body: paid }));
+    render(<PaymentActivation orderId={orderId} signedIn homeHref={href} />);
+    await advance(ACTIVATION_REDIRECT_MS * 2);
+    expect(screen.getByRole("link", { name: "Derse devam et" }).getAttribute("href")).toBe(href);
+    expect(replace).not.toHaveBeenCalled();
+    expect(celebrate).toHaveBeenCalledTimes(1);
+  });
+
   it("hesabın Plus rozetinden bağımsız olarak siparişin Sigma etiketi yazılır", async () => {
     mockStatus(() => ({ status: 200, body: { ...paid, purchase: { kind: "subscription", label: "Sigma", credits: 2200 } } }));
     render(<PaymentActivation orderId={orderId} signedIn />);

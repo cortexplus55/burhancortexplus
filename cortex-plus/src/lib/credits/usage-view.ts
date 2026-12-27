@@ -82,7 +82,8 @@ export type UsageRow = { label: string; count: number; credits: number };
  */
 export function usageBreakdown(rows: readonly LedgerRow[] | null | undefined): UsageRow[] {
   const groups = new Map<string, UsageRow>();
-  for (const row of rows ?? []) {
+  // The query returns newest first. Apply each debit before its later refund.
+  for (const row of [...(rows ?? [])].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
     if (row.entry_type !== "debit" && row.entry_type !== "refund") continue;
     const delta = Math.trunc(Number(row.delta ?? 0)) || 0;
     if (delta === 0) continue;

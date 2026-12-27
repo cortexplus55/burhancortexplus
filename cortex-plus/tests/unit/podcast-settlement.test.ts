@@ -63,3 +63,21 @@ describe("Podcast kredi sonucu", () => {
     expect(podcastFailureJob({ settlement: "not_charged" }, 0, 1)).toMatchObject({ refunded: false });
   });
 });
+
+it("işlem geçmişi yeni rezervasyon ile iadesi doğrulanmamış eski işi ayırır", async () => {
+  const { studentLedger } = await import("@/lib/credits/ledger-status");
+  const debit = { id: "1", action_code: "PODCAST_GENERATE", idempotency_key: "k", entry_type: "debit",
+    created_at: "2026-01-02T02:00:00Z", delta: -15 };
+  const now = Date.parse(debit.created_at);
+  const state = { ledger_key: "k", status: "pending" };
+  const query = { select: () => query, eq: () => query, in: async () => ({ data: [state] }) };
+  const service = { from: () => query } as unknown as SupabaseClient;
+  expect((await studentLedger(service, "u", [debit], now))[0].label).toContain("Kredi ayrıldı");
+  expect((await studentLedger(service, "u", [debit], now + 400_000))[0].label).toContain("İade doğrulanıyor");
+  state.status = "refunded";
+  expect((await studentLedger(service, "u", [debit], now))[0].label).toContain("İade doğrulanıyor");
+  const refund = { ...debit, id: "2", entry_type: "refund", delta: 15, idempotency_key: "refund:k" };
+  const confirmed = await studentLedger(service, "u", [refund, debit], now);
+  expect(confirmed[0]).toMatchObject({ tone: "refund", delta: 15 });
+  expect(confirmed[1].label).not.toContain("doğrulanıyor");
+});

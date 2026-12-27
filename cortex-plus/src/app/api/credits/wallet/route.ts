@@ -1,3 +1,4 @@
+import { studentLedger } from "@/lib/credits/ledger-status";
 import { NextResponse } from "next/server";
 import { loadCreditForecast } from "@/lib/credits/forecast-server";
 import { withUser } from "@/lib/api/guards";
@@ -7,7 +8,7 @@ import { ensureFreeDailyCredits, freeDailySummaryFlag } from "@/lib/credits/free
 import { requestDeviceHash } from "@/lib/abuse/device-id";
 import { hashIp, requestIp } from "@/lib/abuse/record";
 import { grantWelcomeWithNotice, shouldTryLazyWelcome } from "@/lib/credits/welcome";
-import { LEDGER_ENTRY_TYPES, ledgerEntriesFromRows, type LedgerRow, type WalletSummary } from "@/lib/credits/wallet-view";
+import { LEDGER_ENTRY_TYPES, type LedgerRow, type WalletSummary } from "@/lib/credits/wallet-view";
 
 export const dynamic = "force-dynamic";
 
@@ -70,7 +71,7 @@ export async function GET(request: Request) {
       .order("created_at", { ascending: false })
       .limit(20);
     // Defter okunamazsa havuzlar yine gösterilir; pencere "son işlemler okunamadı" der.
-    const ledger = error ? null : ledgerEntriesFromRows((rows ?? []) as LedgerRow[]);
+    const ledger = error ? null : await studentLedger(service, userId, (rows ?? []) as LedgerRow[]);
     const forecast = unlimited ? null : await loadCreditForecast(service, userId);
     return NextResponse.json({ wallet: summary, ledger, welcomeGranted, ...(forecast ? { forecast } : {}) }, { headers: NO_STORE });
   } catch {

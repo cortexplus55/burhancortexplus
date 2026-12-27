@@ -135,7 +135,7 @@ export function PrepPodcastSession({
     return () => {
       alive = false;
     };
-  }, [attempt, prepId, topicId, topicLabel, length, isAdmin, router]);
+  }, [attempt, prepId, topicId, topicLabel, length, isAdmin, router, runningJobId]);
 
   // Kalıcı işin yoklaması: bitince aynı istek önbellekten 0 Kredi ile bölümü getirir; iade ancak cüzdanda doğrulanınca gösterilir.
   useEffect(() => {
@@ -183,7 +183,7 @@ export function PrepPodcastSession({
               ? "Podcast hazırlanamadı. Kredin iade edildi. Yeniden deneyebilirsin."
               : body?.job?.settlement === "not_charged"
                 ? "Podcast hazırlanamadı. Kredi harcanmadı."
-                : "Podcast hazırlanamadı. Kredi durumu henüz doğrulanmadı. İşlem geçmişini kontrol edebilirsin.",
+                : "Podcast hazırlanamadı. İade durumu henüz doğrulanmadı. İşlem geçmişini kontrol edebilirsin.",
           );
           setStatus("error");
         }

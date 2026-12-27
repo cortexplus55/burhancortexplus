@@ -291,11 +291,13 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [call, setCall] = useState<{ lines: CallLines; userIds: string[] }>({ lines: EMPTY_CALL_LINES, userIds: [] });
   // Hediye bittikten sonraki "Devam et" aynı sohbette sürer (kaydedilen konuşmanın kimliği).
   const [continuedConversation, setContinuedConversation] = useState<string | null>(null);
+  const [maxPaidMinutes, setMaxPaidMinutes] = useState(2);
   const [paidContinuation, setPaidContinuation] = useState(false);
   const gift = paidContinuation ? false : (props.gift ?? null);
 
   const [pointedStep, setPointedStep] = useState<string | null>(null);
   const tutor = useRealtimeTutor({
+    maxPaidMinutes: props.confirmStart && !props.lessonVoice ? maxPaidMinutes : undefined,
     pointedStep,
     onDeckRequest: props.onDeckRequest,
     conversationId: continuedConversation ?? props.conversationId ?? null,
@@ -538,14 +540,15 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const giftUnavailable = tutor.status === "error" && tutor.problem === "gift_unavailable";
   const balanceForNext = tutor.credits ?? wallet?.totalCredits ?? null;
   const canContinue = unlimited || (balanceForNext !== null && balanceForNext >= REALTIME_MINUTE_CREDITS);
+  const budgetReached = tutor.budgetReached === true;
   const giftPanel =
-    giftEnded || giftUnavailable ? (
-      <div className="cx-call-sheet" role="dialog" aria-modal="true" aria-label={VOICE_GIFT_END_COPY.title} data-gift-end="">
+    giftEnded || giftUnavailable || budgetReached ? (
+      <div className="cx-call-sheet" role="dialog" aria-modal="true" aria-label={budgetReached ? "Kredi sınırı" : VOICE_GIFT_END_COPY.title} data-gift-end="">
         <p className="cx-call-sheet-title">{giftEnded ? VOICE_GIFT_END_COPY.title : (tutor.message ?? "")}</p>
-        <p className="cx-call-sheet-body">{giftEnded ? VOICE_GIFT_END_COPY.body : CREDIT_INVITE_BODY}</p>
+        <p className="cx-call-sheet-body">{budgetReached ? `Devam edersen en fazla ${maxPaidMinutes * REALTIME_MINUTE_CREDITS} kredi daha kullanılır.` : giftEnded ? VOICE_GIFT_END_COPY.body : CREDIT_INVITE_BODY}</p>
         {canContinue ? (
           <button type="button" className="cx-call-sheet-primary" onClick={continuePaid}>
-            {VOICE_GIFT_END_COPY.continueLabel(REALTIME_MINUTE_CREDITS)}
+            {budgetReached ? "Derse devam et" : VOICE_GIFT_END_COPY.continueLabel(REALTIME_MINUTE_CREDITS)}
           </button>
         ) : onUpgrade ? (
           <button type="button" className="cx-call-sheet-primary" onClick={upgrade}>
@@ -604,6 +607,9 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
           detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." :
             (gift ? "Bittiğinde sana sorulur." : unlimited ? "Kredi düşmez." : "Ücret ilk soruyu gönderince başlar. Düşünürken süre işlemez.") +
             (props.onDeckRequest && !unlimited ? ` İstediğin her kart seti ayrıca ${CREDIT_COSTS.flashcards} Kredi.` : ""),
+          budget: gift || unlimited || props.lessonVoice ? undefined : {
+            minutes: maxPaidMinutes, credits: REALTIME_MINUTE_CREDITS, onChange: setMaxPaidMinutes,
+          },
           selection,
           selectionNote,
           onStart: () => restart({ gift }),
@@ -611,7 +617,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       />
     );
   }
-  const showCall = fullscreenCapable && expanded && (callActive || giftEnded || giftUnavailable);
+  const showCall = fullscreenCapable && expanded && (callActive || giftEnded || giftUnavailable || budgetReached);
   const callScreen = showCall ? (
     <RealtimeCallScreen
       tutor={tutor}

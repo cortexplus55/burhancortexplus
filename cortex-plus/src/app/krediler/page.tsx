@@ -1,3 +1,4 @@
+import { studentLedger } from "@/lib/credits/ledger-status";
 import { loadCreditForecast } from "@/lib/credits/forecast-server";
 import { PageShell } from "@/components/parity/page-shell";
 import { ParitySorShell } from "@/components/parity/sor-shell";
@@ -16,7 +17,6 @@ import { grantWelcomeWithNotice } from "@/lib/credits/welcome";
 import {
   LEDGER_ENTRY_TYPES,
   REFERRAL_EARN_LINE,
-  ledgerEntriesFromRows,
   type LedgerRow,
   type WalletSummary,
 } from "@/lib/credits/wallet-view";
@@ -113,7 +113,7 @@ export default async function KredilerPage() {
     : unlimited
       ? { periodCredits: 0, periodCreditsTotal: 0, periodExpiresAt: null, bonusTopupCredits: 0, totalCredits: 0, unlimited }
       : null;
-  const ledger = ledgerRead.error ? null : ledgerEntriesFromRows((ledgerRead.data ?? []) as LedgerRow[]);
+  const ledger = ledgerRead.error ? null : await studentLedger(service, user.id, (ledgerRead.data ?? []) as LedgerRow[]);
 
   // K2 (bayrak ui.v2.kullanim; kabuk okudu): tek çubuk, dönemin dökümü, kazanılan krediler; paketler en altta.
   if (shell.usage) {

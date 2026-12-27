@@ -73,7 +73,8 @@ function fixture() {
     store, apiKey: "offline", gift: undefined, schedule: vi.fn(), charge,
     access: async () => ({ kind: "paid" }), balance: async () => 80,
   });
-  const create = (body: object) => createVoiceSession(service, config, { userId, body: voiceCreateBodySchema.parse(body) });
+  const consent = { revision:"consent-1", transcript:true, board:true };
+  const create = (body: object) => createVoiceSession(service, config, { userId, consent, body: voiceCreateBodySchema.parse(body) });
   async function start(body: object) {
     const result = await create(body);
     if (!result.body.ok) throw new Error(result.body.code);
@@ -121,7 +122,7 @@ function fixture() {
     return { prompt, request, card, reply, web };
   }
   const save = (sessionId: string, text: string) => endRealtimeSession(service, config, {
-    userId, body: { sessionId, reason: "user", connected: true, turns: [{ role: "assistant", text }] },
+    userId, consent, body: { sessionId, reason: "user", connected: true, turns: [{ role: "assistant", text }] },
   });
   return { db, create, start, turn, charge, rpc, save };
 }

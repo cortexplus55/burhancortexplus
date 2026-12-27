@@ -56,6 +56,7 @@ function offerKind(offer: StorePlanOffer) {
 }
 
 export function NativeSubscriptionScreen({
+  returnTo = null,
   forecast = null,
   platform,
   offers,
@@ -66,6 +67,7 @@ export function NativeSubscriptionScreen({
   userId = null,
   trialDaysPreview = null,
 }: {
+  returnTo?: string | null;
   forecast?: CreditForecast | null;
   platform: NativePlatform;
   offers: StorePlanOffer[];
@@ -86,7 +88,11 @@ export function NativeSubscriptionScreen({
   const fit = recommendPlan(personal, offers, horizon);
   const [selected, setSelected] = useState(fit?.slug ?? offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
   const live = billing.live && Boolean(billing.apiKey) && Boolean(userId);
-  const { buy, restore, buying, restoring, pending } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId);
+  const [verified, setVerified] = useState(false);
+  const { buy: purchase, restore, buying, restoring, pending } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId);
+  const buy = async (...args: Parameters<typeof purchase>) => {
+    if (await purchase(...args)) setVerified(true);
+  };
   const pendingLabel = pending && (pending.kind === "pass" ? PLAN_DISPLAY_NAMES.week :
     [...offers, ...consumables].find(item => item.productId === pending.productId)?.label);
   const store = storeName(platform);
@@ -134,6 +140,16 @@ export function NativeSubscriptionScreen({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ürün listesi anahtarla izlenir (her çizimde yeni dizi gelse de bir kez)
   }, [live, billing.apiKey, userId, productKey]);
+
+  if (verified && returnTo) return (
+    <section {...studioScreen(134)} className="cx-store" aria-labelledby="cx-store-title">
+      <header className="cx-store-head">
+        <h1 id="cx-store-title">Ödemen onaylandı</h1>
+        <p role="status">Hazır olduğunda çalışmana devam edebilirsin.</p>
+      </header>
+      <Link href={returnTo} prefetch={false} replace className="cx-store-buy">Derse devam et</Link>
+    </section>
+  );
 
   return (
     <section {...studioScreen(134)} className="cx-store" aria-labelledby="cx-store-title">

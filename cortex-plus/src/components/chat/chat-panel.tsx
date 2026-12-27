@@ -2734,7 +2734,7 @@ function ChatPanelSession({
 
   /** Sesli ders bitti: kaydedilen konuşma sohbetin mesajlarına eklenir, yazma kapsülü geri gelir. */
   function endLiveTalk(result: RealtimeEndResult) {
-    const saved = result.conversationId ? liveEntriesToMessages(liveEntriesRef.current) : [];
+    const saved = result.conversationId && result.transcriptSaved !== false ? liveEntriesToMessages(liveEntriesRef.current) : [];
     if (result.conversationId) conversationId.current = result.conversationId;
     if (saved.length) {
       setMessages((current) => [

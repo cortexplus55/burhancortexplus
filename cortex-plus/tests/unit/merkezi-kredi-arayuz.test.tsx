@@ -125,6 +125,18 @@ describe("⚡ kredi göstergesi", () => {
 });
 
 describe("Yetersiz Kredi: tek pencere", () => {
+  it("sıfır kredide ücretsiz kayıtlı çalışmalar ve tek satın alma yolu açıktır", async () => {
+    render(<InsufficientCreditsHost />);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(INSUFFICIENT_CREDITS_EVENT, { detail: { required: 15, available: 0, deficit: 15 } }));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Yetersiz Kredi" });
+    fireEvent.click(within(dialog).getByText("Ücretsiz çalışmaya devam et"));
+    expect(within(dialog).getByRole("link", { name: "Bilgi kartlarım" }).getAttribute("href")).toBe("/flashcardlar");
+    expect(within(dialog).getByRole("link", { name: "Hazır podcast’ler" }).getAttribute("href")).toBe("/sinav-radyosu");
+    expect(within(dialog).getByRole("link", { name: "Kredi al" }).getAttribute("href")).toContain("/pay");
+  });
+
   it("cp:insufficient-credits olayı sayılarla açar; önerilen paket eksiği kapatan en küçük", () => {
     render(<InsufficientCreditsHost />);
     expect(screen.queryByRole("dialog")).toBeNull();

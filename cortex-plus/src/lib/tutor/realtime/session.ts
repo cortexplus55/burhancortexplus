@@ -1,3 +1,4 @@
+import { effectiveRetention, type Consent, type Retention } from "./retention";
 import type { LessonMemory } from "./lesson-memory";
 import "server-only";
 import { randomUUID } from "node:crypto";
@@ -29,6 +30,7 @@ import {
   END_REASONS,
   REALTIME_MAX_SESSION_SECONDS,
   REALTIME_MINUTE_CREDITS,
+  REALTIME_MAX_MINUTES,
   REALTIME_MINUTE_SECONDS,
   REALTIME_TICK_LEAD_SECONDS,
   REALTIME_VOICE_IDS,
@@ -50,7 +52,7 @@ import {
 } from "@/lib/tutor/realtime/config";
 import { loadVoiceContext, saveVoiceConversation, type VoiceContext } from "@/lib/tutor/realtime/persist";
 import { defaultRealtimeStore, type RealtimeSessionState, type RealtimeStore } from "@/lib/tutor/realtime/store";
-import { composeSavedTurns, type SavedTurn } from "@/lib/tutor/realtime/transcript";
+import { composeSavedTurns, sanitizeCards, type SavedTurn } from "@/lib/tutor/realtime/transcript";
 import { teacherCharacterByVoice } from "@/lib/teacher/characters";
 import { claimVoiceGift, releaseVoiceGift, voiceGiftStatus } from "@/lib/tutor/realtime/voice-gift";
 import {
@@ -447,6 +449,7 @@ export const voiceCreateBodySchema = z.object({
    */
   gift: z.boolean().optional(),
   activeBilling: z.boolean().optional(),
+  maxPaidMinutes: z.number().int().min(1).max(REALTIME_MAX_MINUTES).optional(),
 });
 
 export type VoiceCreateResponse =
@@ -464,6 +467,7 @@ export type VoiceCreateResponse =
       maxSeconds: number;
       tickLeadSeconds: number;
       boardCardMax: number;
+      retention?: Retention;
     }
   | RealtimeFailure;
 
@@ -475,7 +479,7 @@ export type VoiceCreateResponse =
 export async function createVoiceSession(
   service: SupabaseClient,
   deps: RealtimeDeps,
-  input: { userId: string; memory?: LessonMemory; body: z.infer<typeof voiceCreateBodySchema> },
+  input: { userId: string; consent?: Consent; memory?: LessonMemory; body: z.infer<typeof voiceCreateBodySchema> },
 ): Promise<Outcome<VoiceCreateResponse>> {
   if (!deps.apiKey) return refusal(503, "unavailable");
   const { userId, body } = input;
@@ -529,6 +533,7 @@ export async function createVoiceSession(
     status: "active",
     minutes: [],
     exempt: access === "founder",
+    ...(body.activeBilling && access !== "gift" && access !== "founder" && body.maxPaidMinutes ? { maxPaidMinutes: body.maxPaidMinutes } : {}),
     balance: initialBalance,
     ...(body.activeBilling && access !== "gift" ? { activity: { elapsedMs: 0, since: null, sequence: 0 } } : {}),
     endedAt: null,
@@ -539,6 +544,7 @@ export async function createVoiceSession(
     ...(access === "gift" ? { gift: { claimed: false, released: false } } : {}),
     saved: false,
     savedConversationId: null,
+    consent: input.consent,
     instructions: context.instructions,
     seedHistory: context.seedHistory.slice(-6),
     greeting: context.greeting,
@@ -562,6 +568,7 @@ export async function createVoiceSession(
       maxSeconds: access === "gift" ? VOICE_GIFT_SECONDS : REALTIME_MAX_SESSION_SECONDS,
       tickLeadSeconds: REALTIME_TICK_LEAD_SECONDS,
       boardCardMax: BOARD_CARD_MAX,
+      ...(input.consent ? { retention: effectiveRetention(input.consent, input.consent) } : {}),
     },
   };
 }
@@ -734,6 +741,11 @@ export async function setRealtimeActivity(
       if (body.sequence <= clock.sequence) return activityOk(state, now);
       const { activeMs } = voiceActivity(clock, state.minutes.length, now);
       const nextMinute = body.active && activeMs >= state.minutes.length * MINUTE_MS;
+      // Server-side cap. Even a retried or concurrent activity request cannot
+      // buy another minute in this session. Continuation requires a new consent.
+      if (nextMinute && state.maxPaidMinutes && state.minutes.length >= state.maxPaidMinutes) {
+        return refusal(409, "spend_limit");
+      }
       if (nextMinute) {
         const charged = await chargeMinute(service, deps, state, state.minutes.length + 1);
         if (charged.kind === "insufficient") {
@@ -828,7 +840,7 @@ export async function tickRealtimeSession(
 export async function endRealtimeSession(
   service: SupabaseClient,
   deps: RealtimeDeps,
-  input: { userId: string; body: z.infer<typeof endBodySchema> },
+  input: { userId: string; consent?: Consent; body: z.infer<typeof endBodySchema> },
 ): Promise<Outcome<RealtimeEndResponse>> {
   const { userId, body } = input;
   return withLock<Outcome<RealtimeEndResponse>>(
@@ -843,14 +855,22 @@ export async function endRealtimeSession(
       if (state.status === "active") await finalize(service, deps, state, { reason: body.reason, at: now });
 
       let messages: SavedTurn[] = [];
+      // Production supplies authenticated preferences at both boundaries.
+      // The local lesson simulator has no account or persistence.
+      const retention = input.consent || state.consent ? effectiveRetention(state.consent, input.consent) : undefined;
       if (!state.saved) {
-        messages = composeSavedTurns(body.turns, body.cards, teacherCharacterByVoice(state.voice).id);
+        const cards = retention && !retention.board ? [] : body.cards;
+        const turns = retention && !retention.transcript
+          ? (retention.board && sanitizeCards(cards).length ? [{ role: "assistant", text: "Ders özeti" }] : [])
+          : body.turns;
+        messages = composeSavedTurns(turns, cards, teacherCharacterByVoice(state.voice).id);
         if (messages.length) {
           const saved = await deps.saveConversation(service, {
             userId,
             conversationId: state.conversationId,
             prepId: state.prepId,
             source: state.source,
+            retention,
             messages,
             now,
           });

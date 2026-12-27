@@ -1,3 +1,4 @@
+import { paymentReturnPath } from "@/lib/payments/purchasable";
 import { createServiceClient } from "@/lib/supabase/server";
 import { loadCreditForecast } from "@/lib/credits/forecast-server";
 import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
@@ -31,13 +32,14 @@ import {
 export const metadata = { title: "Abonelik" };
 
 /** Referans ürün `/pay` — uygulama içi Plus satın alma (checkout altyapısı /paketler ile aynı). */
-export default async function PayPage({ searchParams }: { searchParams: Promise<{ kod?: string | string[] }> }) {
+export default async function PayPage({ searchParams }: { searchParams: Promise<{ kod?: string | string[]; returnTo?: string | string[] }> }) {
   const { supabase, user } = await requireUser();
   // Mobil uygulamada (26 Kasım 2026, App Store 3.1.1 / Google Play): yalnız mağaza aboneliği. PayTR, veli ödeme
   // bağlantısı, kampanya kodu ve "Plus'ın bir ayı" satışı uygulamada çizilmez.
   const forecast = await Promise.resolve().then(() => loadCreditForecast(createServiceClient(), user.id)).catch(() => null);
   const nativePlatform = nativePlatformFromUserAgent((await headers()).get("user-agent"));
   if (nativePlatform) {
+    const { returnTo } = await searchParams;
     const [planRows, entitlements, account] = await Promise.all([
       supabase.from("plans").select("slug, price_try, description, active").in(
         "slug",
@@ -49,6 +51,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
     return (
       <AppShell focus>
         <NativeSubscriptionScreen
+          returnTo={paymentReturnPath(typeof returnTo === "string" ? returnTo : null)}
           forecast={forecast}
           platform={nativePlatform}
           offers={storeOffersFromPlans(planRows.data)}

@@ -12,7 +12,7 @@ import { bindConversationPrep } from "@/lib/tutor/conversation-groups";
 import { loadTodayMood } from "@/lib/companion/today-mood";
 import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 import { buildVoiceInstructions, voiceGreeting, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
-import { conversationTitleFrom, type SavedTurn } from "@/lib/tutor/realtime/transcript";
+import { VOICE_CONVERSATION_LABEL, type SavedTurn } from "@/lib/tutor/realtime/transcript";
 import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { moderationV2Enabled } from "@/lib/ai/student-input-guard";
 
@@ -134,7 +134,7 @@ export async function loadVoiceContext(
   const greeting = parityGreetingName(typeof profile?.full_name === "string" ? profile.full_name : null);
   // Sohbetin son bağı aynı kalsa bile daha önceki satırlar başka bir PDF’den gelebilir.
   const lastOtherNote = history.findLastIndex(row => Array.isArray(row.citations) &&
-    row.citations.some(cite => !source.documentIds.includes(cite?.documentId)));
+    row.citations.some(cite => cite?.kind !== "voice_history_v1" && !source.documentIds.includes(cite?.documentId)));
   const turns: VoiceHistoryTurn[] = history.slice(lastOtherNote + 1)
     .filter((row) => row.role === "user" || row.role === "assistant")
     .map((row) => ({ role: row.role as "user" | "assistant", text: String(row.content ?? "") }));
@@ -173,9 +173,9 @@ export async function loadVoiceContext(
  */
 export async function saveVoiceConversation(
   service: SupabaseClient,
-  input: { userId: string; conversationId: string | null; prepId: string | null; source?: VoiceSource; messages: SavedTurn[]; now?: number },
+  input: { userId: string; conversationId: string | null; prepId: string | null; source?: VoiceSource; retention?: import("./retention").Retention; messages: SavedTurn[]; now?: number },
 ): Promise<string | null> {
-  if (!input.messages.length) return null;
+  if (!input.messages.length || (!input.retention?.transcript && !input.retention?.board)) return null;
   try {
     let conversationId: string | null = null;
     if (input.conversationId) {
@@ -191,7 +191,7 @@ export async function saveVoiceConversation(
     if (!conversationId) {
       const { data, error } = await service
         .from("conversations")
-        .insert({ user_id: input.userId, title: conversationTitleFrom(input.messages) })
+        .insert({ user_id: input.userId, title: VOICE_CONVERSATION_LABEL + " · " + istanbulDay(new Date(input.now ?? Date.now())) })
         .select("id")
         .single();
       if (error || !data) {
@@ -207,7 +207,7 @@ export async function saveVoiceConversation(
       kind: "voice_source", documentId, prepId: input.prepId, sourceMode: input.source?.mode,
     }));
     const rows = input.messages.map((message, index) => ({
-      ...(citations?.length ? { citations } : {}),
+      citations: [...(citations ?? []), { kind: "voice_history_v1" }],
       conversation_id: conversationId,
       user_id: input.userId,
       role: message.role,

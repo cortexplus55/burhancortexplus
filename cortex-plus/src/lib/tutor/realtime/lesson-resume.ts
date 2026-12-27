@@ -46,6 +46,6 @@ export async function previousVoiceLesson(service: SupabaseClient, userId: strin
     .eq("user_id", userId).eq("conversation_id", data.id).order("created_at", { ascending: false }).limit(10);
   if (messages.error || !messages.data) return [];
   const rows = messages.data as Row[];
-  if (rows.some(row => row.citations != null && (!Array.isArray(row.citations) || row.citations.length > 0))) return [];
+  if (rows.some(row => row.citations != null && (!Array.isArray(row.citations) || row.citations.some(cite => cite?.kind !== "voice_history_v1")))) return [];
   return rows.reverse();
 }

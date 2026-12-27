@@ -106,6 +106,7 @@ describe("kullanım görünümü (saf)", () => {
       { id: "7", created_at: "2026-12-16T14:00:00Z", entry_type: "welcome_grant", delta: 25 },
     ];
     const breakdown = usageBreakdown(rows);
+    expect(usageBreakdown([...rows].reverse())).toEqual(breakdown);
     expect(breakdown.map((row) => [row.count, row.credits])).toEqual([
       [1, 30],
       [2, 12],

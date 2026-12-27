@@ -315,7 +315,7 @@ export type RealtimeRefusal =
   /** Hediye süresi bitti: kesinti öğrenci onaylamadan başlamaz. */
   | "gift_over";
 
-export type RealtimeFailureCode = RealtimeRefusal | "max_duration";
+export type RealtimeFailureCode = RealtimeRefusal | "max_duration" | "spend_limit";
 export type RealtimeFailure = {
   ok: false;
   code: RealtimeFailureCode;
@@ -413,6 +413,7 @@ export const REFUSAL_MESSAGE: Record<RealtimeFailureCode, string> & {
   failed: "Eğitmene bağlanılamadı. Yeniden dene.",
   gift_unavailable: "Hediye görüşme hakkın şu an yok. Kredinle hemen konuşabilirsin.",
   gift_over: "Hediye süren bitti. Konuştuklarınız sohbete kaydedildi.",
+  spend_limit: "Belirlediğin kredi sınırına ulaştın. Onayın olmadan yeni dakika başlamaz.",
   max_duration: "Bir sesli derste en çok 30 dakika konuşulabiliyor. Yeni bir derse başlayabilirsin.",
 };
 

@@ -41,6 +41,7 @@ export type CallScreenProps = {
     detail: string;
     selection: "pending" | "ready" | "failed";
     selectionNote?: string | null;
+    budget?: { minutes: number; credits: number; onChange: (minutes: number) => void };
     onStart: () => void;
   };
   tutor: RealtimeTutorController;
@@ -229,6 +230,17 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             <div><strong>Görüşme ücreti</strong><small>{preview.detail}</small></div>
             <span>{preview.cost}</span>
           </div>
+          {preview.budget ? (
+            <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              Süre hedefi ve kredi sınırı
+              <select className="min-h-11 rounded-xl border bg-transparent px-2" value={preview.budget.minutes}
+                onChange={(event) => preview.budget?.onChange(Number(event.currentTarget.value))}>
+                {[1, 2, 3, 5, 10, 15, 30].map(minutes => (
+                  <option key={minutes} value={minutes}>{minutes} dk · en çok {minutes * preview.budget!.credits} kredi</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <small>{tutor.pushToTalk ? "Basılı tutarak konuş. Bırakınca gönderilir." : "Eller serbest açık. Mikrofon görüşme boyunca dinler."}</small>
           <small>Söylediklerin yazıya çevrilip sohbetine kaydedilir.</small>
           <button type="button" disabled={preview.selection === "pending"} onClick={preview.onStart}>
