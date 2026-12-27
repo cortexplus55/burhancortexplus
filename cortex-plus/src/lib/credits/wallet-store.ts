@@ -39,6 +39,7 @@ export type CreditState = {
   summary: WalletSummary | null;
   status: CreditStatus;
   fetchedAt: number;
+  forecast?: import("@/lib/credits/forecast").CreditForecast | null;
   ledger: LedgerEntryView[] | null;
   ledgerStatus: CreditStatus;
 };
@@ -79,11 +80,11 @@ export function setCreditTotal(totalCredits: number): void {
   setState({ summary: { ...state.summary, totalCredits: total, periodCredits: period, bonusTopupCredits: total - period }, fetchedAt: Date.now() });
 }
 
-type WalletResponse = { wallet?: WalletSummary; ledger?: LedgerEntryView[] | null };
+type WalletResponse = { forecast?: import("@/lib/credits/forecast").CreditForecast; wallet?: WalletSummary; ledger?: LedgerEntryView[] | null };
 
 async function load(withLedger: boolean): Promise<void> {
   const url = withLedger ? WALLET_URL : `${WALLET_URL}?ozet=1`;
-  if (withLedger) setState({ ledgerStatus: "loading" });
+  if (withLedger) setState({ ledgerStatus: "loading", forecast: null });
   if (!state.summary) setState({ status: "loading" });
   try {
     const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
@@ -94,7 +95,7 @@ async function load(withLedger: boolean): Promise<void> {
     }
     const body = (await response.json()) as WalletResponse;
     if (body.wallet) setState({ summary: body.wallet, status: "ready", fetchedAt: Date.now() });
-    if (withLedger) setState({ ledger: body.ledger ?? null, ledgerStatus: body.ledger ? "ready" : "error" });
+    if (withLedger) setState({ forecast: body.forecast ?? null, ledger: body.ledger ?? null, ledgerStatus: body.ledger ? "ready" : "error" });
   } catch {
     setState({ status: state.summary ? "ready" : "error", ...(withLedger ? { ledgerStatus: "error" as const } : {}) });
   }

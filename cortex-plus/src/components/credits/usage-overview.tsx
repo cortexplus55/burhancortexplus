@@ -1,3 +1,4 @@
+import { CreditProjection } from "@/components/credits/credit-forecast";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { Gift } from "lucide-react";
@@ -122,6 +123,7 @@ export function ParentPayLink() {
  * işlemler bir dokunuş uzakta (`<details>`).
  */
 export function UsagePageBody({
+  forecast,
   summary,
   unlimited,
   rows,
@@ -129,6 +131,7 @@ export function UsagePageBody({
   status,
   ledger,
 }: {
+  forecast?: import("@/lib/credits/forecast").CreditForecast | null;
   summary: WalletSummary | null;
   unlimited: boolean;
   rows: readonly UsageRow[];
@@ -147,6 +150,7 @@ export function UsagePageBody({
         unlimited={unlimited}
         breakdownStatus={status}
       />
+      <CreditProjection summary={summary} forecast={forecast} />
       {unlimited ? null : (
         <section className="cx-credit-section" aria-labelledby="cx-usage-packs-title">
           <h2 id="cx-usage-packs-title" className="cx-credit-section-title">

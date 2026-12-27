@@ -1,3 +1,4 @@
+import { loadCreditForecast } from "@/lib/credits/forecast-server";
 import { PageShell } from "@/components/parity/page-shell";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { CreditUsageBody } from "@/components/credits/credit-usage-body";
@@ -91,6 +92,7 @@ export default async function KredilerPage() {
   }
   const unlimited = Boolean(shell.account?.isAdmin) && !(await freePreview(service, user.id).catch(() => null));
 
+  const forecast = unlimited ? null : await loadCreditForecast(service, user.id);
   const ledgerRead = await service
     .from("credit_ledger")
     .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, metadata")
@@ -120,6 +122,7 @@ export default async function KredilerPage() {
       <ParitySorShell {...shell} account={shell.account ? { ...shell.account, credits: usage.summary ?? shell.account.credits } : shell.account}>
         <PageShell studioId={129} width="read" title="Kredi & Kullanım" lead="Kredini nereye harcadığını ve ne kadar kaldığını burada görürsün.">
           <UsagePageBody
+            forecast={forecast}
             summary={usage.summary}
             unlimited={unlimited}
             rows={usage.rows}
@@ -140,7 +143,7 @@ export default async function KredilerPage() {
         lead="Her özellik krediyle açılır; paket bazlı kilit yok. Kredini ve son işlemlerini burada görürsün."
       >
         <div className="cx-credit-page">
-          <CreditUsageBody summary={summary} ledger={ledger} ledgerStatus={ledger ? "ready" : "error"} headingLevel="h2" />
+          <CreditUsageBody summary={summary} forecast={forecast} ledger={ledger} ledgerStatus={ledger ? "ready" : "error"} headingLevel="h2" />
           {/* Davet: iki tarafa Ek Kredi (kredi kazanmanın yolu). */}
           {unlimited ? null : (
             <Link href="/davet" className="cx-credit-invite">

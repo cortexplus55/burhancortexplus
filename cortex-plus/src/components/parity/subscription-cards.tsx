@@ -1,5 +1,7 @@
 "use client";
 
+import { PlanFit, planDisplayName } from "@/components/credits/plan-fit";
+import { activityEstimates, recommendPlan, type CreditForecast } from "@/lib/credits/forecast";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -128,6 +130,7 @@ const PACKAGE_LOOK: Record<PackageKey, { icon: typeof Plus; tagline: string }> =
 };
 
 export function SubscriptionCards({
+  forecast = null,
   plans,
   guestMode = false,
   closeHref,
@@ -147,6 +150,7 @@ export function SubscriptionCards({
   closeHref?: string;
   studentAskParent?: boolean;
   /** AppShell içinde gösterim */
+  forecast?: CreditForecast | null;
   embedded?: boolean;
   /** Sayfanın kendi başlığı bu blok ise "h1"; başka bir başlığın altındaysa "h2". */
   headingLevel?: "h1" | "h2";
@@ -178,6 +182,7 @@ export function SubscriptionCards({
     if (!pickedPlan && !pickedTopup) return;
     document.querySelector("[data-cx-picked]")?.scrollIntoView({ block: "center" });
   }, [pickedPlan, pickedTopup]);
+  const [horizon, setHorizon] = useState<7 | 30>((forecast?.activeDays ?? 0) > 7 ? 30 : 7);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [iframeUrl, setIframeUrl] = useState<string | null>(null);
   const [iframeReady, setIframeReady] = useState(false);
@@ -352,6 +357,11 @@ export function SubscriptionCards({
   }
 
   const packageOrder: PackageKey[] = ["week", "plus", "sigma"];
+  const personal = guestMode || isParent || ownedKey ? null : forecast;
+  const fit = recommendPlan(personal, packageOrder.flatMap(key => {
+    const plan = packages[key];
+    return plan ? [{ slug: PACKAGE_SLUG[key], priceKurus: plan.price_try ?? 0 }] : [];
+  }), horizon);
 
   return (
     <div {...studioScreen(133)} className={cn("cs-app relative pb-8", embedded ? "pt-2" : "min-h-dvh px-4 pt-6")}>
@@ -389,6 +399,7 @@ export function SubscriptionCards({
           {FREE_RESTUDY_BAND}
         </p>
 
+        <PlanFit forecast={personal} horizon={horizon} onHorizon={setHorizon} fit={fit} />
         <section id="paketler" aria-label="Paketler" className="grid gap-4 lg:grid-cols-2 lg:items-stretch">
           <article className="cs-pay-card p-5" data-testid="plan-free">
             <div className="flex items-start gap-3">
@@ -418,12 +429,13 @@ export function SubscriptionCards({
             const look = PACKAGE_LOOK[key];
             const Icon = look.icon;
             const owned = ownedKey === key;
+            const recommended = fit?.slug === grant.slug;
             return (
               <article
                 key={key}
                 className={cn(
                   "cs-pay-card cs-pay-card--premium p-5",
-                  key === "plus" && "cs-pay-card--recommended",
+                  recommended && "cs-pay-card--recommended",
                 )}
                 data-cx-picked={pickedPlan === key ? key : undefined}
                 data-testid={`plan-${key}`}
@@ -436,8 +448,8 @@ export function SubscriptionCards({
                     <Icon className="h-6 w-6" aria-hidden />
                   </span>
                   <div className="flex-1">
-                    {key === "plus" ? <span className="cs-pay-recommended-badge">Önerilen</span> : null}
-                    <SubHeading className="text-lg font-semibold">{grant.name}</SubHeading>
+                    {recommended ? <span className="cs-pay-recommended-badge">Önerilen</span> : null}
+                    <SubHeading className="text-lg font-semibold">{forecast ? planDisplayName(grant.slug) : grant.name}</SubHeading>
                     <p className="text-sm text-[var(--cs-muted)]">{look.tagline}</p>
                     <p className="cs-pay-work mt-3" data-testid={`plan-work-${key}`}>
                       {packageDetailLine(key, plan?.price_try ?? null)}
@@ -445,6 +457,7 @@ export function SubscriptionCards({
                     <p className="mt-1 text-xs text-[var(--cs-muted)]">
                       {creditLabel(grant.credits)} Paket Kredisi · {grant.days} gün geçerli; süre dolunca sıfırlanır.
                     </p>
+                    {forecast ? <p className="mt-1 text-xs">{activityEstimates(grant.credits, forecast.tariff)}</p> : null}
                     {owned ? <p className="mt-1 text-xs text-[var(--cx-success)]">Bu paket hesabında açık.</p> : null}
                     <button
                       type="button"
@@ -452,7 +465,7 @@ export function SubscriptionCards({
                       data-cx-main={key}
                       className={cn(
                         "mt-4 w-full disabled:opacity-60",
-                        key === "plus" ? "cortex-premium-btn-primary" : "cs-btn-primary rounded-full py-3.5 text-sm font-semibold",
+                        recommended ? "cortex-premium-btn-primary" : "cs-btn-primary rounded-full py-3.5 text-sm font-semibold",
                       )}
                       onClick={() =>
                         guestMode ? router.push("/kayit") : plan ? startCheckout(plan.id) : toast.error("Paket şu an yapılandırılmadı.")

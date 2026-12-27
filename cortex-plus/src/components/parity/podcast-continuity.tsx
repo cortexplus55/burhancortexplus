@@ -47,7 +47,6 @@ export function PodcastContinuity({ children }: { children: ReactNode }) {
     }
     if (target.current.parentElement !== slot) slot.appendChild(target.current);
     const href = location.pathname + location.search;
-    returning.current = false;
     setSession({ slot, href, key, player });
     return () => {
       setSession((current) => current?.slot === slot ? { ...current, slot: null } : current);
@@ -61,7 +60,7 @@ export function PodcastContinuity({ children }: { children: ReactNode }) {
       returning.current = true;
       return;
     }
-    if (session.slot) return;
+    if (session.slot) { returning.current = false; return; }
     if (!returning.current || session.href !== location.pathname + location.search) {
       setSession(null);
       return;

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { loadCreditForecast } from "@/lib/credits/forecast-server";
 import { withUser } from "@/lib/api/guards";
 import { readCreditWallet } from "@/lib/credits/service";
 import { freePreview } from "@/lib/billing/free-preview";
@@ -70,7 +71,8 @@ export async function GET(request: Request) {
       .limit(20);
     // Defter okunamazsa havuzlar yine gösterilir; pencere "son işlemler okunamadı" der.
     const ledger = error ? null : ledgerEntriesFromRows((rows ?? []) as LedgerRow[]);
-    return NextResponse.json({ wallet: summary, ledger, welcomeGranted }, { headers: NO_STORE });
+    const forecast = unlimited ? null : await loadCreditForecast(service, userId);
+    return NextResponse.json({ wallet: summary, ledger, welcomeGranted, ...(forecast ? { forecast } : {}) }, { headers: NO_STORE });
   } catch {
     return NextResponse.json({ error: "Kredi bilgisi şu an okunamadı." }, { status: 503, headers: NO_STORE });
   }

@@ -1,3 +1,4 @@
+import { CreditProjection } from "@/components/credits/credit-forecast";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { TOPUP_PACKS, ZERO_CREDIT_NOTE, creditCostTable } from "@/lib/credits/config";
@@ -137,12 +138,14 @@ export function CreditLedgerList({
 
 /** Pencerenin ve sayfanın gövdesi: havuzlar, satın alma, tarife, son işlemler. */
 export function CreditUsageBody({
+  forecast,
   summary,
   ledger,
   ledgerStatus,
   returnTo,
   headingLevel = "h3",
 }: {
+  forecast?: import("@/lib/credits/forecast").CreditForecast | null;
   summary: WalletSummary | null;
   ledger: readonly LedgerEntryView[] | null;
   ledgerStatus: "idle" | "loading" | "ready" | "error";
@@ -152,6 +155,7 @@ export function CreditUsageBody({
   return (
     <div {...studioScreen(129)} className="cx-credit-body">
       <CreditPools summary={summary} />
+      <CreditProjection summary={summary} forecast={forecast} />
       {summary?.unlimited ? null : <p className="cx-credit-rule">{SPENDING_ORDER_NOTE}</p>}
       {summary?.unlimited ? null : <CreditPurchaseActions returnTo={returnTo} />}
       <CreditCostTable headingLevel={headingLevel} />

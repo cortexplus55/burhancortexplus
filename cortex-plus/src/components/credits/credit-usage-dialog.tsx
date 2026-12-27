@@ -19,6 +19,7 @@ export function CreditUsageDialog({ onClose }: { onClose: () => void }) {
     <CreditSheet studioId={129} titleId={titleId} title="Kredi & Kullanım" onClose={onClose} testId="credit-usage-dialog">
       <CreditUsageBody
         summary={credits.summary}
+        forecast={credits.forecast}
         ledger={credits.ledger}
         ledgerStatus={credits.ledgerStatus}
         returnTo={returnTo}

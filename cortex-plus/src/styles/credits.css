@@ -436,3 +436,30 @@
 .cx-usage-more[open] > summary {
   margin-bottom: 12px;
 }
+
+.cx-credit-forecast > :not(summary) { margin: 10px 0; font-size: 14px; line-height: 1.5; }
+.cx-credit-trend figcaption { font-weight: 600; }
+.cx-credit-trend ol {
+  list-style: none;
+  padding: 0;
+  margin-top: 8px;
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+}
+.cx-credit-trend li {
+  display: grid;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 4px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.cx-credit-trend i {
+  justify-self: center;
+  width: min(80%, 28px);
+  background: var(--v2-accent, currentColor);
+  border-radius: 5px 5px 0 0;
+}

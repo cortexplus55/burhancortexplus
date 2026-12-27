@@ -1,5 +1,7 @@
 "use client";
 
+import { PlanFit, planDisplayName } from "@/components/credits/plan-fit";
+import { activityEstimates, recommendPlan, type CreditForecast } from "@/lib/credits/forecast";
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -54,6 +56,7 @@ function offerKind(offer: StorePlanOffer) {
 }
 
 export function NativeSubscriptionScreen({
+  forecast = null,
   platform,
   offers,
   currentPlan,
@@ -63,6 +66,7 @@ export function NativeSubscriptionScreen({
   userId = null,
   trialDaysPreview = null,
 }: {
+  forecast?: CreditForecast | null;
   platform: NativePlatform;
   offers: StorePlanOffer[];
   /** Süresiz Ek Kredi (tüketilebilir ürün; 3 Aralık 2026). Mağaza satışı açılana kadar düğme kapalı. */
@@ -77,7 +81,10 @@ export function NativeSubscriptionScreen({
   /** Yalnız örnek ekran: mağazanın sunduğu deneme günü (gerçekte cihaz mağazaya sorar). */
   trialDaysPreview?: number | null;
 }) {
-  const [selected, setSelected] = useState(offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
+  const [horizon, setHorizon] = useState<7 | 30>((forecast?.activeDays ?? 0) > 7 ? 30 : 7);
+  const personal = founder || currentPlan ? null : forecast;
+  const fit = recommendPlan(personal, offers, horizon);
+  const [selected, setSelected] = useState(fit?.slug ?? offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
   const live = billing.live && Boolean(billing.apiKey) && Boolean(userId);
   const { buy, restore, buying, restoring, pending } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId);
   const pendingLabel = pending && (pending.kind === "pass" ? PLAN_DISPLAY_NAMES.week :
@@ -141,10 +148,12 @@ export function NativeSubscriptionScreen({
         </p>
       </header>
 
+      <PlanFit forecast={personal} horizon={horizon} onHorizon={setHorizon} fit={fit} />
       {offers.length ? (
         <div className="cx-store-plans" role="radiogroup" aria-label="Paketler ve abonelikler">
           {offers.map((offer) => {
             const active = offer.slug === selected;
+            const grant = PLAN_CREDIT_GRANTS.find(item => item.slug === offer.slug);
             const pass = offerKind(offer) === "pass";
             return (
               <button
@@ -157,11 +166,12 @@ export function NativeSubscriptionScreen({
                 onClick={() => setSelected(offer.slug)}
               >
                 <span className="cx-store-plan-main">
-                  <span className="cx-store-plan-name">{pass ? PLAN_DISPLAY_NAMES.week : offer.label}</span>
+                  <span className="cx-store-plan-name">{forecast ? planDisplayName(offer.slug) : pass ? PLAN_DISPLAY_NAMES.week : offer.label}{fit?.slug === offer.slug ? " · Önerilen" : ""}</span>
                   <span className="cx-store-plan-period">
                     {planCreditsLine(offer.slug)}
                     {offer.periodDays} gün · {pass ? "tek seferlik, yenilenmez" : `${storePeriodWord(offer.period)} otomatik yenilenir`}
                   </span>
+                  {grant && forecast ? <span className="cx-store-plan-period">{activityEstimates(grant.credits, forecast.tariff)}</span> : null}
                   {trial && trial.slug === offer.slug ? (
                     <>
                       <span className="cx-store-plan-trial" data-testid="store-trial">

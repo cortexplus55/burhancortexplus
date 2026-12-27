@@ -1,3 +1,5 @@
+import { createServiceClient } from "@/lib/supabase/server";
+import { loadCreditForecast } from "@/lib/credits/forecast-server";
 import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
 import { AppShell } from "@/components/layout/app-shell";
 import { uiV2 } from "@/lib/ui-v2/flags";
@@ -33,6 +35,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   const { supabase, user } = await requireUser();
   // Mobil uygulamada (26 Kasım 2026, App Store 3.1.1 / Google Play): yalnız mağaza aboneliği. PayTR, veli ödeme
   // bağlantısı, kampanya kodu ve "Plus'ın bir ayı" satışı uygulamada çizilmez.
+  const forecast = await Promise.resolve().then(() => loadCreditForecast(createServiceClient(), user.id)).catch(() => null);
   const nativePlatform = nativePlatformFromUserAgent((await headers()).get("user-agent"));
   if (nativePlatform) {
     const [planRows, entitlements, account] = await Promise.all([
@@ -46,6 +49,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
     return (
       <AppShell focus>
         <NativeSubscriptionScreen
+          forecast={forecast}
           platform={nativePlatform}
           offers={storeOffersFromPlans(planRows.data)}
           consumables={storeConsumableOffers(planRows.data)}
@@ -111,6 +115,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
       ) : null}
       <div id="planlar">
         <SubscriptionCards
+          forecast={founder ? null : forecast}
           plans={plans ?? []}
           embedded
           headingLevel={founder ? "h2" : "h1"}
