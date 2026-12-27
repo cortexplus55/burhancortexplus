@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
   Kurulum taslağının sunucu kopyası (18 Ekim 2026, plan 2.3). Uç tarayıcıdaki taslakla
-  aynı süzgeci kullanır; boş taslak satırı siler; veritabanı cevap vermezse "yok" der.
+  aynı süzgeci kullanır; boş taslak satırı korur; veritabanı cevap vermezse "yok" der.
 */
 const db = vi.hoisted(() => ({
   row: null as { draft: unknown } | null,
@@ -19,10 +19,23 @@ const service = {
       select: () => builder,
       eq: () => builder,
       maybeSingle: async () => ({ data: db.row, error: db.selectError }),
-      upsert: async (row: Record<string, unknown>) => {
+      upsert: (row: Record<string, unknown>, options: { ignoreDuplicates: boolean }) => {
+        expect(options.ignoreDuplicates).toBe(true);
         db.upserts.push(row);
-        return { error: null };
+        return { select: async () => ({ error: null, data: db.row ? [] : [{ user_id: "user-1" }] }) };
       },
+      update: (row: { draft: unknown }) => ({
+        eq: (key: string, owner: string) => ({
+          lte: (date: string, ts: string) => ({
+            select: async () => {
+              expect([key,owner,date]).toEqual(["user_id","user-1","updated_at"]);
+              const fresh = ts >= (db.row!.draft as {updatedAt: string}).updatedAt;
+              if (fresh) db.row = row;
+              return { data: fresh ? [{user_id:owner}] : [], error: null };
+            },
+          }),
+        }),
+      }),
       delete: () => ({
         eq: async () => {
           db.deletes += 1;
@@ -59,11 +72,12 @@ const started = {
   updatedAt: new Date().toISOString(),
 };
 
-const put = (body: unknown) =>
+const headers = { "x-exam-draft-owner": "user-1" };
+const put = (body: unknown, owner = "user-1") =>
   PUT(
     new Request("http://local/api/learning/exam-prep/draft", {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-exam-draft-owner": owner },
       body: typeof body === "string" ? body : JSON.stringify(body),
     }),
   );
@@ -86,11 +100,31 @@ describe("kurulum taslağı ucu", () => {
     expect(db.upserts[0].updated_at).toBe(started.updatedAt);
   });
 
-  it("boş taslak satırı siler, yazmaz", async () => {
+  it("boş taslak kayıtlı ilerlemeyi silmez ve yazmaz", async () => {
     const res = await put({ draft: { ...started, subject: "", materials: [], title: "" } });
     expect(await res.json()).toEqual({ ok: true, stored: false });
     expect(db.upserts).toHaveLength(0);
-    expect(db.deletes).toBe(1);
+    expect(db.deletes).toBe(0);
+  });
+
+  it("başka hesaba geçen sekme eski taslağı okuyamaz, yazamaz veya silemez", async () => {
+    const changed = { "x-exam-draft-owner": "user-2" };
+    expect((await GET(new Request("http://local/", { headers:changed }))).status).toBe(409);
+    expect((await put({ draft: started }, "user-2")).status).toBe(409);
+    expect((await DELETE(new Request("http://local/", { headers:changed, method:"DELETE" }))).status).toBe(409);
+    expect((await DELETE(new Request("http://local/", { method:"DELETE" }))).status).toBe(409);
+    expect(db.upserts).toHaveLength(0);
+    expect(db.deletes).toBe(0);
+  });
+
+  it("ağda geciken kayıt güncel taslağı ezmez", async () => {
+    db.row = { draft: started };
+    const stale = { ...started, updatedAt: new Date(Date.now() - 120000).toISOString() };
+    expect((await put({ draft: stale })).status).toBe(409);
+    expect(db.row.draft).toEqual(started);
+    const next = { ...started, dailyMinutes: 90, updatedAt: new Date().toISOString() };
+    expect((await put({ draft: next })).status).toBe(200);
+    expect(db.row.draft).toMatchObject({dailyMinutes: 90});
   });
 
   it("bozuk, süresi dolmuş ya da aşırı büyük gövdeyi reddeder", async () => {
@@ -105,21 +139,21 @@ describe("kurulum taslağı ucu", () => {
 
   it("okuma süzgeçten geçer; tablo cevap vermezse taslak yok sayılır", async () => {
     db.row = { draft: started };
-    const ok = await GET(new Request("http://local/api/learning/exam-prep/draft"));
+    const ok = await GET(new Request("http://local/api/learning/exam-prep/draft", { headers }));
     expect(((await ok.json()) as { draft: { subject: string; step: string } }).draft.subject).toBe("Pediatri");
 
     db.row = { draft: { v: 2, subject: "eski" } };
-    const bad = await GET(new Request("http://local/api/learning/exam-prep/draft"));
+    const bad = await GET(new Request("http://local/api/learning/exam-prep/draft", { headers }));
     expect((await bad.json()).draft).toBeNull();
 
     db.selectError = { message: 'relation "exam_wizard_drafts" does not exist' };
-    const missing = await GET(new Request("http://local/api/learning/exam-prep/draft"));
+    const missing = await GET(new Request("http://local/api/learning/exam-prep/draft", { headers }));
     expect(missing.status).toBe(200);
     expect((await missing.json()).draft).toBeNull();
   });
 
   it("silme kullanıcının satırını kaldırır", async () => {
-    const res = await DELETE(new Request("http://local/api/learning/exam-prep/draft", { method: "DELETE" }));
+    const res = await DELETE(new Request("http://local/api/learning/exam-prep/draft", { method: "DELETE", headers }));
     expect(await res.json()).toEqual({ ok: true });
     expect(db.deletes).toBe(1);
   });

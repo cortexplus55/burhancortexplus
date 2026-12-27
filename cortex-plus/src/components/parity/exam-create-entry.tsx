@@ -55,6 +55,7 @@ export function ExamCreateEntry({
           Adım adım kuruluma dön
         </button>
         <ExamCreateChat
+          key={userId}
           initialDocumentId={initialDocumentId}
           recentSubjects={recentSubjects}
           initialSubject={picked?.subject || initialSubject}
@@ -73,6 +74,7 @@ export function ExamCreateEntry({
 
   return (
     <ExamCreateWizard
+      key={userId}
       initialDocumentId={initialDocumentId}
       recentSubjects={recentSubjects}
       onUseChat={(choice) => {

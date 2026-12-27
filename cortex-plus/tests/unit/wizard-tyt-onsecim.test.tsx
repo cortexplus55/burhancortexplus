@@ -16,10 +16,12 @@ vi.mock("@/lib/student/student-shell-context", () => ({
   useIsFounder: () => true,
 }));
 
+import { setExamWizardDraftOwner, readExamWizardDraft, writeExamWizardDraft, parseExamWizardDraft } from "@/lib/learning/exam-wizard-draft";
 import { ExamCreateWizard } from "@/components/parity/exam-create-wizard";
 
 beforeEach(() => {
   localStorage.clear();
+  setExamWizardDraftOwner("wizard-user");
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
@@ -60,7 +62,7 @@ describe("sihirbaz: sınav türü profil sınıfını yener", () => {
   });
 });
 
-it.each([400, 1700])("yerel kayıt sonrası %i ms anında çıkışta bir sunucu kaydı kalır", async (elapsed) => {
+it.each([0, 400, 1700])("yerel kayıt sonrası %i ms anında çıkışta bir sunucu kaydı kalır", async (elapsed) => {
   vi.useFakeTimers();
   const panel = render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
   fireEvent.click(within(screen.getByRole("group", { name: "Sınav türü" })).getByRole("button", { name: "TYT" }));
@@ -97,4 +99,57 @@ it("sınav seçimi Escape ile ve seçim sonrasında kapanır, ders araması klav
   expect(next.hasAttribute("disabled")).toBe(false);
   fireEvent.submit(search.closest("form")!);
   expect(await screen.findByRole("heading", { name: "Sınav ne zaman?" })).toBeTruthy();
+});
+
+it("sihirbaz açılışında boş PUT atmaz, geciken sunucu yanıtı öğrencinin yeni seçimini ezmez", async () => {
+  vi.useFakeTimers();
+  let resolve = (_: Response) => { void _; };
+  const response = new Promise<Response>(done => { resolve = done; });
+  const net = vi.fn((_url: RequestInfo | URL, init?: RequestInit) => init?.method === "PUT" ?
+    Promise.resolve(Response.json({ stored:true })) : response);
+  vi.stubGlobal("fetch",net);
+  render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(net.mock.calls.filter(([,i]) => i?.method === "PUT")).toHaveLength(0);
+  fireEvent.click(screen.getAllByRole("button", {name:/^Matematik$/})[0]!);
+  await act(async () => {
+    resolve(Response.json({draft:{v:1, subject:"Eski", step:"plan", updatedAt:new Date().toISOString()}}));
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  expect(screen.getByRole("heading", {name:"Sınav ne zaman?"})).toBeTruthy();
+  expect(readExamWizardDraft()?.subject).toBe("Matematik");
+});
+
+it("onaysız bir eksik sayfayla plan aşamasından dönülürse önce materyal kararı alınır", async () => {
+  const saved = parseExamWizardDraft({
+    v:1, step:"plan", updatedAt:new Date().toISOString(), subject:"Matematik", topicsDraft:{topics:["Sayılar"]},
+    materials:[{id:"doc",fileName:"Not.pdf",pageCount:4,issue:{first:1,pages:[3]}}],
+  });
+  writeExamWizardDraft(saved!);
+  render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
+  expect((await screen.findByTestId("unreadable-pages")).textContent).toContain("Okunamayan sayfalar · 3");
+  expect(screen.getByRole("button",{name:"3 sayfayla başla"})).toBeTruthy();
+  expect(screen.queryByTestId("plan-summary")).toBeNull();
+});
+
+it("hesap değişiminde eski denetimlerin gecikmiş kaydı yeni taslağı etkilemez", async () => {
+  vi.useFakeTimers();
+  const panel = render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
+  fireEvent.click(screen.getAllByRole("button", {name:/^Matematik$/})[0]!);
+  setExamWizardDraftOwner("next-account");
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  panel.unmount();
+  expect(readExamWizardDraft()).toBeNull();
+  expect(vi.mocked(fetch).mock.calls.filter(([,i]) => i?.method === "PUT")).toHaveLength(0);
+});
+
+it("sekme kapanınca son değişikliği beklemeden yalnız bir kez yazar", async () => {
+  vi.useFakeTimers();
+  const panel = render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
+  fireEvent.click(screen.getAllByRole("button", {name:/^Matematik$/})[0]!);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(readExamWizardDraft()?.subject).toBe("Matematik");
+  panel.unmount();
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(vi.mocked(fetch).mock.calls.filter(([,i]) => i?.method === "PUT")).toHaveLength(1);
 });

@@ -101,7 +101,7 @@ export const GALLERY_EXAM_CARDS: ExamPrepCard[] = [
 export function GalleryExams({ empty = false, askBar = false }: { empty?: boolean; askBar?: boolean }) {
   return (
     <ParitySorShell userInitial="Ö" userName="Öğrenci" streak={2} account={fixtureAccount(false)} askBar={askBar} teacherCharacterName="Duru">
-      <ParityExamPrep cards={empty ? [] : GALLERY_EXAM_CARDS} userId={null} native today={GALLERY_TODAY} />
+      <ParityExamPrep cards={empty ? [] : GALLERY_EXAM_CARDS} userId="e2e-exam-list" native today={GALLERY_TODAY} />
     </ParitySorShell>
   );
 }

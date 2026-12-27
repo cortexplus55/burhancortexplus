@@ -96,6 +96,7 @@ export default async function ExamCreatePage({
     <ParitySorShell {...shell}>
       <UiScope keys={kurulumV2 ? ["kurulum"] : []}>
       <ExamCreateEntry
+        key={user.id}
         initialDocumentId={documentId}
         userId={user.id}
         recentSubjects={recentSubjects}

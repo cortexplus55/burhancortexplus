@@ -16,6 +16,15 @@ export function needsRepair(material: Material, materials: Material[]) {
   return !available.length || available.reduce((n, m) => n + (m.pageCount ?? 1), 0) !== issue.pages.length;
 }
 
+/** Onay yalnız bu belgenin ekranda gösterilmiş sayfaları için geçerli. */
+export function gapKey(material: Material) {
+  return JSON.stringify([material.id, material.issue?.first, material.issue?.pages, material.issue?.readable]);
+}
+
+export function unconfirmedGaps<T extends Material>(materials: T[], accepted: string[]) {
+  return materials.filter(item => needsRepair(item, materials) && !accepted.includes(gapKey(item)));
+}
+
 export function offerPlan(step: string, readyFor: string | null, documentKey: string, topics: number, retry: boolean) {
   return !!documentKey && documentKey === readyFor && topics > 0 && !retry &&
     ["date", "target", "language", "modality", "familiarity"].includes(step);

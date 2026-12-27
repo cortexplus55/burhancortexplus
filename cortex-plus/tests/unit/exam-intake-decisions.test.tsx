@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { needsRepair, offerPlan, pageIssue } from "@/lib/learning/exam-intake-decisions";
+import { gapKey, unconfirmedGaps, needsRepair, offerPlan, pageIssue } from "@/lib/learning/exam-intake-decisions";
 import { parseExamWizardDraft } from "@/lib/learning/exam-wizard-draft";
 import { OfficialCurriculumPanel } from "@/components/parity/official-curriculum-panel";
 import { listProgramSummaries, getProgram } from "@/lib/curriculum/registry";
@@ -55,4 +55,15 @@ it.each([["Bu konularla başla", true], ["Konuları değiştir", false]] as cons
     ref: expect.objectContaining({ examKey: "serbest", scenario: null }),
   }));
   expect(onPick.mock.calls[0]?.[0]?.map.topics.length).toBeGreaterThan(0);
+});
+
+it("sayfa listesi değişirse eski onay yeni eksik sayfayı kapsamaz", () => {
+  const before = {id:"doc", pageCount:80, issue:pageIssue([2,7],80)};
+  const accepted = [gapKey(before)];
+  expect(unconfirmedGaps([before],accepted)).toEqual([]);
+  const after = {...before, issue:pageIssue([2,9],80)};
+  expect(unconfirmedGaps([after],accepted)).toEqual([after]);
+  const saved = parseExamWizardDraft({v:1,step:"plan",updatedAt:new Date().toISOString(),acceptedGaps:accepted,materials:[before]})!;
+  expect(saved.acceptedGaps).toEqual(accepted);
+  expect(unconfirmedGaps(saved.materials,saved.acceptedGaps!)).toEqual([]);
 });

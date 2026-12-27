@@ -1,3 +1,6 @@
+import type { CurriculumRef } from "@/lib/curriculum/types";
+import { EXAM_OCCASIONS, STUDY_BANDS, isExamTrack, type ExamTrackId, WIZARD_STEP_ORDER } from "./exam-wizard-copy";
+import { parseExamPlace, parseExamTime } from "./exam-time";
 import { pageIssue, type PageIssue } from "./exam-intake-decisions";
 /**
  * Exam-create wizard draft — survives remounts / tab discard.
@@ -16,6 +19,8 @@ export const EXAM_WIZARD_DRAFT_KEY = "cortex:exam-wizard-draft:v1";
  * Anahtar `cortex:exam-wizard-draft:v1:<userId>`; sahip bilinmiyorsa tarayıcı kopyası okunmaz/yazılmaz.
  */
 let draftOwner: string | null = null;
+export const DRAFT_OWNER_HEADER = "x-exam-draft-owner";
+export function currentDraftOwner() { return draftOwner; }
 
 /** Sahip anahtarı; sahip yoksa null. */
 export function examWizardDraftKey(owner: string | null = draftOwner): string | null {
@@ -67,6 +72,13 @@ export type ExamWizardDraft = {
   subject: string;
   examDate: string;
   dailyMinutes?: number;
+  examTime?: string;
+  examPlace?: string;
+  examTrack?: ExamTrackId | null;
+  studyBand?: (typeof STUDY_BANDS)[number]["id"] | null;
+  examOccasion?: (typeof EXAM_OCCASIONS)[number]["id"];
+  curriculumRef?: CurriculumRef;
+  acceptedGaps?: string[];
   target: number;
   language: "tr" | "en";
   modality: string;
@@ -120,10 +132,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function readCurriculum(value: unknown): CurriculumRef | undefined {
+  if (!isRecord(value)) return;
+  const { programId, examKey, scenario, part } = value;
+  if (typeof programId !== "string" || !/^[a-z0-9-]{3,60}$/.test(programId) ||
+      (examKey !== "d1y1" && examKey !== "d1y2" && examKey !== "serbest") ||
+      !(scenario === "karma" || scenario === null || (typeof scenario === "number" && Number.isInteger(scenario) && scenario >= 1 && scenario <= 20))) return;
+  return { programId, examKey, scenario, ...(part === "TYT" || part === "AYT" ? {part} : {}) };
+}
+
 /** Map ephemeral build steps back to a resumable step. */
 export function normalizeDraftStep(step: WizardDraftStep): WizardDraftStep {
   if (step === "building" || step === "shaping") return "language";
-  return step;
+  return WIZARD_STEP_ORDER.some(id => id === step) ? step : "subject";
 }
 
 /** Öğrenci bir şey seçti mi? Boş taslak ne saklanır ne "Taslaklar"da gösterilir. */
@@ -149,7 +170,7 @@ export function parseExamWizardDraft(parsed: unknown, now = Date.now()): ExamWiz
   if (!isRecord(parsed) || parsed.v !== 1) return null;
   const updatedAt = typeof parsed.updatedAt === "string" ? parsed.updatedAt : "";
   const ts = Date.parse(updatedAt);
-  if (!Number.isFinite(ts) || now - ts > EXAM_WIZARD_DRAFT_TTL_MS) return null;
+  if (!Number.isFinite(ts) || ts > now + 5 * 60_000 || now - ts > EXAM_WIZARD_DRAFT_TTL_MS) return null;
   const step = normalizeDraftStep(
     (typeof parsed.step === "string" ? parsed.step : "start") as WizardDraftStep,
   );
@@ -158,7 +179,14 @@ export function parseExamWizardDraft(parsed: unknown, now = Date.now()): ExamWiz
     step,
     subject: typeof parsed.subject === "string" ? parsed.subject : "",
     examDate: typeof parsed.examDate === "string" ? parsed.examDate : "",
-    ...(typeof parsed.dailyMinutes === "number" && Number.isInteger(parsed.dailyMinutes) && parsed.dailyMinutes > 0 && parsed.dailyMinutes <= 1440 ? { dailyMinutes: parsed.dailyMinutes } : {}),
+    ...(typeof parsed.dailyMinutes === "number" && Number.isInteger(parsed.dailyMinutes) && parsed.dailyMinutes >= 5 && parsed.dailyMinutes <= 480 ? { dailyMinutes: parsed.dailyMinutes } : {}),
+    examTime: parseExamTime(parsed.examTime),
+    examPlace: parseExamPlace(parsed.examPlace),
+    ...(isExamTrack(parsed.examTrack) || parsed.examTrack === null ? { examTrack: parsed.examTrack } : {}),
+    studyBand: STUDY_BANDS.find(band => band.id === parsed.studyBand)?.id,
+    examOccasion: EXAM_OCCASIONS.find(occasion => occasion.id === parsed.examOccasion)?.id,
+    curriculumRef: readCurriculum(parsed.curriculumRef),
+    acceptedGaps: Array.isArray(parsed.acceptedGaps) ? parsed.acceptedGaps.filter((key): key is string => typeof key === "string") : [],
     target: typeof parsed.target === "number" ? parsed.target : 75,
     language: parsed.language === "en" ? "en" : "tr",
     modality: typeof parsed.modality === "string" ? parsed.modality : "auto",
@@ -261,9 +289,10 @@ export function pickNewerDraft(
 }
 
 export function readExamWizardDraft(
-  now = Date.now(),
+  now = Date.now(), owner = draftOwner,
 ): ExamWizardDraft | null {
-  const key = examWizardDraftKey();
+  if (owner !== draftOwner) return null;
+  const key = examWizardDraftKey(owner);
   if (typeof window === "undefined" || !key) return null;
   try {
     const raw = window.localStorage.getItem(key);
@@ -276,15 +305,16 @@ export function readExamWizardDraft(
   }
 }
 
-export function writeExamWizardDraft(draft: ExamWizardDraft): void {
-  const key = examWizardDraftKey();
+export function writeExamWizardDraft(draft: ExamWizardDraft, owner = draftOwner): void {
+  if (owner !== draftOwner || !draftStarted(draft)) return;
+  const key = examWizardDraftKey(owner);
   if (typeof window === "undefined" || !key) return;
   try {
     const payload: ExamWizardDraft = {
       ...draft,
       v: 1,
       step: normalizeDraftStep(draft.step),
-      updatedAt: new Date().toISOString(),
+      updatedAt: draft.updatedAt,
     };
     window.localStorage.setItem(key, JSON.stringify(payload));
   } catch {
@@ -310,42 +340,61 @@ export function clearExamWizardDraft(): void {
 /** Sunucudaki taslak; yoksa, bozuksa ya da eskiyse `null`. */
 export async function fetchExamWizardDraft(
   fetchImpl: typeof fetch = globalThis.fetch,
-  now = Date.now(),
+  now = Date.now(), owner = draftOwner,
 ): Promise<ExamWizardDraft | null> {
+  if (!owner || owner !== draftOwner) return null;
   try {
-    const res = await fetchImpl(EXAM_WIZARD_DRAFT_ENDPOINT, { cache: "no-store" });
+    const res = await fetchImpl(EXAM_WIZARD_DRAFT_ENDPOINT, { cache: "no-store", headers: { [DRAFT_OWNER_HEADER]: owner } });
     if (!res.ok) return null;
     const body = (await res.json().catch(() => null)) as { draft?: unknown } | null;
-    return parseExamWizardDraft(body?.draft ?? null, now);
+    return owner === draftOwner ? parseExamWizardDraft(body?.draft ?? null, now) : null;
   } catch {
     return null;
   }
 }
 
-/** Taslağı sunucuya yazar; boş taslak sunucudaki satırı siler (uç öyle davranır). */
+// Aynı sekmede silme, tamamlanmakta olan PUT'tan önce geçemez.
+const writes = new Map<string, Promise<boolean>>();
+function enqueue(owner: string, action: () => Promise<boolean>) {
+  const last = writes.get(owner);
+  const run = () => owner === draftOwner ? action() : Promise.resolve(false);
+  const next = last ? last.then(run) : run();
+  writes.set(owner, next);
+  void next.finally(() => { if (writes.get(owner) === next) writes.delete(owner); });
+  return next;
+}
+
+/** Boş durum kaydedilmez. Silme yalnızca öğrencinin açık işlemiyle yapılır. */
 export async function pushExamWizardDraft(
   draft: ExamWizardDraft,
   fetchImpl: typeof fetch = globalThis.fetch,
+  owner = draftOwner,
 ): Promise<boolean> {
-  try {
-    const res = await fetchImpl(EXAM_WIZARD_DRAFT_ENDPOINT, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ draft: { ...draft, step: normalizeDraftStep(draft.step) } }),
-      keepalive: true,
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  if (!owner || owner !== draftOwner || !draftStarted(draft)) return false;
+  return enqueue(owner, async () => {
+    try {
+      const res = await fetchImpl(EXAM_WIZARD_DRAFT_ENDPOINT, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", [DRAFT_OWNER_HEADER]: owner },
+        body: JSON.stringify({ draft: { ...draft, step: normalizeDraftStep(draft.step) } }),
+        keepalive: true,
+      });
+      return res.ok && (await res.json().catch(() => null))?.stored === true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** Taslağı iki yerden de siler (kurulum bitti, sıfırlandı ya da "Taslağı sil"). */
-export async function dropExamWizardDraft(fetchImpl: typeof fetch = globalThis.fetch): Promise<void> {
+export async function dropExamWizardDraft(fetchImpl: typeof fetch = globalThis.fetch, owner = draftOwner): Promise<void> {
+  if (!owner || owner !== draftOwner) return;
   clearExamWizardDraft();
-  try {
-    await fetchImpl(EXAM_WIZARD_DRAFT_ENDPOINT, { method: "DELETE", keepalive: true });
-  } catch {
-    // ignore
-  }
+  await enqueue(owner, async () => {
+    try {
+      return (await fetchImpl(EXAM_WIZARD_DRAFT_ENDPOINT, {
+        method: "DELETE", keepalive: true, headers: { [DRAFT_OWNER_HEADER]: owner },
+      })).ok;
+    } catch { return false; }
+  });
 }

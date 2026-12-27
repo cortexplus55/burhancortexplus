@@ -2,7 +2,7 @@
 
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { dropExamWizardDraft } from "@/lib/learning/exam-wizard-draft";
+import { currentDraftOwner, DRAFT_OWNER_HEADER, dropExamWizardDraft } from "@/lib/learning/exam-wizard-draft";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { PLAN_NODE_META, type PlanNodeDraft } from "@/lib/learning/exam-prep-plan";
@@ -62,6 +62,7 @@ export function ExamCreateChat({
   topicOnly?: boolean;
 }) {
   const router = useRouter();
+  const [draftOwner] = useState(currentDraftOwner);
   const [messages, setMessages] = useState<ChatMsg[]>([
     {
       role: "assistant",
@@ -239,7 +240,7 @@ export function ExamCreateChat({
     try {
       const res = await fetch("/api/learning/exam-prep/create", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(draftOwner ? { [DRAFT_OWNER_HEADER]: draftOwner } : {}) },
         body: JSON.stringify({
           title: draft.title,
           examType: draft.examType,
@@ -280,7 +281,7 @@ export function ExamCreateChat({
       }
       // Sihirbazdan "Belgem yok" ile gelindiyse o taslak bu hazırlıktı: silinir. Yoksa Sınavlar'da
       // "Taslaklar" ve sihirbaz "Kaldığın yerden devam ediyorsun" diye kurulmuş hazırlığı geri getiriyordu.
-      if (topicOnly) void dropExamWizardDraft();
+      if (topicOnly && draftOwner === currentDraftOwner()) void dropExamWizardDraft();
       router.push(`/deneme-sinavlari/${payload.prepId}`);
       router.refresh();
     } catch {

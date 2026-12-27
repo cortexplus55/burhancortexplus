@@ -1,4 +1,5 @@
 import { NextResponse, after } from "next/server";
+import { DRAFT_OWNER_HEADER } from "@/lib/learning/exam-wizard-draft";
 import { recordPendingMaterials } from "@/lib/learning/pending-materials";
 import { requestPendingAdvance } from "@/lib/learning/pending-windows";
 import { ensureTeacherAnalyses, loadPrepDocumentIds, TEACHER_ANALYSIS_WAIT_MS } from "@/lib/documents/teacher-analysis-run";
@@ -199,6 +200,8 @@ export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "exam-prep-create", limit: 12 });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
+  const owner = request.headers.get(DRAFT_OWNER_HEADER);
+  if (owner !== null && owner !== userId) return errorResponse(409, "session_changed");
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return invalidInputResponse(parsed.error, CREATE_FIELD_LABELS);

@@ -56,6 +56,6 @@ describe("konudan kurulum: sihirbazın seçimleri taşınır", () => {
   });
 
   it("sihirbazdan gelen kurulum bitince sihirbaz taslağı silinir", () => {
-    expect(read("src/components/parity/exam-create-chat.tsx")).toContain("if (topicOnly) void dropExamWizardDraft();");
+    expect(read("src/components/parity/exam-create-chat.tsx")).toContain("if (topicOnly && draftOwner === currentDraftOwner()) void dropExamWizardDraft();");
   });
 });
