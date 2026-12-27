@@ -55,6 +55,7 @@ export type GradeMockExamInput = {
   examId: string;
   answers: Record<string, unknown>;
   flaggedIds?: string[];
+  uncertainIds?: string[];
   /** İstemcinin ölçtüğü çözüm süresi; yalnız sunucuda başlangıç kaydı yoksa kullanılır. */
   elapsedSeconds?: number | null;
 };
@@ -355,6 +356,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
 
   const analysis = JSON.stringify({
     summary: polishSummary(scored.scorePct),
+    uncertainIds: input.uncertainIds?.filter(id => validIds.has(id) && input.flaggedIds?.includes(id)),
     weakTopics: topicReport.filter((r) => r.percent < 70).map((r) => r.topicLabel).slice(0, 8),
     nextSteps: [],
     topicReport,

@@ -152,3 +152,28 @@
   .er-focus .er-mine {padding-block:1px;}
   .er-focus .er-actions {padding-top:0;}
 }
+
+.er-focus .er-compare, .er-focus .er-time-button {
+  min-height:44px; padding-inline:10px; border-radius:14px; color:#d4c5ff; font:600 .9rem/1.35 var(--v2-font);
+}
+.er-focus .er-compare:hover,.er-focus .er-time-button:hover {background:var(--v2-surface);}
+.er-focus .er-board {
+  display:grid; gap:14px; padding:clamp(14px,4vw,24px); border:1px solid var(--v2-line); border-radius:22px;
+  background-color:var(--v2-surface);
+  background-image:linear-gradient(#cebaff07 1px,transparent 1px),linear-gradient(90deg,#cebaff07 1px,transparent 1px);
+  background-size:22px 22px; line-height:1.45;
+}
+.er-focus .er-board h3 {font-weight:650; color:#d4c5ff;}
+.er-focus .er-board strong {display:block; font-size:.9rem; color:var(--er-tone); margin-block-end:4px;}
+.er-focus .er-board-note {color:var(--er-dim); margin-block-start:5px;}
+.er-focus .er-numbers button[aria-pressed="true"],.er-focus .er-practice button[aria-pressed="true"] {
+  background:color-mix(in srgb,#a995ff 24%,var(--v2-surface)); color:var(--v2-ink); border:2px solid #cabaff;
+}
+.er-focus .er-proposal {margin-block-start:clamp(12px,8svh,86px);}
+.er-focus .er-proposal p {line-height:1.55; color:var(--er-dim);}
+.er-focus .er-plan,.er-focus .er-practice textarea {
+  background:var(--v2-surface); color:var(--v2-ink); border:1px solid var(--v2-line); border-radius:16px;
+  min-height:48px; padding:12px; font-size:1rem;
+}
+.er-focus .er-practice button.er-option {min-height:48px; text-align:left;}
+.er-focus .er-plan:disabled {opacity:.65;}

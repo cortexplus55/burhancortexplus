@@ -72,7 +72,9 @@ describe("yazılı deneme süresi", () => {
 
   it("süre sınırı yok: 0 gider, otomatik gönderim cümlesi değişir", async () => {
     const bodies = renderSetup();
-    fireEvent.click(screen.getByLabelText("Süre sınırı yok"));
+    expect(screen.getByRole("button", { name: /Gerçek prova/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /Öğretici çalışma/ }));
+    expect(screen.getByRole("button", { name: /Öğretici çalışma/ }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("Süresiz")).toBeTruthy();
     expect(screen.getByText(/bitirdiğinde cevaplarını sen gönderirsin/)).toBeTruthy();
     expect((screen.getByLabelText("Süre (dakika)") as HTMLInputElement).disabled).toBe(true);

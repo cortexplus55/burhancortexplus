@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ExamQuestionReviewClient } from "@/components/parity/exam-question-review-client";
+import { examFocus, reviewNotes } from "@/lib/learning/mock-exam/review-followup";
+
+vi.mock("@/components/parity/review-tools", () => ({ ReviewTools: () => null }));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const questions = Array.from({ length: 12 }, (_, i) => ({
+  id: String(i), question_text: `Örnek ${i} için geçerli ifade hangisidir?`,
+  topic_label: i < 6 ? "Konum" : i < 10 ? "Hız" : "İvme",
+  options: ["Artar", "Azalır", "Değişmez"], correct_answer: "Artar", question_type: "mcq",
+  option_why: ["Artış beklenir.", "Azalma koşulu yok.", "Sabit kalmaz."],
+}));
+const reviews = questions.map(q => ({
+  id: "r-" + q.id, question_id: q.id, user_answer: "Azalır", is_correct: false, explanation: "Başlangıç ve son durum farklıdır.",
+  liked: false, verdict: "yanlis", pending: false,
+}));
+const props = { prepId: "p1", examId: "e1", examTitle: "Fizik", score: 30, questions, reviews };
+describe("Deneme sonrası kararlar", () => {
+  it("önce kendi yanıtını, sonra doğruyu gösterir, Bilge doğru ve seçili şıkkı birlikte açıklar", () => {
+    const { container } = render(<ExamQuestionReviewClient {...props} />);
+    expect(Array.from(container.querySelectorAll(".er-answer h3"), n => n.textContent)).toEqual(["Senin yanıtın", "Doğru yanıt"]);
+    fireEvent.click(screen.getByRole("button", { name: "Bilge’ye sor" }));
+    const board = screen.getByLabelText("Bilge’nin tahtası");
+    expect(board.textContent).toContain("Azalma koşulu yok.");
+    expect(board.textContent).toContain("Artış beklenir.");
+    expect(board.textContent).not.toContain("Sabit kalmaz.");
+  });
+  it("incelenen soruyu puanı değiştirmeden eksik konudan çıkarır", () => {
+    const pending = reviews.map((r, i) => ({ ...r, pending: i < 4 }));
+    expect(examFocus(questions, pending)?.topicTitle).toBe("Hız");
+    render(<ExamQuestionReviewClient {...props} reviews={pending} />);
+    expect(screen.getByText(/İnceleniyor/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sorular" }));
+    expect(screen.getByText("30")).toBeTruthy();
+  });
+  it("en yararlı tek konu ile tekrar önerir, öğrenci isterse puansız tekrar açar", () => {
+    render(<ExamQuestionReviewClient {...props} initialFilter="wrong" />);
+    expect(screen.getByText("Konum")).toBeTruthy();
+    expect(screen.getByText(/Yaklaşık 6 dk/)).toBeTruthy();
+    expect(screen.queryByText("Hız")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Şimdi çalış" }));
+    expect(screen.queryByText("Doğru yanıt")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Azalır/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Kontrol et" }));
+    expect(screen.getByText("Doğru yanıt")).toBeTruthy();
+  });
+  it("sekiz boştan yalnız seçilen üçüne süre nedeni kaydeder", async () => {
+    const blanks = reviews.map((r, i) => i < 8 ? { ...r, verdict: "bos", user_answer: "" } : r);
+    const post = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", post);
+    render(<ExamQuestionReviewClient {...props} reviews={blanks} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sorular" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sürem yetmedi" }));
+    expect(screen.getAllByRole("button", { name: /, Boş/ })).toHaveLength(8);
+    for (const n of [1, 3, 7]) fireEvent.click(screen.getByRole("button", { name: `Soru ${n}, Boş` }));
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet · 3 soru" }));
+    await waitFor(() => expect(screen.getByText(/3 soruyu süre nedeniyle/)).toBeTruthy());
+    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ action: "time", questionIds: ["0", "2", "6"], examId: "e1" });
+    expect(reviewNotes('{"outOfTime":["0",false,"2","6"]}').outOfTime).toEqual(["0", "2", "6"]);
+  });
+});

@@ -18,6 +18,7 @@ const saveSchema = z.object({
   examId: z.string().uuid(),
   answers: z.record(z.string().uuid(), z.union([z.string(), z.array(z.string())])),
   flaggedIds: z.array(z.string().uuid()).optional(),
+  uncertainIds: z.array(z.string().uuid()).optional(),
   cursorIndex: z.number().int().min(0).optional(),
 });
 
@@ -58,23 +59,29 @@ export async function POST(request: Request) {
     // Kaldığı soru ve kayıt anı (31 Ekim 2026): `cursorIndex` geliyordu ama yazılmıyordu; yenilenen
     // deneme 1. sorudan açılıyordu. Göçsüz: cevap kümesinin `__meta` anahtarında (`exam-draft.ts`).
     const savedAt = new Date().toISOString();
-    const answers = withExamDraftMeta(parsed.data.answers, { cursor: parsed.data.cursorIndex, savedAt });
+    const answers = withExamDraftMeta(parsed.data.answers, {
+      cursor: parsed.data.cursorIndex, savedAt,
+      uncertainIds: parsed.data.uncertainIds?.filter((id) => parsed.data.flaggedIds?.includes(id)),
+    });
 
     if (open) {
-      await service
+      const { error } = await service
         .from("practice_exam_attempts")
         .update({
           answers,
           flagged_ids: parsed.data.flaggedIds ?? null,
         })
-        .eq("id", open.id);
+        .eq("id", open.id)
+        .is("completed_at", null);
+      if (error) return errorResponse(503, "save_failed");
     } else {
-      await service.from("practice_exam_attempts").insert({
+      const { error } = await service.from("practice_exam_attempts").insert({
         exam_id: parsed.data.examId,
         user_id: userId,
         answers,
         flagged_ids: parsed.data.flaggedIds ?? null,
       });
+      if (error) return errorResponse(503, "save_failed");
     }
 
     return NextResponse.json({
@@ -137,6 +144,7 @@ export async function POST(request: Request) {
     timeLeftSec: untimed ? null : remainingExamSeconds(deadlineAt),
     answers: saved.answers,
     flaggedIds: (draft?.flagged_ids as string[]) ?? [],
+    uncertainIds: saved.uncertainIds ?? [],
     cursorIndex: saved.cursor,
     updatedAt: saved.updatedAt,
   });

@@ -1,3 +1,4 @@
+import { unresolvedExamReports } from "@/lib/learning/mock-exam/pending-reports";
 import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
 import { createServiceClient } from "@/lib/supabase/server";
 import Link from "next/link";
@@ -117,25 +118,26 @@ export default async function ExamPrepSonucPage({
 
   // Sadece kimliği ve tamamlanmış denemeye sahipliği doğrulandıktan sonra,
   // anahtarı tarayıcıya taşımadan inceleme ile aynı geçerli soru grubunu say.
-  const [{ data: recordedReviews, count: reviewCount }, { data: keys }] = await Promise.all([
+  const [{ data: recordedReviews, count: reviewCount }, { data: keys }, pending] = await Promise.all([
     supabase.from("practice_exam_item_reviews")
       .select("question_id, is_correct, verdict, user_answer", { count: "exact" }).eq("attempt_id", attempt.id),
     createServiceClient().from("practice_exam_questions")
       .select("id,question_type,options,correct_answer,correct_answers")
       .eq("exam_id", attempt.exam_id).order("sort_order"),
+    unresolvedExamReports(createServiceClient(), user.id, attempt.exam_id),
   ]);
   if (!keys || !recordedReviews) throw new Error("exam_result_unavailable");
   const questionOrder = keys.filter((q) => isUsableExamQuestion(q)).map(({ id }) => ({ id }));
   const included = new Set(questionOrder.map(({ id }) => id));
   const reviews = recordedReviews?.filter((row) => included.has(row.question_id));
   const excluded = (keys ?? []).length - questionOrder.length;
-  if (excluded) topicReport = [];
+  if (excluded || pending?.size !== 0) topicReport = [];
 
   // Açık uçlu cevap kısmi puan alabilir (17 Ekim 2026); yanlış sayılmaz, ayrı gösterilir. Sayım notlandırma ve
   // inceleme ekranıyla aynı işlevden (30 Ekim 2026, Paket I #7).
   const { correct, blank, partial, wrong } = rowVerdictCounts(reviews ?? []);
 
-  const nextSteps = buildNextSteps({
+  const nextSteps = pending?.size !== 0 ? [] : buildNextSteps({
     prepId,
     report: topicReport,
     wrongCount: Math.max(0, wrong),
@@ -317,6 +319,8 @@ export default async function ExamPrepSonucPage({
 
           {deneme ? null : (
           <div className="mt-6 flex flex-col gap-2">
+            {wrong + partial > 0 && <Link className="cp-exam-continue cp-exam-continue--primary inline-flex min-h-12 items-center justify-center rounded-full text-sm font-semibold"
+              href={`/deneme-sinavlari/${prepId}/deneme/${attempt.exam_id}/incele?filtre=yanlis`}>Eksiklerimi çalış</Link>}
             <Link
               href={`/deneme-sinavlari/${prepId}/deneme/${attempt.exam_id}/incele`}
               className="cp-exam-continue cp-exam-continue--primary inline-flex h-12 items-center justify-center gap-2 rounded-full text-sm font-semibold"
@@ -408,7 +412,7 @@ function ExamResultV2({
         </p>
       )}
       <Link className="cx-exam-result-cta" href={needsWork > 0 ? `${review}?filtre=yanlis` : review} data-exam-result-cta="">
-        {needsWork > 0 ? EXAM_RESULT_COPY.study : EXAM_RESULT_COPY.review}
+        {needsWork > 0 ? "Eksiklerimi çalış" : EXAM_RESULT_COPY.review}
       </Link>
       <div className="cx-exam-result-links">
         <Link href={`/deneme-sinavlari/${prepId}/deneme/kurulum`}>{EXAM_RESULT_COPY.again}</Link>

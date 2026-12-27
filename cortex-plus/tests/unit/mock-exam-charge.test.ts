@@ -1,3 +1,4 @@
+import { examReviewDigest } from "@/lib/learning/mock-exam/independent-review";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -129,7 +130,7 @@ vi.mock("@/lib/learning/exam-quiz-generate", () => ({
         multi: Boolean(input.multi && i === count - 1),
         explanation: "Kaynaktaki ayırıcı bulgu bu şıkkı gösterir.",
         optionWhy: ["a", "b", "c", "d"],
-      })),
+      })).map(q => ({ ...q, examReview: examReviewDigest(q, q.correct[0]) })),
     };
   },
 }));

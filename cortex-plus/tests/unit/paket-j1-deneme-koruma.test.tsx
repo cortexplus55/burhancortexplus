@@ -371,6 +371,54 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     expect(readExamDraft(window.localStorage, EXAM)?.answers).toEqual({ [Q[0]]: "Pascal", [Q[3]]: "Yanlış" });
   });
 
+  it("iki işaretin nedenini ayrı kaydeder, diğer cihazda aynı soruda geri yükler", async () => {
+    useFakeClock();
+    const net = fakeFetch(url => url.includes("action=start") ? startReply() : { data: { ok: true } });
+    const props = { examId: EXAM, prepId: "prep-fizik", title: "Fizik", questions: PHYSICS };
+    const mounted = render(<ParityExamRunner {...props} />);
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: "İşaretle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tekrar bak" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    fireEvent.click(screen.getByRole("button", { name: "İşaretle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Emin değilim" }));
+    await tick(800);
+    expect(net.saves()[0]).toMatchObject({ flaggedIds: [Q[0], Q[2]], uncertainIds: [Q[2]] });
+    expect(readExamDraft(window.localStorage, EXAM)?.uncertainIds).toEqual([Q[2]]);
+    mounted.unmount();
+    window.localStorage.clear();
+    fakeFetch(() => startReply(net.saves()[0]));
+    render(<ParityExamRunner {...props} />);
+    await tick();
+    expect(screen.getByRole("button", { name: "Emin değilim" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Soru haritasını aç" }));
+    expect(screen.getByRole("button", { name: "Soru 1 · Tekrar bak" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Soru 2 · Emin değilim" })).toBeTruthy();
+  });
+
+  it("süreli provada ipucu yok, son iki dakikada uyarı yalnız boş sorulara götürür", async () => {
+    useFakeClock();
+    fakeFetch(() => startReply({ timeLeftSec: 121, answers: { [Q[0]]: "Pascal" } }));
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    expect(screen.queryByText("İpucu")).toBeNull();
+    expect(screen.queryByRole("button", { name: /boş soruyu göster/ })).toBeNull();
+    await tick(1000);
+    fireEvent.click(screen.getByRole("button", { name: "2 boş soruyu göster" }));
+    const cells = screen.getByRole("dialog").querySelectorAll(".mock-exam-cell");
+    expect(Array.from(cells, cell => cell.textContent)).toEqual(["2", "3"]);
+  });
+
+  it("öğretici çalışmada yalnız görünen sorunun yöntem ipucunu açar", async () => {
+    useFakeClock();
+    fakeFetch(() => startReply({ timeLeftSec: null, deadlineAt: null, untimed: true }));
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    fireEvent.click(screen.getByText("İpucu"));
+    expect(screen.getByText("İpucu").closest("details")?.textContent).not.toContain("Pascal");
+    expect(screen.getByText("Süresiz")).toBeTruthy();
+  });
+
   it("seçim tarayıcıya hemen yazılır; sunucu kaydı kısa beklemeden sonra kaldığı soruyla gider", async () => {
     useFakeClock();
     const net = fakeFetch((url) => (url.includes("action=start") ? startReply() : { data: { ok: true } }));

@@ -520,11 +520,20 @@ export function MockExamSetup({
         YAZILI DENEME
       </p>
       <h1 className="mt-2 text-[32px] font-semibold leading-tight tracking-[-0.02em] text-[color:var(--cp-text)]">
-        Gerçek sınav provası
+        {answerMode === "paper" ? "Kâğıt ayarları" : "Nasıl çalışacaksın?"}
       </h1>
-      <p className="mt-2 text-[15px] text-[color:var(--cp-muted)]">
-        Süre var, yardım yok. Açıklamalar sınavın sonunda.
-      </p>
+      {answerMode === "app" && (
+        <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="Deneme türü">
+          {([["Gerçek prova", "Süreli · Yardımsız"], ["Öğretici çalışma", "Süresiz · İpuçlu"]] as const).map(([label, note], i) => (
+            <button type="button" key={label} aria-pressed={untimed === Boolean(i)} onClick={() => setUntimed(Boolean(i))}
+              className={cn("min-w-0 rounded-2xl border px-3 py-3 text-left",
+                untimed === Boolean(i) ? "border-[var(--c-action)] bg-[color:color-mix(in_srgb,var(--c-action)_10%,transparent)]" : "border-[var(--cp-border)]")}>
+              <strong className="block text-sm leading-snug">{label}</strong>
+              <span className="mt-1 block text-xs text-[var(--cp-muted)]">{note}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {twinCard}
 
       <section className="mt-8">
@@ -672,7 +681,7 @@ export function MockExamSetup({
       </section>
       )}
 
-      <section className="mt-8" aria-labelledby="mock-time-title">
+      <section className="mt-8" hidden={answerMode === "app" && untimed} aria-labelledby="mock-time-title">
         <h2 id="mock-time-title" className="text-sm font-semibold">
           Süre
         </h2>
@@ -716,10 +725,12 @@ export function MockExamSetup({
           aria-label="Süre (dakika)"
           onChange={(event) => setMinutes(Number(event.target.value))}
         />
-        <label className="cp-mock-time-toggle">
-          <input type="checkbox" checked={untimed} onChange={(event) => setUntimed(event.target.checked)} />
-          Süre sınırı yok
-        </label>
+        {answerMode === "paper" && (
+          <label className="cp-mock-time-toggle">
+            <input type="checkbox" checked={untimed} onChange={(event) => setUntimed(event.target.checked)} />
+            Süre sınırı yok
+          </label>
+        )}
       </section>
 
       {preview.length ? (

@@ -32,6 +32,7 @@ export type ExamDraft = {
   v: 1;
   answers: ExamAnswers;
   flaggedIds: string[];
+  uncertainIds?: string[];
   /** Ekrandaki soru (0'dan). */
   cursor: number;
   /** Sunucunun bitiş anı; süresizde ya da henüz bilinmiyorsa null. */
@@ -45,6 +46,7 @@ export type ExamDraft = {
 export type ServerExamDraft = {
   answers: ExamAnswers;
   flaggedIds: string[];
+  uncertainIds?: string[];
   /** Sunucuda kayıtlı soru; eski kayıtta yok. */
   cursor: number | null;
   /** Sunucunun son kayıt anı (ISO); eski kayıtta yok. */
@@ -95,6 +97,7 @@ export function readExamDraft(
       v: 1,
       answers: cleanAnswers(parsed.answers),
       flaggedIds: cleanIds(parsed.flaggedIds),
+      uncertainIds: cleanIds(parsed.uncertainIds),
       cursor: cleanCursor(parsed.cursor),
       deadlineAt: typeof parsed.deadlineAt === "string" ? parsed.deadlineAt : null,
       updatedAt: parsed.updatedAt,
@@ -124,6 +127,7 @@ export function writeExamDraft(
   input: {
     answers: ExamAnswers;
     flaggedIds: string[];
+    uncertainIds?: string[];
     cursor: number;
     deadlineAt?: string | null;
     now?: number;
@@ -137,6 +141,7 @@ export function writeExamDraft(
     v: 1,
     answers: cleanAnswers(input.answers),
     flaggedIds: cleanIds(input.flaggedIds),
+    uncertainIds: cleanIds(input.uncertainIds),
     cursor: cleanCursor(input.cursor),
     deadlineAt: input.deadlineAt === undefined ? (previous?.deadlineAt ?? null) : input.deadlineAt,
     updatedAt: now,
@@ -228,7 +233,7 @@ export function resolveExamResume(
   local: ExamDraft | null | undefined,
   server: ServerExamDraft | null | undefined,
   skewMs = EXAM_DRAFT_SKEW_MS,
-): { answers: ExamAnswers; flaggedIds: string[]; cursor: number; from: "local" | "server" | null; push: boolean } {
+): { answers: ExamAnswers; flaggedIds: string[]; uncertainIds?: string[]; cursor: number; from: "local" | "server" | null; push: boolean } {
   const from = pickNewerExamDraft(local, server, skewMs);
   if (!from) return { answers: {}, flaggedIds: [], cursor: 0, from, push: false };
   const winner = from === "local" ? local! : server!;
@@ -249,25 +254,27 @@ export function resolveExamResume(
     Object.keys(answers).length !== Object.keys(serverAnswers).length ||
     Object.keys(answers).some((key) => !sameValue(answers[key], serverAnswers[key]));
   const push = Boolean(server) ? answersDiffer || (from === "local" && examDraftDirty(local)) : Object.keys(answers).length > 0;
-  return { answers, flaggedIds, cursor: Math.max(0, cursor), from, push };
+  const uncertainIds = cleanIds(winner.uncertainIds).filter((id) => flaggedIds.includes(id));
+  return { answers, flaggedIds, uncertainIds, cursor: Math.max(0, cursor), from, push };
 }
 
 /** Sunucuya yazılacak cevap kümesi: kaldığı soru ve kayıt anı `__meta`'da. */
 export function withExamDraftMeta(
   answers: ExamAnswers,
-  meta: { cursor: number | null | undefined; savedAt: string },
+  meta: { cursor: number | null | undefined; savedAt: string; uncertainIds?: string[] },
 ): Record<string, unknown> {
   return {
     ...cleanAnswers(answers),
     [EXAM_DRAFT_META_KEY]: {
       cursor: typeof meta.cursor === "number" && meta.cursor >= 0 ? Math.floor(meta.cursor) : null,
       savedAt: meta.savedAt,
+      ...(meta.uncertainIds?.length ? { uncertainIds: cleanIds(meta.uncertainIds) } : {}),
     },
   };
 }
 
 /** Sunucudaki cevap kümesini ayırır: cevaplar, kaldığı soru, son kayıt anı (eski kayıtta ikisi null). */
-export function splitExamDraftMeta(raw: unknown): { answers: ExamAnswers; cursor: number | null; updatedAt: string | null } {
+export function splitExamDraftMeta(raw: unknown): { answers: ExamAnswers; cursor: number | null; updatedAt: string | null; uncertainIds?: string[] } {
   const answers = cleanAnswers(raw);
   const meta =
     raw && typeof raw === "object" && !Array.isArray(raw)
@@ -278,7 +285,8 @@ export function splitExamDraftMeta(raw: unknown): { answers: ExamAnswers; cursor
       ? Math.floor(meta.cursor)
       : null;
   const updatedAt = meta && typeof meta.savedAt === "string" ? meta.savedAt : null;
-  return { answers, cursor, updatedAt };
+  const uncertainIds = cleanIds(meta?.uncertainIds);
+  return { answers, cursor, updatedAt, ...(uncertainIds.length ? { uncertainIds } : {}) };
 }
 
 /** Bitiş anından kalan saniye (taslaktaki bitiş; açılış isteği düşünce saat buradan sürer). */

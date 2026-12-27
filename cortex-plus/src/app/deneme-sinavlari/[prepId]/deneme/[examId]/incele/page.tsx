@@ -1,3 +1,5 @@
+import { unresolvedExamReports } from "@/lib/learning/mock-exam/pending-reports";
+import { reviewNotes } from "@/lib/learning/mock-exam/review-followup";
 import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -97,12 +99,13 @@ export default async function ExamQuestionReviewPage({
   // gösterilmiyordu: öğrenci yalnızca doğru/yanlış listesini görüyordu.
   const analysis = parseExamAnalysis(attempt?.analysis as string | null);
 
-  const [{ data: questions }, { data: reviews }] = await Promise.all([
+  const notes = reviewNotes(attempt.analysis as string | null);
+  const [{ data: questions }, { data: reviews }, pending] = await Promise.all([
     // Cevap anahtarı sütunları yalnız sunucu anahtarıyla okunur (göç 20261119150000). Buraya yalnız sınavın sahibi ve
     // yalnız NOTLANMIŞ kayıtla gelinir (yukarıdaki iki kontrol); süren sınavda anahtar hiçbir yoldan açılmaz.
     createServiceClient()
       .from("practice_exam_questions")
-      .select("id, question_text, question_type, options, correct_answer, correct_answers, sort_order, rubric, model_answer")
+      .select("id, question_text, question_type, options, correct_answer, correct_answers, sort_order, rubric, model_answer, option_why, topic_id, topic_label")
       .eq("exam_id", examId)
       .order("sort_order"),
     attempt
@@ -111,6 +114,7 @@ export default async function ExamQuestionReviewPage({
           .select("id, question_id, user_answer, is_correct, explanation, liked, verdict, points_earned, points_max, feedback")
           .eq("attempt_id", attempt.id)
       : Promise.resolve({ data: [] as never[] }),
+    unresolvedExamReports(createServiceClient(), user.id, examId),
   ]);
 
   if (!questions || !reviews) throw new Error("exam_review_unavailable");
@@ -120,6 +124,9 @@ export default async function ExamQuestionReviewPage({
   const mappedQuestions = reviewable.map((q) => ({
     id: q.id as string,
     question_text: q.question_text as string,
+    topic_id: q.topic_id as string | null,
+    topic_label: q.topic_label as string | null,
+    option_why: Array.isArray(q.option_why) && q.option_why.every((v: unknown) => typeof v === "string") ? q.option_why as string[] : [],
     options: (q.options as string[]) ?? [],
     correct_answer: q.correct_answer as string | null,
     model_answer: q.model_answer as string | null,
@@ -147,6 +154,8 @@ export default async function ExamQuestionReviewPage({
     is_correct: Boolean(r.is_correct),
     explanation: r.explanation as string | null,
     liked: Boolean(r.liked),
+    pending: pending?.has(String(r.question_id)) ?? false,
+    uncertain: notes.uncertain.includes(String(r.question_id)),
     verdict: (r.verdict as string | null) ?? null,
     points_earned: r.points_earned != null ? Number(r.points_earned) : null,
     points_max: r.points_max != null ? Number(r.points_max) : null,
@@ -183,9 +192,11 @@ export default async function ExamQuestionReviewPage({
           excludedCount={excludedCount}
           questions={mappedQuestions}
           reviews={mappedReviews}
+          initialOutOfTime={notes.outOfTime}
+          recommendationsReady={pending !== null}
           initialFilter={filtre === "yanlis" ? "wrong" : "all"}
         >
-          {!excludedCount && analysis.summary ? (
+          {!excludedCount && pending?.size === 0 && analysis.summary ? (
             <section className="exam-review-analysis mb-6 rounded-2xl border border-white/10 p-5">
               <h2 className="text-base font-semibold text-[var(--cs-text)]">
                 Bu sınav sana ne söylüyor

@@ -22,7 +22,7 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844], [411, 803], [
     await expect(solution).toHaveCount(1);
     await expect(solution).toContainText("Sürekli teknolojik ilerleme");
     await expect(card.locator(".er-mine")).toContainText("Tasarruf oranının bir kez artması");
-    await expect(card.getByText("Doğru cevap")).toHaveCount(1);
+    await expect(card.getByText("Doğru yanıt")).toHaveCount(1);
     await expect(solution).toBeInViewport({ratio:1});
     await expect(card.locator(".er-mine")).toBeInViewport({ratio:1});
     await expect(card.getByText("Çoklu seçim", { exact:false })).toHaveCount(0);
@@ -56,6 +56,8 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844], [411, 803], [
     await next.click();
     await expect(card).toHaveCount(1);
     await expect(card.getByText("Yanlış · 0/10 puan")).toBeInViewport();
+    await expect(card.getByText("bilmiyorum.")).toBeHidden();
+    await card.getByText("Senin yanıtın").click();
     await expect(card.getByText("bilmiyorum.")).toBeVisible();
     await card.getByText("Puanlama ayrıntıları").click();
     await expect(card.getByText("Eksik kalanlar")).toBeVisible();

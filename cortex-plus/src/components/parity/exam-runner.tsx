@@ -3,6 +3,7 @@
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sendMockTiming } from "@/lib/learning/mock-exam/client-timing";
+import { followUp } from "@/lib/learning/response-evidence";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
 import { useRouter } from "next/navigation";
 import {
@@ -85,6 +86,9 @@ export function ParityExamRunner({
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<ExamAnswers>({});
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
+  const [uncertain, setUncertain] = useState<Set<string>>(new Set());
+  const [flagChoices, setFlagChoices] = useState(false);
+  const [blankMap, setBlankMap] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const [untimed, setUntimed] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -110,6 +114,9 @@ export function ParityExamRunner({
    */
   const answersRef = useRef<ExamAnswers>({});
   const flaggedRef = useRef<Set<string>>(new Set());
+  const uncertainRef = useRef<Set<string>>(new Set());
+  const announced2 = useRef(false);
+  const endMs = useRef<number | null>(null);
   const indexRef = useRef(0);
   /** Sunucunun bitiş anı; taslağa yazılır, açılış isteği düşerse saat buradan sürer. */
   const deadlineRef = useRef<string | null>(null);
@@ -132,7 +139,7 @@ export function ParityExamRunner({
     return Math.min(Math.max(0, Math.floor(value)), Math.max(0, questions.length - 1));
   }
 
-  function applyDraftState(nextAnswers: ExamAnswers, nextFlagged: string[], nextIndex: number) {
+  function applyDraftState(nextAnswers: ExamAnswers, nextFlagged: string[], nextIndex: number, unsure: string[] = []) {
     // Eski denemede birden çok seçim veya artık gösterilmeyen bir soru olabilir.
     const active = new Set(questions.map((q) => q.id));
     const flags = new Set(nextFlagged.filter((id) => active.has(id)));
@@ -148,6 +155,8 @@ export function ParityExamRunner({
     }
     answersRef.current = restored;
     flaggedRef.current = flags;
+    uncertainRef.current = new Set(unsure.filter(id => flags.has(id)));
+    setUncertain(uncertainRef.current);
     indexRef.current = at;
     setAnswers(restored);
     setFlagged(flags);
@@ -176,6 +185,7 @@ export function ParityExamRunner({
             examId,
             answers: answersRef.current,
             flaggedIds: [...flaggedRef.current],
+            uncertainIds: [...uncertainRef.current],
             cursorIndex: positions[indexRef.current] ?? indexRef.current,
           }),
         },
@@ -209,6 +219,7 @@ export function ParityExamRunner({
     writeExamDraft(examDraftStorage(), examId, {
       answers: answersRef.current,
       flaggedIds: [...flaggedRef.current],
+      uncertainIds: [...uncertainRef.current],
       cursor: positions[indexRef.current] ?? indexRef.current,
       deadlineAt: deadlineRef.current ?? undefined,
     });
@@ -218,6 +229,7 @@ export function ParityExamRunner({
   function goTo(next: number) {
     const target = clampIndex(next);
     if (target === indexRef.current) return;
+    setFlagChoices(false);
     indexRef.current = target;
     setIndex(target);
     remember();
@@ -247,7 +259,9 @@ export function ParityExamRunner({
     }
     setUntimed(payload.untimed === true);
     // Süre sunucunun bitiş anından (notlandırmanın da okuduğu): yenilenen sayfada kalan saniye aynı.
-    setTimeLeft(typeof payload.timeLeftSec === "number" ? payload.timeLeftSec : null);
+    const remaining = typeof payload.timeLeftSec === "number" && !payload.untimed ? payload.timeLeftSec : null;
+    endMs.current = remaining == null ? null : Date.now() + remaining * 1000;
+    setTimeLeft(remaining);
     deadlineRef.current = typeof payload.deadlineAt === "string" ? payload.deadlineAt : null;
     rememberExamDeadline(examDraftStorage(), examId, deadlineRef.current);
 
@@ -256,18 +270,20 @@ export function ParityExamRunner({
       answers:
         payload.answers && typeof payload.answers === "object" ? (payload.answers as ExamAnswers) : {},
       flaggedIds: Array.isArray(payload.flaggedIds) ? (payload.flaggedIds as string[]) : [],
+      uncertainIds: Array.isArray(payload.uncertainIds) ? (payload.uncertainIds as string[]) : [],
       cursor: typeof payload.cursorIndex === "number" ? payload.cursorIndex : null,
       updatedAt: typeof payload.updatedAt === "string" ? payload.updatedAt : null,
     };
     const resume = resolveExamResume(readExamDraft(examDraftStorage(), examId), server);
     if (!resume.from) return;
-    applyDraftState(resume.answers, resume.flaggedIds, resume.cursor);
-    if (resume.from === "server" && (Object.keys(resume.answers).length || resume.cursor > 0)) {
+    applyDraftState(resume.answers, resume.flaggedIds, resume.cursor, resume.uncertainIds);
+    if (resume.from === "server" && (Object.keys(resume.answers).length || resume.cursor > 0 || resume.flaggedIds.length)) {
       // Sunucunun kaydı bu cihaza da: taslak "kaydedilmiş" durur, sonraki düzenleme onu ilerletir.
       const now = Date.now();
       writeExamDraft(examDraftStorage(), examId, {
         answers: answersRef.current,
         flaggedIds: [...flaggedRef.current],
+        uncertainIds: [...uncertainRef.current],
         cursor: positions[indexRef.current] ?? indexRef.current,
         deadlineAt: deadlineRef.current,
         now,
@@ -283,11 +299,14 @@ export function ParityExamRunner({
     if (!questions.length) return;
     const local = readExamDraft(examDraftStorage(), examId);
     if (local) {
-      applyDraftState(local.answers, local.flaggedIds, local.cursor);
+      applyDraftState(local.answers, local.flaggedIds, local.cursor, local.uncertainIds);
       deadlineRef.current = local.deadlineAt;
       // Geçici saat: bitiş anı geçmişse sunucuyu bekler (taslağa bakarak sınav gönderilmez).
       const left = secondsUntil(local.deadlineAt);
-      if (left != null && left > 0) setTimeLeft(left);
+      if (left != null && left > 0) {
+        endMs.current = Date.now() + left * 1000;
+        setTimeLeft(left);
+      }
     }
     void startSession();
     sendMockTiming(examId);
@@ -320,20 +339,32 @@ export function ParityExamRunner({
     if (timeLeft == null) return;
     if (timeLeft <= 0) {
       setTimeUp(true);
-      void submit(true);
+      void submit();
       return;
     }
-    if (timeLeft <= 300 && !announced5) {
+    if (timeLeft <= 300 && timeLeft > 120 && !announced5) {
       setAnnounced5(true);
       toast.message("Son 5 dakika.");
       setLiveMsg("Son 5 dakika.");
+    }
+    if (timeLeft <= 120 && !announced2.current && questions.length > answeredCount) {
+      announced2.current = true;
+      setLiveMsg(`Son iki dakika. ${questions.length - answeredCount} boş soru var.`);
     }
     if (timeLeft <= 60 && !announced1) {
       setAnnounced1(true);
       setLiveMsg("Son 1 dakika.");
     }
-    const id = setTimeout(() => setTimeLeft((t) => (t == null ? t : t - 1)), 1000);
-    return () => clearTimeout(id);
+    // Arka planda zamanlayıcı durabilir. Kalan süreyi sunucunun verdiği bitişten hesapla.
+    const syncClock = () => {
+      if (endMs.current != null) setTimeLeft(Math.max(0, Math.ceil((endMs.current - Date.now()) / 1000)));
+    };
+    const id = setTimeout(syncClock, 1000);
+    document.addEventListener("visibilitychange", syncClock);
+    return () => {
+      clearTimeout(id);
+      document.removeEventListener("visibilitychange", syncClock);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeLeft, announced5, announced1]);
 
@@ -345,18 +376,24 @@ export function ParityExamRunner({
     remember();
   }
 
-  function toggleFlag() {
+  function setFlag(reason: "again" | "uncertain" | null) {
     if (!current) return;
     const next = new Set(flaggedRef.current);
-    if (next.has(current.id)) next.delete(current.id);
-    else next.add(current.id);
+    const unsure = new Set(uncertainRef.current);
+    if (reason) next.add(current.id);
+    else next.delete(current.id);
+    if (reason === "uncertain") unsure.add(current.id);
+    else unsure.delete(current.id);
+    setFlagChoices(false);
+    uncertainRef.current = unsure;
+    setUncertain(unsure);
     flaggedRef.current = next;
     setFlagged(next);
     remember();
   }
 
-  async function submit(fromTimer = false) {
-    if (submitting.current) return;
+  async function submit() {
+    if (submitting.current || finished) return;
     submitting.current = true;
     setLoading(true);
     setShowFinish(false);
@@ -368,6 +405,7 @@ export function ParityExamRunner({
           examId,
           answers: answersRef.current,
           flaggedIds: [...flaggedRef.current],
+          uncertainIds: [...uncertainRef.current],
           elapsedSeconds: Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000)),
         }),
       });
@@ -390,10 +428,10 @@ export function ParityExamRunner({
       router.push(`/deneme-sinavlari/${prepId}/sonuc?examId=${examId}`);
     } catch {
       toast.error("Bağlantı hatası oluştu.");
-      if (fromTimer) submitting.current = false;
+
     } finally {
       setLoading(false);
-      if (!fromTimer) submitting.current = false;
+      submitting.current = false;
     }
   }
 
@@ -413,11 +451,18 @@ export function ParityExamRunner({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (loading || finished || timeUp || showExit || showFinish) return;
+      if (e.key === "Escape") {
+        setFlagChoices(false);
+        setShowMap(false);
+        return;
+      }
+      if (showMap) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "TEXTAREA" || tag === "INPUT") return;
       if (e.key === "ArrowRight") goTo(indexRef.current + 1);
       if (e.key === "ArrowLeft") goTo(indexRef.current - 1);
-      if (e.key.toLowerCase() === "f") toggleFlag();
+      if (e.key.toLowerCase() === "f") setFlagChoices(open => !open);
       if (type === "mcq") {
         const letters = ["a", "b", "c", "d", "e"];
         const li = letters.indexOf(e.key.toLowerCase());
@@ -429,11 +474,13 @@ export function ParityExamRunner({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, current, type, answers, flagged]);
+  }, [index, current, type, answers, flagged, showMap, timeUp, showFinish, showExit, finished, loading]);
 
   if (!questions.length) return <p role="status">Bu denemede geçerli soru kalmadı.</p>;
 
   const selected = answers[current.id];
+  const blanks = questions.length - answeredCount;
+  const showBlankAlert = !untimed && timeLeft != null && timeLeft <= 120 && timeLeft > 0 && blanks > 0;
   const timerUrgent = timeLeft != null && timeLeft <= 60;
   const timerWarn = timeLeft != null && timeLeft <= 300 && !timerUrgent;
 
@@ -468,15 +515,21 @@ export function ParityExamRunner({
           )}
           aria-label={untimed ? "Süresiz" : timeLeft != null ? `Kalan süre ${formatClock(timeLeft)}` : "Süre"}
         >
-          <Timer className="h-4 w-4" />
+          {!showBlankAlert && <Timer className="h-4 w-4" />}
           {untimed ? "Süresiz" : timeLeft == null ? "…" : formatClock(timeLeft)}
+          {showBlankAlert && (
+            <button type="button" className="min-h-10 text-xs font-semibold" aria-label={`${blanks} boş soruyu göster`}
+              onClick={() => { setBlankMap(true); setShowMap(true); }}>
+              <span className="hidden sm:inline">Son 2 dk · </span>{blanks} boş
+            </button>
+          )}
         </div>
 
         <button
           type="button"
           className="mock-exam-tool inline-flex h-11 items-center gap-2 rounded-xl px-2 text-sm text-[color:var(--cp-text)] hover:bg-white/5"
           aria-label="Soru haritasını aç"
-          onClick={() => setShowMap(true)}
+          onClick={() => { setBlankMap(false); setShowMap(true); }}
         >
           <LayoutGrid className="h-4 w-4" />
           <span className="mock-exam-count font-semibold tabular-nums">
@@ -529,10 +582,13 @@ export function ParityExamRunner({
                 : "text-[color:var(--cp-muted)] hover:bg-white/5",
             )}
             aria-pressed={flagged.has(current.id)}
-            onClick={toggleFlag}
+            aria-expanded={flagChoices}
+            aria-label={uncertain.has(current.id) ? "Emin değilim" : flagged.has(current.id) ? "Tekrar bak" : "İşaretle"}
+            onClick={() => setFlagChoices(value => !value)}
           >
-            <Flag className="h-4 w-4" />
-            İşaretle
+            <Flag className="h-4 w-4" fill={flagged.has(current.id) ? "currentColor" : "none"} />
+            <span className="hidden sm:inline">{uncertain.has(current.id) ? "Emin değilim" : flagged.has(current.id) ? "Tekrar bak" : "İşaretle"}</span>
+            {uncertain.has(current.id) && <span aria-hidden className="sm:hidden">?</span>}
           </button>
           <button
             type="button"
@@ -545,11 +601,28 @@ export function ParityExamRunner({
           </button>
           <ScratchPad />
         </div>
+        {flagChoices && (
+          <div role="group" aria-label="İşaretleme nedeni" className="mb-4 grid grid-cols-2 gap-2">
+            {([["again", "Tekrar bak"], ["uncertain", "Emin değilim"]] as const).map(([reason, label]) => {
+              const active = flagged.has(current.id) && uncertain.has(current.id) === (reason === "uncertain");
+              return <button type="button" key={reason} aria-pressed={active} onClick={() => setFlag(active ? null : reason)}
+                className="min-h-11 rounded-xl border border-[var(--cp-border)] px-2 text-sm aria-pressed:border-[var(--c-action)] aria-pressed:text-[var(--c-action)]">
+                {active ? "İşareti kaldır" : label}
+              </button>;
+            })}
+          </div>
+        )}
 
         <p className="text-[19px] font-medium leading-[1.6] text-[color:var(--cp-text)]">
           <RichBody text={current.text} inline />
         </p>
 
+        {untimed && (
+          <details key={current.id} className="mt-3 rounded-xl bg-[var(--cp-surface-2)] px-3 text-sm">
+            <summary className="cursor-pointer py-3 font-semibold text-[var(--cp-action)]">İpucu</summary>
+            <p className="pb-3 leading-relaxed">{followUp(current.text, type !== "numeric" ? "explain" : "numerical")}</p>
+          </details>
+        )}
         <div className="mt-5 space-y-2">
           {type === "mcq" &&
             current.options.map((opt, oi) => {
@@ -660,7 +733,7 @@ export function ParityExamRunner({
           <button
             type="button"
             className="min-h-11 flex-1 text-center text-sm text-[color:var(--cp-muted)]"
-            onClick={() => setShowMap(true)}
+            onClick={() => { setBlankMap(false); setShowMap(true); }}
           >
             {answeredCount} / {questions.length} yanıtlandı
           </button>
@@ -690,7 +763,7 @@ export function ParityExamRunner({
         <div className="mock-exam-map-scrim fixed inset-0 z-40 flex justify-end bg-black/50" role="dialog" aria-modal>
           <div className="mock-exam-map flex h-full w-full max-w-[360px] flex-col bg-[color:var(--cp-bg)] p-4 shadow-xl">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Soru haritası</h2>
+              <h2 className="text-lg font-semibold">{blankMap ? "Boş sorular" : "Soru haritası"}</h2>
               <button type="button" className="mock-exam-map-close text-sm text-[color:var(--cp-muted)]" onClick={() => setShowMap(false)}>
                 Kapat
               </button>
@@ -699,15 +772,18 @@ export function ParityExamRunner({
               {answeredCount} yanıtlandı · {flagged.size} işaretli ·{" "}
               {questions.length - answeredCount} boş
             </p>
+            {blankMap && <button type="button" className="mb-3 text-left text-sm font-semibold text-[var(--cp-action)]" onClick={() => setBlankMap(false)}>Tüm soruları göster</button>}
             <div className="grid grid-cols-5 gap-2 overflow-y-auto">
               {questions.map((q, i) => {
                 const has =
                   Array.isArray(answers[q.id])
                     ? (answers[q.id] as string[]).length > 0
                     : Boolean(String(answers[q.id] ?? "").trim());
+                if (blankMap && has) return null;
                 return (
                   <button
                     key={q.id}
+                    aria-label={flagged.has(q.id) ? `Soru ${i + 1} · ${uncertain.has(q.id) ? "Emin değilim" : "Tekrar bak"}` : undefined}
                     type="button"
                     // P11: görünüm kancaları (geçerli ve yanıtlı soru); renkler bayrak açıkken token'dan.
                     data-current={i === index ? "" : undefined}
@@ -725,7 +801,7 @@ export function ParityExamRunner({
                     }}
                   >
                     {i + 1}
-                    {flagged.has(q.id) ? (
+                    {uncertain.has(q.id) ? <span aria-hidden className="absolute right-1 top-0 text-xs text-[var(--cp-action)]">?</span> : flagged.has(q.id) ? (
                       <span className="mock-exam-flagdot absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[color:#f59e0b]" />
                     ) : null}
                   </button>
@@ -762,7 +838,7 @@ export function ParityExamRunner({
       {showExit ? (
         <Modal
           title="Sınavdan çıkmak istiyor musun?"
-          body="Süre işlemeye devam eder. Cevapların kaydedildi."
+          body={saveError ? "Bağlantını kontrol et. Son yanıtlar sunucuya ulaşmadı." : untimed ? "Döndüğünde kaldığın sorudan devam edebilirsin." : "Süre işlemeye devam eder."}
           primaryLabel="Sınava dön"
           onPrimary={() => setShowExit(false)}
           secondaryLabel="Çık"
@@ -775,9 +851,10 @@ export function ParityExamRunner({
       {timeUp ? (
         <div className="mock-exam-modal-scrim fixed inset-0 z-50 flex items-center justify-center bg-black/70" role="alertdialog">
           <div className="mock-exam-modal rounded-2xl bg-[color:var(--cp-surface)] p-8 text-center">
-            <Loader2 className="mx-auto mb-3 h-8 w-8 animate-spin text-action" />
+            {loading && <Loader2 className="mx-auto mb-3 h-8 w-8 animate-spin text-action" />}
             <h2 className="text-xl font-semibold">Süre doldu</h2>
-            <p className="mt-2 text-sm text-[color:var(--cp-muted)]">Cevapların gönderiliyor…</p>
+            <p className="mt-2 text-sm text-[color:var(--cp-muted)]">{finished ? "Sonucun hazır." : loading ? "Cevapların gönderiliyor…" : "Yanıtlar gönderilemedi."}</p>
+            {!loading && !finished && <button type="button" className="cp-exam-continue cp-exam-continue--primary mt-4" onClick={() => void submit()}>Yeniden dene</button>}
           </div>
         </div>
       ) : null}

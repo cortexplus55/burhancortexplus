@@ -1,5 +1,7 @@
 "use client";
 
+import { examFocus } from "@/lib/learning/mock-exam/review-followup";
+import { markProgressStale } from "@/lib/learning/progress-freshness";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useMemo, useRef, useState, type ReactNode } from "react";
@@ -60,6 +62,8 @@ type ReviewItem = {
   explanation: string | null;
   liked: boolean;
   keyFixed?: boolean;
+  uncertain?: boolean;
+  pending?: boolean;
   /** Kayıtlı karar; eski kayıtta yok, o zaman is_correct. */
   verdict?: string | null;
   points_earned?: number | null;
@@ -133,6 +137,9 @@ type QuestionItem = {
   options: string[];
   correct_answer: string | null;
   model_answer?: string | null;
+  option_why?: string[];
+  topic_label?: string | null;
+  topic_id?: string | null;
   /** Eski denemelerde iki farklı sütunda saklanabilen anahtar. */
   correct_answers?: string[] | null;
   question_type?: string | null;
@@ -155,7 +162,7 @@ function OpenDetails({ review, question }: { review?: ReviewItem; question: Ques
         <WorkStepList steps={steps} firstError={feedback?.firstError} note={feedback?.note} />
       )}
       {redPen ? (
-        <RedPenSheet redPen={redPen} earned={review?.points_earned} max={review?.points_max} />
+        <RedPenSheet redPen={redPen} />
       ) : (
         <>
           {feedback?.missed.length ? (
@@ -202,13 +209,15 @@ type ReviewProps = {
   reviews: ReviewItem[];
   /** Sonuçtaki "Yanlışlarımı çalış" doğru olmayanlarla açar. */
   excludedCount?: number;
+  initialOutOfTime?: string[];
+  recommendationsReady?: boolean;
   initialFilter?: "all" | "correct" | "wrong";
   children?: ReactNode;
 };
 
 export function ExamQuestionReviewClient({
   prepId, examId, examTitle, score: initialScore, questions: initialQuestions,
-  reviews: initialReviews, initialFilter = "all", excludedCount = 0, children,
+  reviews: initialReviews, initialFilter = "all", excludedCount = 0, initialOutOfTime = [], recommendationsReady = true, children,
 }: ReviewProps) {
   const [score, setScore] = useState(initialScore);
   const [rows, setQuestions] = useState(initialQuestions);
@@ -219,18 +228,30 @@ export function ExamQuestionReviewClient({
   const [only, setOnly] = useState<Exclude<Verdict, "dogru"> | null>(null);
   const [position, setPosition] = useState(0);
   const [overview, setOverview] = useState(false);
+  const [suggest, setSuggest] = useState(initialFilter === "wrong");
+  const [practiceIds, setPracticeIds] = useState<string[] | null>(null);
+  const [outOfTime, setOutOfTime] = useState(() => new Set(initialOutOfTime));
+  const [timeSelection, setTimeSelection] = useState<Set<string> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [planned, setPlanned] = useState(false);
+  const focus = useMemo(() => recommendationsReady ? examFocus(questions, reviews) : null, [questions, reviews, recommendationsReady]);
+  const proposing = Boolean(suggest && focus && !overview);
+  const pending = reviews.some(row => row.pending);
   const [preferredId, setPreferredId] = useState<string | null>(null);
   const reviewMap = useMemo(() => new Map(reviews.map((r) => [r.question_id, r])), [reviews]);
   const stats = useMemo(() =>
     verdictCounts(questions.map((q) => reviewVerdict(reviewMap.get(q.id)))), [questions, reviewMap]);
   const items = useMemo(() => questions.map((q, index) => ({
     question: q, displayNum: index + 1, review: reviewMap.get(q.id), verdict: reviewVerdict(reviewMap.get(q.id)),
-  })).filter(({ verdict }) => {
+  })).filter(({ question, verdict, review }) => {
+    if (practiceIds) return practiceIds.includes(question.id) && !review?.pending;
+    if (timeSelection) return verdict === "bos" && Boolean(review);
     if (only) return verdict === only;
     if (filter === "correct") return verdict === "dogru";
     if (filter === "wrong") return verdict !== "dogru";
     return true;
-  }), [filter, only, questions, reviewMap]);
+  }), [filter, only, questions, reviewMap, practiceIds, timeSelection]);
 
   // Bir itiraz onaylandığında soru filtre dışına çıkabilir. Aynı sıradaki soruya, yoksa önceki soruya geç.
   const match = preferredId ? items.findIndex(({ question }) => question.id === preferredId) : -1;
@@ -245,6 +266,45 @@ export function ExamQuestionReviewClient({
     { value: "kismen", label: "Kısmen", count: stats.partial },
     { value: "correct", label: "Doğrular", count: stats.correct },
   ];
+  async function saveDecision(action: "time" | "plan") {
+    if (saving) return;
+    setSaving(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/learning/exam/review-actions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(action === "time"
+          ? { action, examId, questionIds: [...(timeSelection ?? [])] }
+          : { action, examId, firstQuestionId: focus?.ids[0] }),
+      });
+      if (!response.ok) {
+        setNotice(response.status === 409 ? "Denemen güncellendi. Sayfayı yenileyip tekrar dene." : "Kaydedilemedi. Tekrar dene.");
+        return;
+      }
+      if (action === "time" && timeSelection) {
+        setOutOfTime(timeSelection);
+        setTimeSelection(null);
+        setNotice(`${timeSelection.size} soruyu süre nedeniyle boş bıraktın.`);
+      } else {
+        setPlanned(true);
+        markProgressStale(prepId);
+        setNotice("Bu konu çalışma planında.");
+      }
+    } catch {
+      setNotice("Kaydedilemedi. Bağlantını kontrol edip tekrar dene.");
+    } finally { setSaving(false); }
+  }
+
+  function openMap() {
+    if (saving) return;
+    setOverview(!overview);
+    setPracticeIds(null);
+    setTimeSelection(null);
+    setSuggest(false);
+    setNotice("");
+  }
+
   function selectFilter(value: string) {
     setOnly(value === "yanlis" || value === "bos" || value === "kismen" ? value : null);
     setFilter(value === "all" || value === "correct" ? value : "wrong");
@@ -267,7 +327,7 @@ export function ExamQuestionReviewClient({
           </Link>
           <h1 title={examTitle}>{overview ? "Soru haritası" : examTitle}</h1>
           <button className="er-grid-toggle" type="button" aria-label={overview ? "Kapat" : "Sorular"}
-            aria-expanded={overview} aria-controls="er-questions" onClick={() => setOverview(!overview)}>
+            aria-expanded={overview} aria-controls="er-questions" onClick={openMap}>
             {overview ? <X size={19} aria-hidden /> : <Grid2X2 size={18} aria-hidden />}
           </button>
         </header>
@@ -277,7 +337,18 @@ export function ExamQuestionReviewClient({
           )) : <span style={{ width: `${items.length ? (index + 1) * 100 / items.length : 0}%` }} data-current="true" />}
         </div>
         <div className="er-flow" id="er-questions" key={overview ? "overview" : item?.question.id ?? "empty"}>
-          {overview ? (
+          {proposing && focus ? (
+            <section className="er-card er-proposal">
+              <span className="er-notice">Önerilen tekrar · Yaklaşık {focus.minutes} dk</span>
+              <h2>{focus.topicTitle}</h2>
+              <p>Bu konuda {[focus.wrong && `${focus.wrong} yanlış`, focus.partial && `${focus.partial} kısmen doğru`].filter(Boolean).join(" ve ")} yanıtın var.
+                {" "}Önce {focus.practiceIds.length} soruyu tekrar çözebilirsin.</p>
+              <button type="button" className="er-plan" disabled={planned || saving} onClick={() => void saveDecision("plan")}>
+                {planned ? "Planında" : saving ? "Kaydediliyor…" : "Planıma ekle"}
+              </button>
+              {notice && <p role="status" className="er-notice">{notice}</p>}
+            </section>
+          ) : overview ? (
             <section className="er-map">
               <div className="er-stats">
                 <div className="er-score"><strong>{score ?? "–"}</strong><span>puan</span></div>
@@ -290,18 +361,35 @@ export function ExamQuestionReviewClient({
                   </div>
                 </div>
               </div>
-              <label className="er-filters">
+              {!timeSelection && <label className="er-filters">
                 <ListFilter size={18} aria-hidden />
                 <select aria-label="Soru filtresi" value={only ?? filter} onChange={(e) => selectFilter(e.target.value)}>
                   {filterOptions.map(({ value, label, count }) =>
                     <option key={value} value={value} disabled={!count}>{label} ({count})</option>)}
                 </select>
-              </label>
+              </label>}
+              {stats.blank > 0 && <button type="button" disabled={saving} className="er-time-button"
+                onClick={() => {
+                  setNotice("");
+                  if (timeSelection) { setTimeSelection(null); return; }
+                  const blanks = questions.filter(q => reviewVerdict(reviewMap.get(q.id)) === "bos").map(q => q.id);
+                  setTimeSelection(new Set(blanks.filter(id => outOfTime.has(id))));
+                }}>{timeSelection ? "Vazgeç" : "Sürem yetmedi"}</button>}
+              {timeSelection && <p className="er-notice mb-3">Sürenin yetmediği soruları seç. Diğer boşlar için neden belirtmen gerekmiyor.</p>}
+              {notice && <p role="status" className="er-notice mb-3">{notice}</p>}
               <div className="er-numbers">
                 {items.map(({ question, displayNum, verdict }, i) => (
                   <button key={question.id} type="button" data-result={verdict}
-                    aria-current={i === index ? "true" : undefined}
-                    aria-label={`Soru ${displayNum}, ${VERDICT_LABEL[verdict]}`} onClick={() => showQuestion(i)}>
+                    aria-current={!timeSelection && i === index ? "true" : undefined}
+                    aria-pressed={timeSelection?.has(question.id)}
+                    disabled={saving}
+                    aria-label={`Soru ${displayNum}, ${VERDICT_LABEL[verdict]}${outOfTime.has(question.id) ? ", süre yetmedi" : ""}`}
+                    onClick={() => {
+                      if (!timeSelection) { showQuestion(i); return; }
+                      const next = new Set(timeSelection);
+                      if (next.has(question.id)) next.delete(question.id); else next.add(question.id);
+                      setTimeSelection(next);
+                    }}>
                     {displayNum}
                   </button>
                 ))}
@@ -309,10 +397,13 @@ export function ExamQuestionReviewClient({
               {!items.length && <p>Bu grupta soru kalmadı.</p>}
               {excluded > 0 && <p className="er-notice">{excluded} soru iptal edildi. İptal nedeniyle puanın düşmez.</p>}
               <Link href={`/deneme-sinavlari/${prepId}/deneme/kurulum`} className="er-retry">Yeni deneme hazırla <ChevronRight size={17} aria-hidden /></Link>
-              {children}
+              {!pending && !timeSelection && children}
             </section>
+          ) : item && practiceIds ? (
+            <ReviewPractice key={item.question.id} question={item.question} review={item.review} />
           ) : item ? (
-            <ReviewCard {...item} examId={examId} total={stats.total}
+            <ReviewCard {...item} examId={examId} total={stats.total} outOfTime={outOfTime.has(item.question.id)}
+              onPendingChange={value => setReviews(rows => rows.map(row => row.question_id === item.question.id ? { ...row, pending: value } : row))}
               onLike={(liked) => setReviews((rows) => rows.map((row) => row.id === item.review?.id ? { ...row, liked } : row))}
               onCorrection={(key, message, updatedScore) => {
                 const hasKey = singleExamKey(item.question) !== null;
@@ -346,8 +437,22 @@ export function ExamQuestionReviewClient({
           )}
         </div>
         <footer className="er-footer">
-          {overview ? (
-            <button type="button" className="er-primary" onClick={() => setOverview(false)}>İncelemeye dön</button>
+          {proposing && focus ? (
+            <>
+              <button type="button" disabled={saving} onClick={() => setSuggest(false)}>İncele</button>
+              <button type="button" className="er-primary" disabled={saving} onClick={() => {
+                setSuggest(false);
+                setPracticeIds(focus.practiceIds);
+                setPosition(0);
+                setPreferredId(null);
+              }}>Şimdi çalış</button>
+            </>
+          ) : timeSelection ? (
+            <button type="button" disabled={saving} className="er-primary" onClick={() => void saveDecision("time")}>
+              {saving ? "Kaydediliyor…" : `Kaydet · ${timeSelection.size} soru`}
+            </button>
+          ) : overview ? (
+            <button type="button" className="er-primary" onClick={openMap}>İncelemeye dön</button>
           ) : (
             <>
               {index > 0 && <button type="button" aria-label="Önceki soru" onClick={() => showQuestion(index - 1)}><ChevronLeft size={22} aria-hidden /></button>}
@@ -364,7 +469,40 @@ export function ExamQuestionReviewClient({
   );
 }
 
-function ReviewCard({ question, review, verdict, displayNum, total, examId, onCorrection, onLike }: {
+/** Tekrar denemenin puanını veya ilk yanıtı değiştirmez. Çözüm ancak istenince açılır. */
+function ReviewPractice({ question, review }: { question: QuestionItem; review?: ReviewItem }) {
+  const [picked, setPicked] = useState("");
+  const [revealed, setRevealed] = useState(false);
+  const key = singleExamKey(question);
+  const answer = key || question.model_answer || question.correct_answer || review?.explanation;
+  const options = question.question_type === "true_false" && !question.options?.length ? ["Doğru", "Yanlış"] : question.options;
+  return (
+    <section className="er-card er-practice">
+      <p className="er-notice">Tekrar · Deneme puanın değişmez.</p>
+      <h2><RichBody text={question.question_text} inline /></h2>
+      {key ? <div className="er-options">{options.map((option, index) => (
+        <button key={option} type="button" aria-pressed={picked === option} className="er-option" disabled={revealed}
+          data-result={revealed ? key === option.trim() ? "dogru" : picked === option ? "yanlis" : undefined : undefined}
+          onClick={() => setPicked(option)}>
+          <span className="er-letter">{String.fromCharCode(65 + index)}</span><RichBody text={option} inline />
+        </button>
+      ))}</div> : <textarea aria-label="Tekrar yanıtın" rows={3} value={picked} readOnly={revealed} onChange={event => setPicked(event.target.value)} />}
+      {!revealed ? <button type="button" className="er-plan" disabled={!picked.trim()} onClick={() => setRevealed(true)}>
+        {key ? "Kontrol et" : "Örnek yanıtı gör"}
+      </button> : (
+        <div className="er-reason" role="status">
+          <h3>{key ? key === picked.trim() ? "Doğru" : "Doğru yanıt" : "Örnek yanıt"}</h3>
+          {answer && <p><RichBody text={answer} inline /></p>}
+          {review?.explanation && review.explanation !== answer && <p><RichBody text={review.explanation} inline /></p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ReviewCard({ question, review, verdict, displayNum, total, examId, onCorrection, onLike, outOfTime, onPendingChange }: {
+  outOfTime: boolean;
+  onPendingChange: (value: boolean) => void;
   question: QuestionItem;
   review?: ReviewItem;
   verdict: Verdict;
@@ -375,6 +513,7 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
   onLike: (liked: boolean) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
+  const [board, setBoard] = useState(false);
   const tools = useRef<HTMLDialogElement>(null);
   const options = question.question_type === "true_false" && !question.options?.length ? ["Doğru", "Yanlış"] : question.options ?? [];
   const open = options.length === 0;
@@ -386,6 +525,14 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
     ? `${Number.isInteger(review.points_earned) ? review.points_earned : review.points_earned.toFixed(1)}/${review.points_max} puan` : null;
   const detail = review?.explanation?.trim();
   const explanation = detail !== answer ? detail : null;
+  const lost = open && review?.points_max != null && review.points_earned != null
+    ? Math.max(0, review.points_max - review.points_earned) : 0;
+  const firstGap = liveRedPen(review)?.deductionAlerts[0]?.step || review?.feedback?.missed[0]
+    || review?.feedback?.firstError?.note || review?.feedback?.note;
+  const correction = answer || explanation;
+  const canCompare = !open && Boolean(key && picked && !exact && !review?.pending);
+  const reasonFor = (choice: string) => !review?.keyFixed && question.option_why?.length === options.length
+    ? question.option_why[options.findIndex(option => choice === option.trim())]?.trim() : null;
   const speakText = [question.question_text, answer, explanation].filter(Boolean).join(" ");
   const letter = (text: string) => {
     const at = options.findIndex(value => value.trim() === text);
@@ -400,8 +547,23 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
           {VERDICT_LABEL[verdict]}{(open || verdict === "kismen") && points ? ` · ${points}` : ""}
         </strong>
       </div>
+      {review?.pending && <p className="er-notice" role="status">İnceleniyor · Puanın korunuyor.</p>}
+      {outOfTime && verdict === "bos" && <p className="er-notice">Süre yetmedi</p>}
+      {review?.uncertain && <p className="er-notice">Emin olmadığını işaretledin.</p>}
       <h2><RichBody text={question.question_text} inline /></h2>
-      {showAll ? (
+      {board && canCompare && key ? (
+        <section className="er-board" aria-label="Bilge’nin tahtası">
+          <h3>Bilge · İki yanıt arasındaki fark</h3>
+          {[picked, key].map((choice, index) => (
+            <div key={choice} data-result={index ? "dogru" : "yanlis"}>
+              <strong>{index ? "Doğru yanıt" : "Senin yanıtın"} · {letter(choice)}</strong>
+              <p><RichBody text={choice} inline /></p>
+              {reasonFor(choice) && <p className="er-board-note"><RichBody text={reasonFor(choice)!} inline /></p>}
+            </div>
+          ))}
+          {explanation && explanation !== reasonFor(key) && <p><RichBody text={explanation} inline /></p>}
+        </section>
+      ) : showAll ? (
         <div className="er-options" aria-label="Tüm seçenekler">
           {options.map((option, i) => {
             const right = key === option.trim();
@@ -412,7 +574,7 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
               })} data-result={right ? "dogru" : chosen ? "yanlis" : undefined}>
                 <span className="er-letter">{String.fromCharCode(65 + i)}</span>
                 <div>
-                  {(right || chosen) && <h3>{right ? (chosen ? "Doğru cevabın" : "Doğru cevap") : "Senin cevabın"}</h3>}
+                  {(right || chosen) && <h3>{right ? (chosen ? "Doğru cevabın" : "Doğru yanıt") : "Senin yanıtın"}</h3>}
                   <RichBody text={option} inline />
                 </div>
               </div>
@@ -420,39 +582,62 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
           })}
         </div>
       ) : (
-        <div className={cn("er-answers",open && "cp-review-open")}>
-          {answer && (
-            <section className="er-answer er-solution" data-result="dogru">
-              <span className="er-orbit" aria-hidden>{open ? <Check size={23} /> : letter(answer)}</span>
-              <div>
-                <h3>{open ? "Örnek cevap" : exact ? "Doğru cevabın" : "Doğru cevap"}</h3>
-                <p><RichBody text={answer} inline /></p>
-              </div>
+        <div className={cn("er-answers", open && "cp-review-open")}>
+          {open && lost > 0 && (
+            <section className="er-reason">
+              <h3>{Number(lost.toFixed(2)).toLocaleString("tr-TR")} puan nereden gitti?</h3>
+              {verdict === "bos" ? <p>Boş bıraktın.</p> : firstGap
+                ? <p><RichBody text={`Eksik adım · ${firstGap}`} inline /></p>
+                : <p>Bu yanıt için ayrıntılı puanlama kaydı yok.</p>}
             </section>
           )}
-          {!exact && (
+          {!open && !exact && (
             <section className="er-answer er-mine" data-result={verdict}>
-              <span className="er-letter" aria-hidden>{!open && picked ? letter(picked) || "–" : verdict === "yanlis" ? <X size={17} /> : "–"}</span>
+              <span className="er-letter" aria-hidden>{picked ? letter(picked) || "–" : "–"}</span>
               <div>
-                <h3>Senin cevabın</h3>
+                <h3>Senin yanıtın</h3>
                 <p>{picked ? <RichBody text={picked} inline /> : "Boş bıraktın."}</p>
               </div>
             </section>
           )}
+          {(open ? correction : answer) && (
+            <section className="er-answer er-solution" data-result="dogru">
+              <span className="er-orbit" aria-hidden>{open ? <Check size={23} /> : letter(answer!)}</span>
+              <div>
+                <h3>{open ? (answer ? lost > 0 ? "Düzeltme örneği" : "Örnek cevap" : "Çözüm açıklaması") : exact ? "Doğru cevabın" : "Doğru yanıt"}</h3>
+                <p><RichBody text={(open ? correction : answer)!} inline /></p>
+              </div>
+            </section>
+          )}
+          {open && picked && (
+            <details className="er-detail">
+              <summary>Senin yanıtın</summary>
+              <p className="whitespace-pre-wrap"><RichBody text={picked} inline /></p>
+            </details>
+          )}
+          {open && !picked && !lost && <p>Boş bıraktın.</p>}
+          {open && explanation && answer && (
+            <details className="er-detail"><summary>Çözüm açıklaması</summary><RichBody text={explanation} inline /></details>
+          )}
         </div>
       )}
       {review?.keyFixed && <p role="status" className="er-notice">Cevap düzeltildi. Bu sorudan tam puan aldın.</p>}
-      {!showAll && explanation && (
+      {!open && !showAll && (explanation || canCompare) && (
         <section className="er-reason">
-          <h3><Lightbulb size={17} aria-hidden />{open ? "Çözüm açıklaması" : "Neden?"}</h3>
-          <p className="text-[0.9375rem] text-[var(--c-text-muted)] leading-relaxed">
+          <div className="flex items-center justify-between gap-2">
+            {!board && explanation && <h3><Lightbulb size={17} aria-hidden />Neden?</h3>}
+            {canCompare && <button className="er-compare" type="button" aria-expanded={board} onClick={() => setBoard(!board)}>
+              {board ? "Özete dön" : "Bilge’ye sor"}
+            </button>}
+          </div>
+          {!board && explanation && <p className="text-[0.9375rem] text-[var(--c-text-muted)] leading-relaxed">
             <RichBody text={explanation} inline />
-          </p>
+          </p>}
         </section>
       )}
       {open && <OpenDetails review={review} question={question} />}
       <div className="er-actions">
-        {!open && <button type="button" className="cp-tap inline-flex items-center" onClick={() => setShowAll(value => !value)} aria-pressed={showAll}>
+        {!open && <button type="button" className="cp-tap inline-flex items-center" onClick={() => { setBoard(false); setShowAll(value => !value); }} aria-pressed={showAll}>
           <Rows3 size={17} aria-hidden /> {showAll ? "Özete dön" : "Tüm şıklar"}
         </button>}
         {review && <button type="button" className="cp-tap inline-flex items-center er-more" onClick={() => tools.current?.showModal()} aria-label="Soru araçları">
@@ -470,7 +655,7 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
             <ReviewTools text={speakText} initialLiked={Boolean(review.liked)} onLikedChange={onLike}
               likeHref="/api/learning/exam/review-like" likeBody={{ reviewId: review.id }}
               copyLabel="Açıklama kopyalandı." ariaLabel={`Soru ${displayNum} araçları`} />
-            <QuestionReportButton source="mock" targetId={examId} questionRef={question.id}
+            <QuestionReportButton source="mock" targetId={examId} questionRef={question.id} onPendingChange={onPendingChange}
               onResolved={(result) => {
                 if (result.verdict === "valid") {
                   tools.current?.close();
