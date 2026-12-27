@@ -236,6 +236,13 @@ describe("job poll keeps a running exam", () => {
     expect(waited).toEqual({ failed: true });
   });
 
+  it("shows an unconfirmed credit return separately from a regular failure", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true, json: async () => ({ state: "failed", code: "refund_pending" }),
+    })));
+    expect(await pollGenerationJob("job-1", () => undefined)).toEqual({ failed: true, refundPending: true });
+  });
+
   it("returns without a failure when the wait ends and the job is still running", async () => {
     vi.stubGlobal(
       "fetch",

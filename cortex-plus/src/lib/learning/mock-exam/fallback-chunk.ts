@@ -122,7 +122,7 @@ export async function pumpFallbackChunk<T>(input: {
   signal?: AbortSignal;
   onProgress?: (progress: ChunkProgress) => void;
   charge: (record: FallbackRecord<T>) => Promise<{ ok: true; reservationId: string } | { ok: false; status: number; error: string }>;
-  refund: (reservationId: string) => void;
+  refund: (reservationId: string) => unknown;
   create: (seed: FallbackRecord<T>) => Promise<FallbackRecord<T> | { ok: false; status: number; error: string }>;
   runWave: (ctx: {
     record: FallbackRecord<T>;
@@ -162,6 +162,11 @@ export async function pumpFallbackChunk<T>(input: {
   if (record.failed && !input.explicitRetry) {
     return { ok: false, status: 500, error: record.failError || "budget_exceeded", resumeId: record.id };
   }
+  if (record.failed && input.explicitRetry && record.reservationId && !record.refunded) {
+    if (!(await refundOnce(input.store, input.refund, record))) {
+      return { ok: false, status: 409, error: "refund_pending", resumeId: record.id };
+    }
+  }
   if (record.failed && input.explicitRetry) {
     record = {
       ...record,
@@ -184,17 +189,6 @@ export async function pumpFallbackChunk<T>(input: {
     });
   }
 
-  if (!record.reservationId) {
-    const charge = await input.charge(record);
-    if (!charge.ok) {
-      // Hak yokken satır kilitlenmez. Sonraki istek aynı kâğıda yeniden ücret yazar.
-      // Bütçe aşımı ayrı: o `failed` kalır, sessiz istek üretmez.
-      return { ok: false, status: charge.status, error: charge.error, resumeId: record.id };
-    }
-    record = { ...record, reservationId: charge.reservationId, failed: false, failError: null };
-    await input.store.save(record.id, { reservationId: charge.reservationId, failed: false, failError: null });
-  }
-
   const token = randomUUID();
   const owned = await input.store.acquire(record.id, input.now, leaseMs, token);
   if (!owned) {
@@ -203,6 +197,18 @@ export async function pumpFallbackChunk<T>(input: {
     return outcomeOf(current, true, false);
   }
   record = (await input.store.load(record.id)) ?? { ...record, leaseToken: token, leaseUntil: input.now + leaseMs };
+
+  if (!record.reservationId) {
+    const charge = await input.charge(record);
+    if (!charge.ok) {
+      await input.store.save(record.id, { leaseUntil: 0, leaseToken: "" });
+      // Hak yokken satır kilitlenmez. Sonraki istek aynı kâğıda yeniden ücret yazar.
+      // Bütçe aşımı ayrı: o `failed` kalır, sessiz istek üretmez.
+      return { ok: false, status: charge.status, error: charge.error, resumeId: record.id };
+    }
+    record = { ...record, reservationId: charge.reservationId, failed: false, failError: null };
+    await input.store.save(record.id, { reservationId: charge.reservationId, failed: false, failError: null });
+  }
 
   const report = (current: FallbackRecord<T>) => {
     input.onProgress?.({ done: topicsReadyOf(current), total: current.topicTotal, resumeId: current.id });
@@ -226,7 +232,9 @@ export async function pumpFallbackChunk<T>(input: {
       }
     }
     if (record.forced) {
-      await refundOnce(input.store, input.refund, record);
+      if (!(await refundOnce(input.store, input.refund, record))) {
+        return { ok: false, status: 409, error: "refund_pending", resumeId: record.id };
+      }
       return { ok: false, status: 500, error: "budget_exceeded", resumeId: record.id };
     }
   }
@@ -295,6 +303,9 @@ export async function pumpFallbackChunk<T>(input: {
     input.signal?.removeEventListener("abort", onAbort);
   }
 
+  // İade veya yayın tamamlanmadan kilidi düşürme. Bu aralıkta başka
+  // bir istek aynı ayırmayla üretime giremez.
+  const lease = done || stopped ? {} : { leaseUntil: 0, leaseToken: "" };
   record = {
     ...record,
     items: waveItems,
@@ -304,8 +315,7 @@ export async function pumpFallbackChunk<T>(input: {
     modelIndexes,
     wave: buildWave,
     forced,
-    leaseUntil: 0,
-    leaseToken: "",
+    ...lease,
   };
   await input.store.save(record.id, {
     items: waveItems,
@@ -315,26 +325,22 @@ export async function pumpFallbackChunk<T>(input: {
     modelIndexes,
     wave: buildWave,
     forced,
-    leaseUntil: 0,
-    leaseToken: "",
+    ...lease,
   });
   report(record);
 
   if (stopped && !done) {
-    await input.store.save(record.id, {
-      failed: true,
-      failError: "budget_exceeded",
-      building: true,
-      leaseUntil: 0,
-      leaseToken: "",
-    });
-    return { ok: false, status: 500, error: "budget_exceeded", resumeId: record.id };
+    const settled = await refundOnce(input.store, input.refund, record);
+    return { ok: false, status: settled ? 500 : 409, error: settled ? "budget_exceeded" : "refund_pending", resumeId: record.id };
   }
 
   if (!done) return outcomeOf(record, false, false);
 
   const saved = await input.publish(record);
-  if (!saved.ok) return outcomeOf(record, false, false);
+  if (!saved.ok) {
+    await input.store.save(record.id, { leaseUntil: 0, leaseToken: "" });
+    return outcomeOf(record, false, false);
+  }
   record = { ...record, examId: saved.examId, building: false, publishedAt: input.now, failed: false };
   await input.store.save(record.id, {
     examId: saved.examId,
@@ -348,19 +354,31 @@ export async function pumpFallbackChunk<T>(input: {
 
 async function refundOnce<T>(
   store: FallbackStore<T>,
-  refund: (reservationId: string) => void,
+  refund: (reservationId: string) => unknown,
   record: FallbackRecord<T>,
-): Promise<void> {
-  if (!record.refunded && record.reservationId) refund(record.reservationId);
+): Promise<boolean> {
+  let settled = true;
+  let refunded = record.refunded;
+  if (!refunded && record.reservationId) {
+    // Yayını kapatıp kimliği kalıcılaştırmadan para hareketi yapma.
+    await store.save(record.id, { failed: true, refunded: false, failError: "refund_pending" });
+    // Üretim yolu doğrulanmış sonucu döner. Yanıt alınamazsa kimliği sonraki denemeye bırak.
+    try {
+      const state = await refund(record.reservationId);
+      settled = state === "refunded" || state === "not_charged";
+      refunded = state === "refunded";
+    } catch { settled = false; }
+  }
   await store.save(record.id, {
-    refunded: true,
+    refunded,
     failed: true,
-    failError: "budget_exceeded",
-    reservationId: null,
+    failError: settled ? "budget_exceeded" : "refund_pending",
+    reservationId: settled ? null : record.reservationId,
     leaseUntil: 0,
     leaseToken: "",
     building: true,
   });
+  return settled;
 }
 
 function unionItems<T>(left: T[], right: T[]): T[] {

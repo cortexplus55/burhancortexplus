@@ -108,6 +108,7 @@ export async function insertGenerationJob(
     nodeId?: string | null;
     kind: GenerationJobKind;
     spec: Record<string, unknown>;
+    leaseUntil?: string;
   },
 ): Promise<{ row: GenerationJobRow } | { duplicate: true } | { missing: true } | { error: true }> {
   const { data, error } = await service
@@ -119,6 +120,7 @@ export async function insertGenerationJob(
       kind: row.kind,
       spec: row.spec,
       state: "queued",
+      ...(row.leaseUntil ? { lease_until: row.leaseUntil } : {}),
       progress: { ready: 0, promised: 0, items: [] },
       attempts: 0,
     })
@@ -146,10 +148,24 @@ export async function patchGenerationJob(
   service: SupabaseClient,
   id: string,
   patch: Record<string, unknown>,
-  match: { leaseUntil?: string | null } = {},
+  match: {
+    leaseUntil?: string | null;
+    state?: GenerationJobState;
+    updatedAt?: string;
+    userId?: string;
+    reservation?: string | null;
+    noResult?: boolean;
+  } = {},
 ): Promise<boolean> {
   let query = service.from("generation_jobs").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
   if (match.leaseUntil) query = query.eq("lease_until", match.leaseUntil);
+  if (match.state) query = query.eq("state", match.state);
+  if (match.updatedAt) query = query.eq("updated_at", match.updatedAt);
+  if (match.userId) query = query.eq("user_id", match.userId);
+  if (match.noResult) query = query.is("result_ref", null);
+  if (match.reservation !== undefined) query = match.reservation
+    ? query.eq("charge_reservation_id", match.reservation)
+    : query.is("charge_reservation_id", null);
   const { data, error } = await query.select("id");
   if (error || !Array.isArray(data) || !data.length) return false;
   return true;

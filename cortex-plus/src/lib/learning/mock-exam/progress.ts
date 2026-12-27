@@ -312,7 +312,7 @@ export async function postMockExamWithProgress(
         continue;
       }
       const code = last.data.code ?? last.data.error;
-      if (!isRetryableFailure(last.status, code)) return last;
+      if (code === "refund_pending" || !isRetryableFailure(last.status, code)) return last;
       if (resumeId) {
         chunkSteps += 1;
         if (chunkSteps > 48) return last;
@@ -335,7 +335,7 @@ export async function pollGenerationJob(
   jobId: string,
   onProgress: (progress: MockExamProgress) => void,
   options?: { waitMs?: number; maxMs?: number },
-): Promise<{ examId?: string; failed?: boolean }> {
+): Promise<{ examId?: string; failed?: boolean; refundPending?: boolean }> {
   const waitMs = options?.waitMs ?? 2000;
   const maxMs = options?.maxMs ?? 12 * 60 * 1000;
   const started = Date.now();
@@ -344,6 +344,7 @@ export async function pollGenerationJob(
     if (!res.ok) throw new Error("job_poll_failed");
     const data = (await res.json().catch(() => ({}))) as {
       state?: string;
+      code?: string;
       examId?: string | null;
       progress?: { ready?: number; promised?: number };
     };
@@ -351,7 +352,9 @@ export async function pollGenerationJob(
     const promised = data.progress?.promised ?? 0;
     onProgress({ done: ready, total: promised || ready, label: null });
     if (data.state === "done" && data.examId) return { examId: data.examId };
-    if (data.state === "failed") return { failed: true };
+    if (data.state === "failed") {
+      return data.code === "refund_pending" ? { failed: true, refundPending: true } : { failed: true };
+    }
     if (Date.now() - started >= maxMs) return {};
     await new Promise((resolve) => setTimeout(resolve, waitMs));
   }

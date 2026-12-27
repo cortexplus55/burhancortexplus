@@ -9,7 +9,8 @@ import { examReviewDigest } from "./independent-review";
 import { mockDraftHasAnswerKey } from "./publication-key";
 import { singleChoiceSlots } from "./blueprint";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { commitCredits, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
+import { releaseVerifiedCredits } from "@/lib/credits/settlement";
+import { commitCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
 import type { DeliveryItem } from "@/lib/learning/deliverable";
 import {
   EXAM_BUILD_VERSION,
@@ -269,8 +270,21 @@ async function loadStored(service: SupabaseClient, id: string, userId: string, p
   return readBuild(data.blueprint);
 }
 
-async function writeBuild(service: SupabaseClient, id: string, build: StoredBuild): Promise<void> {
-  await service.from("practice_exams").update({ blueprint: pack(build) }).eq("id", id);
+/** Yayın, iade ve yeni deneme aynı sürümde tek bir koşullu yazmayla yarışır. */
+async function writeBuild(
+  service: SupabaseClient, userId: string, id: string, previous: StoredBuild, next: StoredBuild,
+): Promise<boolean> {
+  let query = service.from("practice_exams").update({ blueprint: pack(next) })
+    .eq("id", id).eq("user_id", userId)
+    .eq("blueprint->cpBuild->>building", "true")
+    .eq("blueprint->cpBuild->>failed", String(previous.failed))
+    .eq("blueprint->cpBuild->>startedAt", String(previous.startedAt))
+    .eq("blueprint->cpBuild->>leaseToken", previous.leaseToken)
+    .eq("blueprint->cpBuild->>leaseUntil", String(previous.leaseUntil));
+  query = previous.reservationId ? query.eq("blueprint->cpBuild->>reservationId", previous.reservationId)
+    : query.is("blueprint->cpBuild->>reservationId", null);
+  const { data, error } = await query.select("id");
+  return !error && Boolean(data?.length);
 }
 
 function draftView(question: MockExamQuestionDraft): DeliveryItem {
@@ -361,6 +375,7 @@ function examStore(
   service: SupabaseClient,
   scope: { userId: string; prepId: string; prepKey: string },
 ): FallbackStore<MockExamQuestionDraft> {
+  let ownerToken: string | null = null;
   return {
     async findActive(prepKey, now) {
       const rows = await listRecent(service, scope.userId, scope.prepId, now);
@@ -376,18 +391,46 @@ function examStore(
     },
     async save(id, patch) {
       const current = await loadStored(service, id, scope.userId, scope.prepId);
-      if (!current) return;
-      await writeBuild(service, id, applyPatch(current, patch));
+      // Yayın zaten tamamlandıysa eski bir dalga kaydı tekrar açamaz.
+      if (current?.examId && !current.building && patch.examId === current.examId) return;
+      if (!current?.building || !ownerToken || current.leaseToken !== ownerToken ||
+          !(await writeBuild(service, scope.userId, id, current, applyPatch(current, patch)))) {
+        throw new Error("mock_exam_lease_lost");
+      }
     },
     async acquire(id, now, leaseMs, token) {
       const current = await loadStored(service, id, scope.userId, scope.prepId);
-      if (!current) return false;
+      if (!current?.building || current.failed || current.examId || current.prepKey !== scope.prepKey) return false;
       if (current.leaseUntil > now && current.leaseToken) return false;
-      await writeBuild(service, id, { ...current, leaseUntil: now + leaseMs, leaseToken: token });
-      const fresh = await loadStored(service, id, scope.userId, scope.prepId);
-      return fresh?.leaseToken === token;
+      const won = await writeBuild(service, scope.userId, id, current, {
+        ...current, leaseUntil: now + leaseMs, leaseToken: token,
+      });
+      if (won) ownerToken = token;
+      return won;
     },
   };
+}
+
+// Tamamlanmamış iadeyi kayıtta tut. Aynı kâğıdın daha yeni bir ayırması
+// ortaya çıktıysa önceki isteğin kapanış yazısı onu ezemez.
+async function closeBuild(
+  service: SupabaseClient, userId: string, id: string, build: StoredBuild,
+  reason: "abandoned" | "stale" | "budget_exceeded",
+): Promise<boolean> {
+  // Önce yayına kapat. Koşul kaybedilirse iade RPC'sine hiç dokunma.
+  const closed = {
+    ...build, failed: true, building: Boolean(build.reservationId) || reason !== "abandoned",
+    failError: build.reservationId ? "refund_pending" : reason,
+    leaseUntil: 0, leaseToken: reason,
+  };
+  if (!(await writeBuild(service, userId, id, build, closed))) return false;
+  if (!build.reservationId) return true;
+  const settlement = await releaseVerifiedCredits(service, userId, build.reservationId);
+  if (settlement === "pending") return false;
+  return writeBuild(service, userId, id, closed, {
+    ...closed, building: reason !== "abandoned", failError: reason,
+    refunded: settlement === "refunded", reservationId: null,
+  });
 }
 
 async function abandonOtherSpecs(
@@ -396,25 +439,14 @@ async function abandonOtherSpecs(
   prepId: string,
   specKey: string,
   now: number,
-): Promise<void> {
+): Promise<boolean> {
   const rows = await listRecent(service, userId, prepId, now);
   for (const row of rows) {
-    if (!row.build.building || row.build.examId) continue;
-    if (row.build.specKey === specKey) continue;
-    if (row.build.reservationId && !row.build.refunded) {
-      await refundCredits(service, row.build.reservationId).catch(() => undefined);
-    }
-    await writeBuild(service, row.id, {
-      ...row.build,
-      building: false,
-      failed: true,
-      failError: "abandoned",
-      refunded: true,
-      reservationId: null,
-      leaseUntil: 0,
-      leaseToken: "abandoned",
-    });
+    if (!row.build.building || row.build.examId || row.build.specKey === specKey) continue;
+    if (row.build.leaseToken && row.build.leaseUntil > now) return false;
+    if (!(await closeBuild(service, userId, row.id, row.build, "abandoned"))) return false;
   }
+  return true;
 }
 
 async function createExam(
@@ -494,7 +526,8 @@ async function publishExam(
 ): Promise<{ ok: true; examId: string } | { ok: false }> {
   const stored = await loadStored(input.service, record.id, input.userId, input.prepId);
   if (!stored || !stored.building) return { ok: false };
-  if (stored.failed && !options?.allowFailed) return { ok: false };
+  if (stored.failed && (!options?.allowFailed || stored.reservationId || stored.refunded)) return { ok: false };
+  if (record.leaseToken !== stored.leaseToken || record.reservationId !== stored.reservationId) return { ok: false };
   if (stored.examId) return { ok: true, examId: stored.examId };
   const bag = (record.items.length ? record.items : stored.items).filter(mockDraftHasAnswerKey);
   const paper = publishReady(slotsForBuild({ ...stored, promised: record.promised || stored.promised }), bag, draftView);
@@ -553,8 +586,7 @@ async function publishExam(
     failError: null,
     reservationId: stored.reservationId,
   };
-  const { error: updateError } = await input.service.from("practice_exams").update({ blueprint: pack(published) }).eq("id", record.id);
-  if (updateError) return { ok: false };
+  if (!(await writeBuild(input.service, input.userId, record.id, stored, published))) return { ok: false };
   if (stored.reservationId && !stored.refunded) await commitCredits(input.service, stored.reservationId).catch(() => undefined);
   return { ok: true, examId: record.id };
 }
@@ -586,12 +618,20 @@ export async function recoverStaleMockBuilds(input: {
 }): Promise<
   | { kind: "published"; examId: string; planned: number; topicTotal: number; resumeId: string }
   | { kind: "cleared"; droppedResume: boolean }
+  | { kind: "refund_pending"; droppedResume: false }
 > {
   const now = input.now ?? Date.now();
   const rows = await listRecent(input.service, input.userId, input.prepId, now);
   let droppedResume = false;
   for (const row of rows) {
     if (!row.build.building || row.build.examId) continue;
+    if (row.build.failed && row.build.reservationId) {
+      if (!(await closeBuild(input.service, input.userId, row.id, row.build, "budget_exceeded"))) {
+        return { kind: "refund_pending", droppedResume: false };
+      }
+      continue;
+    }
+    if (row.build.failed && row.build.refunded) continue;
     const slots = slotsForBuild(row.build);
     let decision = nextCheckpointAction({
       version: row.build.v,
@@ -631,19 +671,9 @@ export async function recoverStaleMockBuilds(input: {
       }
       continue;
     }
-    if (row.build.reservationId && !row.build.refunded) {
-      await refundCredits(input.service, row.build.reservationId).catch(() => undefined);
+    if (!(await closeBuild(input.service, input.userId, row.id, row.build, "stale"))) {
+      return { kind: "refund_pending", droppedResume: false };
     }
-    await writeBuild(input.service, row.id, {
-      ...row.build,
-      building: true,
-      failed: true,
-      failError: "stale",
-      refunded: true,
-      reservationId: null,
-      leaseUntil: 0,
-      leaseToken: "stale",
-    });
     if (input.resumeId && input.resumeId === row.id) droppedResume = true;
   }
   return { kind: "cleared", droppedResume };
@@ -660,6 +690,7 @@ export async function runFallbackMockExam(input: FallbackExamInput): Promise<Chu
     now,
     specKey: mockExamSpecKey(input),
   });
+  if (recovery.kind === "refund_pending") return { ok: false, status: 409, error: "refund_pending" };
   if (recovery.kind === "published") {
     return {
       ok: true,
@@ -678,39 +709,45 @@ export async function runFallbackMockExam(input: FallbackExamInput): Promise<Chu
   if (input.explicitRetry && resumeId) {
     const stored = await loadStored(input.service, resumeId, input.userId, input.prepId);
     if (stored?.failed) {
-      await writeBuild(input.service, resumeId, {
-        ...stored,
-        attempts: stored.attempts + 1,
-        reservationId: null,
-        refunded: false,
-        failError: null,
-      });
+      if (stored.reservationId || stored.prepKey !== prepKey) return { ok: false, status: 409, error: "refund_pending", resumeId };
+      const reset: StoredBuild = {
+        ...stored, attempts: stored.attempts + 1, reservationId: null, refunded: false, failed: false,
+        failError: null, startedAt: now, forced: false, wave: 0, leaseUntil: 0, leaseToken: "",
+      };
+      const claim = await input.service.from("practice_exams").update({ blueprint: pack(reset) })
+        .eq("user_id", input.userId).eq("id", resumeId).eq("exam_prep_id", input.prepId)
+        .eq("blueprint->cpBuild->>failed", "true").is("blueprint->cpBuild->>reservationId", null)
+        .eq("blueprint->cpBuild->>startedAt", String(stored.startedAt)).select("id");
+      if (claim.error || !claim.data?.length) return { ok: false, status: 409, error: "generation_in_progress", resumeId };
     }
   } else if (!resumeId) {
-    await abandonOtherSpecs(input.service, input.userId, input.prepId, specKey, now);
+    if (!(await abandonOtherSpecs(input.service, input.userId, input.prepId, specKey, now))) {
+      return { ok: false, status: 409, error: "refund_pending" };
+    }
   }
   const store = examStore(input.service, { userId: input.userId, prepId: input.prepId, prepKey });
   return pumpFallbackChunk({
     now,
     prepKey,
     resumeId,
-    explicitRetry: input.explicitRetry,
+    explicitRetry: false, // Tekrar, yukarıdaki koşullu yazmayla alındı.
     signal: input.signal,
     budgetMs: MOCK_EXAM_BUDGET_MS,
     store,
     onProgress: input.onProgress,
     charge: async (record) => {
       const stored = await loadStored(input.service, record.id, input.userId, input.prepId);
-      const attempts = stored?.attempts ?? 0;
+      if (!stored || stored.failed || stored.leaseToken !== record.leaseToken) {
+        return { ok: false, status: 409, error: "generation_in_progress" };
+      }
+      const attempts = stored.attempts;
       const key =
         attempts > 0
           ? `practice-exam:${input.prepId}:${input.userId}:${record.id}:r${attempts}`
           : `practice-exam:${input.prepId}:${input.userId}:${record.id}`;
       return reserveMockExam(input.service, input.userId, key);
     },
-    refund: (reservationId) => {
-      void refundCredits(input.service, reservationId).catch(() => undefined);
-    },
+    refund: (reservationId) => releaseVerifiedCredits(input.service, input.userId, reservationId),
     create: () => createExam(input, prepKey, specKey, now),
     runWave: async (ctx) => {
       const stored = await loadStored(input.service, ctx.record.id, input.userId, input.prepId);
@@ -724,7 +761,8 @@ export async function runFallbackMockExam(input: FallbackExamInput): Promise<Chu
         topics: stored.topics,
         blueprint: stored.plan,
         reservationId: ctx.record.reservationId ?? stored.reservationId ?? "",
-        chargeKey: `practice-exam:${input.prepId}:${input.userId}:${ctx.record.id}`,
+        chargeKey: `practice-exam:${input.prepId}:${input.userId}:${ctx.record.id}` +
+          (stored.attempts > 0 ? `:r${stored.attempts}` : ""),
         prior: ctx.record.items,
         maxWaves: 1,
         examId: ctx.record.id,
@@ -774,7 +812,7 @@ export async function sweepAbandonedMockBuilds(service: SupabaseClient, now = Da
   const since = new Date(now - LOOKBACK_MS).toISOString();
   const { data, error } = await service
     .from("practice_exams")
-    .select("id, blueprint, created_at")
+    .select("id, user_id, blueprint, created_at")
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(100);
@@ -794,21 +832,9 @@ export async function sweepAbandonedMockBuilds(service: SupabaseClient, now = Da
       items: build.items,
       read: draftView,
     });
-    if (action.action === "publish" || action.action === "resume") continue;
-    if (build.failed && build.refunded && !build.reservationId) continue;
-    if (build.reservationId && !build.refunded) {
-      await refundCredits(service, build.reservationId).catch(() => undefined);
-    }
-    await writeBuild(service, row.id, {
-      ...build,
-      refunded: true,
-      failed: true,
-      failError: "budget_exceeded",
-      reservationId: null,
-      leaseUntil: 0,
-      leaseToken: "",
-      building: true,
-    });
+    if (!build.failed && (action.action === "publish" || action.action === "resume")) continue;
+    if (build.failed && !build.reservationId) continue;
+    if (typeof row.user_id !== "string" || !(await closeBuild(service, row.user_id, row.id, build, "budget_exceeded"))) continue;
     swept += 1;
   }
   return swept;

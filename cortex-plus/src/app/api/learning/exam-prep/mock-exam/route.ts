@@ -143,6 +143,7 @@ export async function POST(request: Request) {
     signal: request.signal,
   };
   const stream = request.headers.get("accept")?.includes("application/x-ndjson") === true;
+  if (recovery.kind === "refund_pending") return errorResponse(409, "refund_pending");
   if (recovery.kind === "published") {
     const body = publishedData(recovery);
     timer.log("recovered");

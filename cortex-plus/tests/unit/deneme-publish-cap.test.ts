@@ -351,14 +351,11 @@ describe("deneme publishes once N items exist", () => {
     expect(durable).toBeNull();
     expect(jobLogs().some((entry) => (entry as { reason?: string }).reason === "jobs_unavailable")).toBe(true);
 
-    let calls = 0;
     const insertFail = {
-      from: () => {
-        calls += 1;
-        const n = calls;
-        if (n === 3) return chain({ data: null, error: { code: "42501", message: "denied ".repeat(40) } });
-        return chain({ data: [], error: null });
-      },
+      from: () => ({
+        ...chain({ data: [], error: null }),
+        insert: () => chain({ data: null, error: { code: "42501", message: "denied ".repeat(40) } }),
+      }),
     };
     const started = await startDurableMockExam({
       service: insertFail as unknown as SupabaseClient,

@@ -47,6 +47,7 @@ const PRESET_MINUTES = { short: 20, standard: 40 } as const;
 /** "Kendi sınavım" (30 Ekim 2026, Paket I #4): öğrenci gerçek sınavın soru sayısını girer; süre önerisi soru başı 2 dk. */
 type LengthChoice = "short" | "standard" | "real" | "custom";
 const CUSTOM_MINUTES_PER_QUESTION = 2;
+const REFUND_PENDING = "Önceki denemenin kredi iadesi doğrulanıyor. Doğrulanana kadar yeni kredi alınmayacak.";
 
 type Topic = {
   id: string;
@@ -95,6 +96,7 @@ export function MockExamSetup({
   const [retryJobId, setRetryJobId] = useState<string | null>(null);
   const [retryResumeId, setRetryResumeId] = useState<string | null>(null);
   const [barOnly, setBarOnly] = useState(false);
+  const [refundPending, setRefundPending] = useState(false);
   const bodyRef = useRef<Record<string, unknown> | null>(null);
   /** Süren kurulumun kimlikleri (29 Ekim 2026): tarayıcıya da yazılır, yenilemede yoklama sürer. */
   const runRef = useRef<StoredMockRun | null>(null);
@@ -236,6 +238,7 @@ export function MockExamSetup({
       setAnswerMode(run.answerMode);
     }
     setLoading(true);
+    setRefundPending(false);
     setBarOnly(false);
     setRetryJobId(null);
     setRetryResumeId(null);
@@ -255,6 +258,7 @@ export function MockExamSetup({
       }
       if (state.state === "failed" && watchRef.current === watch) {
         stopWatch();
+        setRefundPending(state.code === "refund_pending");
         if (state.resumeId) setRetryResumeId(state.resumeId);
         setLoading(false);
       }
@@ -295,6 +299,7 @@ export function MockExamSetup({
   async function followJob(jobId: string) {
     setBarOnly(true);
     setLoading(true);
+    setRefundPending(false);
     setRetryJobId(null);
     rememberRun({ jobId });
     try {
@@ -303,6 +308,7 @@ export function MockExamSetup({
         openExam(waited.examId);
         return;
       }
+      setRefundPending(waited.refundPending === true);
       if (waited.failed) setRetryJobId(jobId);
     } catch {
       setRetryJobId(jobId);
@@ -313,6 +319,7 @@ export function MockExamSetup({
 
   async function retryJob(jobId: string) {
     setLoading(true);
+    setRefundPending(false);
     setRetryJobId(null);
     setBarOnly(true);
     try {
@@ -329,6 +336,7 @@ export function MockExamSetup({
         return;
       }
       if (!res.ok || !data.jobId) {
+        setRefundPending(data.code === "refund_pending" || data.error === "refund_pending");
         setRetryJobId(jobId);
         setLoading(false);
         return;
@@ -378,6 +386,15 @@ export function MockExamSetup({
       return;
     }
     const resume = typeof payload.resumeId === "string" ? payload.resumeId : null;
+    if (payload.code === "refund_pending" || payload.error === "refund_pending") {
+      const resumeId = resume ?? runRef.current?.resumeId;
+      if (resumeId) {
+        setRefundPending(true);
+        setRetryResumeId(resumeId);
+      } else toast.info(REFUND_PENDING);
+      setLoading(false);
+      return;
+    }
     if (resume && (payload.code === "budget_exceeded" || payload.error === "budget_exceeded" || status < 300)) {
       rememberRun({ resumeId: resume });
       setRetryResumeId(resume);
@@ -390,6 +407,7 @@ export function MockExamSetup({
 
   async function continueResume(resumeId: string) {
     setLoading(true);
+    setRefundPending(false);
     setRetryResumeId(null);
     setBarOnly(false);
     const base = bodyRef.current ?? runRef.current?.body ?? requestBody();
@@ -411,6 +429,7 @@ export function MockExamSetup({
   async function start() {
     const clickAt = Date.now();
     setLoading(true);
+    setRefundPending(false);
     setProgress(null);
     setRetryJobId(null);
     setRetryResumeId(null);
@@ -448,20 +467,20 @@ export function MockExamSetup({
     const share = progress?.total ? Math.round((progress.done / progress.total) * 100) : 0;
     return (
       <div {...studioScreen(40)} className="mx-auto max-w-[640px] px-4 py-16 text-center">
-        <Loader2 className="mx-auto h-8 w-8 animate-spin text-[var(--c-action)]" />
-        <h1 className="mt-4 text-xl font-semibold">Deneme sınavın hazırlanıyor…</h1>
+        {loading && <Loader2 className="mx-auto h-8 w-8 animate-spin text-[var(--c-action)]" />}
+        <h1 className="mt-4 text-xl font-semibold">{loading ? "Deneme sınavın hazırlanıyor…" : refundPending ? "Kredi iadesi" : "Deneme sınavı"}</h1>
         <div
           className="mx-auto mt-6 h-2 w-full max-w-[360px] overflow-hidden rounded-full bg-[color:var(--cp-surface-2,#1f1f1f)]"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={progress?.total ?? 0}
           aria-valuenow={progress?.done ?? 0}
-          aria-label="Hazırlanıyor"
+          aria-label="Deneme hazırlığı"
         >
           <div className="h-full bg-[var(--c-action)] transition-[width] duration-500" style={{ width: `${share}%` }} />
         </div>
         <p className="mt-3 text-sm text-[color:var(--cp-muted)]" aria-live="polite">
-          {barOnly ? "Hazırlanıyor…" : mockProgressLine(progress ?? { done: 0, total: 0, label: null })}
+          {refundPending ? REFUND_PENDING : !loading ? "Devam etmek için yeniden dene." : barOnly ? "Hazırlanıyor…" : mockProgressLine(progress ?? { done: 0, total: 0, label: null })}
         </p>
         {retryJobId ? (
           <button type="button" className="cp-exam-continue cp-exam-continue--primary mt-6 h-12 rounded-full px-5 text-sm font-semibold" onClick={() => void retryJob(retryJobId)}>
