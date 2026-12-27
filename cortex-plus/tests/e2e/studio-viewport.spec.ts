@@ -117,3 +117,19 @@ test("Studio II • yatay ekranda eğitmene yanıt alanı konuşmayla birlikte s
   await expect(coach.locator(".cp-coach-head")).toBeInViewport({ ratio: 1 });
   await expect(coach.locator(".cp-exam-coach-form")).toBeInViewport({ ratio: 1 });
 });
+
+test("Studio II • hazırlık kartında sil ve devam et ayrı dokunma alanları @public", async ({ page }) => {
+  await page.goto("/e2e/liste-suzgec?ekran=hazirliklar");
+  await page.getByRole("tab", { name: /Geçmiş/ }).click();
+  const card = page.locator('[data-cp-screen="57"] .cp-prep-card').filter({ hasText: "Üçüncü hazırlık" });
+  const remove = card.getByRole("button", { name: /Hazırlığı sil/ });
+  const resume = card.getByRole("link", { name: "Devam et" });
+  for (const [width, height] of [[320, 568], [740, 360], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await resume.tap({ trial: true });
+    await remove.tap({ trial: true });
+  }
+  await remove.tap();
+  await expect(page.getByText("Hazırlık silinsin mi?", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/liste-suzgec/);
+});

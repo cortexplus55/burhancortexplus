@@ -1962,6 +1962,11 @@
     margin-block: 0;
   }
   [data-cp-screen="24"] .cp-prep-card-body { gap: 10px; padding: 10px 14px 12px; }
+  /* Devam et bağlantısının karta yayılan ::after alanı silme düğmesini kapatmasın. */
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) .cp-prep-card .cp-prep-card-delete {
+    position: relative;
+    z-index: 1;
+  }
   [data-cp-screen="24"] .cp-prep-meter:has(.cp-exam-target-label) { margin-block-start: 10px; }
   [data-cp-screen="24"] .cp-prep-card-next { margin-block-start: 0; }
   [data-cp-screen="24"] .cp-prep-card .cp-prep-card-foot { padding-block: 8px; flex-wrap: wrap; }
