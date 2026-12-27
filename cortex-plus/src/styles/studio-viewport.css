@@ -298,4 +298,32 @@ html:not(.cx-native) .cp-sor-root > .cp-sor-bottomnav[data-cp-design] { font-fam
   .cp-prep-layout[data-cp-screen="31"] { row-gap: 8px; }
   .cp-prep-layout[data-cp-screen="31"] .cp-prep-aside { padding-block: 10px; }
   .cp-prep-layout[data-cp-screen="31"] .cp-prep-aside .cp-prep-tabbar { margin-top: 8px; }
+  /* Bilge açıkken iki satırlık kaynak notuna da yer bırak. Çubuk
+     küçüldüğünde ölçülerin değişmemesi için iki durumu birlikte kapsa. */
+  html[data-askbar-state] .cp-prep-layout[data-cp-screen="31"] .cp-prep-aside .cp-prep-hero h1 {
+    margin-bottom: 6px;
+  }
+  html[data-askbar-state] .cp-prep-layout[data-cp-screen="31"] :is(.cp-prep-progress, .cp-prep-hero-meta) {
+    row-gap: 4px;
+  }
+  html[data-askbar-state] .cp-prep-layout[data-cp-screen="31"] .cp-prep-aside .cp-exam-source-note {
+    line-height: 1.35;
+  }
+  html[data-askbar-state] .cp-prep-layout[data-cp-screen="31"] .cp-prep-main > .cp-path-next {
+    row-gap: 6px;
+    padding-block: 10px;
+  }
+}
+@media screen and (min-width: 360px) and (max-width: 420px) {
+  .cp-prep-layout[data-cp-screen="31"] .cp-path-next .cp-path-next-actions:not(.cp-path-next-actions--stack) .cx-next-more,
+  .cp-prep-layout[data-cp-screen="31"] .cp-path-next .cp-step-actions > .cp-exam-continue {
+    padding-inline: 6px;
+  }
+  .cp-prep-layout[data-cp-screen="31"] .cp-path-next .cp-step-actions > .cp-exam-continue--primary {
+    height: auto;
+    min-width: 44px;
+    white-space: normal;
+    padding-block: 6px;
+    text-align: center;
+  }
 }

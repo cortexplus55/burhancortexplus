@@ -133,3 +133,27 @@ test("Studio II • hazırlık kartında sil ve devam et ayrı dokunma alanları
   await expect(page.getByText("Hazırlık silinsin mi?", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/liste-suzgec/);
 });
+
+test("Studio II • iki satırlık kaynak notu Bilge açıkken hazırlık eylemlerini itmez @public", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/e2e/hazirlik-sekmeler?sor=1");
+  const note = page.locator(".cp-prep-aside .cp-exam-source-note");
+  await expect(note).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await note.evaluate(el => { el.style.maxWidth = "62%"; });
+  await expect.poll(() => note.evaluate(el =>
+    el.clientHeight > parseFloat(getComputedStyle(el).lineHeight) * 1.5,
+  )).toBe(true);
+  const jump = page.getByRole("button", { name: "Sıradaki etkinliğe git" });
+  const open = page.locator(".cp-path-next-actions .cp-exam-continue--primary");
+  await expect(jump).toBeVisible();
+  await open.tap({ trial: true });
+  await expect.poll(() => open.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    const bar = document.querySelector(".cxm-askbar")!.getBoundingClientRect();
+    return scrollY === 0 && r.bottom <= bar.top && r.height >= 44 && el.scrollWidth <= el.clientWidth;
+  })).toBe(true);
+  await jump.tap();
+  await expect(jump).toHaveCount(0);
+  await expect(page.locator(".cp-exam-trail-item.is-current button").first()).toBeInViewport({ ratio: 0.5 });
+});

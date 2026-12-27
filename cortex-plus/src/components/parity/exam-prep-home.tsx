@@ -1938,9 +1938,30 @@ function StudyPath({
   useEffect(() => {
     const item = currentRef.current;
     if (!item || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => setCurrentVisible(Boolean(entry?.isIntersecting)));
-    observer.observe(item);
-    return () => observer.disconnect();
+    // Satırın ucu görünse bile etkinlik düğmesi Bilge veya alt menü altında kalabilir.
+    const target = item.querySelector("button") ?? item;
+    const root = document.documentElement;
+    let observer: IntersectionObserver | undefined;
+    let bottom = -1;
+    const sync = () => {
+      const inset = parseFloat(getComputedStyle(root).scrollPaddingBottom) || 0;
+      if (inset === bottom) return;
+      bottom = inset;
+      observer?.disconnect();
+      observer = new IntersectionObserver(([entry]) => {
+        setCurrentVisible((entry?.intersectionRatio ?? 0) >= 0.5);
+      }, { threshold: 0.5, rootMargin: `0px 0px -${bottom}px 0px` });
+      observer.observe(target);
+    };
+    sync();
+    const bars = new MutationObserver(sync);
+    bars.observe(root, { attributes: true, attributeFilter: ["data-askbar-state", "class"] });
+    window.addEventListener("resize", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+      bars.disconnect();
+      observer?.disconnect();
+    };
   }, [currentId]);
 
 
