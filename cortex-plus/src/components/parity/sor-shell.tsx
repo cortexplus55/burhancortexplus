@@ -59,6 +59,7 @@ import type { ExamCountdown } from "@/lib/learning/exam-countdown";
 import type { RecentConversation } from "@/lib/student/conversation-time";
 import "@/styles/parity-shell.css";
 import "@/styles/ui-v2-sakin.css";
+import { useReducedEffects } from "@/components/settings/motion-preference";
 import { MAIN_CONTENT_ID } from "@/lib/ui/main-content";
 import { triggerHaptic } from "@/lib/platform/native";
 import "@/styles/cx-shell.css";
@@ -124,7 +125,7 @@ export function ParitySorShell({
   askBar,
   planV2 = false,
   usage = null,
-  calm = false,
+  calm: forceCalm = false,
   titanyum = false,
 }: {
   /** P12 (17 Aralık 2026, bayrak `ui.v2.sakin`): sonsuz süs animasyonu ve bulanıklık yok; logo bir kez akar. */
@@ -204,6 +205,7 @@ export function ParitySorShell({
    */
   minimalTop?: boolean;
 }) {
+  const calm = useReducedEffects() || forceCalm;
   const pathname = usePathname();
   // Kütüphane'nin sayfaları: üst çubukta ve telefonun alt çubuğunda Kütüphane etkin, sekmelerden hiçbiri değil.
   const libraryActive = isLibraryPath(pathname ?? "");

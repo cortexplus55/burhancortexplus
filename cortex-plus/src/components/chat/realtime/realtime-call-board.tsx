@@ -4,7 +4,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } fr
 import { ArrowDown, Maximize2, MessageCircle, Minimize2, Pencil, Presentation } from "lucide-react";
 import { notebookPages } from "@/lib/tutor/realtime/notebook-pages";
 import { experimentFor } from "@/lib/lab/lesson-experiment";
-import { LessonExperiment } from "./lesson-experiment";
+import { LessonExperiment, type ExperimentDraft } from "./lesson-experiment";
 import { hasLessonVisual, LessonVisual } from "./lesson-visual";
 import { BoardFigure } from "@/components/chat/realtime/board-figure";
 import { RichBody } from "@/components/parity/lesson-rich-text";
@@ -49,6 +49,8 @@ export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, tog
   const experiment = process.env.NEXT_PUBLIC_BILGE_LABS === "on" && board.complete !== false && onPoint
     ? experimentFor(question, title, card?.body ?? "") : null;
   const [exploring, setExploring] = useState(false);
+  // Aynı sorunun tahtasına dönüldüğünde deneyi koru. Yeni soru veya hesapta taşınmaz.
+  const [draft, setDraft] = useState<ExperimentDraft | null>(null);
   const [zoom, setZoom] = useState(1);
   const expanded = zoom > 1;
   const pinch = useRef<{ start: number; zoom: number } | null>(null);
@@ -184,10 +186,10 @@ export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, tog
           {experiment && (
             <button type="button" className="cx-call-chip" aria-expanded={exploring}
               onClick={() => { setExploring(!exploring); setZoom(1); }}>
-              {exploring ? "Derse devam et" : "Deneyerek gör"}
+              {exploring ? "Derse devam et" : draft?.kind === experiment ? "Deneyime dön" : "Deneyerek gör"}
             </button>
           )}
-          {experiment && exploring ? <LessonExperiment kind={experiment} onPoint={select} /> :
+          {experiment && exploring ? <LessonExperiment key={experiment} kind={experiment} draft={draft} onSave={setDraft} onPoint={select} /> :
             visual ? <LessonVisual board={board} onPoint={onPoint} selected={selected} /> : <>
           <BoardFigure board={board} />
           {card?.kind === "formula" ? (

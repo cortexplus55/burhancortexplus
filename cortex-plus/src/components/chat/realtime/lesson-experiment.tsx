@@ -3,11 +3,18 @@
 import { useState } from "react";
 import { experiments, observe, type Experiment } from "@/lib/lab/lesson-experiment";
 
-export function LessonExperiment({ kind, onPoint }: { kind: Experiment; onPoint: (text: string) => void }) {
+export type ExperimentDraft = { kind: Experiment; value: number; prediction: string };
+export function LessonExperiment({ kind, onPoint, draft, onSave }: {
+  kind: Experiment;
+  onPoint: (text: string) => void;
+  draft?: ExperimentDraft | null;
+  onSave?: (draft: ExperimentDraft | null) => void;
+}) {
   const spec = experiments[kind];
-  const [value, setValue] = useState<number>(spec.base);
-  const [prediction, setPrediction] = useState("");
-  const [started, setStarted] = useState(false);
+  const saved = draft?.kind === kind ? draft : null;
+  const [value, setValue] = useState<number>(saved?.value ?? spec.base);
+  const [prediction, setPrediction] = useState(saved?.prediction ?? "");
+  const [started, setStarted] = useState(Boolean(saved));
   const output = observe(kind, value);
   const previous = observe(kind, spec.base);
   const changed = value !== spec.base;
@@ -22,6 +29,7 @@ export function LessonExperiment({ kind, onPoint }: { kind: Experiment; onPoint:
           const next = 2 * spec.base;
           setValue(next);
           setStarted(true);
+          onSave?.({kind, value: next, prediction: event.target.value});
           onPoint(observe(kind, next).summary);
         }
       }}>
@@ -43,12 +51,13 @@ export function LessonExperiment({ kind, onPoint }: { kind: Experiment; onPoint:
           setPrediction("");
           setStarted(true);
           setValue(next);
+          onSave?.({kind, value: next, prediction: ""});
           onPoint(observe(kind, next).summary);
         }} />
     </label>
     <output aria-live="polite">{changed ? feedback + spec.reason : "Tek değişkeni sürükle ve sonucu karşılaştır."}</output>
     {started && <button type="button" className="cx-call-chip" onClick={() => {
-      setValue(spec.base); setPrediction(""); setStarted(false); onPoint(previous.summary);
+      setValue(spec.base); setPrediction(""); setStarted(false); onSave?.(null); onPoint(previous.summary);
     }}>Tekrar dene</button>}
   </div>;
 }

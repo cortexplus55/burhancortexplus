@@ -60,12 +60,30 @@ function fixture() {
     tutor_conversation_preps: [{ conversation_id: conversationId, user_id: userId, prep_id: prepA }],
     messages: [{ conversation_id: conversationId, user_id: userId, role: "assistant", content: "A notunda 12 ml.", citations: [{ documentId: A }] }],
   });
-  const rpc = vi.fn(async (_name: string, input: { p_user_id: string; p_document_id: string | null }) => ({
-    data: [B, A].filter(id => !input.p_document_id || id === input.p_document_id).map(id => ({
-      document_id: id, file_name: id === A ? "A.pdf" : "B.pdf",
-      page_number: 1, content: pages.get(id), similarity: id === A ? 0.86 : 0.9,
-    })), error: null,
-  }));
+  const consent = { revision: "consent-1", transcript: true, board: true };
+  // Geçmiş kaydı artık belge eşleştirme sonucunu değil konuşma kimliğini döndüren
+  // ayrı bir RPC. Gerçek kaynak atıfları korunur, yalnız kayıt etiketi eklenir.
+  const rpc = vi.fn(async (name: string, input: Record<string, unknown>) => {
+    if (name === "store_voice_history") {
+      expect(input.p_user).toBe(userId);
+      expect(input.p_conversation).toBe(conversationId);
+      expect(input.p_consent).toEqual(consent);
+      expect(input.p_session).toEqual(expect.any(String));
+      expect(input.p_rows).toEqual(expect.arrayContaining([expect.objectContaining({ role: "assistant" })]));
+      const rows = input.p_rows as { role: string; content: string; citations: unknown[]; created_at: string }[];
+      await client.from("messages").insert(rows.map(row => ({
+        ...row, user_id: input.p_user, conversation_id: input.p_conversation,
+        citations: [...row.citations, { kind: "voice_history_v1" }],
+      })));
+      return { data: conversationId, error: null };
+    }
+    return {
+      data: [B, A].filter(id => !input.p_document_id || id === input.p_document_id).map(id => ({
+        document_id: id, file_name: id === A ? "A.pdf" : "B.pdf",
+        page_number: 1, content: pages.get(id), similarity: id === A ? 0.86 : 0.9,
+      })), error: null,
+    };
+  });
   const service = { ...client, rpc };
   const store = memoryStore();
   const charge = vi.fn();
@@ -73,7 +91,6 @@ function fixture() {
     store, apiKey: "offline", gift: undefined, schedule: vi.fn(), charge,
     access: async () => ({ kind: "paid" }), balance: async () => 80,
   });
-  const consent = { revision:"consent-1", transcript:true, board:true };
   const create = (body: object) => createVoiceSession(service, config, { userId, consent, body: voiceCreateBodySchema.parse(body) });
   async function start(body: object) {
     const result = await create(body);
@@ -223,10 +240,14 @@ it("hazırlıksız PDF geçmişinden Genel’e kaynak taşınmaz, sıradan sohbe
   h.db.tables.messages = [];
   const a = await h.start({ documentId: A, sourceMode: "mixed", conversationId });
   expect((await h.save(a.id, "Deneyde 12 ml su var.")).body).toMatchObject({ saved: true, conversationId });
+  expect(h.db.tables.messages[0]?.citations).toEqual([
+    expect.objectContaining({ kind: "voice_source", documentId: A }), { kind: "voice_history_v1" },
+  ]);
   const general = await h.start({ sourceMode: "general", conversationId });
   expect(general.seedHistory).toEqual([]);
   expect((await h.turn(general, "file", "Hacim nedir?")).prompt).not.toContain("12 ml");
   expect((await h.save(general.id, "Hacim, cismin kapladığı yerdir.")).body).toMatchObject({ saved: true, conversationId });
+  expect(h.db.tables.messages[1]?.citations).toEqual([{ kind: "voice_history_v1" }]);
   const continued = await h.start({ sourceMode: "general", conversationId });
   expect(continued.seedHistory).toEqual([{ role: "assistant", text: "Hacim, cismin kapladığı yerdir." }]);
 });

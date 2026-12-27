@@ -25,3 +25,20 @@ it("yanlış bağlamda açmaz", () => {
   expect(experimentFor("Mol derişimi", "Çözelti derişimi","")).toBeNull();
   expect(experimentFor("", "Kuvvet", "$F=ma$")).toBe("force");
 });
+
+it("aynı tahta deneyini geri açar, ikinci kez Bilge'ye yollamaz ve başka konuya taşımaz", () => {
+  const onSave = vi.fn();
+  const onPoint = vi.fn();
+  const first = render(<LessonExperiment kind="force" onPoint={onPoint} onSave={onSave} />);
+  fireEvent.change(screen.getByRole("slider"), {target: {value: "5"}});
+  const draft = onSave.mock.lastCall![0];
+  first.unmount();
+  const next = render(<LessonExperiment kind="force" draft={draft} onPoint={onPoint} onSave={onSave} />);
+  expect((screen.getByRole("slider") as HTMLInputElement).value).toBe("5");
+  expect(onPoint).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Tekrar dene"));
+  expect(onSave.mock.lastCall![0]).toBeNull();
+  next.unmount();
+  render(<LessonExperiment kind="cell" draft={draft} onPoint={onPoint} />);
+  expect((screen.getByRole("slider") as HTMLInputElement).value).toBe("1");
+});
