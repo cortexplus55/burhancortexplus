@@ -29,9 +29,6 @@ import {
   type YksAlan,
 } from "@/lib/curriculum/yks-alan";
 import { setFocusPrepCookieClient } from "@/lib/learning/focus-prep";
-import { LevelCheckRunner, type LevelResult } from "@/components/level-check/level-check-runner";
-import { foldResponses, masteryLabel, mergeRatings, scanRating } from "@/lib/level-check/mastery";
-import { httpLevelApi, type LevelApi } from "@/lib/level-check/types";
 import { OfficialLinks } from "@/components/curriculum/official-links";
 import { isTreeExam, TREE_EXAMS, type TreeGroup } from "@/lib/curriculum/exam-trees";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
@@ -46,40 +43,14 @@ export type OfficialSetupBody = {
   hardTopics: string[];
   topicOrderManual: true;
   learningPreferences: Record<string, unknown>;
-  /** Bu kurulumda başlatılan Hızlı Tarama oturumlarının imzalı belirteçleri: yanıtlar yeni hazırlığa bağlanır. */
-  levelScanTokens?: string[];
 };
 
 /** Ağaç biçimi değişince artar; tarayıcıdaki eski (numaralı başlıklı) yanıt kullanılmaz. */
 const SETUP_TREE_VERSION = 2;
 
-type Step = "exam" | "subjects" | "topics" | "scan" | "date";
-const STEPS: Step[] = ["exam", "subjects", "topics", "scan", "date"];
+type Step = "exam" | "subjects" | "topics" | "date";
+const STEPS: Step[] = ["exam", "subjects", "topics", "date"];
 
-/** Havuz kimliği (1 tabanlı) → kurulum ağacı kimliği (0 tabanlı). */
-function setupIdFromPool(poolId: string): string {
-  const m = /^(.+)#(\d+)$/.exec(poolId);
-  return m ? `${m[1]}#${Number(m[2]) - 1}` : poolId;
-}
-
-type ScanUnitResult = { setupId: string; title: string; right: number; total: number; rating: UnitRating | null; label: string };
-
-/** Tarama yanıtlarından ünite başına tahmin (eşikler: mastery.ts `scanRating`). */
-function scanSummary(results: LevelResult[]): ScanUnitResult[] {
-  const byUnit = new Map<string, LevelResult[]>();
-  for (const r of results) byUnit.set(r.item.unitId, [...(byUnit.get(r.item.unitId) ?? []), r]);
-  return [...byUnit.entries()].map(([poolId, list]) => {
-    const state = foldResponses(list.map((r) => ({ correct: r.correct, difficulty: r.item.difficulty })));
-    return {
-      setupId: setupIdFromPool(poolId),
-      title: list[0]!.item.unitTitle,
-      right: list.filter((r) => r.correct).length,
-      total: list.length,
-      rating: scanRating(state),
-      label: masteryLabel(state).text,
-    };
-  });
-}
 const MINUTES = [30, 45, 60, 90, 120];
 const RATING_LABEL: Record<UnitRating, string> = { iyi: "Biliyorum", orta: "Orta", zayif: "Zayıf" };
 const EXAM_LABEL: Record<SetupExam, string> = {
@@ -134,7 +105,6 @@ export function OfficialSetupFlow({
   initialTopic = null,
   submit = defaultSubmit,
   onCreated,
-  levelApi = httpLevelApi,
 }: {
   initialExam: SetupExam | null;
   initialAlan?: YksAlan | null;
@@ -145,8 +115,6 @@ export function OfficialSetupFlow({
   initialTopic?: string | null;
   submit?: (body: OfficialSetupBody) => Promise<{ prepId?: string; error?: string }>;
   onCreated?: (prepId: string) => void;
-  /** Hızlı Tarama istemcisi (e2e fikstürü sahte havuz verir). */
-  levelApi?: LevelApi;
 }) {
   const router = useRouter();
   const [exam, setExam] = useState<SetupExam | null>(initialExam);
@@ -157,14 +125,7 @@ export function OfficialSetupFlow({
   const [group, setGroup] = useState<string | null>(null);
   const [single, setSingle] = useState(false);
   const [selection, setSelection] = useState<SetupSelection>({ subjectKeys: [], removedOutcomes: [], removedUnits: [] });
-  const [selfRatings, setRatings] = useState<Record<string, UnitRating>>({});
-  const [scanRatings, setScanRatings] = useState<Record<string, UnitRating>>({});
-  const [scanPhase, setScanPhase] = useState<"intro" | "run" | "result">("intro");
-  const [scanResult, setScanResult] = useState<ScanUnitResult[]>([]);
-  // Taramayı yarıda bırakıp yeniden başlatan öğrencinin her oturumu (en yeni 6): yanıtlar yeni hazırlığın netine sayılır.
-  const scanTokens = useRef<string[]>([]);
-  // Öğrencinin kendi işareti her zaman taramadan üstündür.
-  const ratings = useMemo(() => mergeRatings(selfRatings, scanRatings), [selfRatings, scanRatings]);
+  const [ratings, setRatings] = useState<Record<string, UnitRating>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [examDate, setExamDate] = useState("");
   const [datePick, setDatePick] = useState<string | null>(null);
@@ -216,7 +177,6 @@ export function OfficialSetupFlow({
   const counts = selectionCounts(topics);
   const weakCount = topics.filter((t) => ratings[t.unitId] === "zayif").length;
   const knownCount = topics.filter((t) => ratings[t.unitId] === "iyi").length;
-  const scanUsed = topics.filter((t) => !selfRatings[t.unitId] && scanRatings[t.unitId] && scanRatings[t.unitId] !== "orta").length;
   const treeDef = isTreeExam(exam) ? TREE_EXAMS[exam] : null;
 
   const examDates = useMemo(() => {
@@ -284,7 +244,6 @@ export function OfficialSetupFlow({
       dailyMinutes: minutes,
       hardTopics: topics.filter((t) => ratings[t.unitId] === "zayif").map((t) => t.topic),
       topicOrderManual: true,
-      ...(scanTokens.current.length ? { levelScanTokens: scanTokens.current.slice(-6) } : {}),
       learningPreferences: {
         examTrack: treeDef ? EXAM_TRACK[exam] : exam === "lgs" ? "lgs" : alan === "tyt" ? "tyt" : "yks",
         studyBand: exam === "lgs" ? "ortaokul" : exam === "tus" || exam === "dus" || exam === "ales" ? "universite" : "sinav",
@@ -299,7 +258,7 @@ export function OfficialSetupFlow({
             unitId: t.unitId,
             codes: t.codes,
             rating: ratings[t.unitId] ?? null,
-            ratingSource: selfRatings[t.unitId] ? "self" : scanRatings[t.unitId] ? "scan" : null,
+            ratingSource: ratings[t.unitId] ? "self" : null,
           })),
         },
       },
@@ -344,7 +303,7 @@ export function OfficialSetupFlow({
 
       {step === "exam" ? (
         <div className="osf-step">
-          <p className="osf-kicker">1 / 5 · Sınav</p>
+          <p className="osf-kicker">1 / 4 · Sınav</p>
           <h1 className="osf-title">Hangi sınava hazırlanıyorsun?</h1>
           <span aria-hidden="true" className="v2-gem v2-gem-2 exam-orbit" />
           <div className="osf-cards">
@@ -375,7 +334,7 @@ export function OfficialSetupFlow({
 
       {tree && step === "subjects" ? (
         <div className="osf-step">
-          <p className="osf-kicker">2 / 5 · Dersler</p>
+          <p className="osf-kicker">2 / 4 · Dersler</p>
           <h1 className="osf-title">
             {exam === "lgs" ? "LGS dersleri hazır" : treeDef ? `${treeDef.name} dersleri hazır` : "Alanını seç, derslerin gelsin"}
           </h1>
@@ -495,7 +454,7 @@ export function OfficialSetupFlow({
 
       {tree && step === "topics" ? (
         <div className="osf-step">
-          <p className="osf-kicker">3 / 5 · Konular</p>
+          <p className="osf-kicker">3 / 4 · Konular</p>
           <h1 className="osf-title">Ünite ünite resmî konuların</h1>
           <p className="osf-lead">
             Her ünite yolunda bir konu olur. Çalışmayacağın üniteyi ya da kazanımı kaldır; her ünite için kendini bir dokunuşla değerlendir.
@@ -619,10 +578,7 @@ export function OfficialSetupFlow({
               type="button"
               className="osf-cta"
               disabled={!counts.units}
-              onClick={() => {
-                setScanPhase("intro");
-                setStep("scan");
-              }}
+              onClick={goDate}
             >
               Bu konularla devam et
             </button>
@@ -630,77 +586,9 @@ export function OfficialSetupFlow({
         </div>
       ) : null}
 
-      {tree && step === "scan" ? (
-        <div className="osf-step" data-testid="quick-scan">
-          <p className="osf-kicker">4 / 5 · Seviye</p>
-          <h1 className="osf-title">⚡ Akıllı Hızlı Tarama</h1>
-          {/* 2 Kasım 2026: konu ağacı sınavlarında sabit "henüz hazır soru yok" notu vardı; derin havuz dolarken de
-              görünüyordu. Artık tarama sunucudaki doğrulanmış soru sayısına bakar: soru yoksa "level-empty" dürüstçe söyler. */}
-          {scanPhase === "intro" ? (
-            <>
-              <p className="osf-lead">
-                10–12 soru, yaklaşık 3–5 dakika. Sorular seçtiğin derslerin en çok kazanım içeren ünitelerinden, doğrulanmış soru
-                havuzundan gelir. Sonuç, işaretlemediğin ünitelerin yol sırasını belirler; senin “Biliyorum / Orta / Zayıf”
-                işaretin her zaman önce gelir.
-              </p>
-              <div className="osf-bar">
-                <button type="button" className="osf-skip" onClick={goDate}>
-                  Taramayı atla
-                </button>
-                <button type="button" className="osf-cta" onClick={() => setScanPhase("run")}>
-                  Taramayı başlat
-                </button>
-              </div>
-            </>
-          ) : null}
-          {scanPhase === "run" ? (
-            <LevelCheckRunner
-              api={levelApi}
-              request={{ mode: "quick_scan", units: topics.map((t) => t.unitId) }}
-              title="Hızlı Tarama"
-              onStarted={(res) => {
-                if (res.status === "ok" && !res.guest && !scanTokens.current.includes(res.token)) {
-                  scanTokens.current = [...scanTokens.current, res.token];
-                }
-              }}
-              onSkip={goDate}
-              onFinish={(results) => {
-                const summary = scanSummary(results);
-                setScanResult(summary);
-                setScanRatings(Object.fromEntries(summary.filter((u) => u.rating).map((u) => [u.setupId, u.rating!])));
-                setScanPhase("result");
-              }}
-            />
-          ) : null}
-          {scanPhase === "result" ? (
-            <>
-              <p className="osf-lead">
-                Ünite başına 1–2 soru çözdüğün için sonuçlar <b>tahmini</b>; yolda ünite başlarken kısa bir Ünite Seviye Kontrolü
-                bunu netleştirir.
-              </p>
-              <ul className="lc-results" data-testid="scan-result">
-                {scanResult.map((u) => (
-                  <li key={u.setupId}>
-                    <b>{u.title}</b>: {u.total} sorudan {u.right} doğru
-                    {u.rating ? ` → ${RATING_LABEL[u.rating]} (${u.label})` : ""}
-                    {selfRatings[u.setupId] ? ` · senin işaretin: ${RATING_LABEL[selfRatings[u.setupId]!]}` : ""}
-                  </li>
-                ))}
-              </ul>
-              <div className="osf-bar">
-                {summary}
-                <button type="button" className="osf-cta" onClick={goDate}>
-                  Devam et
-                </button>
-              </div>
-            </>
-          ) : null}
-        </div>
-      ) : null}
-
       {tree && step === "date" ? (
         <div className="osf-step">
-          <p className="osf-kicker">5 / 5 · Tarih ve süre</p>
+          <p className="osf-kicker">4 / 4 · Tarih ve süre</p>
           <h1 className="osf-title">Sınav günün ve günlük süren</h1>
           <div className="osf-chips" role="radiogroup" aria-label="Resmî sınav tarihi">
             {examDates.map((e) => (
@@ -761,7 +649,6 @@ export function OfficialSetupFlow({
               ? ` “Zayıf” dediğin ${weakCount} ünite, aynı dersteki önceki ünitelerle birlikte yolun başına alınır.`
               : " Ünite sırası resmî programdaki gibidir."}
             {knownCount ? ` “Biliyorum” dediğin ${knownCount} ünite yolun sonuna alınır ve daha kısa sürer.` : ""}
-            {scanUsed ? ` Bunların ${scanUsed} tanesi Hızlı Tarama tahmini (işaretlemediğin üniteler).` : ""}
           </p>
           <div className="osf-bar">
             {summary}

@@ -1,3 +1,4 @@
+import { pageIssue, type PageIssue } from "./exam-intake-decisions";
 /**
  * Exam-create wizard draft — survives remounts / tab discard.
  * localStorage key cortex:exam-wizard-draft:v1, TTL 24h.
@@ -65,6 +66,7 @@ export type ExamWizardDraft = {
   step: WizardDraftStep;
   subject: string;
   examDate: string;
+  dailyMinutes?: number;
   target: number;
   language: "tr" | "en";
   modality: string;
@@ -79,6 +81,7 @@ export type ExamWizardDraft = {
     fileName: string;
     sizeBytes: number | null;
     pageCount: number | null;
+    issue?: PageIssue;
   }[];
   failedMaterials: {
     documentId: string;
@@ -155,6 +158,7 @@ export function parseExamWizardDraft(parsed: unknown, now = Date.now()): ExamWiz
     step,
     subject: typeof parsed.subject === "string" ? parsed.subject : "",
     examDate: typeof parsed.examDate === "string" ? parsed.examDate : "",
+    ...(typeof parsed.dailyMinutes === "number" && Number.isInteger(parsed.dailyMinutes) && parsed.dailyMinutes > 0 && parsed.dailyMinutes <= 1440 ? { dailyMinutes: parsed.dailyMinutes } : {}),
     target: typeof parsed.target === "number" ? parsed.target : 75,
     language: parsed.language === "en" ? "en" : "tr",
     modality: typeof parsed.modality === "string" ? parsed.modality : "auto",
@@ -169,9 +173,14 @@ export function parseExamWizardDraft(parsed: unknown, now = Date.now()): ExamWiz
     materials: Array.isArray(parsed.materials)
       ? parsed.materials.flatMap((item) => {
           if (!isRecord(item) || typeof item.id !== "string") return [];
+          const raw = isRecord(item.issue) ? item.issue : null;
+          const issue = raw && Array.isArray(raw.pages) && typeof raw.first === "number" && typeof item.pageCount === "number"
+            ? pageIssue(raw.pages, item.pageCount + raw.first - 1, raw.first) : undefined;
+          if (issue && Array.isArray(raw?.replacements)) issue.replacements = raw.replacements.filter((x): x is string => typeof x === "string");
           return [
             {
               id: item.id,
+              ...(issue ? { issue } : {}),
               fileName: typeof item.fileName === "string" ? item.fileName : "Belge",
               sizeBytes: typeof item.sizeBytes === "number" ? item.sizeBytes : null,
               pageCount: typeof item.pageCount === "number" ? item.pageCount : null,

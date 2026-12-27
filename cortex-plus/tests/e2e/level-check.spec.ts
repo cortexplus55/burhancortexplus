@@ -38,7 +38,7 @@ test.describe("Seviye kontrolü", { tag: ["@public"] }, () => {
     const box = page.getByTestId("signed-in-scan");
     await expect(box).not.toContainText("3 soru");
     await expect(page.getByTestId("level-runner")).toHaveCount(0);
-    await expect(box.getByRole("link", { name: "Tam taramaya başla" })).toHaveAttribute("href", /\/deneme-sinavlari\/resmi\/kurulum/);
+    await expect(box.getByRole("link", { name: "Hazırlığımı oluştur" })).toHaveAttribute("href", /\/deneme-sinavlari\/resmi\/kurulum/);
   });
 
   test("Boş havuz: dürüst mesaj", async ({ page }) => {

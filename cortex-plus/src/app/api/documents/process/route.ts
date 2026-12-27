@@ -222,6 +222,15 @@ export async function POST(request: Request) {
     .eq("document_id", doc.id);
 
   const isPdf = doc.mime_type === "application/pdf";
+  // 3.7 Bir HTTP isteği birkaç okuma adımını, bir belge birçok isteği kapsar.
+  // Son adımın hata listesi önceki sayfaları içermez. Sahiplik kontrolünden
+  // sonra tamamlanan belgenin yalnız okunamayan sayfa numaralarını al.
+  async function pageIssues() {
+    if (!deferMap || course || !isPdf) return {};
+    const { data, error } = await service.from("document_pages").select("page_number")
+      .eq("document_id", targetId).eq("page_kind", "unreadable").eq("extraction_ok", false);
+    return error || !data ? {} : { failedPages: data.map(row => row.page_number) };
+  }
   const needsExtract =
     isPdf && (doc.status !== "completed" || !chunkCount);
 
@@ -404,13 +413,14 @@ export async function POST(request: Request) {
         status: "completed",
         pageCount: indexed.pageCount,
         failedPages: indexed.failedPages ?? [],
+        ...(await pageIssues()),
       });
     }
     if (!learningV2) {
       await commitDocumentCredits(service, userId, doc.id);
       await service.from("documents").update({ status: "completed", error_message: null }).eq("id", doc.id);
       await service.from("processing_jobs").update({ status: "completed", progress: 100 }).eq("document_id", doc.id);
-      return NextResponse.json({ documentId: doc.id, status: "completed", pageCount: state.total_pages });
+      return NextResponse.json({ documentId: doc.id, status: "completed", pageCount: state.total_pages, ...(await pageIssues()) });
     }
   }
 
@@ -424,6 +434,7 @@ export async function POST(request: Request) {
       });
   if (phase === "done") {
     return NextResponse.json({
+      ...(await pageIssues()),
       documentId: doc.id,
       status: "completed",
       pageCount: typeof doc.page_count === "number" ? doc.page_count : null,
@@ -443,6 +454,7 @@ export async function POST(request: Request) {
           documentId: doc.id,
           status: "completed",
           mapDeferred: true,
+          ...(await pageIssues()),
           pageCount: typeof doc.page_count === "number" ? doc.page_count : null,
         });
   }

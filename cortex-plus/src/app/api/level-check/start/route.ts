@@ -19,7 +19,7 @@ export const maxDuration = 90;
 
 const SETUP_ID = /^[a-z0-9-]{3,60}#\d{1,3}$/;
 const bodySchema = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("quick_scan"), units: z.array(z.string().regex(SETUP_ID)).min(1).max(400) }),
+  z.object({ mode: z.literal("quick_scan"), units: z.array(z.string().regex(SETUP_ID)).min(1).max(400), prepId: z.string().uuid().optional() }),
   z.object({ mode: z.literal("unit_check"), unit: z.string().regex(UNIT_ID_PATTERN), prepId: z.string().uuid() }),
   z.object({ mode: z.literal("reinforce"), unit: z.string().regex(UNIT_ID_PATTERN), prepId: z.string().uuid(), peek: z.boolean().optional() }),
   z.object({ mode: z.literal("reinforce_new"), unit: z.string().regex(UNIT_ID_PATTERN), prepId: z.string().uuid(), code: z.string().min(1).max(40), fill: z.boolean().optional() }),
@@ -126,6 +126,16 @@ export async function POST(request: Request) {
     return respond(picked.map((p) => rows.find((r) => r.id === p.id)!), "practice", userId, body.prepId, missingView);
   }
 
+  if (body.prepId) {
+    if (!userId) return errorResponse(401, "unauthorized");
+    const { data: prep } = await service.from("exam_preps").select("id, learning_preferences")
+      .eq("id", body.prepId).eq("user_id", userId).maybeSingle();
+    if (!prep) return errorResponse(404, "not_found");
+    const scoped = prep.learning_preferences?.officialPlan?.units;
+    if (!Array.isArray(scoped)) return errorResponse(400, "invalid_input");
+    const allowed = new Set(scoped.filter(unit => unit && !unit.rating).map(unit => unit.unitId));
+    if (body.units.some(id => !allowed.has(id))) return errorResponse(400, "invalid_input");
+  }
   const order = new Map<string, number>();
   for (const id of body.units) {
     const poolId = poolIdFromSetupId(id);
@@ -138,7 +148,7 @@ export async function POST(request: Request) {
   let picked = pickQuickScan(units, rows.map(toPick));
   if (!userId) picked = picked.slice(0, GUEST_PREVIEW_COUNT);
   if (!picked.length) return NextResponse.json({ status: "empty" } satisfies LevelStartResponse, { headers: noStore });
-  return respond(picked.map((p) => rows.find((r) => r.id === p.id)!), "quick_scan", userId, null);
+  return respond(picked.map((p) => rows.find((r) => r.id === p.id)!), "quick_scan", userId, body.prepId ?? null);
 
   async function respond(
     list: Awaited<ReturnType<typeof loadVerifiedItems>>,

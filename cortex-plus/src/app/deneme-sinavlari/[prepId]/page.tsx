@@ -10,6 +10,8 @@ import { activePathNode } from "@/lib/learning/path-step-access";
 import { reindexEvictedForPrep } from "@/lib/documents/vector-lifecycle";
 import { embedTexts } from "@/lib/rag/pipeline";
 import { ParitySorShell } from "@/components/parity/sor-shell";
+import { FirstLessonLevel } from "@/components/level-check/first-lesson-level";
+import { firstLessonUnits } from "@/lib/level-check/first-lesson";
 import { unitCheckOffer } from "@/lib/level-check/unit-offer";
 import { MasteryAnalysis, PersonalPlanPanel } from "@/components/level-check/mastery-map";
 import { loadMapInputs } from "@/lib/mastery-map/load";
@@ -819,8 +821,13 @@ export default async function ExamPrepDetailPage({
       }
     : null;
 
+  const afterFirst = examPassed || storedResult ? [] : firstLessonUnits(
+    nodes.filter(n => n.kind === "lesson" && n.status === "done").length,
+    prep.learning_preferences, mapUnits,
+  );
   return (
     <ParitySorShell {...shell} chrome="focus" backHref="/deneme-sinavlari" minimalTop>
+      {afterFirst.length ? <FirstLessonLevel key={prep.id as string} prepId={prep.id as string} units={afterFirst} /> : null}
       {/* 29 Kasım 2026: ilk ekran hazırlığın başlığı, özeti ve çalışma yolu. Ünite seviye kontrolü, hakimiyet haritası,
           pekiştirme önerisi ve kişisel program önce yolun üstünde birkaç ekran yer kaplıyordu; kendi sekmelerinde.
           Kamp teklifi yolun sonunda. */}

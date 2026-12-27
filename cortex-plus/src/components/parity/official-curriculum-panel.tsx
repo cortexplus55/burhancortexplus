@@ -29,6 +29,7 @@ import { ExternalAnchor } from "@/components/ui/external-anchor";
 import "@/styles/official-curriculum.css";
 
 export type OfficialCurriculumPick = {
+  previewPlan?: boolean;
   program: CurriculumProgram;
   ref: CurriculumRef;
   map: CurriculumTopicMap;
@@ -89,6 +90,7 @@ const PART_OPTIONS: { key: "TYT" | "AYT" | null; label: string }[] = [
  */
 export function OfficialCurriculumPanel({
   gradeLevel,
+  suggestScope = false,
   examLabel = null,
   subject = null,
   onClose,
@@ -96,6 +98,7 @@ export function OfficialCurriculumPanel({
   onChatFallback,
 }: {
   gradeLevel?: string | null;
+  suggestScope?: boolean;
   /** Ders/sınav adımında seçilen sınav türü (TYT, AYT, LGS, "10. sınıf"…); düzeyi önceden seçer. */
   examLabel?: string | null;
   /** Sihirbazda seçilen ders; düzeyde varsa programı önceden seçer. */
@@ -104,6 +107,7 @@ export function OfficialCurriculumPanel({
   onPick: (pick: OfficialCurriculumPick) => void;
   onChatFallback: (pick: { subject: string; prompt: string }) => void;
 }) {
+  const [manual, setManual] = useState(false);
   const [programs, setPrograms] = useState<CurriculumProgramSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -166,14 +170,14 @@ export function OfficialCurriculumPanel({
         setDetail(body);
         if (body.gradeScopes) setScopes(body.gradeScopes);
         const keys = EXAM_OPTIONS.map((o) => o.key).filter((k) => k === "serbest" || body.program.exams[k]);
-        setExamKey(keys[0] ?? "serbest");
+        setExamKey(suggestScope && !manual && body.program.kind === "okul" ? "serbest" : keys[0] ?? "serbest");
         setScenario("karma");
       })
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [programId, attempt]);
+  }, [programId, attempt, suggestScope, manual]);
 
   const program = detail?.program ?? null;
   const schoolExams = program ? hasSchoolExams(program) : false;
@@ -189,6 +193,36 @@ export function OfficialCurriculumPanel({
     () => (program ? buildTopicMap(program, examKey, effectiveScenario, { part: yksPart, scopes }) : null),
     [program, examKey, effectiveScenario, yksPart, scopes],
   );
+
+  if (suggestScope && !manual && !failed && program?.kind === "okul" &&
+      programIdForSubject(levelPrograms, subject) === program.id && map?.topics.length && examKey === "serbest") {
+    const pick = (previewPlan: boolean) => onPick({
+      previewPlan, program, map,
+      sources: detail?.sources ?? [],
+      ref: { programId: program.id, examKey, scenario: null },
+      title: officialPrepTitle(program.label, null, scopes),
+    });
+    return (
+      <section {...studioScreen(28)} className="apw-card" data-testid="school-suggestion">
+        <h2 className="apw-card-title">{program.label} · Olası konular</h2>
+        <p className="apw-card-hint">Müfredata göre bir öneri. Öğretmeninin belirlediği yazılı kapsamı farklı olabilir.</p>
+        <ol className="apw-next">
+          {map.topics.slice(0, 3).map((topic, i) => <li key={i}>{topic}</li>)}
+        </ol>
+        {map.topics.length > 3 ? (
+          <details>
+            <summary>Kalan {map.topics.length - 3} konu</summary>
+            <ol start={4}>{map.topics.slice(3).map((topic, i) => <li key={i}>{topic}</li>)}</ol>
+          </details>
+        ) : null}
+        <div className="ocp-actions">
+          <button type="button" className="apw-cta" onClick={() => pick(true)}>Bu konularla başla</button>
+          <button type="button" className="apw-ghost" onClick={() => pick(false)}>Konuları değiştir</button>
+        </div>
+        <button type="button" className="apw-link" onClick={() => setManual(true)}>Sınıf, ders veya yazılı seç</button>
+      </section>
+    );
+  }
 
   if (fallback) {
     return <CurriculumPickPanel gradeLevel={gradeLevel} onClose={() => setFallback(false)} onPick={onChatFallback} />;

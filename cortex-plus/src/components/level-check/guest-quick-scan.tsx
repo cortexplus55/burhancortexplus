@@ -12,7 +12,7 @@ export type GuestScanSubject = { key: string; label: string; unitIds: string[] }
 
 /**
  * Misafir ön izlemesi: ⚡ Akıllı Hızlı Tarama'nın ilk 3 sorusu. Hiçbir yanıt kaydedilmez (sunucu misafirde yazmaz);
- * sonunda ücretsiz hesap çağrısı. Tam tarama (10–12 soru) kurulumda, hesapla.
+ * sonunda ücretsiz hesap çağrısı. Tam tarama ilk dersin ardından, gerekirse sunulur.
  */
 export function GuestQuickScan({
   subjects,
@@ -25,7 +25,7 @@ export function GuestQuickScan({
   initialKey: string | null;
   nextHref: string;
   api?: LevelApi;
-  /** Oturum açıksa ön izleme çalışmaz; tam tarama (10–12 soru, sonuç ekranı) kurulumdadır. */
+  /** Oturum açıksa ön izleme çalışmaz; tarama yalnız gerekirse ilk dersin ardından sunulur. */
   signedIn?: boolean;
 }) {
   const [key, setKey] = useState<string | null>(subjects.some((s) => s.key === initialKey) ? initialKey : null);
@@ -37,10 +37,10 @@ export function GuestQuickScan({
         <h1 className="lc-title">⚡ Akıllı Hızlı Tarama</h1>
         <div className="lc-box">
           <p className="lc-status">
-            Hesabın açık. Tam tarama (10–12 soru, konu konu sonuç ve kayıt) hazırlık kurulumunda yapılır.
+            Önce ilk dersini tamamla. Seviyeni belirlemek için gerekirse ardından kısa bir çalışma önereceğiz.
           </p>
           <Link className="lc-cta" href={nextHref}>
-            Tam taramaya başla
+            Hazırlığımı oluştur
           </Link>
         </div>
       </main>
