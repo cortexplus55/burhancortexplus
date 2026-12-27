@@ -1287,3 +1287,12 @@
     padding-bottom: 12px;
   }
 }
+
+@media screen and (max-width: 900px) {
+  /* Keep a full hit area in both the native and web settings pages. */
+  html .cp-set-page :is(.cp-set-hero .cp-set-hero-edit, .cp-pp-appearance-options button, .cp-set-group-body .cp-set-inline-btn) {
+    min-height: 46px;
+    min-width: 44px;
+    height: auto;
+  }
+}

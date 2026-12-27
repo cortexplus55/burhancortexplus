@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { playTutorVoice, resetTutorVoiceForTests, stopTutorVoice } from "@/lib/teacher/tutor-voice";
+import { primeTutorVoice, playTutorVoice, resetTutorVoiceForTests, stopTutorVoice } from "@/lib/teacher/tutor-voice";
 
 const prefs = vi.hoisted(() => ({ character: "bilge" }));
 vi.mock("@/lib/teacher/character-client", () => ({ readTeacherCharacterMirror: () => prefs.character }));
 vi.mock("@/lib/speech/tutor-speech-lines", () => ({ splitForFastStart: (text: string) => text.split("|") }));
 
 class Player {
+  paused = true;
   src = "";
   played: string[] = [];
   onended: (() => void) | null = null;
@@ -37,6 +38,18 @@ afterEach(() => {
 });
 
 describe("öğretmen yanıtını dinleme", () => {
+  it("ses hazırlığında yerel WAV bağlantısını tekrar kullanır ve sunucu isteği yapmaz", () => {
+    const release = vi.spyOn(URL, "revokeObjectURL");
+    primeTutorVoice();
+    const url = player.src;
+    expect(url).toMatch(/^blob:/);
+    primeTutorVoice();
+    expect(player.played).toEqual([url, url]);
+    expect(request).not.toHaveBeenCalled();
+    resetTutorVoiceForTests();
+    expect(release).toHaveBeenCalledWith(url);
+  });
+
   it("ilk cümle biterken ikinci yanıt gecikse de yalnız bir kez başlar ve biter", async () => {
     const later = Promise.withResolvers<Response>();
     request.mockResolvedValueOnce(clips("ilk")).mockReturnValueOnce(later.promise);
