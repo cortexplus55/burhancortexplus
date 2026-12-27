@@ -87,10 +87,9 @@ export function MobileFirstScreen({
 
   return (
     <section {...studioScreen(general ? 4 : 2)} className="cxm-first" aria-labelledby="cxm-first-title" data-mobile-first-screen>
+      {general && <span className="v2-gem v2-gem-13" aria-hidden />}
       <h2 id="cxm-first-title" className="cxm-first-title">
-        {FIRST_SCREEN_COPY.titleBefore}
-        <em>{FIRST_SCREEN_COPY.titleEmphasis}</em>
-        {FIRST_SCREEN_COPY.titleAfter}
+        {general ? <>Neyi <em>merak ettin?</em></> : <>{FIRST_SCREEN_COPY.titleBefore}<em>{FIRST_SCREEN_COPY.titleEmphasis}</em>{FIRST_SCREEN_COPY.titleAfter}</>}
       </h2>
       <p className="cxm-first-sub">{subline}</p>
 
@@ -116,7 +115,13 @@ export function MobileFirstScreen({
       <div className="cxm-first-card" aria-busy={busy}>
         <span className="cxm-first-glow" aria-hidden />
         <span className="cxm-first-ring" aria-hidden />
-        <span className={general ? "v2-gem v2-gem-13" : "v2-gem v2-gem-2"} aria-hidden />
+        {!general && (
+          <div className="cxm-paper-sample" aria-hidden="true">
+            <span>Defterinden</span>
+            <strong>√72 = ?</strong>
+            <span>Hangi tam kareyi ayırabilirim?</span>
+          </div>
+        )}
         <strong className="cxm-first-card-title">{general ? "Notunu paylaş" : FIRST_SCREEN_COPY.noteTitle}</strong>
         <span className="cxm-first-card-body" role="status">
           {busy ? "Notun hazırlanıyor…" : general ? "PDF veya defter fotoğrafı" : FIRST_SCREEN_COPY.noteBody}

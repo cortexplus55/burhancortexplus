@@ -54,13 +54,27 @@ for (const [route, selector, count] of targets) {
   });
 }
 
-test("Sıradaki etkinliğe git düğmesi cihazın alt boşluğu kadar yükselir", async ({ page }) => {
+test("Üstteki adım kısayolu ve Araçlar, güvenli alan değişince de çakışmaz", async ({ page }) => {
   await page.goto("/e2e/hazirlik-sekmeler");
   const jump = page.getByRole("button", { name: "Sıradaki etkinliğe git" });
+  const tools = page.getByTestId("prep-tools-open");
   await expect(jump).toBeVisible();
-  const bottom = () => jump.evaluate((node) => parseFloat(getComputedStyle(node).bottom));
-  const baseline = await bottom();
+  await expect(tools).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
   const session = await page.context().newCDPSession(page);
-  await session.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
-  await expect.poll(bottom).toBeCloseTo(baseline + 34);
+  for (const bottom of [0, 34]) {
+    await session.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom } });
+    await expect.poll(async () => {
+      const a = await jump.boundingBox();
+      const b = await tools.boundingBox();
+      if (!a || !b) return false;
+      return a.x >= 0 && a.x + a.width < b.x && b.x + b.width <= 320 &&
+        Math.abs(a.y - b.y) < 2 && a.y >= 0 && a.y + a.height <= 568 - bottom &&
+        Math.min(a.height, a.width, b.height, b.width) >= 44;
+    }).toBe(true);
+    await jump.click({ trial: true });
+    await tools.click({ trial: true });
+  }
+  await jump.click();
+  await expect(page.locator(".cp-exam-trail-item.is-current").first()).toBeInViewport();
 });

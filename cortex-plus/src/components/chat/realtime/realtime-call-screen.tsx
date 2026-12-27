@@ -206,7 +206,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           <div className="cx-call-settings">{props.settings}</div>
         </header>
         <div className="cx-call-preview">
-          {character && preview.selection !== "pending" ? <TeacherFace character={character} size="lg" /> : <AudioLines size={28} aria-hidden="true" />}
+          {character && preview.selection !== "pending" ? <TeacherFace character={character} size="lg" /> : <span className="cx-call-emblem" aria-hidden="true"><AudioLines size={28} /><span className="v2-gem v2-gem-11" /></span>}
           <p className="cx-call-tag">Mikrofon kapalı</p>
           <h2>{preview.selection === "pending" ? "Öğretmen seçimi yükleniyor" : props.characterName + " ile konuş"}</h2>
           <p>{preview.selection === "failed" ? "Hesap seçimi doğrulanamadı. Ses eşleşmezse görüşme başlamaz." :

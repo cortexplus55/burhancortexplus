@@ -33,7 +33,8 @@ export function DifficultyPicker({ value, onChange }: { value: DifficultyLevel; 
   return (
     <div {...studioScreen(116)} className="cp-diff" role="radiogroup" aria-labelledby={`${baseId}-title`} onKeyDown={onKey}>
       <p id={`${baseId}-title`} className="cp-diff-title">
-        Zorluk seviyesi
+        <span className="cx-difficulty-title">İlk <em>sorun.</em></span>
+        <span className="cx-difficulty-label">Zorluk seviyesi</span>
       </p>
       <div className="cp-diff-options">
         {DIFFICULTY_OPTIONS.map((option) => {

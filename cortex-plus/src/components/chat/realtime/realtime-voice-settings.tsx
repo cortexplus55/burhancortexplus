@@ -102,6 +102,7 @@ export function RealtimeVoiceSettings(props: {
           role="dialog"
           aria-label={VOICE_SETTINGS_LABEL}
         >
+          <div className="cx-setting-heading"><span className="v2-gem v2-gem-11" aria-hidden />Ses tercihin</div>
           <div className="cx-rv-settings-group cx-rv-settings-switch">
             <span className="cx-rv-settings-switch-text">
               <span id={`${id}-ptt`} className="cx-rv-settings-switch-label">

@@ -639,6 +639,12 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       aria-label="Canlı sesli ders"
     >
       {callScreen}
+      {!showCall && (problem === "mic_denied" || problem === "mic_missing") && (
+        <div className="cx-mic-denied-title">
+          <span className="v2-gem v2-gem-15" aria-hidden />
+          <strong>Mikrofon açılamadı.</strong>
+        </div>
+      )}
       {!showCall ? (props.deckShortcut ?? props.deckPanel) : null}
       {info && props.infoTarget ? createPortal(info, props.infoTarget) : info}
       {showBoard && tutor.cards.length ? (

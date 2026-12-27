@@ -1,4 +1,4 @@
-import { ConversationModeSetting } from "@/components/settings/conversation-mode-setting";
+import { SettingsOverview } from "@/components/settings/settings-overview";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
@@ -37,7 +37,6 @@ import { signInMethodRows } from "@/lib/auth/sign-in-methods";
 import { SignInMethodsCard } from "@/components/settings/sign-in-methods-card";
 import { getStudentAccountContext } from "@/lib/student/account-context";
 import { createServiceClient } from "@/lib/supabase/server";
-import { FounderBadge } from "@/components/student/founder-chip";
 import { DialogLink } from "@/components/parity/dialog-link";
 import { WorkCapacityCard } from "@/components/profile/work-capacity-card";
 import { TutorMemoryCard } from "@/components/settings/tutor-memory-card";
@@ -140,34 +139,16 @@ export default async function AyarlarPage() {
   const planLabel = account.isAdmin ? null : account.isPremium ? (account.subscriptionBadge ?? "Plus") : "Ücretsiz";
 
   return (
-    <AppShell studioId={122} title="Ayarlar" width="read">
+    <AppShell studioId={122} title="Ayarların" width="read">
       <div className="cp-set-page">
-        <nav className="v2-settings-tabs" aria-label="Ayarlara hızlı erişim">
-          <a href="#ses">Ses</a>
-          <a href="#bildirimler">Bildirimler</a>
-          <a href="#hesap">Hesap</a>
-        </nav>
-        <ConversationModeSetting />
-
-        <section className="cp-set-hero" aria-label="Hesabın">
-          <span className="cp-set-avatar" aria-hidden>
-            {avatar}
-          </span>
-          <span className="cp-set-hero-text">
-            <strong>{name}</strong>
-            <span>{[grade, school].filter(Boolean).join(" · ") || displayEmail(user.email)}</span>
-            <span className="cp-set-hero-plan">
-              {account.isAdmin ? (
-                <FounderBadge />
-              ) : (
-                <span className={account.isPremium ? "cp-set-plan cp-set-plan--plus" : "cp-set-plan"}>{planLabel}</span>
-              )}
-            </span>
-          </span>
-          <DialogLink href="/ayarlar?dialog=profile&sekme=hesap" className="cp-set-hero-edit">
-            Profili düzenle
-          </DialogLink>
-        </section>
+        <SettingsOverview
+          avatar={avatar}
+          name={name}
+          subtitle={[grade, school].filter(Boolean).join(" · ") || displayEmail(user.email)}
+          admin={account.isAdmin}
+          premium={account.isPremium}
+          planLabel={planLabel}
+        />
 
         <Group title="Profil ve öğrenme">
           <SettingsRows

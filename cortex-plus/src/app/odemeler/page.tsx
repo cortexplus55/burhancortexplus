@@ -1,7 +1,6 @@
-import Link from "next/link";
+import { PaymentEntry } from "@/components/billing/payment-entry";
 import { AppShell } from "@/components/layout/app-shell";
 import { EmptyState } from "@/components/ui-kit/empty-state";
-import { Badge } from "@/components/ui/badge";
 import { SubscriptionCard } from "@/components/billing/subscription-card";
 import { requireUser } from "@/lib/auth/session";
 import { formatDate, formatTry } from "@/lib/format";
@@ -79,7 +78,7 @@ export default async function OdemelerPage() {
   const subPlan = (sub?.plans as unknown as SubPlan | null) ?? null;
 
   return (
-    <AppShell studioId={139} title="Ödemeler">
+    <AppShell studioId={139} title="Ödeme geçmişi">
       {sub ? (
         <SubscriptionCard
           sub={{
@@ -105,44 +104,19 @@ export default async function OdemelerPage() {
               label = `Kısmi iade: ${formatTry(partial)}`;
             }
             return (
-              <li
+              <PaymentEntry
                 key={payment.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
-              >
-                <div>
-                  <p className="font-medium text-[var(--cs-text)]">
-                    {(payment.plans as { name?: string } | null)?.name ??
-                      "Kredi paketi"}
-                  </p>
-                  <p className="text-xs text-[var(--cs-muted)]">
-                    {formatDate(payment.created_at)} · {payment.merchant_oid}
-                  </p>
-                  {/* Mesafeli satış sözleşmesinin sözü: örnek Ödemelerim'de her zaman görüntülenir (7 Kasım 2026). */}
-                  {payment.status === "paid" || payment.status === "refunded" ? (
-                    <Link
-                      href={`/odemeler/sozlesme/${encodeURIComponent(payment.merchant_oid)}`}
-                      className="inline-flex min-h-11 items-center text-xs text-[var(--cs-text)] underline underline-offset-2"
-                    >
-                      Sözleşme örneği
-                    </Link>
-                  ) : null}
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="font-medium">
-                    {formatTry(payment.amount_try)}
-                  </span>
-                  <Badge
-                    variant={payment.status === "paid" ? "default" : "secondary"}
-                    className={
-                      payment.status === "paid"
-                        ? "border-amber-500/30 bg-amber-500/15 text-amber-100"
-                        : undefined
-                    }
-                  >
-                    {label}
-                  </Badge>
-                </div>
-              </li>
+                name={(payment.plans as { name?: string } | null)?.name ?? "Kredi paketi"}
+                amount={formatTry(payment.amount_try)}
+                date={formatDate(payment.created_at)}
+                status={label}
+                order={payment.merchant_oid}
+                contractHref={
+                  payment.status === "paid" || payment.status === "refunded"
+                    ? `/odemeler/sozlesme/${encodeURIComponent(payment.merchant_oid)}`
+                    : undefined
+                }
+              />
             );
           })}
         </ul>

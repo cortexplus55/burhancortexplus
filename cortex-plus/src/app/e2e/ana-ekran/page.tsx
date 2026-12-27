@@ -26,7 +26,8 @@ export default async function E2eAnaEkranPage({
       welcome={params.durum === "karsilama"}
       followUps={params.durum === "takip"}
       liveTalk={params.konus === "1"}
-      conversation={params.durum === "sohbet" || params.durum === "cevapsiz" || params.durum === "ogretim" || params.durum === "ozet" || params.durum === "yoklama"}
+      voiceLesson={params.durum === "sesli-defter"}
+      conversation={params.durum === "sesli-defter" || params.durum === "sohbet" || params.durum === "cevapsiz" || params.durum === "ogretim" || params.durum === "ozet" || params.durum === "yoklama"}
       teaching={params.durum === "ogretim"}
       teacherV2={params.ogretmen === "v2"}
       // P5 (`&yuz=1`, ya da `&yuz=aras|duru`): öğretmenin yüzü ve tek kartlı cevap (bayrak teacher_face).

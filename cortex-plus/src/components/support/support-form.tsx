@@ -23,6 +23,12 @@ const CATEGORY_HINTS: Partial<Record<SupportCategoryId, string>> = {
   kvkk: "Ne istediğini açıkça yaz (ör. verilerimin bir kopyası, düzeltme, silme). En geç 30 gün içinde cevaplarız.",
 };
 
+const QUICK_TOPICS = [
+  { label: "Ses", category: "teknik", subject: "Sesli öğretmen" },
+  { label: "Ders", category: "genel", subject: "Ders içeriği" },
+  { label: "Hesap", category: "hesap", subject: "Hesap ve giriş" },
+] as const;
+
 export function SupportForm({
   tone = "default",
   defaultCategory = "genel",
@@ -65,6 +71,25 @@ export function SupportForm({
 
   return (
     <form onSubmit={submit} {...studioScreen(128)} className="max-w-xl space-y-4">
+      {!parity && defaultCategory === "genel" ? (
+        <div role="group" aria-label="Hızlı konu seçimi" className="v2-support-topics">
+          {QUICK_TOPICS.map((item) => (
+            <button
+              type="button"
+              key={item.category}
+              aria-pressed={category === item.category && subject === item.subject}
+              onClick={() => {
+                setCategory(item.category);
+                if (!subject.trim() || QUICK_TOPICS.some((topic) => topic.subject === subject)) {
+                  setSubject(item.subject);
+                }
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="space-y-2">
         <Label htmlFor="support-category">Konu türü</Label>
         <select
@@ -106,7 +131,7 @@ export function SupportForm({
         )}
       </div>
       <div className="space-y-2">
-        <Label htmlFor="support-message">Mesaj</Label>
+        <Label htmlFor="support-message">Mesajın</Label>
         {parity ? (
           <textarea
             id="support-message"

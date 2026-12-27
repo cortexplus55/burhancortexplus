@@ -1344,6 +1344,10 @@ export function ExamPrepHome({
                   {restudyCount > 0 ? (
                     <>
                       <li {...studioScreen(147)}>
+                        <div className="exam-restudy-title">
+                          <span aria-hidden="true" className="v2-gem v2-gem-1" />
+                          Nasıl tekrarlayalım?
+                        </div>
                         <Link href={examPrepRestudyHref(prepId, "path")}>
                           <RotateCcw className="h-4 w-4" aria-hidden />
                           {restudyCount} bitmiş adımı yeniden çöz (ücretsiz)

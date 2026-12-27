@@ -17,7 +17,8 @@ describe("destek cevap süresi", () => {
 
   it("destek sayfası ve günlük özet sözü tek kaynaktan okur", () => {
     const root = path.resolve(__dirname, "..", "..", "src");
-    expect(readFileSync(path.join(root, "app", "destek", "page.tsx"), "utf8")).toContain("supportSlaLine()");
+    expect(readFileSync(path.join(root, "app", "destek", "page.tsx"), "utf8")).toContain("<SupportRequest defaultCategory={defaultCategory}");
+    expect(readFileSync(path.join(root, "components", "support", "support-request.tsx"), "utf8")).toContain("supportSlaLine()");
     expect(readFileSync(path.join(root, "lib", "admin", "daily-digest.ts"), "utf8")).toContain("SUPPORT_SLA.hours");
   });
 });

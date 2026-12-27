@@ -55,6 +55,21 @@ export function ProductionArt({ video }: { video: boolean }) {
   );
 }
 
+/** Başlık bir konu seçildiği izlenimi vermemeli. */
+export function SourceTitle({ job, hasPrep }: { job: FlowJob; hasPrep: boolean }) {
+  const titles = {
+    kartlar: <>Hatırlamak <em>için.</em></>,
+    test: <>Neyi sınayalım?</>,
+    "dogru-yanlis": <>Doğru mu, <em>yanlış mı?</em></>,
+    sozlu: <>Sözlü <em>provası</em></>,
+    yazili: <>Yazılıya <em>hazırlan.</em></>,
+    anlat: <>Öğretmen <em>sensin.</em></>,
+    podcast: hasPrep ? <>İki ses, <em>bir konu.</em></> : <>Bir soruyla <em>başla.</em></>,
+    video: <>Bir dakikada <em>adım adım.</em></>,
+  };
+  return <p className="st-source-title">{titles[job]}</p>;
+}
+
 /** Kaynak seçiminde gerçek ilk konuyu *örnek* olarak kullanır. Henüz seçim yapılmadı. */
 export function MaterialPreview({ job, first }: { job: FlowJob; first?: FlowPrep }) {
   const example = first?.topics[0]?.label;
@@ -108,7 +123,7 @@ export function MaterialPreview({ job, first }: { job: FlowJob; first?: FlowPrep
     case "anlat":
       return (
         <div className="st-leaf">
-          <small>Öğretmen sensin</small>
+          <small>Anlatacağım konu</small>
           <strong>Bir arkadaşına anlatır gibi kısa bir örnekle başla.</strong>
         </div>
       );
@@ -118,7 +133,7 @@ export function MaterialPreview({ job, first }: { job: FlowJob; first?: FlowPrep
       ) : (
         <div className="st-leaf">
           <CircleHelp aria-hidden size={21} />
-          <strong>Bir soruyla başla.</strong>
+          <strong>Dinlemek istediğim konu</strong>
           <small>Dinlemek istediğin konuyu yaz ya da notunu ekle.</small>
         </div>
       );

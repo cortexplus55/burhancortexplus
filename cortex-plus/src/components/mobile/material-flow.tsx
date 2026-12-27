@@ -1,7 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
-import { MaterialPreview, materialScreen, ProductionArt, TopicGauge } from "./material-preview";
+import { MaterialPreview, materialScreen, ProductionArt, SourceTitle, TopicGauge } from "./material-preview";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -254,7 +254,12 @@ export function MaterialFlow({
           >
             Ne hakkında olsun?
           </h1>
-          {!typing && !busy ? <MaterialPreview job={job} first={preps[0]} /> : null}
+          {!typing && !busy ? (
+            <>
+              <SourceTitle job={job} hasPrep={preps.length > 0} />
+              <MaterialPreview job={job} first={preps[0]} />
+            </>
+          ) : null}
           {video ? (
             <p className="cxm-flow-note">
               Video bir hazırlığının tek konusundan hazırlanır.

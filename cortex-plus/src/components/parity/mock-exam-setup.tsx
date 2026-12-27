@@ -481,23 +481,27 @@ export function MockExamSetup({
         <p className="text-xs font-semibold tracking-widest text-[color:var(--cp-gold,#f4ae0b)]">YAZILI DENEME</p>
         <h1 className="mt-2 text-[28px] leading-tight text-[color:var(--cp-text)]">Nasıl çözmek istiyorsun?</h1>
         <p className="mt-2 text-[15px] text-[color:var(--cp-muted)]">
-          Uygulamada çöz ya da çalışma kâğıdını yazdırıp kâğıt üzerinde çöz.
+          Yöntemini seç, sonra ayarlarını incele.
         </p>
-        {twinCard}
         <div className="cp-answer-modes">
           <button type="button" className="cp-answer-mode" onClick={() => setAnswerMode("app")}>
             <Smartphone className="h-6 w-6" aria-hidden />
             <strong>Uygulamada</strong>
-            <span>Her soruyu alıştığın gibi burada cevapla.</span>
+            <span>Yanıtlarını burada işaretle.</span>
             <em>Uygulamayı seç</em>
           </button>
           <button type="button" className="cp-answer-mode" onClick={() => setAnswerMode("paper")}>
             <Printer className="h-6 w-6" aria-hidden />
             <strong>Kâğıtta</strong>
-            <span>Çalışma kâğıdını yazdır, süre tutarak çöz ve değerlendirme için fotoğrafını çek. Bir yazıcın olmalı.</span>
+            <span>Yazdır, süre tut ve çözümlerinin fotoğrafını yükle.</span>
             <em>Kâğıdı seç</em>
           </button>
         </div>
+        <dl className="exam-setting-facts" aria-label="Başlangıç ayarları">
+          <div><dt>Soru</dt><dd>{countFor(preset)}</dd></div>
+          <div><dt>Süre</dt><dd>{untimed ? "Süresiz" : `${presetMinutes(preset)} dk`}</dd></div>
+        </dl>
+        {twinCard}
       </div>
     );
   }
