@@ -16,7 +16,7 @@ vi.mock("@/lib/admin/feature-flags", () => ({ isFeatureEnabled: async () => stat
 const { awardReferralLesson, awardReferralPayment, revertReferralPayment } = await import("@/lib/credits/referral-v2");
 const { REFERRAL_V2_PITCH } = await import("@/lib/billing/free-tier-copy");
 
-function service() {
+function service(fault?: "lookup" | "exception" | "profile") {
   const chain = (result: unknown) => {
     const proxy: unknown = new Proxy({}, {
       get: (_t, key) => {
@@ -31,12 +31,30 @@ function service() {
     rpc: state.rpc,
     auth: { admin: { getUserById: async () => ({ data: { user: { app_metadata: {} } } }) } },
     from: (table: string) => {
+      if (table === "device_rewards" && fault === "exception") throw new Error("connection failed");
+      if (table === "device_rewards" && fault === "lookup" || table === "profiles" && fault === "profile") {
+        return chain({ data: [], error: { code: "timeout" } });
+      }
       if (table === "profiles") return chain({ data: { referred_by: state.inviter } });
       if (table === "device_rewards") return chain({ data: state.inviterDevice ? [{ user_id: "inv" }] : [] });
       return chain({ data: null });
     },
   } as never;
 }
+
+it.each(["lookup", "exception", "profile"] as const)("cihaz doğrulaması %s ile kesilirse davet ödülü vermez, yeni denemeyi engellemez", async fault => {
+  state.flag = true;
+  const input = { inviteeId: "u1", deviceHash: "a".repeat(64) };
+  expect(await awardReferralLesson(service(fault), input)).toEqual({status: "unavailable"});
+  expect(state.rpc).not.toHaveBeenCalledWith("grant_referral_v2_lesson", expect.anything());
+  expect(await awardReferralLesson(service(), input)).toEqual({status: "granted"});
+});
+it("cihaz sahipliği kaydedilemediğinde ödülü bekletir", async () => {
+  state.flag = true;
+  state.rpc.mockResolvedValueOnce({data: null, error: {code: "timeout"}});
+  expect(await awardReferralLesson(service(), {inviteeId: "u1", deviceHash: "a".repeat(64)})).toEqual({status: "unavailable"});
+  expect(state.rpc).not.toHaveBeenCalledWith("grant_referral_v2_lesson", expect.anything());
+});
 
 beforeEach(() => {
   state.flag = false;

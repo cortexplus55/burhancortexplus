@@ -153,6 +153,15 @@
   .er-focus .er-actions {padding-top:0;}
 }
 
+@media (max-height:600px) {
+  /* Alttaki gezinme ve Bilge düğmelerinin dokunma alanlarını koru. */
+  .er-focus .er-card {gap:6px;}
+  .er-focus .er-flow {padding-top:6px;}
+  .er-focus .er-reason {gap:1px;}
+  .er-focus .er-solution {padding-block:9px;}
+  .er-focus .er-footer {padding-block:6px;}
+}
+
 .er-focus .er-compare, .er-focus .er-time-button {
   min-height:44px; padding-inline:10px; border-radius:14px; color:#d4c5ff; font:600 .9rem/1.35 var(--v2-font);
 }

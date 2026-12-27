@@ -64,11 +64,11 @@ export async function claimDeviceReward(
   }
 }
 
-export type RewardDecision = { allowed: true } | { allowed: false; reason: "held" | "no_device" | "device_taken" };
+export type RewardDecision = { allowed: true } | { allowed: false; reason: "held" | "no_device" | "device_taken" | "unavailable" };
 
 /**
  * Ödül verilebilir mi. Çağıran yalnız kapılar devredeyken çağırır. Cihaz kimliği yoksa verilmez (tembel deneme cihaz
- * çerezi oluşunca yeniden sorar). Cihaz tablosu henüz yoksa (göç uygulanmadı) cihaz kuralı atlanır, günlüğe yazılır.
+ * çerezi oluşunca yeniden sorar). Davet ödülü için doğrulama zorunludur. Diğer türlerin önceki davranışını koru.
  */
 export async function rewardDecision(
   service: SupabaseClient,
@@ -77,6 +77,7 @@ export async function rewardDecision(
   if (rewardHeld(input.appMetadata)) return { allowed: false, reason: "held" };
   if (!input.deviceHash) return { allowed: false, reason: "no_device" };
   const claim = await claimDeviceReward(service, { deviceHash: input.deviceHash, kind: input.kind, userId: input.userId });
+  if (claim === "unavailable" && input.kind === "referral") return { allowed: false, reason: "unavailable" };
   return claim === "taken" ? { allowed: false, reason: "device_taken" } : { allowed: true };
 }
 
