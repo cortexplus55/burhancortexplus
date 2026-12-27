@@ -2,8 +2,34 @@
 -- bölüm kopyalanarak ve yalnız Burhan'ın onayıyla çalıştırılır. Bütün dosyayı çalıştırmayı aşağıdaki satır durdurur.
 -- Her bölümden ÖNCE ilgili özellik bayrağı kapatılır (bayrak açıkken tablo silinirse kod hata günlüğü yazar).
 -- V2 erişim kuralları için ayrı dosya: 20261217_v2_rls_geri_al.sql.
--- Sıra: son uygulanandan ilke doğru (18 → 1). Bağımlılıklar ilgili bölümde belirtilir.
+-- Sıra: son uygulanandan ilke doğru (22 → 1). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
+
+-- ── 22) 20261228193000_voice_history_write
+-- Yeni kayıtları durdurur. Öğrenci geçmişini silmez ve indirme/silme yollarını kapatmaz.
+-- İzin denetimi olmayan önceki yazma yolunu yeniden açmayın.
+REVOKE EXECUTE ON FUNCTION public.store_voice_history(uuid,uuid,uuid,jsonb,text,jsonb) FROM service_role;
+
+-- ── 21) 20261228183000_exam_handoff
+-- Önce yeni sınavları durdurun. Kayıtlar ve doğrudan yazma yasağı korunur.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.exam_handoffs WHERE submission IS NOT NULL) THEN
+    RAISE EXCEPTION 'Önce bekleyen notlandırmaları tamamlayın.';
+  END IF;
+END $$;
+REVOKE EXECUTE ON FUNCTION public.exam_session_transition(uuid,uuid,text,jsonb),
+    public.commit_exam_submission(uuid,uuid,uuid,jsonb,jsonb) FROM service_role;
+
+-- ── 20) 20261228173000_topic_quotes
+-- Önce uygulamada alıntı yazmayı kapatın. Öğrenci kayıtlarını koruyun.
+REVOKE INSERT, DELETE ON TABLE public.topic_quotes FROM service_role;
+REVOKE UPDATE(notebook_page) ON TABLE public.topic_quotes FROM service_role;
+
+-- ── 19) 20261228100000_student_devices
+-- Kapatılan oturumlar yeniden açılmaz, ortak cihazın süre sınırı kaldırılmaz.
+ALTER TABLE public.user_device_sessions DISABLE TRIGGER student_device_notice_on_insert;
+REVOKE EXECUTE ON FUNCTION public.student_devices(uuid,uuid),
+  public.manage_student_device(uuid,uuid,uuid,text) FROM service_role;
 
 -- ── 18) 20261228090000_document_trash
 -- Veri korumalı geri alma. Yeni silme işlemlerini ve erken kalıcı silmeyi durdurur.

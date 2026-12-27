@@ -871,6 +871,8 @@ export async function endRealtimeSession(
             prepId: state.prepId,
             source: state.source,
             retention,
+            revision: state.consent?.revision,
+            sessionId: state.id,
             messages,
             now,
           });

@@ -167,39 +167,16 @@ export async function loadVoiceContext(
 }
 
 /**
- * Konuşmayı sohbete yazar: sohbet öğrencinin değilse ya da yoksa yeni sohbet açılır (başlık öğrencinin ilk cümlesi).
+ * İzin ve sahiplik kayıt anında yeniden doğrulanır. Yeni sohbetler kişisel içeriği açıklamayan tarihli başlık alır.
  * Mesajlar sırayla, artan zamanla tek seferde. Hazırlık bağlamındaysa konuşma hazırlığa bağlanır (geçmişte gruplanır).
  * Asla fırlatmaz; yazılamazsa null.
  */
 export async function saveVoiceConversation(
   service: SupabaseClient,
-  input: { userId: string; conversationId: string | null; prepId: string | null; source?: VoiceSource; retention?: import("./retention").Retention; messages: SavedTurn[]; now?: number },
+  input: { userId: string; sessionId: string; revision?: string; conversationId: string | null; prepId: string | null; source?: VoiceSource; retention?: import("./retention").Retention; messages: SavedTurn[]; now?: number },
 ): Promise<string | null> {
-  if (!input.messages.length || (!input.retention?.transcript && !input.retention?.board)) return null;
+  if (!input.revision || !input.messages.length || (!input.retention?.transcript && !input.retention?.board)) return null;
   try {
-    let conversationId: string | null = null;
-    if (input.conversationId) {
-      const { data } = await service
-        .from("conversations")
-        .select("id")
-        .eq("id", input.conversationId)
-        .eq("user_id", input.userId)
-        .is("deleted_at", null)
-        .maybeSingle();
-      conversationId = typeof (data as Row | null)?.id === "string" ? String((data as Row).id) : null;
-    }
-    if (!conversationId) {
-      const { data, error } = await service
-        .from("conversations")
-        .insert({ user_id: input.userId, title: VOICE_CONVERSATION_LABEL + " · " + istanbulDay(new Date(input.now ?? Date.now())) })
-        .select("id")
-        .single();
-      if (error || !data) {
-        console.warn("realtime_conversation_create_failed", { code: error?.code ?? null });
-        return null;
-      }
-      conversationId = String((data as Row).id);
-    }
     const base = (input.now ?? Date.now()) - input.messages.length * 10;
     // Hazırlıksız PDF görüşmesinin de sınırını sakla. Bu bir seçim kaydıdır, bir
     // sayfanın gerçekten alıntılandığı iddiası değildir. Kaynak kimlikleri oturumdan gelir.
@@ -207,24 +184,22 @@ export async function saveVoiceConversation(
       kind: "voice_source", documentId, prepId: input.prepId, sourceMode: input.source?.mode,
     }));
     const rows = input.messages.map((message, index) => ({
-      citations: [...(citations ?? []), { kind: "voice_history_v1" }],
-      conversation_id: conversationId,
-      user_id: input.userId,
+      citations: citations ?? [],
       role: message.role,
       content: message.content,
       model: message.role === "assistant" ? contentModel() : null,
       created_at: new Date(base + index * 10).toISOString(),
     }));
-    const { error } = await service.from("messages").insert(rows);
-    if (error) {
-      console.warn("realtime_messages_save_failed", { code: error.code ?? null });
+    const { data: conversationId, error } = await service.rpc("store_voice_history", {
+      p_user: input.userId, p_session: input.sessionId, p_conversation: input.conversationId,
+      p_consent: { ...input.retention, revision: input.revision },
+      p_title: VOICE_CONVERSATION_LABEL + " · " + istanbulDay(new Date(input.now ?? Date.now())),
+      p_rows: rows,
+    });
+    if (error || typeof conversationId !== "string") {
+      if (error) console.warn("realtime_messages_save_failed", { code: error.code ?? null });
       return null;
     }
-    await service
-      .from("conversations")
-      .update({ updated_at: new Date(input.now ?? Date.now()).toISOString() })
-      .eq("id", conversationId)
-      .eq("user_id", input.userId);
     if (input.prepId) await bindConversationPrep(service, { userId: input.userId, conversationId, prepId: input.prepId });
     return conversationId;
   } catch (error) {

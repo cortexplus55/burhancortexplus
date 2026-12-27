@@ -1,5 +1,5 @@
 -- Göç sonrası doğrulama (17 Aralık 2026). SALT OKUNUR: yalnız katalog ve sayım okur, hiçbir satır içeriği döndürmez.
--- Bekleyen 17 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
+-- Bekleyen 22 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
 -- sonra bütünüyle çalıştırılır; o göçün satırları `tamam` olmalı. Henüz uygulanmamış göçün satırı `EKSIK` görünür.
 -- Aynı dosya her PR'da sentetik provada koşar: göçlerden sonra bütün satırlar `tamam` değilse CI düşer.
 -- Sonuç sütunları: goc | kontrol | durum | deger (deger yalnız sayı ya da nesne adı).
@@ -119,7 +119,43 @@ satir(sira, goc, kontrol, tamam, deger) AS (
          AND has_function_privilege('service_role', p.oid, 'EXECUTE')
          AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
          AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 4
-     AND NOT has_function_privilege('service_role',to_regprocedure('public.soft_delete_document(uuid,uuid)'),'EXECUTE'), NULL)
+     AND NOT has_function_privilege('service_role',to_regprocedure('public.soft_delete_document(uuid,uuid)'),'EXECUTE'), NULL),
+  (31, '19 student_devices', 'cihaz işlemleri yalnız servise açık, bildirim etkin',
+     EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('public.user_device_sessions')
+       AND tgname='student_device_notice_on_insert' AND tgenabled='O') AND
+     (SELECT count(*) FROM pg_proc p
+       WHERE p.oid IN (to_regprocedure('public.student_devices(uuid,uuid)'),
+                       to_regprocedure('public.manage_student_device(uuid,uuid,uuid,text)'))
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+         AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 2, NULL),
+  (32, '20 topic_quotes', 'alıntılar doğrudan erişime kapalı, yalnız defter sayfası taşınabilir',
+     EXISTS (SELECT 1 FROM pg_class c WHERE c.oid=to_regclass('public.topic_quotes') AND c.relrowsecurity
+       AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+       AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+       AND has_column_privilege('service_role', c.oid, 'notebook_page', 'UPDATE')
+       AND NOT has_column_privilege('service_role', c.oid, 'source_page', 'UPDATE')
+       AND NOT has_column_privilege('service_role', c.oid, 'quote', 'UPDATE')), NULL),
+  (33, '21 exam_handoff', 'sınav oturumu ve atomik notlandırma yalnız servise açık',
+     EXISTS (SELECT 1 FROM pg_class c WHERE c.oid=to_regclass('public.exam_handoffs') AND c.relrowsecurity
+       AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE')) AND
+     (SELECT count(*) FROM pg_proc p
+       WHERE p.oid IN (to_regprocedure('public.exam_session_transition(uuid,uuid,text,jsonb)'),
+                       to_regprocedure('public.commit_exam_submission(uuid,uuid,uuid,jsonb,jsonb)'))
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+         AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 2, NULL),
+  (34, '22 voice_history_write', 'ses geçmişi izin doğrulaması ve tekil kayıt yalnız servise açık',
+     EXISTS (SELECT 1 FROM pg_class c WHERE c.oid=to_regclass('public.voice_history_writes') AND c.relrowsecurity
+       AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE')) AND
+     EXISTS (SELECT 1 FROM pg_proc p
+       WHERE p.oid=to_regprocedure('public.store_voice_history(uuid,uuid,uuid,jsonb,text,jsonb)')
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+         AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;
