@@ -107,3 +107,44 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844]]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   });
 }
+
+test("Hazırlık · kısa telefonda açma düğmesi ve adım kısayolu ilk görünümde erişilir @public", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.addInitScript(() => {
+    localStorage.setItem("cp.native.onboarding.done", "1");
+    localStorage.setItem("CapacitorStorage.cp.native.onboarding.v1", "1");
+    localStorage.setItem("cortex-gamification-v1", "1");
+  });
+  await page.goto("/e2e/hazirlik-sekmeler?sor=1");
+  const open = page.locator(".cp-path-next-actions .cp-exam-continue--primary");
+  const jump = page.getByRole("button", { name: "Sıradaki etkinliğe git" });
+  await expect(jump).toBeVisible();
+  await expect(open).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const button of [open, jump]) {
+    // click() kaydırabileceği için önce görünür alanı kaydırmadan ölç.
+    await expect.poll(() => button.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return window.scrollY === 0 && r.top >= 0 && r.bottom <= innerHeight && r.height >= 44 &&
+        [r.top + 5, r.top + r.height / 2, r.bottom - 5].every((y) =>
+          el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+    })).toBe(true);
+    await button.click({ trial: true });
+  }
+});
+
+test("Yatay ders · kısa içerikte zemin telefonun alt kenarına ulaşır @public", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/e2e/gorsel-sahne?mod=video&sahne=1&arketip=ARCHITECTURE_SPATIAL_BLUEPRINT");
+  await page.getByRole("button", { name: /Yatay \(16:9\)/ }).click();
+  const player = page.locator(".cp-video-page");
+  await expect(player.locator(".cp-video-reel svg[data-mode='16:9']")).toBeVisible();
+  const dims = await player.evaluate((el) => {
+    const reel = el.querySelector(".cp-video-reel")!.getBoundingClientRect();
+    const caption = el.querySelector(".cp-video-caption")!.getBoundingClientRect();
+    return { fill: el.getBoundingClientRect().bottom >= innerHeight, ratio: reel.width / reel.height, gap: caption.top - reel.bottom };
+  });
+  expect(dims.fill).toBe(true);
+  expect(dims.ratio).toBeCloseTo(16 / 9, 2);
+  expect(dims.gap).toBeGreaterThanOrEqual(-1);
+});
