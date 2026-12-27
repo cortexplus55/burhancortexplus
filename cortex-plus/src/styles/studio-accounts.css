@@ -282,6 +282,10 @@
   .cortex-premium-auth[data-cp-design] .cortex-premium-btn-primary {
     min-height: 52px; background: var(--v2-cta); color: var(--v2-on-primary); border-radius: 999px;
   }
+  .cortex-premium-auth[data-cp-screen="111"] form ~ p > :is(a[href="/sifremi-unuttum"],a[href^="/kayit"]) {
+    display: inline-flex; align-items: center; min-height: 44px;
+    padding-inline: 6px; text-underline-offset: 3px;
+  }
   /* Public and signed-in entry points load different legacy card backgrounds. */
   .cortex-premium-signup[data-cp-design="C"] .signup-wizard {
     --mk-text: var(--v2-ink); --mk-muted: var(--v2-muted);
@@ -721,12 +725,17 @@
   .cp-payact[data-cp-design] .v2-gem { --v2-size: clamp(100px,21svh,172px); }
   .cp-payact[data-cp-design] .v2-gem + .cp-payact__orb { display: none; }
   .cp-payact[data-cp-design] .cp-payact__detail { font-size: 15px; color: var(--v2-muted); line-height: 1.55; }
+  .cp-payact[data-cp-design] .cp-payact__links { align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .cp-payact[data-cp-design] .cp-payact__links a { min-height: 44px; padding-inline: 6px; }
   [data-cp-screen="138"] .cp-payact__glow { display: none; }
   [data-cp-screen="138"] .cp-payact__links a { color: var(--v2-accent); }
   .v2-payment-check[data-cp-design] { display: block; padding: 17px 20px; border-radius: 18px; text-align: start; }
   .v2-payment-check h2 { color: var(--v2-ink); font-size: 16px; font-weight: 700; }
   .v2-payment-check ol { list-style: decimal; margin: 9px 0 0; padding-left: 19px; color: var(--v2-muted); line-height: 1.7; }
   .v2-payment-check a { color: var(--v2-accent); text-decoration: underline; text-underline-offset: 3px; }
+  [data-cp-screen="139"] .cortex-premium-card button { min-height: 44px; padding-inline: 18px; }
+  [data-cp-screen="139"] .cp-empty-title { font: 700 19px/1.3 var(--v2-head); }
+  [data-cp-screen="139"] .cp-empty-desc { margin-top: 6px; color: var(--v2-muted); font-size: 14px; line-height: 1.5; }
   [data-cp-screen="139"] .cortex-premium-inset-list {
     display: grid; gap: 14px; border: none; box-shadow: none; background: transparent;
   }
@@ -861,4 +870,17 @@
     width: 36px; height: 36px; border-radius: 12px;
   }
   .cpfr[data-cp-screen="100"] .goal-options .tx { gap: 2px; }
+}
+
+@media screen and (max-width: 900px) {
+  :is([data-cp-screen="112"],[data-cp-screen="113"]) p > a[href],
+  [data-cp-screen="118"] .cp-profile-plan-cta,
+  [data-cp-screen="138"] a[href="/odemeler"],
+  [data-cp-screen="148"] button {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  [data-cp-screen="125"] .cp-set-tm-switch::after { content: ""; position: absolute; inset: -6px 0; }
 }

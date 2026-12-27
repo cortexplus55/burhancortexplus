@@ -111,6 +111,10 @@
     .cxm-home[data-cp-screen="3"] {gap:6px;}
     .cxm-home[data-cp-screen="3"] .cxm-strip-box {height:auto;min-height:50px;}
   }
+  /* The extra topic row and history shortcut occupy the artwork's space. */
+  @media (max-height:825px) {
+    .cxm-first[data-cp-screen="4"] .v2-gem {display:none;}
+  }
   @media (max-height: 730px) {
     /* Drop the reserved icon column together with the artwork. */
     .cxm-first[data-cp-design] .cxm-first-card {display:flex;align-items:stretch;}
@@ -121,6 +125,13 @@
     [data-cp-screen="1"] .cxm-focus {padding-top:4px;gap:6px;}
   }
   /* 05–12. Teacher identity and live conversation */
+  @media (max-height:780px) {
+    .cp-sor-view[data-cp-screen="5"] .cp-sor-hero--rich:has(> .cp-first-step) {padding-top:8px;}
+    .cp-sor-view[data-cp-screen="5"] .cp-sor-hero--rich > .cp-sor-hero-title {font-size:clamp(20px,6vw,26px);}
+    .cp-sor-view[data-cp-screen="5"] .cp-sor-hero--rich > .cp-sor-start {flex-direction:row;margin-top:10px;min-height:44px;}
+    .cp-sor-view[data-cp-screen="5"] .cp-sor-hero--rich .cp-sor-start-orb {width:44px;height:44px;}
+    .cp-sor-view[data-cp-screen="5"] .cp-sor-hero--rich > .cp-first-step {margin-top:14px;}
+  }
   :is(.cx-tface[data-teacher],.cx-tcp-art[data-portrait]) {position:relative;isolation:isolate;border-radius:50%;overflow:hidden;}
   :is(.cx-tface[data-teacher],.cx-tcp-art[data-portrait])::after {
     content:"";position:absolute;inset:0;border-radius:50%;
@@ -195,6 +206,9 @@
   .cx-tcp[data-cp-design] .cx-tcp-listen[aria-pressed=true] {color:white;background:var(--v2-accent);}
   [data-cp-screen="12"] :is(.cx-hgroup,.cx-thist-item) {border:1px solid var(--v2-line);background:var(--v2-surface);border-radius:18px;}
   [data-cp-screen="12"] .cx-hgroup-toggle {min-height:56px;}
+  .cx-page[data-cp-screen="12"] {row-gap:16px;}
+  .cx-page[data-cp-screen="12"] > .cp-search {margin-bottom:0;}
+  .cx-page[data-cp-screen="12"] .cx-hgroup :is(a,button,input) {scroll-margin-bottom:calc(96px + env(safe-area-inset-bottom,0px));}
   .cx-thist-drawer[data-cp-screen="12"] {background:var(--v2-wash) var(--v2-bg);}
 }
 @media (max-width:900px) {

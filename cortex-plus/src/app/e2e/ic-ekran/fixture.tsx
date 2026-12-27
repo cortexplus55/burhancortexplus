@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatPanel } from "@/components/chat/chat-panel";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { PrepRadarChart } from "@/components/parity/prep-radar-chart";
 import { QuizStudio } from "@/components/learning/studio/quiz-studio";
@@ -119,6 +120,36 @@ const CHECK_PHASE: SolveDone = {
 
 /** Yalnız test fikstürü (E2E_FIXTURE=1). */
 export function IcEkranFixture({ screen }: { screen: string }) {
+  if (screen === "sinav-sohbet") {
+    return (
+      <ParitySorShell userInitial="Ö" streak={2} account={fixtureAccount(false)} chrome="exam">
+        <ChatPanel
+          variant="parity"
+          composerMode="parity"
+          examChrome
+          prepId="fixture-prep"
+          teacherV2
+          teacherFace
+          teacherCharacterId="duru"
+          greetingLine="TYT · Geometri"
+          showEmptyStarter={false}
+          showSubjectPicker={false}
+          hasDocuments={false}
+          returnPath="/deneme-sinavlari/fixture-prep"
+          initialTutorStyle="step_by_step"
+          tutorStyleLabel="Adım adım"
+          placeholder="Sor, konuş veya dosya gönder"
+          initialConversationId="local-chat"
+          initialMessages={[
+            { role: "user", content: "Hipotenüsü nasıl ayırt ederim?" },
+            { role: "assistant", content: "Önce dik açıyı bul. Tam karşısındaki kenar **hipotenüs**.\n\nBir merdivenin duvara dayandığını düşün. Duvar ve zemin dik kenarlar, merdiven de hipotenüs." },
+            { role: "user", content: "Peki üçgeni ters çevirirsem?" },
+            { role: "assistant", content: "Dik açı da üçgenle birlikte döner. Hipotenüs yine o açının karşısında kalır." },
+          ]}
+        />
+      </ParitySorShell>
+    );
+  }
   return (
     <ParitySorShell
       userInitial="Ö"
@@ -199,9 +230,7 @@ export function IcEkranFixture({ screen }: { screen: string }) {
       ) : screen === "test" ? (
         <QuizStudio creditCost={10} documents={[]} initialDocumentId={null} />
       ) : screen === "defter" ? (
-        <main style={{ padding: "1.5rem 1rem", maxWidth: "48rem", margin: "0 auto" }}>
-          <MistakeNotebookView groups={[]} masteredCount={0} />
-        </main>
+        <MistakeNotebookView groups={[]} masteredCount={0} />
       ) : (
         <main style={{ padding: "1.5rem 1rem", maxWidth: "36rem", margin: "0 auto" }}>
           <PrepRadarChart

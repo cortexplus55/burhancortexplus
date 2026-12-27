@@ -42,6 +42,8 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844], [411, 803], [
     if (width >= 360) expect(sizes.btnBottom).toBeLessThanOrEqual(height);
     await root.getByRole("radio", { name: /Kolay/ }).click();
     await expect(root.locator(".v2-difficulty-note")).toContainText("Bu kavramın tanımı");
+    await expect(root.locator(".cp-diff-hint:visible")).toHaveCount(0);
+    await expect(root.locator(".v2-difficulty-note small:visible")).toHaveText("Tanım ve temel ayrım");
     await root.getByRole("radio", { name: /Kolay/ }).press("ArrowRight");
     await expect(root.getByRole("radio", { name: /Orta/ })).toBeChecked();
     await expect(root.locator(".v2-difficulty-note")).toContainText("İki örneği");
@@ -61,3 +63,44 @@ test("Odaklı pratik · atlama ve önerisiz açılış @public", async ({ page }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   }
 });
+
+test("Dar telefonda uzun konu adı işlemleri gizlemez @public", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/e2e/kurulum?tekrar=hedefli");
+  const topic = page.locator(".cp-setup-topic");
+  await expect(topic).toBeVisible();
+  await topic.evaluate((el) => {
+    el.textContent = "Para Politikası ve Uluslararası Finansal Piyasaların Karşılaştırılması • " + "Makroekonomi".repeat(5);
+  });
+  await page.locator(".cp-setup-review").click({ trial: true });
+  await page.locator(".cp-exam-setup-card > button.cp-exam-continue--primary").click({ trial: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test("Yanlışlar Defteri kısa içerikte de sayfayı doldurur @public", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/e2e/ic-ekran?ekran=defter");
+  const notebook = page.locator('.cp-sor-main > [data-cp-screen="45"]');
+  await expect(notebook).toBeVisible();
+  expect(await notebook.evaluate((el) => el.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(840);
+  await notebook.getByRole("link", { name: "İlk testini çöz" }).click({ trial: true });
+});
+
+for (const [width, height] of [[320, 568], [360, 740], [390, 844]]) {
+  test(`Sınav sohbeti · son yanıtı yazma kutusu kapatmaz · ${width} @public`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/e2e/ic-ekran?ekran=sinav-sohbet");
+    const chat = page.locator('[data-cp-screen="62"][data-composer-measured]');
+    const actions = chat.locator(".cp-msg-actions").last();
+    await expect(actions).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => chat.evaluate((el) => {
+      const thread = el.querySelector(".cp-exam-thread")!;
+      thread.scrollTop = thread.scrollHeight;
+      const last = [...thread.querySelectorAll(".cp-msg-actions")].at(-1)!;
+      return el.querySelector(".cp-sor-composer-zone")!.getBoundingClientRect().top - last.getBoundingClientRect().bottom;
+    })).toBeGreaterThanOrEqual(8);
+    await actions.getByRole("button").last().click({ trial: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  });
+}

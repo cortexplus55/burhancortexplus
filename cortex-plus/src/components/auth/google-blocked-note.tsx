@@ -3,7 +3,21 @@ import { NATIVE_APP_LABEL } from "@/lib/auth/in-app-browser";
 import { cn } from "@/lib/utils";
 
 /** Google düğmesinin yerine: uygulamanın tarayıcısında Google girişi çalışmaz (`in-app-browser.ts`). */
-export function GoogleBlockedNote({ app, className }: { app: string; className?: string }) {
+export function GoogleBlockedNote({
+  app, className, resetLinkBelow = false,
+}: {
+  app: string;
+  className?: string;
+  resetLinkBelow?: boolean;
+}) {
+  if (app === NATIVE_APP_LABEL && resetLinkBelow) {
+    return (
+      <p role="note" className={cn("rounded-xl border px-4 py-3 text-sm", className)}>
+        Uygulamada e-posta ve şifrenle giriş yapılıyor. Google ile kaydolduysan aşağıdaki
+        “Şifremi unuttum” bağlantısından şifre belirleyebilirsin.
+      </p>
+    );
+  }
   if (app === NATIVE_APP_LABEL) {
     return (
       <p role="note" className={cn("rounded-xl border px-4 py-3 text-sm", className)}>

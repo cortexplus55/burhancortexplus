@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DifficultyPicker, DIFFICULTY_OPTIONS } from "@/components/parity/difficulty-picker";
 import { pickByDifficulty, type ItemRow } from "@/lib/content-pool/serve";
 import { COACH_TEACHING_RULE } from "@/lib/learning/coach-sources";
@@ -67,13 +67,20 @@ describe("havuz testi seçilen zorluğu kullanır", () => {
 describe("zorluk seçimi: sürgü yerine üç anlamlı seçenek", () => {
   it("üç radyo, seçili olan işaretli, anlamı yazılı; tıklama seçer", () => {
     const onChange = vi.fn();
-    render(<DifficultyPicker value="ileri" onChange={onChange} />);
+    const { container, rerender } = render(<DifficultyPicker value="ileri" onChange={onChange} />);
     const radios = screen.getAllByRole("radio");
     expect(radios).toHaveLength(3);
     expect(screen.getByRole("radio", { name: /İleri/ }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("Sınav ayarında zor, çok adımlı sorular")).toBeTruthy();
+    const advanced = screen.getByRole("radio", { name: /İleri/ });
+    const hint = "Sınav ayarında zor, çok adımlı sorular";
+    expect(within(advanced).getByText(hint)).toBeTruthy();
+    const preview = container.querySelector<HTMLElement>(".v2-difficulty-note")!;
+    expect(within(preview).getByText(hint)).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: /Kolay/ }));
     expect(onChange).toHaveBeenCalledWith("kolay");
+    rerender(<DifficultyPicker value="kolay" onChange={onChange} />);
+    expect(within(preview).getByText("Tanım ve temel ayrım")).toBeTruthy();
+    expect(within(preview).queryByText(hint)).toBeNull();
     expect(DIFFICULTY_OPTIONS.map((option) => option.label)).toEqual(["Kolay", "Orta", "İleri"]);
   });
 

@@ -872,7 +872,7 @@
 .cp-setup-review > span > span { display: block; color: var(--cp-muted); }
 
 @media screen and (max-width: 900px) {
-  .cp-sor-root--session .cp-sor-main:has(.cp-exam-node[data-cp-design]) { padding-top: 0; }
+  .cp-sor-root--session .cp-sor-main:has(.cp-exam-node[data-cp-design]) { padding-block: 0; }
   .cp-exam-page.cp-exam-node[data-cp-design] {
     min-block-size: 100svh;
     padding: max(.875rem, env(safe-area-inset-top)) var(--v2-space) calc(1.25rem + env(safe-area-inset-bottom) + var(--cookie-bar-height, 0px));
@@ -990,4 +990,48 @@
   }
   .cp-exam-node:not([data-cp-design]):has(.cp-quiz-action-bar) { padding-top: .25rem; }
   .cp-exam-node:has(.cp-quiz-action-bar) > .cp-exam-study-bar { padding-block: 0 .5rem; }
+}
+
+@media screen and (max-width: 900px) {
+  [data-cp-screen="32"] :is(a[href],button),
+  [data-cp-screen="58"] .cp-exam-create,
+  :is([data-cp-screen="58"],[data-cp-screen="60"]) .cp-filter-chip,
+  [data-cp-screen="60"] .cp-school-podium-link,
+  [data-cp-screen="61"] .cp-exam-intro-defer,
+  [data-cp-screen="62"] .cp-exam-more-pill {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  [data-cp-screen="32"] > section > button.text-left { margin-block: 0; }
+  [data-cp-screen="32"] > section > button.text-left + div { margin-top: 0; }
+  [data-cp-screen="32"] > .flex.flex-wrap button { font-size: .8125rem; }
+  [data-cp-screen="61"] .cp-back-pill { min-width: 44px; justify-content: center; }
+  .cp-sor-main > .cx-page[data-cp-screen="45"] {
+    flex: 1 0 auto;
+    min-block-size: calc(100svh - 76px - var(--safe-top, 0px));
+    padding-bottom: calc(104px + env(safe-area-inset-bottom));
+  }
+  .cx-page[data-cp-screen="45"] > .cs-pay-card > a[href="/studio/quiz"] {
+    color: var(--v2-on-primary);
+    background: var(--v2-cta);
+    border-radius: 999px;
+    min-height: 48px;
+  }
+  /* Sabit mesaj kutusu büyüyebilir. Son yanıtın işlemleri de kaydırma alanında kalır. */
+  .cp-exam-chat[data-cp-screen="62"][data-composer-measured] .cp-exam-thread {
+    padding-bottom: calc(var(--cp-sor-composer-clearance) + 1rem);
+  }
+  .cp-exam-chat[data-cp-screen="62"] .cp-msg-action {
+    min-height: 44px;
+    min-width: 44px;
+    color: var(--v2-muted);
+    opacity: 1;
+  }
+  .cp-exam-chat[data-cp-screen="62"] .cp-msg-actions { flex-wrap: wrap; }
+  .cp-exam-chat[data-cp-screen="62"] .cp-sor-composer-tools {
+    scroll-snap-type: x proximity;
+    scrollbar-width: thin;
+  }
+  .cp-exam-chat[data-cp-screen="62"] .cp-sor-tool { scroll-snap-align: start; }
 }
