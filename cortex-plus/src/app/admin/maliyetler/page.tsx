@@ -1,3 +1,4 @@
+import { PackageReport } from "@/components/admin/package-report";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AdminBadge, AdminCard, AdminEmpty, AdminNote, AdminTableFrame } from "@/components/admin/admin-ui";
@@ -42,16 +43,18 @@ function counts(values: WindowCounts | undefined, format: (value: number) => str
   return mapWindows((key) => values[key], format);
 }
 
-export default async function AdminMaliyetlerPage() {
+export default async function AdminMaliyetlerPage({ searchParams }: { searchParams: Promise<{ donem?: string }> }) {
   const { role } = await requireAdminPage();
   const isFounder = role === "founder";
-  const report = await loadFinanceReport(createServiceClient());
+  const service = createServiceClient();
+  const report = await loadFinanceReport(service);
   const { collection, spend, pnl, models, breaker, usdTry, failed } = report;
   const unpricedModels = spend.month?.unpricedModels ?? [];
   const unpricedCalls = spend.month?.unpricedCalls ?? 0;
 
   return (
     <AdminShell href="/admin/maliyetler">
+      {isFounder && <PackageReport service={service} selected={(await searchParams).donem} />}
       {failed.length ? (
         <AdminNote tone="warn">Şu kaynaklar okunamadı, ilgili satırlar eksik olabilir: {failed.join(", ")}.</AdminNote>
       ) : null}

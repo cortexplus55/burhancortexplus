@@ -1,4 +1,5 @@
 import "server-only";
+import { incidentImpact, notifyFounderDevice } from "./incident";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { appOrigin } from "@/lib/app-url";
 import { sendEmail } from "@/lib/email/mailer";
@@ -43,11 +44,12 @@ export async function dispatchFounderAlerts(
       candidates.filter((item) => item.kind !== "test").map((item) => item.key),
     ),
   ];
+  const openCritical = new Set<string>();
   const lastSent = new Map<string, string>();
   if (keys.length) {
     const { data, error } = await service
       .from(ALERT_LOG_TABLE)
-      .select("alert_key, created_at")
+      .select("alert_key, created_at, resolved_at, severity")
       .in("alert_key", keys)
       .not("sent_to", "is", null)
       .order("created_at", { ascending: false })
@@ -68,18 +70,23 @@ export async function dispatchFounderAlerts(
     for (const row of (data ?? []) as {
       alert_key: string;
       created_at: string;
+      severity: string;
+      resolved_at: string | null;
     }[]) {
+      if (row.alert_key.startsWith("health:") && row.resolved_at) continue;
+      if (row.severity === "critical" && row.resolved_at === null) openCritical.add(row.alert_key);
       if (!lastSent.has(row.alert_key))
         lastSent.set(row.alert_key, row.created_at);
     }
   }
 
   for (const item of candidates) {
-    if (!shouldSendAlert(item, lastSent.get(item.key) ?? null, now)) {
+    if ((item.kind === "health" && openCritical.has(item.key)) ||
+        !shouldSendAlert(item, lastSent.get(item.key) ?? null, now)) {
       summary.skipped += 1;
       continue;
     }
-    await sendOne(service, item, alertEmail, now, summary, true);
+    await sendOne(service, await incidentImpact(service, item, now), alertEmail, now, summary, true);
     lastSent.set(item.key, now.toISOString());
   }
   return summary;
@@ -112,6 +119,9 @@ async function sendOne(
     ok = result.ok;
   } catch {
     ok = false;
+  }
+  if (item.severity === "critical" && (item.kind === "health" || item.kind === "budget")) {
+    await notifyFounderDevice(service, alertEmail);
   }
   if (ok) summary.sent += 1;
   else summary.failed += 1;
@@ -149,13 +159,34 @@ export async function resolveAlerts(
   service: SupabaseClient,
   keys: readonly string[],
   now: Date = new Date(),
+  alertEmail?: string,
 ): Promise<void> {
   if (!keys.length) return;
-  const { error } = await service
+  const { data, error } = await service
     .from(ALERT_LOG_TABLE)
     .update({ resolved_at: now.toISOString() })
     .in("alert_key", [...keys])
-    .is("resolved_at", null);
+    .is("resolved_at", null)
+    .select("alert_key, title, severity, sent_to");
+  if (!error && alertEmail) {
+    // Only the transaction that changed an open row may announce recovery.
+    const seen = new Set<string>();
+    for (const row of data ?? []) {
+      if (!row.sent_to || row.severity !== "critical" || seen.has(row.alert_key)) continue;
+      seen.add(row.alert_key);
+      const mail = renderFounderAlertMail({
+        key: row.alert_key, kind: "health", severity: "info", title: "Düzeldi · " + row.title,
+        summary: "Son sistem kontrolü başarılı.",
+        impact: "İlgili hizmet tekrar yanıt veriyor.",
+        action: "Yarım kalan öğrenci işlemlerini kontrol et.",
+      }, appOrigin());
+      const result = await sendEmail({ to: alertEmail, subject: mail.subject, html: mail.html, text: mail.text,
+        idempotencyKey: "resolved-" + row.alert_key + "-" + now.getTime(),
+      }).catch(() => ({ ok: false }));
+      if (!result.ok) console.error("founder_recovery_mail_failed");
+      await notifyFounderDevice(service, alertEmail, true);
+    }
+  }
   if (error && !missingRelation(error))
     console.error("founder_alert_resolve_failed", { error: error.message });
 }

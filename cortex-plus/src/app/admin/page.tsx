@@ -1,3 +1,7 @@
+import { DailyOverview } from "@/components/admin/daily-overview";
+import { readDailyBalance, readDailyEvents } from "@/lib/admin/daily-operations";
+import { loadLatestSnapshot } from "@/lib/founder-cockpit/health-run";
+import { istanbulDay } from "@/lib/istanbul-day";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2 } from "lucide-react";
 import { AdminShell } from "@/components/admin/admin-shell";
@@ -45,7 +49,8 @@ export default async function AdminPage() {
   const isFounder = role === "founder";
   const service = createServiceClient();
 
-  const [cockpit, funnel, voice, storeTrial, pending, recentPayments, preview] = await Promise.all([
+  const now = new Date();
+  const [cockpit, funnel, voice, storeTrial, pending, recentPayments, preview, events, snapshot] = await Promise.all([
     loadCockpit(service),
     loadGrowthFunnel(service),
     loadVoiceCockpit(service),
@@ -57,16 +62,19 @@ export default async function AdminPage() {
       .order("created_at", { ascending: false })
       .limit(5),
     service.from("admin_free_preview").select("user_id").eq("user_id", user.id).maybeSingle(),
+    readDailyEvents(service, now),
+    isFounder ? loadLatestSnapshot(service).catch(() => null) : null,
   ]);
 
   const { growth, conversions, economics, reports, quarantine, superseded, breaker, failed } = cockpit;
   const { collection, spendToday, spendMonth } = economics;
+  const balance = isFounder ? await readDailyBalance(service, now, collection?.netKurus.today ?? null) : null;
   const todayUsd = completeSpendUsd(spendToday);
   const monthUsd = completeSpendUsd(spendMonth);
 
   const stats = [
-    { label: "Bugün yeni kayıt", value: formatNumber(growth.signups.today), hint: `Toplam ${formatNumber(growth.totalUsers)} kullanıcı · son 7 günde ${formatNumber(growth.signups.week)}` },
-    { label: "Bugün aktif öğrenci", value: formatNumber(growth.activeStudents.today), hint: `Son 30 günde ${formatNumber(growth.activeStudents.month)} farklı öğrenci etkinlik açtı` },
+    { label: "Bugün yeni kayıt", value: failed.includes("kayıtlar") ? "—" : formatNumber(growth.signups.today), hint: `Toplam ${formatNumber(growth.totalUsers)} kullanıcı · son 7 günde ${formatNumber(growth.signups.week)}` },
+    { label: "Bugün aktif öğrenci", value: failed.includes("aktif öğrenci") ? "—" : formatNumber(growth.activeStudents.today), hint: `Son 30 günde ${formatNumber(growth.activeStudents.month)} farklı öğrenci etkinlik açtı` },
     {
       label: "Son 30 gün net tahsilat",
       value: collection ? formatTry(collection.netKurus.month) : "—",
@@ -85,6 +93,7 @@ export default async function AdminPage() {
 
   return (
     <AdminShell href="/admin" pendingApplications={pending}>
+      <DailyOverview events={events} snapshot={snapshot} balance={balance} day={istanbulDay(now)} calls={spendToday?.calls ?? null} />
       <div className="adm-stats">
         {stats.map((stat) => (
           <div key={stat.label} className="adm-stat">

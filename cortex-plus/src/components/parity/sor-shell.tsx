@@ -1,5 +1,7 @@
 "use client";
 
+import { ContextHelp } from "@/components/support/context-help";
+
 import { studioScreen } from "@/lib/studio-screen";
 import { syncLearningPrefsOnce } from "@/lib/client/learning-prefs-store";
 import Link from "next/link";
@@ -678,6 +680,7 @@ export function ParitySorShell({
               </button>
             </div>
             <SectionLinks pathname={pathname ?? ""} onNavigate={closeMenu} />
+            <ContextHelp path={pathname ?? ""} key={pathname} />
             <nav className="cx-lib-list" aria-label="Kütüphane">
               {LIBRARY_LINKS.map((item) => {
                 const Icon = item.icon;

@@ -105,6 +105,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "pool_item.rejected": "Karantinadaki soru reddedildi",
   "pool_item.regenerated": "Karantinadaki soru reddedildi ve yerine yenisi üretildi",
   "pool_item.superseded_archived": "Eski sürüm sorular arşivlendi",
+  "founder.daily_costs_confirmed": "Kurucu günlük toplam gideri doğruladı",
+  "founder.package_costs_confirmed": "Kurucu paket giderlerini kaydetti",
   "ops.daily_digest": "Günlük özet e-postası gönderildi",
   "ops.daily_digest_manual": "Günlük özet e-postası elle gönderildi",
   "generation.admin_reset": "Takılı kalan bir üretim elle sıfırlandı",

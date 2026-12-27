@@ -1,4 +1,5 @@
 import "server-only";
+import { readDailyBalance, type DailyBalance } from "@/lib/admin/daily-operations";
 import { SUPPORT_SLA } from "@/lib/support/sla";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { auditLog } from "@/lib/audit";
@@ -56,6 +57,7 @@ export type DailyDigest = {
   database?: DatabaseSize | null;
   /** Penceredeki OpenAI gideri (31 Ekim 2026); ölçülemezse null. */
   aiSpend?: AiSpend | null;
+  balance?: DailyBalance;
 };
 
 /** TRT gününün anahtarı: `2026-10-18`. */
@@ -116,7 +118,8 @@ export async function collectDailyDigest(
       .lt("created_at", slaCutoff),
   ]);
   // Göstergeler göçten önce de özeti düşürmesin (ops-gauges.ts).
-  const [database, aiSpend] = await Promise.all([
+  const [balance, database, aiSpend] = await Promise.all([
+    readDailyBalance(service, now),
     readDatabaseSize(service).catch(() => null),
     readAiSpend(service, since).catch(() => null),
   ]);
@@ -155,11 +158,13 @@ export async function collectDailyDigest(
     support: { opened: supportOpened.count ?? 0, overdue: supportOverdue.count ?? 0 },
     database,
     aiSpend,
+    balance,
   };
 }
 
 export function digestNeedsAttention(digest: DailyDigest): boolean {
   return (
+    digest.balance?.low === true ||
     digest.failures.total > 0 ||
     digest.stuck > 0 ||
     digest.payments.failed > 0 ||
@@ -186,6 +191,14 @@ export function renderDailyDigest(
   const window = `${timeLabel(digest.from)} – ${timeLabel(digest.to)} (TRT)`;
 
   const lines: { label: string; value: string }[] = [
+    ...(digest.balance ? [{
+      label: "Bugün 00.00’dan itibaren (TRT)",
+      value: digest.balance.profit == null || digest.balance.cost == null
+        ? "Tahsilat veya onaylı toplam gider eksik. Net marj hesaplanmadı."
+        : `Gider ${formatTry(digest.balance.cost)} · Net kâr ${formatTry(digest.balance.profit)}` +
+          (digest.balance.margin == null ? "" : ` · Net marj %${digest.balance.margin.toFixed(2)}`) +
+          (digest.balance.low ? " · %25 altında. Gider dağılımını /admin/maliyetler üzerinden incele." : ""),
+    }] : []),
     { label: "Yeni kayıt", value: String(digest.signups) },
     {
       label: "Ödeme",

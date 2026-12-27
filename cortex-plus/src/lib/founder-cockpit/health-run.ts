@@ -170,7 +170,7 @@ export async function runFounderHealthCheck(
       settings.alertEmail,
       now,
     );
-    await resolveAlerts(service, resolvedKeysFromChecks(services), now);
+    await resolveAlerts(service, resolvedKeysFromChecks(services), now, settings.alertEmail);
   }
 
   return {
