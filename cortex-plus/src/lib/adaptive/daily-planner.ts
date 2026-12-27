@@ -47,7 +47,7 @@ export function buildDailyPlanItems(input: DailyPlannerInput): {
   const today = input.planDate ?? istanbulToday();
   const items: Omit<DailyPlanItem, "id">[] = [];
   const cap =
-    input.dailyMinutesCap && input.dailyMinutesCap > 0
+    input.dailyMinutesCap != null && Number.isFinite(input.dailyMinutesCap) && input.dailyMinutesCap >= 0
       ? input.dailyMinutesCap
       : 90;
 
@@ -67,6 +67,7 @@ export function buildDailyPlanItems(input: DailyPlannerInput): {
     input.schedule?.sessions.filter((s) => s.calendarDate === today) ?? [];
   for (const s of sessions) {
     if (items.length >= 6) break;
+    if (s.durationMinutes > cap) continue;
     items.push({
       kind: s.role,
       title: `${s.topicTitle} — ${roleLabel(s.role)}`,
@@ -79,13 +80,13 @@ export function buildDailyPlanItems(input: DailyPlannerInput): {
     });
   }
 
-  if (items.length < 3) {
+  if (items.length < 3 || cap < 12) {
     for (const w of input.weakTopics.slice(0, 2)) {
       if (items.length >= 5) break;
       items.push({
         kind: "practice",
-        title: `${w.title} — zayıf nokta`,
-        minutes: 12,
+        title: cap < 12 ? `3 dakikada eksiğini tamamla · ${w.title}` : `${w.title} — zayıf nokta`,
+        minutes: cap < 12 ? 3 : 12,
         topicKey: normalizeTopicKey(w.topicKey),
         status: "pending",
         reasonCode: "LOW_MASTERY",
@@ -94,24 +95,25 @@ export function buildDailyPlanItems(input: DailyPlannerInput): {
     }
   }
 
-  // Cap minutes from the end; keep at least one item. Prefer keeping reviews.
-  let total = items.reduce((a, b) => a + b.minutes, 0);
-  while (items.length > 1 && total > cap) {
-    let removeIdx = items.length - 1;
-    for (let i = items.length - 1; i >= 0; i -= 1) {
-      if (items[i]!.kind !== "review") {
-        removeIdx = i;
-        break;
-      }
+  // Keep the original pedagogical order and skip work that won't fit. A long
+  // first item must never evict the only short review the student can finish.
+  let total = 0;
+  for (let i = 0; i < items.length;) {
+    const minutes = items[i]!.minutes;
+    if (!Number.isFinite(minutes) || minutes <= 0 || total + minutes > cap) {
+      items.splice(i, 1);
+    } else {
+      total += minutes;
+      i++;
     }
-    const removed = items.splice(removeIdx, 1)[0];
-    total -= removed?.minutes ?? 0;
   }
 
   const first = items[0];
   const objective = first
     ? `Bugün: ${first.title}${items.length > 1 ? ` ve ${items.length - 1} adım daha` : ""}`
-    : "Bugün için kısa bir çalışma turu hazır.";
+    : sessions.length || input.reviewItems.length || input.weakTopics.length
+      ? "Kalan süreye sığan adım yok. Sonraki oturumda devam edebilirsin."
+      : "Bugün için kısa bir çalışma turu hazır.";
 
   return {
     objective,

@@ -1,3 +1,4 @@
+import { languagePractice } from "./realtime/language-practice";
 import { BOARD_CARD_MAX } from "@/lib/tutor/realtime/config";
 import { TUTOR_CONDUCT, safeTutorText } from "@/lib/teacher/tutor-behavior";
 import { TOPIC_FREEDOM_RULE, topicFreedomRule } from "@/lib/teacher/topic-freedom";
@@ -246,9 +247,13 @@ export function buildVoiceMessages(input: {
       instructions += "\nÖğrenci tahtayı okuyamıyor. Ekranı gördüğünü iddia etme. Az önceki doğru adımı sadeleştirip okunaklı tek bir kartla tekrar göster. Hangi işlem olduğu belirsizse yalnız o satırı sor.";
     }
   }
+  const practice = !pointedStep && !input.imageDataUrl && !input.uncertain?.length && languagePractice([
+    ...input.seedHistory, ...input.history, { role: "user", text: input.userText },
+  ]);
+  if (practice) instructions += "\n" + practice.instruction;
   const messages: VoiceChatMessage[] = [{ role: "system", content: instructions }, ...previous];
   if (input.grounding) messages.push({ role: "system", content: input.grounding });
-  else if (!input.imageDataUrl && !input.uncertain?.length) {
+  else if (!practice && !input.imageDataUrl && !input.uncertain?.length) {
     const step = followUp ?? (dialogue?.offerNext ? SPOKEN_LESSON : null);
     if (step) messages.push({ role: "system", content: step });
   }

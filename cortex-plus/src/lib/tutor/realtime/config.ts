@@ -166,6 +166,7 @@ export type VoiceTurnTiming = {
 
 /** Sunucunun NDJSON akışındaki olaylar (POST /api/tutor/realtime-session/turn). */
 export type VoiceTurnEvent =
+  | { t: "speech_check"; check: import("@/lib/learning/speech-confirmation").SpeechCheck }
   /** Yazıya döküm: birleşen sözlerin tamamı; `uncertain` düşük güvenli kelimeler (ekranda gösterilmez). */
   | {
       t: "stt";

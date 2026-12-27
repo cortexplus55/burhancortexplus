@@ -39,6 +39,7 @@ import {
   type GroundingResult,
   type WebFinding,
 } from "@/lib/tutor/realtime/voice-grounding";
+import { speechCheck } from "@/lib/learning/speech-confirmation";
 import { buildVoiceMessages, type VoiceChatMessage, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 
 /*
@@ -66,6 +67,7 @@ export type VoiceTurnInput = {
   prepId?: string | null;
   deckOperationId?: string;
   priorDeckUncertain?: boolean;
+  supportsSpeechCheck?: boolean;
   /** Untrusted annotation for the current user message only. */
   pointedStep?: string;
   audioParts: File[];
@@ -267,6 +269,7 @@ export async function runVoiceTurn(
   /* --- 1. Yazıya döküm --------------------------------------------------------------------------------------- */
   let userText = mergeUserText(input.priorText);
   let uncertain: string[] = [];
+  let check: ReturnType<typeof speechCheck> = null;
   let deckUncertain = Boolean(input.priorDeckUncertain);
   if (input.kind === "speech") {
     let results: Awaited<ReturnType<VoiceTurnDeps["stt"]>>[];
@@ -337,7 +340,10 @@ export async function runVoiceTurn(
       deps.log("voice_turn_ignored", { ignored, ...timing });
       return;
     }
-    send({
+    if (input.supportsSpeechCheck && !input.imageDataUrl && uncertain.length) {
+      check = speechCheck(userText, uncertain);
+    }
+    if (!check) send({
       t: "stt",
       text: userText,
       uncertain,
@@ -373,6 +379,15 @@ export async function runVoiceTurn(
 
   /* --- 2. Araştırma (yalnız gerektiğinde) ----------------------------------------------------------------------- */
   if (!live()) return;
+  // Hold the transcript outside conversation history. Never look up, assess or act on
+  // the uncertain statement. Crisis screening always takes precedence.
+  if (check) {
+    send({ t: "speech_check", check });
+    timing.totalMs = since();
+    send({ t: "timing", timing });
+    send({ t: "done", text: "" });
+    return;
+  }
   // İstemci desteği açıkça bildirir. Modelin cevabı ve geçmiş tek başına işlem başlatamaz.
   if (input.kind === "speech" && input.deckOperationId && !input.imageDataUrl) {
     const pdf = readPdfDeckCommand(userText);

@@ -5,7 +5,7 @@ import { runVoiceTurn, type VoiceTurnDeps } from "@/lib/tutor/realtime/voice-tur
 import type { VoiceTurnEvent } from "@/lib/tutor/realtime/config";
 
 async function turn(text: string, options: {
-  prior?: string[]; photo?: boolean; uncertain?: string[]; blocked?: string; abort?: boolean; reply?: string;
+  confirm?: boolean; prior?: string[]; photo?: boolean; uncertain?: string[]; blocked?: string; abort?: boolean; reply?: string;
 } = {}) {
   const calls: string[] = [];
   const events: VoiceTurnEvent[] = [];
@@ -34,7 +34,7 @@ async function turn(text: string, options: {
     },
   };
   await runVoiceTurn({
-    kind: "speech", audioParts: [new File(["test"], "speech.wav")], priorText: options.prior ?? [],
+    kind: "speech", supportsSpeechCheck: options.confirm, audioParts: [new File(["test"], "speech.wav")], priorText: options.prior ?? [],
     imageDataUrl: options.photo ? "data:image/png;base64,AA==" : null,
     voice: "marin", speed: 1, stream: true, instructions: "Ders", greeting: "", seedHistory: [],
     history: [{ role: "assistant", text: "Sarkaç hangi sürede döner?" }],
@@ -166,3 +166,11 @@ it.each(["Sesim geliyor mu?", "Hocam, beni duyuyor musunuz?", "Mikrofonum çalı
     expect((await turn(text + " Bir de alanı açıkla.")).messages).toContain("alanı açıkla");
   },
 );
+
+it("belirsiz yanıtı değerlendirmeden önce sadece ilgili sözcüğü doğrulatır", async () => {
+  const text = "Bence süre artar.";
+  const { events, calls } = await turn(text, { confirm: true, uncertain: ["artar"] });
+  expect(calls).toEqual(["screen " + text]);
+  expect(events.map(e => e.t)).toEqual(["speech_check", "timing", "done"]);
+  expect(events[0]).toMatchObject({ check: { before: "Bence süre ", fragment: "artar", after: "." } });
+});

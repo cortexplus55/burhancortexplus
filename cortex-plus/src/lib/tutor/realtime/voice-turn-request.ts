@@ -56,6 +56,7 @@ export type VoiceTurnRequest = {
   sessionId: string;
   deckOperationId?: string;
   priorDeckUncertain?: boolean;
+  supportsSpeechCheck?: boolean;
   kind: VoiceTurnKind;
   speed: number;
   audioParts: File[];
@@ -119,6 +120,7 @@ export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurn
     ok: true,
     value: {
       sessionId: fields.data.sessionId,
+      ...(kind === "speech" && !image && form.get("supportsSpeechCheck") === "1" ? { supportsSpeechCheck: true } : {}),
       ...(kind === "speech" && fields.data.pointedStep ? { pointedStep: fields.data.pointedStep } : {}),
       kind,
       ...(kind === "speech" && !image && fields.data.deckOperationId

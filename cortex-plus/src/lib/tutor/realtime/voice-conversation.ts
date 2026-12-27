@@ -110,6 +110,7 @@ export type VoiceConversationCallbacks = {
   /** Öğrencinin satırı (öğretmeninki `drain` ile, sesle eşzamanlı). */
   transcript: (update: TranscriptUpdate) => void;
   card: (card: BoardCard) => void;
+  speechCheck?: (check: import("@/lib/learning/speech-confirmation").SpeechCheck) => void;
   deckRequest?: (request: DeckRequest) => void;
   researching: (on: boolean) => void;
   retrying: (on: boolean) => void;
@@ -673,6 +674,7 @@ export class VoiceConversation {
       form.set("sessionId", this.options.sessionId);
       form.set("kind", kind);
       form.set("speed", String(speed));
+      if (!attach && this.options.callbacks.speechCheck) form.set("supportsSpeechCheck", "1");
       if (!attach && pending?.deckOperationId) {
         form.set("deckOperationId", pending.deckOperationId);
         if (pending.deckUncertain) form.set("priorDeckUncertain", "1");
@@ -932,6 +934,15 @@ export class VoiceConversation {
           this.pending.deckUncertain ||= Boolean(event.deckUncertain || event.uncertain.length);
           if (this.pending.deckOperationId && !this.pending.deckUncertain) active.deckMessage = event.text.trim();
         }
+        break;
+      }
+      case "speech_check": {
+        if (!active.userTurnId || !this.options.callbacks.speechCheck) break;
+        const draft = this.turns.find(turn => turn.id === active.userTurnId);
+        if (draft) draft.text = "";
+        this.dropEmptyUserTurn(active.userTurnId);
+        this.pending = null;
+        this.options.callbacks.speechCheck(event.check);
         break;
       }
       case "deck_request": {

@@ -114,6 +114,7 @@ export type UseRealtimeTutorOptions = {
   endpoint?: string;
   onTranscript?: (turn: TranscriptUpdate) => void;
   onBoardCard?: (card: BoardCard) => void;
+  onSpeechCheck?: (check: import("@/lib/learning/speech-confirmation").SpeechCheck) => void;
   onDeckRequest?: (request: DeckRequest) => void;
   onEnded?: (result: RealtimeEndResult) => void;
   /** Tur ölçümleri (söz bitişi → ilk ses; sunucu aşamaları). */
@@ -1160,6 +1161,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           setCards((current) => [...current, card]);
           optionsRef.current.onBoardCard?.(card);
         },
+        speechCheck: optionsRef.current.onSpeechCheck ? check => optionsRef.current.onSpeechCheck?.(check) : undefined,
         deckRequest: optionsRef.current.onDeckRequest
           ? (request) => optionsRef.current.onDeckRequest?.(request)
           : undefined,

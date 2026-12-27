@@ -1,5 +1,6 @@
 "use client";
 
+import { languagePractice } from "@/lib/tutor/realtime/language-practice";
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -107,6 +108,8 @@ function trapFocus(event: KeyboardEvent<HTMLDivElement>) {
 
 export function RealtimeCallScreen(props: CallScreenProps) {
   const { tutor, lines, preview, card } = props;
+  const practice = languagePractice((lines.recent ?? []).filter(row => row.final));
+  const chips = practice?.chips ?? CALL_CHIPS;
   const board = props.deckPanel && !props.deckShortcut ? null : visibleLesson(lines, card);
   const [more, setMore] = useState(false);
   const [captions, setCaptions] = useState(true);
@@ -407,7 +410,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           }}>Son mesaja dön</button>
         ) : !open && !welcome && live && mode !== "thinking" && lines.teacher?.text ? (
           <div className="cx-call-chips" role="group" aria-label="Hızlı istekler">
-            {CALL_CHIPS.map((chip) => (
+            {chips.map((chip) => (
               <button key={chip} type="button" className="cx-call-chip" onClick={() => tutor.sendText(chip)}>
                 {chip}
               </button>
@@ -440,7 +443,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             <button type="button" aria-pressed={captions} onClick={() => { setCaptions(!captions); closeTools(); }}>
               <Captions size={18} /> Altyazı {captions ? "açık" : "kapalı"}
             </button>
-            {CALL_CHIPS.map((chip) => <button key={chip} type="button" disabled={!live} onClick={() => { closeTools(); tutor.sendText(chip); }}>{chip}</button>)}
+            {chips.map((chip) => <button key={chip} type="button" disabled={!live} onClick={() => { closeTools(); tutor.sendText(chip); }}>{chip}</button>)}
           </div>
         </div>
       )}

@@ -62,6 +62,7 @@ export async function voiceTurnStream(input: {
           kind: body.kind,
           deckOperationId: body.deckOperationId,
           priorDeckUncertain: body.priorDeckUncertain,
+          supportsSpeechCheck: body.supportsSpeechCheck,
           audioParts: body.audioParts,
           priorText: body.priorText,
           imageDataUrl: image,

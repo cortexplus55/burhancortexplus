@@ -304,7 +304,13 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     sourceMode: props.sourceMode,
     endpoint: props.endpoint,
     deps: props.deps,
+    onSpeechCheck: check => {
+      setSpeechReview(check);
+      setExpanded(false);
+      setTyping(false);
+    },
     onTranscript: (turn) => {
+      if (turn.role === "user" && turn.final && turn.text.trim()) setSpeechReview(null);
       if (turn.role === "user" && turn.final && turn.text.trim()) setPointedStep(null);
       setCall((current) => applyCallUpdate(current.lines, turn, current.userIds));
       props.onTranscript(turn);
@@ -339,6 +345,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [expanded, setExpanded] = useState(true);
   const [closedBoard, setClosedBoard] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
+  const [speechReview, setSpeechReview] = useState<import("@/lib/learning/speech-confirmation").SpeechCheck | null>(null);
   const [typed, setTyped] = useState("");
   const typeRef = useRef<HTMLInputElement>(null);
 
@@ -415,6 +422,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   }, props.onContinueWriting) : undefined;
 
   const restart = (startOptions?: { gift?: boolean | null; conversationId?: string }) => {
+    setSpeechReview(null);
     reportedRef.current = false;
     lastResultRef.current = null;
     setNotice(null);
@@ -657,6 +665,23 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
 
       <div className="cx-rv-panel">
         {giftPanel && !showCall ? giftPanel : null}
+        {speechReview && live && !typing ? (
+          <>
+            <p className="cx-rv-notice" role="status">Bunu mu söyledin?</p>
+            <form className="cx-rv-type" onSubmit={event => {
+              event.preventDefault();
+              const part = speechReview.fragment.trim();
+              if (part && tutor.sendText(speechReview.before + part + speechReview.after)) setSpeechReview(null);
+            }}>
+              <input className="cx-rv-type-input" aria-label="Duyduğum kısmı düzelt" value={speechReview.fragment}
+                onChange={event => setSpeechReview({ ...speechReview, fragment: event.target.value })}
+                onFocus={event => event.target.select()} maxLength={1200} enterKeyHint="send" />
+              <button type="submit" className="cx-rv-icon cx-glass" aria-label="Onayla" disabled={!speechReview.fragment.trim()}>
+                <SendHorizontal aria-hidden="true" />
+              </button>
+            </form>
+          </>
+        ) : null}
         {typing && live ? (
           <form
             className="cx-rv-type"
