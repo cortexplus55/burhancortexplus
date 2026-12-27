@@ -95,8 +95,13 @@ function VoiceSession({
 
   useEffect(() => {
     const node = logRef.current;
-    if (node && followLog.current) node.scrollTop = node.scrollHeight;
-  }, [messages, pendingAnswer, interim, phase]);
+    if (!node || !followLog.current) return;
+    const latest = node.lastElementChild;
+    // Uzun yanıtta açılış cümlesini saklama. Sadece konuşma geçmişi hareket etsin.
+    node.scrollTop = kind === "qa" && latest instanceof HTMLElement && latest.classList.contains("cp-exam-intake-ai")
+      ? Math.max(0, Math.min(node.scrollHeight - node.clientHeight, latest.offsetTop - 8))
+      : node.scrollHeight;
+  }, [kind, messages, pendingAnswer, interim, phase]);
 
   const cutSpeech = useCallback(() => {
     speakGen.current += 1;

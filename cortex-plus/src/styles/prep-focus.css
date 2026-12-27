@@ -66,3 +66,28 @@ html:has(.cxm-prep-dialog[open]) {overflow:hidden;}
   .cxm-prep-page .cxm-exam-card {padding:8px 12px 12px;gap:7px;}
   .cxm-prep-page .cxm-exam-next {padding:8px 10px;}
 }
+@media screen and (max-width:900px) {
+  /* Menünün etrafında sayfanın zemini devam eder. Üstteki marka şeridini koru. */
+  .cp-sor-root:has(.cxm-prep-page) {
+    background-image:linear-gradient(transparent 0 30%,#eeedfa 30% 100%);
+  }
+  .cp-sor-main:has(> .cxm-prep-page) {padding-bottom:0;}
+  .cp-sor-main > .cx-page.cxm-prep-page {flex:1 0 auto;}
+  .cxm-prep-page .cxm-exam-next-text strong {color:#30264c;}
+  .cxm-prep-page .cxm-exam-card-top .cxm-exam-subject {font-size:12px;}
+  .cxm-prep-page .cxm-exam-date .cxm-exam-date-rel {font-size:13px;}
+  .cxm-prep-page .cxm-exam-date strong {font-size:14px;}
+  .cxm-prep-page .cxm-exam-date .cxm-exam-date-month {font-size:12px;}
+  .cxm-prep-page .cxm-exam-title {line-height:1.25;overflow-wrap:anywhere;}
+}
+@media screen and (max-width:767px) and (max-height:640px) {
+  .cx-page.cxm-prep-page[data-cp-screen="24"] {padding-block:6px 4px;gap:6px;}
+  .cxm-prep-page .cxm-exams:has(.cxm-exams-more[aria-expanded="false"]) .cxm-exams-group-title {display:none;}
+  .cxm-prep-page .cxm-exams {gap:4px;}
+  .cxm-prep-page .cxm-exam-card {gap:6px;padding-block:6px 10px;}
+  .cxm-prep-page .cxm-exam-card-top {margin-block:-4px;}
+}
+@media screen and (max-width:900px) {
+  .cxm-prep-page .exam-next-title em {margin-inline-start:.1em;}
+  .cxm-prep-page .cxm-exam-next-text small {text-wrap:balance;}
+}

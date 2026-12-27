@@ -346,3 +346,12 @@
   .cp-coach-layer[data-layout="sheet"] .cp-coach-panel-head {padding-block:2px;}
   .cp-coach-layer[data-layout="sheet"] .cp-coach-panel-body {padding-block-end:4px;}
 }
+.cp-coach-layer .cp-exam-coach-msg--user .cp-coach-bubble {
+  color:#292047; background:#e6e1ff; border:1px solid #dcd6ff;
+}
+.cp-coach-layer .cp-exam-coach-msg > em {color:var(--cx-text-secondary);}
+.cp-coach-layer .cp-exam-coach--embedded .cp-coach-asks .cp-exam-coach-chip:first-child {
+  color:#38287b;background:#e7e2ff;border-color:#d1caf7;
+}
+.cp-coach-layer [data-cp-screen="38"] .cp-exam-coach-form textarea::placeholder {color:#635b79;opacity:1;}
+html.dark .cp-coach-layer .cp-exam-coach-msg > em {color:#bab6cf;}

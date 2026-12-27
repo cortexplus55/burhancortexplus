@@ -256,3 +256,16 @@ test.describe("PR-5 web hâli değişmez", () => {
     await expect(page.locator(".cxm-profile")).toHaveCount(0);
   });
 });
+
+test.describe("Hazırlıklar · kısa telefon", () => {
+  test.use({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, userAgent: APP_ANDROID });
+  test("ilk eylem ve diğer hazırlıklar alt menüden önce biter", async ({ page }) => {
+    await prepare(page);
+    await open(page, "/e2e/mobil/sinavlar-liste");
+    await expect(page.locator(".cxm-exam-go")).toBeInViewport({ ratio: 1 });
+    const more = await page.getByRole("button", { name: "Diğer hazırlıklar (3)" }).boundingBox();
+    const nav = await page.locator(".cp-sor-bottomnav").boundingBox();
+    expect(more!.y + more!.height).toBeLessThanOrEqual(nav!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
+  });
+});

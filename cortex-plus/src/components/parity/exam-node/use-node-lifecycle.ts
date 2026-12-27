@@ -956,7 +956,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     };
     const hide = () => { if (document.visibilityState === "hidden") flush(); };
     const retry = () => {
-      if (saveError && !saveRef.current.running) void persistAnswers(answersRef.current, saveCursorRef.current).catch(() => undefined);
+      if (saveError && !saveConflict && !saveRef.current.running) void persistAnswers(answersRef.current, saveCursorRef.current).catch(() => undefined);
     };
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", flush);
@@ -967,7 +967,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       window.removeEventListener("online", retry);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, attemptId, saveError]);
+  }, [stage, attemptId, saveError, saveConflict]);
 
   // Testte kaldığı soru (31 Ekim 2026): "Sonraki soru" yalnız ekranı değiştiriyordu, kayıt ancak yeni
   // cevapla gidiyordu; yenilenen test cevaplanmış önceki soruda açılıyordu. Soru ilerleyince taslak
