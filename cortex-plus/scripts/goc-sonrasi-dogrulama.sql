@@ -104,7 +104,22 @@ satir(sira, goc, kontrol, tamam, deger) AS (
          AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 2, NULL),
   (29, '17 canli_yazi_maliyeti', 'canlı yazıya dökümün giriş fiyatı tanımlı',
      (SELECT count(*) FROM public.ai_model_prices
-        WHERE model = 'gpt-live-transcribe' AND input_per_1k > 0 AND output_per_1k >= 0) = 1, NULL)
+        WHERE model = 'gpt-live-transcribe' AND input_per_1k > 0 AND output_per_1k >= 0) = 1, NULL),
+  (30, '18 document_trash', 'çöp kutusu yalnız servis üzerinden erişilebilir ve eski işlem kapalı',
+     EXISTS (SELECT 1 FROM pg_class WHERE oid=to_regclass('public.document_trash') AND relrowsecurity
+       AND has_table_privilege('service_role',oid,'SELECT')
+       AND NOT has_table_privilege('authenticated',oid,'SELECT')
+       AND NOT has_table_privilege('anon',oid,'SELECT'))
+     AND (SELECT count(*) FROM pg_proc p
+       WHERE p.oid IN (to_regprocedure('public.document_trash_impact(uuid,uuid)'),
+                       to_regprocedure('public.trash_document(uuid,uuid,uuid[])'),
+                       to_regprocedure('public.resolve_document_trash(uuid,uuid,uuid,text)'),
+                       to_regprocedure('public.queue_document_purge_admin(uuid,uuid)'))
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+         AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 4
+     AND NOT has_function_privilege('service_role',to_regprocedure('public.soft_delete_document(uuid,uuid)'),'EXECUTE'), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

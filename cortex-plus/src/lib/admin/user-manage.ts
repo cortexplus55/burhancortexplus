@@ -22,7 +22,7 @@ import {
     yoksa en son satır güncellenir, hiç yoksa eklenir.
   - İptal: iadenin (`refund.ts`) kalıbı — abonelik `cancelled`, cüzdanın dönem hakkı sıfır ve dönem bitmiş.
   - Hazırlık silme: öğrencinin "Hazırlığı sil"i ile aynı `delete_exam_prep`.
-  - Belge silme: öğrencinin belge silmesiyle aynı `soft_delete_document` + `purgeDeletedDocument`.
+  - Belge silme: kalıcı onaydan sonra `queue_document_purge_admin` + `purgeDeletedDocument`.
   - E-posta: `markEmailVerified` ile aynı bayrak (`app_metadata.email_unverified`) + Supabase onayı.
   - Cihazlar: `touch_device_session` kalıbı (`admin_reset_device_sessions`; göç yoksa yalnız bizim satırlar).
 */
@@ -313,7 +313,7 @@ export async function deletePrepsForUser(
 }
 
 /**
- * Seçilen belgeleri kalıcı siler: kuyruğa yazılır, belge mantıksal silinir (bağlı hazırlık da gider), sonra dosya,
+ * Seçilen belgeleri kalıcı siler: kuyruğa yazılır, belge mantıksal silinir (bağlı hazırlıklar korunur), sonra dosya,
  * parça kopyaları (ana belgeyle CASCADE) ve gömmeler temizlenir. Parça kopyası tek başına seçilemez. Temizlik bir
  * adımda düşerse kuyruk sonra tamamlar ("beklemede").
  */
@@ -337,7 +337,7 @@ export async function deleteDocumentsForUser(
   const report = { deleted: [] as string[], failed: [] as string[], pending: [] as string[] };
   for (const doc of owned) {
     const name = doc.file_name || "Adsız belge";
-    const { data: marked, error: markError } = await service.rpc("soft_delete_document", {
+    const { data: marked, error: markError } = await service.rpc("queue_document_purge_admin", {
       p_user_id: input.userId,
       p_document_id: doc.id,
     });

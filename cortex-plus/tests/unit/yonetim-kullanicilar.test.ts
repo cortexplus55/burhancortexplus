@@ -378,12 +378,12 @@ describe("kalıcı silme", () => {
     expect(state.rpcs).toEqual([]);
     state.log = [];
 
-    state.rpcResult.soft_delete_document = { data: true, error: null };
+    state.rpcResult.queue_document_purge_admin = { data: true, error: null };
     // Mantıksal silme sonrası belge "silindi" görünsün (temizlik bunu ister).
     const original = fakeService.rpc;
     fakeService.rpc = async (name: string, args: Record<string, unknown>) => {
       const out = await original(name, args);
-      if (name === "soft_delete_document") {
+      if (name === "queue_document_purge_admin") {
         for (const doc of state.documents) if (doc.id === args.p_document_id) doc.deleted_at = "2026-11-06T10:00:00Z";
       }
       return out;
@@ -397,11 +397,11 @@ describe("kalıcı silme", () => {
     expect(state.log).toEqual([
       "select:user_roles",
       "select:documents",
-      "rpc:soft_delete_document",
+      "rpc:queue_document_purge_admin",
+      "select:document_deletion_requests",
       "select:documents",
       "select:documents",
       `storage.remove:${STUDENT}/${DOC_A}/notlar.pdf`,
-      "delete:exam_preps",
       "delete:documents",
       "update:document_deletion_requests",
       "audit:documents.deleted_by_founder",
@@ -422,7 +422,7 @@ describe("kalıcı silme", () => {
     const original = fakeService.rpc;
     fakeService.rpc = async (name: string, args: Record<string, unknown>) => {
       const out = await original(name, args);
-      if (name === "soft_delete_document") {
+      if (name === "queue_document_purge_admin") {
         for (const doc of state.documents) if (doc.id === args.p_document_id) doc.deleted_at = "2026-11-06T10:00:00Z";
       }
       return out;

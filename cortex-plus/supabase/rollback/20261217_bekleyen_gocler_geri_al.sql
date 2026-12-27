@@ -2,8 +2,22 @@
 -- bölüm kopyalanarak ve yalnız Burhan'ın onayıyla çalıştırılır. Bütün dosyayı çalıştırmayı aşağıdaki satır durdurur.
 -- Her bölümden ÖNCE ilgili özellik bayrağı kapatılır (bayrak açıkken tablo silinirse kod hata günlüğü yazar).
 -- V2 erişim kuralları için ayrı dosya: 20261217_v2_rls_geri_al.sql.
--- Sıra: son uygulanandan ilke doğru (17 → 1). Bağımlılıklar ilgili bölümde belirtilir.
+-- Sıra: son uygulanandan ilke doğru (18 → 1). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
+
+-- ── 18) 20261228090000_document_trash
+-- Veri korumalı geri alma. Yeni silme işlemlerini ve erken kalıcı silmeyi durdurur.
+-- Önce çöp kutusunu boşaltmadan sahiplerine geri alma olanağı tanıyın.
+-- Geri yükleme ve süre sonu görevi aynı işlevi kullandığı için aktif kayıt varsa
+-- işlemi durdurun. Eski zincirleme silme işlevi kasıtlı olarak kapalı tutulur.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.document_trash) THEN
+    RAISE EXCEPTION 'Çöp kutusu boş değil. Geri yükleme erişimi korunmalıdır.';
+  END IF;
+END $$;
+REVOKE EXECUTE ON FUNCTION public.document_trash_impact(uuid,uuid),
+  public.trash_document(uuid,uuid,uuid[]), public.resolve_document_trash(uuid,uuid,uuid,text),
+  public.queue_document_purge_admin(uuid,uuid) FROM service_role;
 
 -- ── 17) 20261221150000_canli_yazi_maliyeti
 -- Önceden bir fiyat tanımlıysa hiçbir işlem yapmayın. Yalnız bu göçün eklediği ve sonradan değişmemiş

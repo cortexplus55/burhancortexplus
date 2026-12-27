@@ -120,6 +120,11 @@
   background: color-mix(in srgb, var(--cx-danger) 18%, var(--cx-danger-weak));
 }
 
+.cx-confirm-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .cx-confirm-btn[aria-disabled="true"],
 .cx-confirm-close[aria-disabled="true"] {
   cursor: progress;
