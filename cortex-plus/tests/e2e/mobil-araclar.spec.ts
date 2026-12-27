@@ -173,7 +173,7 @@ for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }
       viewport,
       isMobile: true,
       hasTouch: true,
-      reducedMotion: "reduce",
+      contextOptions: { reducedMotion: "reduce" },
       userAgent: viewport.width === 360
         ? "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0 Mobile Safari/537.36 CortexPlusApp/1 (android)"
         : "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 CortexPlusApp/1 (ios)",
