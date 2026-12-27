@@ -989,7 +989,9 @@
   .cp-sor-main:has(> .cp-exam-page[data-cp-screen]) > .cp-exam-page[data-cp-screen] { flex: 1 0 auto; }
   :is([data-cp-screen="24"], [data-cp-screen="25"], [data-cp-screen="27"], [data-cp-screen="31"],
     [data-cp-screen="57"], [data-cp-screen="58"]) :is(button, a[href]) {
-    scroll-margin-block: 72px calc(104px + env(safe-area-inset-bottom));
+    /* Tarayıcı kaydırırken sayfanın scroll-padding ve düğmenin scroll-margin
+       değerlerini toplar. Alt menü ve Bilge için ayrılmış alanı iki kez ekleme. */
+    scroll-margin-block: 72px max(0px, calc(104px + env(safe-area-inset-bottom, 0px) - var(--v2-scroll-reserve, 0px)));
   }
   [data-cp-screen="24"] .cp-prep-card-title,
   [data-cp-screen="31"] .cp-path-next-title,
