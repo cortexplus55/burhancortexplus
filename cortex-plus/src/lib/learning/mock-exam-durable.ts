@@ -26,6 +26,7 @@ import {
   type CreateMockExamInput,
 } from "@/lib/learning/mock-exam/create";
 import type { MockExamBlueprint, MockExamQuestionDraft, MockLengthPreset } from "@/lib/learning/mock-exam";
+import { mockDraftHasAnswerKey } from "@/lib/learning/mock-exam/publication-key";
 import { mockExamSpecKey } from "@/lib/learning/mock-exam/fallback-exam";
 import { loadPreviousMockQuestions } from "@/lib/learning/regeneration-items";
 
@@ -84,9 +85,9 @@ function specOf(row: GenerationJobRow): MockSpec {
 
 function checkpointOf(row: GenerationJobRow): Checkpoint {
   const progress = row.progress ?? {};
-  const items = Array.isArray(progress.items) ? (progress.items as MockExamQuestionDraft[]) : [];
+  const items = Array.isArray(progress.items) ? (progress.items as MockExamQuestionDraft[]).filter(mockDraftHasAnswerKey) : [];
   return {
-    ready: typeof progress.ready === "number" ? progress.ready : items.length,
+    ready: Array.isArray(progress.items) ? items.length : typeof progress.ready === "number" ? progress.ready : 0,
     promised: typeof progress.promised === "number" ? progress.promised : 0,
     items,
     startedAt: typeof progress.startedAt === "number" ? progress.startedAt : undefined,

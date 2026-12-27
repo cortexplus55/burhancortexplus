@@ -5,10 +5,25 @@ import { prepSourceDocumentIds } from "@/lib/learning/prep-source";
 import { buildBlueprint } from "@/lib/learning/mock-exam/allocate";
 import { loadMockExamSetup } from "@/lib/learning/mock-exam/create";
 import { pickPoolExamItems, type PoolExamItem, type PoolExamRow } from "@/lib/learning/mock-exam/pool-pick";
+import { examChoiceConsistent } from "./publication-key";
+import { dropNearDuplicates } from "@/lib/learning/item-dedup";
 import { singleExamKey } from "@/lib/learning/mock-exam/single-key";
 import type { MockLengthPreset } from "@/lib/learning/mock-exam/types";
 import { applyOrder, poolChoiceOrders } from "@/lib/learning/option-balance";
 import { isValidChoiceIndex, keepAnswerKeyed } from "@/lib/learning/answer-key";
+
+/** Durumu "verified" olan havuz sorusunda dahi son anahtarı, açıklamayı ve bağımsız inceleme kaydını doğrula. */
+export function reviewedPoolChoice(item: PoolExamItem & { qa?: { verified_by?: unknown } | null }): boolean {
+  const reviewer = item.qa?.verified_by;
+  if (typeof reviewer !== "string" || !reviewer.trim() || !item.explanation?.trim()) return false;
+  if (!isValidChoiceIndex(item.choices, item.answer) || !item.choices.every(choice => typeof choice === "string")) return false;
+  const options = item.choices.map(choice => String(choice).trim());
+  const answer = options[item.answer];
+  if (singleExamKey({ question_type: "mcq", options, correct_answer: answer }) === null) return false;
+  return examChoiceConsistent({
+    text: item.stem, options, correctAnswers: [answer], explanation: item.explanation, optionWhy: [],
+  });
+}
 
 /**
  * Havuz hazırlığında yazılı deneme (3 Kasım 2026): canlıda "Kısa · 10 soru" 3,5-4 dk hazırlanıyordu. Belgesiz
@@ -98,8 +113,8 @@ export async function tryPoolMockExam(input: {
   const [{ data: items, error }, { data: answered }] = await Promise.all([
     service
       .from("item_bank")
-      // Dar okuma: açıklama (en ağır alan) yalnız seçilen sorular için ayrıca, kâğıt kaydıyla paralel okunur.
-      .select("id, unit_id, outcome_id, difficulty, stem, choices, answer")
+      // Açıklama ve denetim kaydı aynı satırdan okunur, çelişkili aday daha seçimden önce elenir.
+      .select("id, unit_id, outcome_id, difficulty, stem, choices, answer, explanation, qa")
       .in("unit_id", unitIds)
       .eq("status", "verified")
       .limit(2000),
@@ -110,12 +125,8 @@ export async function tryPoolMockExam(input: {
   // Çözüm ve notlandırmayla aynı tek cevap denetimini seçimden önce yap.
   // Böylece görünüşte aynı iki şıkkı olan sorunun yerini havuzdan bir başkası alabilir.
   const candidates = keepAnswerKeyed(
-    (items as Omit<PoolExamItem, "explanation">[]).map((i) => ({ ...i, explanation: null })),
-    (item) => isValidChoiceIndex(item.choices, item.answer) && singleExamKey({
-      question_type: "mcq",
-      options: item.choices,
-      correct_answer: item.choices[item.answer],
-    }) !== null,
+    items as PoolExamItem[],
+    reviewedPoolChoice,
     "mock_exam_pool",
   );
   const picked = pickPoolExamItems(
@@ -127,8 +138,8 @@ export async function tryPoolMockExam(input: {
   const flat = picked.flatMap(({ row, items: list }) => list.map((item) => ({ row, item })));
   if (flat.length !== blueprint.questionCount) return null;
 
-  const [{ data: exam, error: examError }, { data: explained }] = await Promise.all([
-    service
+  if (dropNearDuplicates(flat, ({ item }) => item.stem).length !== blueprint.questionCount) return null;
+  const { data: exam, error: examError } = await service
     .from("practice_exams")
     .insert({
       user_id: userId,
@@ -140,17 +151,14 @@ export async function tryPoolMockExam(input: {
       topic_ids: input.topicIds ?? null,
     })
     .select("id")
-    .single(),
-    service.from("item_bank").select("id, explanation").in("id", flat.map(({ item }) => item.id)),
-  ]);
+    .single();
   timer?.mark("pool_exam_insert");
   if (examError || !exam) return null;
-  const explanationOf = new Map(((explained ?? []) as { id: string; explanation: string | null }[]).map((r) => [r.id, r.explanation]));
   const examId = exam.id as string;
   // Şıklar sınav düzeyinde dengelenir (6 Kasım 2026, Paket 2): havuzda doğru cevap çoğunlukla A ya da B'de; kâğıt
   // olduğu gibi kurulunca 10 sorunun 10'u A/B çıkmıştı. Sıra kayda yazılır; notlama ve inceleme kayıttan okur.
   const orders = poolChoiceOrders(
-    flat.map(({ item }) => ({ id: item.id, choices: item.choices, answer: item.answer, explanation: explanationOf.get(item.id) ?? null })),
+    flat.map(({ item }) => ({ id: item.id, choices: item.choices, answer: item.answer, explanation: item.explanation })),
     examId,
   );
   const questionRows = flat.map(({ row, item }, sort_order) => {
@@ -168,7 +176,7 @@ export async function tryPoolMockExam(input: {
       sort_order,
       topic_id: row.topicId,
       topic_label: row.topicLabel,
-      explanation: explanationOf.get(item.id) ?? null,
+      explanation: item.explanation,
       source_label: "Doğrulanmış soru havuzu",
       difficulty: item.difficulty ?? null,
       pool_item_id: item.id,
@@ -178,16 +186,16 @@ export async function tryPoolMockExam(input: {
     .from("practice_exam_questions")
     .insert(questionRows)
     .select("id, sort_order");
-  if (insertError) {
+  const idBySort = new Map(((inserted ?? []) as { id: string; sort_order: number }[]).map((r) => [r.sort_order, r.id]));
+  if (insertError || inserted?.length !== blueprint.questionCount || questionRows.some((_, i) => !idBySort.get(i))) {
     await service.from("practice_exams").delete().eq("id", examId).eq("user_id", userId);
     return null;
   }
   timer?.mark("pool_questions_insert");
   const ms = Date.now() - started;
   console.info(JSON.stringify({ event: "mock_pool_select", ms, count: flat.length, prepId }));
-  const idBySort = new Map(((inserted ?? []) as { id: string; sort_order: number }[]).map((r) => [r.sort_order, r.id]));
-  const questions = questionRows.every((_, i) => idBySort.has(i))
-    ? questionRows.map((q, i) => ({ id: idBySort.get(i)!, text: q.question_text, options: q.options, question_type: "mcq" as const, points: q.points }))
-    : [];
+  const questions = questionRows.map((q, i) => ({
+    id: idBySort.get(i)!, text: q.question_text, options: q.options, question_type: "mcq" as const, points: q.points,
+  }));
   return { examId, planned: flat.length, topicTotal: rows.length, ms, title: `${String(prep.title)} · yazılı deneme`, questions };
 }

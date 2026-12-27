@@ -865,12 +865,13 @@ async function choiceDrafts(
     if (q.multi || q.voided || q.text.trim().length < 8 || q.correct.length !== 1) continue;
     const draft: MockExamQuestionDraft = {
       ...base,
-      text: polishMockCopy(q.text),
+      text: q.text,
+      examReview: q.examReview,
       type: "mcq",
       options: q.options.map((option) => option.trim()),
       correctAnswers: q.correct.map((answer) => answer.trim()),
       points: slot.points,
-      explanation: polishMockCopy(q.explanation ?? ""),
+      explanation: q.explanation ?? "",
       optionWhy: q.optionWhy ?? [],
       rubric: [],
       modelAnswer: "",

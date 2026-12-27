@@ -1,3 +1,4 @@
+import { examReviewDigest } from "@/lib/learning/mock-exam/independent-review";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -161,6 +162,7 @@ function stuckBlueprint(input: { items: MockExamQuestionDraft[]; wave: number; l
 
 function draftFrom(item: ReturnType<typeof distinctMcq>): MockExamQuestionDraft {
   return {
+    examReview: examReviewDigest({ text: item.text, options: item.options ?? [], explanation: item.explanation ?? "" }, item.correctAnswers?.[0] ?? ""),
     text: item.text,
     type: "mcq",
     options: [...(item.options ?? [])],
@@ -422,10 +424,9 @@ describe("deneme publishes once N items exist", () => {
     expect(proof.ok).toBe(true);
     expect(proof.delivered).toBe(proof.promised);
     expect(proof.elapsedMs).toBeLessThanOrEqual(proof.budgetMs);
-    const bin = fileURLToPath(new URL("../../node_modules/.bin/tsx", import.meta.url));
-    const tsx = process.platform === "win32" ? `${bin}.cmd` : bin;
     const script = fileURLToPath(new URL("../../scripts/deneme-deliver-budget.ts", import.meta.url));
-    const run = spawnSync(tsx, [script], { cwd: root, encoding: "utf8", shell: process.platform === "win32" });
+    // Aynı betiği Node yükleyicisiyle başlat. CLI'nin IPC soketi kısıtlı ortamlarda açılamıyor.
+    const run = spawnSync(process.execPath, ["--import", "tsx", script], { cwd: root, encoding: "utf8" });
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('"delivered":20');
     expect(run.stdout).toContain('"promised":20');

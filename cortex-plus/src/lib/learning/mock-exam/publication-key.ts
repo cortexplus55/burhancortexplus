@@ -2,6 +2,7 @@ import { mcqAnswerMismatch, reasonAffirms } from "@/lib/learning/answer-consiste
 import { mockDraftHasAnswerKey as hasStoredAnswerKey } from "@/lib/learning/answer-key";
 import { singleAnswerIntegrityIssues } from "@/lib/learning/question-integrity";
 import { singleChoiceVerdict } from "@/lib/learning/single-choice-guard";
+import { directNumberConflict, examReviewDigest } from "./independent-review";
 import type { MockExamQuestionDraft } from "./types";
 
 // “I ve III” gibi birleşik bir seçenek tek cevap olabilir. Doğrudan birden
@@ -24,8 +25,17 @@ export function mockDraftHasAnswerKey(draft: MockExamQuestionDraft): boolean {
   if (draft.type !== "mcq") {
     return draft.type === "true_false" ? draft.correctAnswers.length === 1 : !draft.options?.length;
   }
-  const { options, correctAnswers, text, explanation, optionWhy } = draft;
+  if (!examChoiceConsistent(draft)) return false;
+  return draft.examReview === examReviewDigest(draft, draft.correctAnswers[0]);
+}
+
+/** Hem bağımsız çözücünün hem de doğrulanmış bankanın sorularını son içerikle denetle. */
+export function examChoiceConsistent({
+  options, correctAnswers, text, explanation, optionWhy,
+}: Pick<MockExamQuestionDraft, "options" | "correctAnswers" | "text" | "explanation" | "optionWhy">): boolean {
+  if (!text?.trim() || !Array.isArray(options) || !options.every(option => typeof option === "string")) return false;
   if (correctAnswers.length !== 1 || !options.includes(correctAnswers[0])) return false;
+  if (directNumberConflict(text, options, correctAnswers[0])) return false;
   if (optionWhy?.length && (optionWhy.length !== options.length || optionWhy.some(why => typeof why !== "string"))) return false;
   const key = singleChoiceVerdict({ options, text, correct: correctAnswers });
   if (!key.ok || asksForSeveralChoices(text, options)) return false;

@@ -1,3 +1,4 @@
+import { examReviewDigest } from "@/lib/learning/mock-exam/independent-review";
 /**
  * Faz 2 (madde 7.2): geçerli cevap anahtarı olmayan soru kaydedilmez. Kural tek yerde (`answer-key.ts`); her yazma
  * noktası onu çağırır.
@@ -57,6 +58,7 @@ describe("metinle doğru cevap (correctAnswer)", () => {
 
 const draft = (patch: Partial<MockExamQuestionDraft>): MockExamQuestionDraft => ({
   text: "Soru kökü",
+  examReview: examReviewDigest({ text: patch.text ?? "Soru kökü", options: OPTIONS }, "Seçenek 1"),
   type: "mcq",
   options: OPTIONS,
   correctAnswers: ["Seçenek 1"],

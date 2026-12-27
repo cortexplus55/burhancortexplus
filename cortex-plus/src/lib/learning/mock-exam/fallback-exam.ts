@@ -5,6 +5,7 @@
  * biten konular kalır; sonraki istek aynı satırı sürdürür, sayaç sıfırdan başlamaz.
  */
 import "server-only";
+import { examReviewDigest } from "./independent-review";
 import { mockDraftHasAnswerKey } from "./publication-key";
 import { singleChoiceSlots } from "./blueprint";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -506,7 +507,7 @@ async function publishExam(
   if (stored.plan && !topicCountsMatch(stored.plan.allocation, questions)) return { ok: false };
   const { count, error, data: existing } = await input.service
     .from("practice_exam_questions")
-    .select("question_type,question_text,correct_answer,correct_answers", { count: "exact" })
+    .select("question_type,question_text,options,correct_answer,correct_answers,explanation,option_why", { count: "exact" })
     .eq("exam_id", record.id);
   if (error) return { ok: false };
   // Yazma ile yayımlama arasında kesilen eski işte yalnız sayı yetmez.
@@ -517,8 +518,16 @@ async function publishExam(
     for (const row of existing) {
       const item = validated.get(row.question_text);
       if (!item || item.type !== row.question_type) return { ok: false };
-      if (item.type === "mcq" && (!Array.isArray(row.correct_answers) || row.correct_answers.length !== 1 ||
-        row.correct_answer !== item.correctAnswers[0] || row.correct_answers[0] !== row.correct_answer)) return { ok: false };
+      validated.delete(item.text);
+      if (item.type === "mcq") {
+        if (!Array.isArray(row.correct_answers) || row.correct_answers.length !== 1 ||
+          row.correct_answer !== item.correctAnswers[0] || row.correct_answers[0] !== row.correct_answer ||
+          !Array.isArray(row.options) || !row.options.every((option: unknown) => typeof option === "string")) return { ok: false };
+        const digest = examReviewDigest({
+          text: row.question_text, options: row.options, explanation: row.explanation, optionWhy: row.option_why ?? [],
+        }, row.correct_answer);
+        if (item.examReview !== digest) return { ok: false };
+      }
     }
   }
   if ((count ?? 0) > 0 && (count ?? 0) < record.promised) {

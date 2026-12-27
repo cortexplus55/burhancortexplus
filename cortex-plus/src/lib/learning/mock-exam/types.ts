@@ -74,6 +74,8 @@ export type MockExamQuestionDraft = {
   correctAnswers: string[];
   points: number;
   explanation: string;
+  /** Yalnız deneme üretiminde, doğrulanmış içerik için sunucu ara kaydı. */
+  examReview?: string;
   optionWhy: string[];
   rubric: MockRubricItem[];
   modelAnswer: string;

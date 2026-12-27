@@ -16,6 +16,8 @@ export type QuizQuestion = {
   misconceptionTag?: string;
   /** Yanlış şık → o şıkka özgü hata gerekçesi (tekrar eden şablon yasak). */
   optionReasons?: Record<string, string>;
+  /** Yalnız deneme üretiminde, doğrulanmış içerik için sunucu ara kaydı. */
+  examReview?: string;
   /** Aynı üretim çağrısında, her şık için bir cümle. */
   optionWhy?: string[];
   /**
