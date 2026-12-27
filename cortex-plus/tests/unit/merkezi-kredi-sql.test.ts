@@ -234,6 +234,36 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect(preview).toMatchObject({ ok: false, error: "INSUFFICIENT_CREDITS" });
   });
 
+  // Same SQL as the wallet regression suite. PGlite has a single connection.
+  // Concurrency here is queued client demand, never an estimate of server capacity.
+  if (process.env.CP_ISOLATED_CREDIT_RAMP === "1") {
+    it("yalıtılmış kredi yük provası", async () => {
+      for (const count of [10, 50, 100, 500, 1000]) {
+        const users = Array.from({ length: count }, (_, i) =>
+          `99999111-0000-4000-8000-${String(count * 10000 + i).padStart(12, "0")}`);
+        await db.query("INSERT INTO credit_wallets(user_id, bonus_topup_credits) SELECT unnest($1::uuid[]), 20", [users]);
+        const started = performance.now();
+        const times = await Promise.all(users.map(async (id, i) => {
+          const start = performance.now();
+          const reserve = async () => (await db.query<{id: string}>(
+            "SELECT credit_reserve_amount($1, 'QUIZ_GENERATE', 4, $2, '{}'::jsonb) AS id",
+            [id, "same-client-key-" + count])).rows[0].id;
+          const [a, b] = await Promise.all([reserve(), reserve()]);
+          expect(a).toBe(b);
+          // Simulated provider failure on every fifth request, duplicate callbacks on all requests.
+          const settle = i % 5 === 0 ? "SELECT credit_refund($1)" : "SELECT credit_commit($1)";
+          await Promise.all([db.query(settle, [a]), db.query(settle, [b])]);
+          expect((await wallet(id)).bonus_topup_credits).toBe(i % 5 === 0 ? 20 : 16);
+          return { ms: performance.now() - start, reservation: a };
+        }));
+        expect(new Set(times.map(t => t.reservation)).size).toBe(count);
+        const sorted = times.map(t => t.ms).sort((a,b) => a-b);
+        console.log("credit_ramp", JSON.stringify({ queued: count, elapsedMs: Math.ceil(performance.now() - started),
+          p95Ms: Math.ceil(sorted[Math.ceil(count * .95) - 1]), refunded: count / 5, charged: count * .8, duplicateCharges: 0 }));
+      }
+    }, 180_000);
+  }
+
   it("rezervasyon yaşam döngüsü: ayırma keser, iade havuzuna döner, aynı anahtar yeniden ödenir, kesinleşme değiştirmez", async () => {
     await json("grant_topup_credits($1, 20, 'test:topup:reserver', '{}'::jsonb)", [reserver]);
     const reserve = async (key: string, amount: number) =>
