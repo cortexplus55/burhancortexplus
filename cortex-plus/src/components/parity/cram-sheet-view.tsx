@@ -1,8 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
-import { useEffect, useMemo, useState } from "react";
-import { flushSync } from "react-dom";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Copy, FileText, Moon, Share2 } from "lucide-react";
@@ -71,8 +70,7 @@ export function visibleCramFilters(counts: Record<CramFilter, number>): { id: Cr
  *
  * 15 Kasım 2026 (ürün sahibi): üstte süzgeç çipleri (Tümü · Formüller · Sınav Tuzakları · Yanıldığım Noktalar), başta
  * formül özeti ve hoca uyarıları, "Koyu görünüm" ile "A4 kâğıt önizlemesi" arasında geçiş, yazdır düğmesinin yanında
- * WhatsApp ve bağlantı kopyalama, kâğıdın altında imza ve QR. Yazdırırken süzgeç ne olursa olsun kâğıdın tamamı basılır
- * (`cram-sheet.css`, `@media print`). 30 Kasım 2026'dan beri sayısı 0 olan süzgeç çipi çizilmez (`visibleCramFilters`).
+ * WhatsApp ve bağlantı kopyalama, kâğıdın altında imza ve QR. Baskı ve çevrimdışı kayıt yalnız seçili alanı içerir.
  */
 export function CramSheetView({
   sheet,
@@ -94,6 +92,7 @@ export function CramSheetView({
   share?: CramShare | null;
 }) {
   const Title = preview ? "h3" : "h1";
+  const [printInvite, setPrintInvite] = useState(false);
   const [chosenFilter, setFilter] = useState<CramFilter>("all");
   const [view, setView] = useState<CramView>("dark");
   const formulas = sheet.formulas ?? [];
@@ -103,14 +102,6 @@ export function CramSheetView({
   const showFilterRow = filters.length > 1;
   // Seçili süzgeç artık görünmüyorsa (kâğıt değişti, sayısı 0'a indi) kâğıdın tamamı gösterilir.
   const filter: CramFilter = filters.some((item) => item.id === chosenFilter) ? chosenFilter : "all";
-
-  // Yazdırırken kâğıdın tamamı basılır: süzgeç baskı penceresi açılmadan "Tümü"ne döner.
-  useEffect(() => {
-    if (preview) return;
-    const reset = () => flushSync(() => setFilter("all"));
-    window.addEventListener("beforeprint", reset);
-    return () => window.removeEventListener("beforeprint", reset);
-  }, [preview]);
 
   const sections = useMemo(() => {
     if (filter === "traps") {
@@ -125,6 +116,8 @@ export function CramSheetView({
   const showFormulas = (filter === "all" || filter === "formulas") && formulas.length > 0;
   const showRules = (filter === "all" || filter === "traps") && teacherRules.length > 0;
   const showSpots = (filter === "all" || filter === "mistakes") && sheet.weakSpots.length > 0;
+
+  const showInvite = view !== "paper" || printInvite;
 
   async function copyLink() {
     if (!share) return;
@@ -142,6 +135,7 @@ export function CramSheetView({
       className={preview ? "cp-cram cp-cram-preview" : "cp-cram cp-cram-sheet"}
       data-view={preview ? undefined : view}
       data-filter={preview ? undefined : filter}
+      data-print-invite={printInvite && share?.qrSrc ? "yes" : undefined}
       aria-labelledby="cram-title"
     >
       <header className="cp-cram-head">
@@ -169,11 +163,11 @@ export function CramSheetView({
               kind: "summary",
               title: prepTitle,
               lines: [
-                ...formulas.map((row) => [row.topic, row.title, row.text].filter(Boolean).join(" · ")),
-                ...teacherRules,
-                ...sheet.sections.flatMap((section) => section.items.map((item) =>
+                ...(showFormulas ? formulas : []).map((row) => [row.topic, row.title, row.text].filter(Boolean).join(" · ")),
+                ...(showRules ? teacherRules : []),
+                ...sections.flatMap((section) => section.items.map((item) =>
                   [section.topic, item.title, item.text].filter(Boolean).join(" · "))),
-                ...sheet.weakSpots.map((spot) => [spot.topic, spot.text].filter(Boolean).join(" · ")),
+                ...(showSpots ? sheet.weakSpots : []).map((spot) => [spot.topic, spot.text].filter(Boolean).join(" · ")),
               ],
             }} />
             {share ? (
@@ -211,7 +205,7 @@ export function CramSheetView({
                       type="button"
                       className="cp-cram-chip"
                       aria-pressed={filter === item.id}
-                      onClick={() => setFilter(item.id)}
+                      onClick={() => { setPrintInvite(false); setFilter(item.id); }}
                     >
                       {item.label}
                       <span className="cp-cram-chip-count">{counts[item.id]}</span>
@@ -219,8 +213,14 @@ export function CramSheetView({
                   ))}
                 </div>
               ) : null}
+              {share?.qrSrc && view === "paper" ? (
+                <label className="cp-cram-invite-opt">
+                  <input type="checkbox" checked={printInvite} onChange={event => setPrintInvite(event.target.checked)} />
+                  PDF’ye hazırlık davetini ekle
+                </label>
+              ) : null}
               <div className="cp-cram-views" role="group" aria-label="Görünüm">
-                <button type="button" className="cp-cram-view" aria-pressed={view === "dark"} onClick={() => setView("dark")}>
+                <button type="button" className="cp-cram-view" aria-pressed={view === "dark"} onClick={() => { setPrintInvite(false); setView("dark"); }}>
                   <Moon className="h-4 w-4" aria-hidden />
                   Koyu Görünüm
                 </button>
@@ -330,7 +330,7 @@ export function CramSheetView({
             ) : (
               // Faz 7 (20 Kasım 2026): imza mührü (marka işareti, logo değişmez), not ve QR. Baskıda tek parça
               // (`break-inside: avoid`); QR bağlantısı hazırlığın paylaşım kodu (`/davet/<kod>`).
-              <footer className="cp-cram-sign" data-has-qr={share?.qrSrc ? "true" : undefined}>
+              <footer className="cp-cram-sign" data-has-qr={showInvite && share?.qrSrc ? "true" : undefined}>
                 <div className="cp-cram-sign-seal">
                   <CortexMark size={28} className="cp-cram-sign-mark" />
                   <div className="cp-cram-sign-text">
@@ -338,7 +338,7 @@ export function CramSheetView({
                     <p className="cp-cram-sign-note">{prepTitle} · notlarından ve derslerinden derlendi.</p>
                   </div>
                 </div>
-                {share?.qrSrc ? (
+                {showInvite && share?.qrSrc ? (
                   <div className="cp-cram-sign-qr">
                     <p className="cp-cram-sign-cta">{CRAM_QR_NOTE}</p>
                     {/* QR yerel üreticiyle çizilir (ağ isteği yok). */}

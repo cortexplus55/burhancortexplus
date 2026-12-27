@@ -197,14 +197,24 @@ describe("kâğıdın ekranı", () => {
     expect(screen.getByRole("button", { name: /Bağlantıyı Kopyala/ })).toBeTruthy();
     const sign = container.querySelector(".cp-cram-sign")!;
     expect(within(sign as HTMLElement).getByText("Cortex Plus · cortexplus.app")).toBeTruthy();
+    expect(sign.querySelector(".cp-cram-qr")).toBeNull();
+    fireEvent.click(screen.getByLabelText("PDF’ye hazırlık davetini ekle"));
     expect(sign.querySelector(".cp-cram-qr")!.getAttribute("src")).toBe(share.qrSrc);
   });
 
-  it("yazdırmadan önce süzgeç Tümü'ne döner (kâğıdın tamamı basılır)", () => {
+  it("yalnız seçili formülleri basar, kişisel yanlışları yazdırmaz", () => {
     render(<CramSheetView sheet={sheet} prepTitle="Kimya vizesi" examDay={null} homeHref="/x" share={share} />);
     fireEvent.click(screen.getByRole("button", { name: /Formüller/ }));
-    window.dispatchEvent(new Event("beforeprint"));
-    expect(screen.getByRole("button", { name: /Tümü/ }).getAttribute("aria-pressed")).toBe("true");
+    const article = document.querySelector("article")!;
+    fireEvent.click(screen.getByRole("button", { name: /A4 Kağıt Önizlemesi/ }));
+    const before = article.querySelector(".cp-cram-page")!.textContent;
+    for (const event of ["beforeprint", "afterprint"]) {
+      window.dispatchEvent(new Event(event));
+      expect(screen.getByRole("button", { name: /Formüller/ }).getAttribute("aria-pressed")).toBe("true");
+      expect(article.querySelector(".cp-cram-page")!.textContent).toEqual(before);
+      expect(article.querySelector(".cp-cram-qr")).toBeNull();
+      expect(article.textContent).not.toContain("Avogadro sayısı");
+    }
   });
 
   it("ön izlemede (ana sayfa turu) süzgeç, paylaşım ve imza yok", () => {

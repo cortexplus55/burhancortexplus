@@ -22,7 +22,7 @@ import {
   type OralTeacherMoodId,
 } from "@/lib/learning/oral-exam-chrome";
 import { ArrowUp, Mic, Square, X } from "lucide-react";
-import { qaAnswerCount, spokenReply } from "@/lib/learning/exam-voice-qa";
+import { pendingQuestion, qaAnswerCount, spokenReply } from "@/lib/learning/exam-voice-qa";
 import { readVoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
 import { splitTutorChrome } from "@/lib/learning/tutor-reply";
 import { CortexMark } from "@/components/brand/cortex-mark";
@@ -30,7 +30,7 @@ import "@/styles/exam-voice-session.css";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 
 /** `source`: sunucunun bastığı kaynak işareti; modele geri gönderilmez, seslendirilmez. */
-type Msg = { role: "user" | "assistant"; content: string; source?: string };
+type Msg = { role: "user" | "assistant"; content: string; source?: string; skipped?: boolean };
 
 /** A new lesson must never inherit the previous learner turn or its microphone. */
 export function ExamVoiceTutor(props: Parameters<typeof VoiceSession>[0]) {
@@ -60,6 +60,8 @@ function VoiceSession({
   onFinish: (turns: number, messages?: Msg[]) => void;
 }) {
   const [messages, setMessages] = useState<Msg[]>([]);
+  const [skipped, setSkipped] = useState<Msg[]>([]);
+  const [reviewOffer, setReviewOffer] = useState(false);
   const [phase, setPhase] = useState<"thinking" | "speaking" | "listening" | "idle">(
     "thinking",
   );
@@ -240,7 +242,14 @@ function VoiceSession({
         return;
       }
       const source = typeof payload.source === "string" ? payload.source : undefined;
-      const withReply = [...nextHistory, { role: "assistant" as const, content: reply, ...(source ? { source } : {}) }];
+      const previous = history.at(-1);
+      const didSkip = kind === "qa" && payload.skipped === true &&
+        previous?.role === "assistant" && previous.content.endsWith("?");
+      if (didSkip) {
+        const question = pendingQuestion(previous.content, topicLabel, false);
+        setSkipped(items => items.some(m => m.content === question) ? items : [...items, { ...previous, content: question }]);
+      }
+      const withReply = [...nextHistory, { role: "assistant" as const, content: reply, ...(source ? { source } : {}), skipped: didSkip }];
       setMessages(withReply);
       if (payload.done) setComplete(true);
       // Bitirme penceresi açıkken yanıt kayda geçer ama ses başlamaz.
@@ -254,7 +263,7 @@ function VoiceSession({
         if (kind === "qa" && readVoicePrefs().pushToTalk) {
           // Eller serbest seçili değilse kullanıcı düşünürken kayıt başlatma.
           setPhase("idle");
-          setCaption(payload.repeated
+          setCaption(didSkip ? "Atlandı · Puan değişmedi." : payload.repeated
             ? "Aynı sorudayız. Henüz yanıt vermedin."
             : serverVoice.current !== false && !isRecordingSupported()
               ? "Mikrofon bu tarayıcıda yok. Yanıtını yazabilirsin."
@@ -575,7 +584,7 @@ function VoiceSession({
             key={`${message.role}-${index}`}
             className={message.role === "user" ? "cp-exam-intake-user" : "cp-exam-intake-ai"}
           >
-            <span className="cp-voice-speaker">{message.role === "user" ? "Sen" : "Öğretmen"}</span>
+            <span className="cp-voice-speaker">{message.role === "user" ? "Sen" : message.skipped ? "Atlandı · Yeni soru" : "Öğretmen"}</span>
             <span className="cp-voice-body">{message.content}</span>
             {cite ? (
               <ExternalAnchor href={cite.href} className="cp-tutor-cite">
@@ -674,15 +683,28 @@ function VoiceSession({
         <button type="button" disabled={submitting}
           onClick={() => {
             stopAll();
-            onFinish(qaAnswerCount(messages));
+            if (skipped.length && !reviewOffer) setReviewOffer(true);
+            else onFinish(qaAnswerCount(messages));
           }}>
-          Bitir
+          {reviewOffer ? "Çalışmayı bitir" : "Bitir"}
         </button>
       </header>
       {transcript}
       <div className="cp-qa-composer">
-        {status}
-        {typedForm}
+        {reviewOffer && skipped.length ? (
+          <div className="cp-qa-head">
+            <p role="status">{skipped.length} soru atlandı. Puanın değişmedi.</p>
+            <button type="button" onClick={() => {
+              const [item, ...rest] = skipped;
+              stopped.current = false;
+              followLog.current = true;
+              setReviewOffer(false);
+              setSkipped(rest);
+              setMessages(items => [...items, { ...item, skipped: false }]);
+              setCaption("Tekrar · Sıra sende.");
+            }}>Tekrar dene</button>
+          </div>
+        ) : <>{status}{typedForm}</>}
       </div>
 
       <CreditGate

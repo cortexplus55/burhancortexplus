@@ -14,7 +14,7 @@ import { env } from "@/lib/env";
 import { corePageRun } from "@/lib/learning/core-pages";
 import { oralTeacherStyleLine } from "@/lib/learning/oral-exam-chrome";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
-import { pendingQuestion, qaAction, qaDirections, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
+import { nextRecallQuestion, pendingQuestion, qaAction, qaDirections, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { loadStudentMemory, studentMemoryLines } from "@/lib/learning/student-memory";
 import { parseSessionMeta } from "@/lib/learning/teaching-standards";
@@ -88,8 +88,17 @@ export async function POST(request: Request) {
   const dialogue = last ? readTeacherDialogue(last.content, history, "voice", !oral) : null;
   const action = qaAction(last?.content, dialogue);
   const previous = history.at(-1)?.role === "assistant" ? history.at(-1)?.content : undefined;
-  // "Tamam, devam et" bir cevap değil. Bekleyen soruyu değerlendirmeden ve
-  // yeni bir model turu satın almadan geri ver. Beklemede övgü veya puan yok.
+  // Skip only a pending question. A navigation command after an explanation
+  // resumes the exercise without marking the explanation as skipped.
+  if (!oral && action === "next") {
+    const meta = parseSessionMeta(node.session_meta);
+    const skipped = previous?.trim().endsWith("?") === true;
+    return NextResponse.json({
+      ok: true, done: false, skipped, creditsUsed: 0,
+      reply: nextRecallQuestion(history, meta?.topicTitle || parsed.data.topicLabel,
+        meta?.lessonSubtopics ?? [], language === "en"),
+    });
+  }
   if (!oral && action === "repeat") {
     const prompt = history.slice().reverse().find(m => m.role === "assistant" && m.content.endsWith("?"));
     return NextResponse.json({

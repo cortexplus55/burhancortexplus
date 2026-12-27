@@ -37,6 +37,8 @@ for (const width of [375, 360, 1280]) {
     const paper = await sheet.locator(".cp-cram-page").evaluate((node) => getComputedStyle(node).backgroundColor);
     expect(paper).toBe("rgb(255, 255, 255)");
     await expect(sheet.locator(".cp-cram-sign")).toContainText("Cortex Plus · cortexplus.app");
+    await expect(sheet.locator(".cp-cram-qr")).toHaveCount(0);
+    await sheet.getByLabel("PDF’ye hazırlık davetini ekle").check();
     await expect(sheet.locator(".cp-cram-qr")).toBeVisible();
     await noHorizontalOverflow(page);
   });
@@ -46,7 +48,12 @@ test("baskıda süzgeç ve düğmeler gizli, imza basılır", async ({ page }) =
   await page.goto("/e2e/sinav-sabahi");
   const sheet = page.locator("article.cp-cram-sheet");
   await expect(sheet.locator("#cram-title")).toBeVisible();
+  await sheet.getByRole("button", { name: /Formüller/ }).click();
   await page.emulateMedia({ media: "print" });
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await expect(sheet.locator(".cp-cram-qr")).toBeHidden();
+  await expect(sheet.locator(".cp-cram-formulas")).toBeVisible();
+  await expect(sheet.locator(".cp-cram-rules")).toHaveCount(0);
   await expect(sheet.locator(".cp-cram-toolbar")).toBeHidden();
   await expect(sheet.locator(".cp-cram-actions")).toBeHidden();
   await expect(sheet.locator(".cp-cram-sign")).toBeVisible();

@@ -112,7 +112,24 @@ it("sesli soru-cevap bir soruyla başlar, öğretmenin aynı turda verdiği yan�
   expect(fallback.reply).not.toContain("Bir örnek üzerinden");
 });
 
-it.each(["Tamam, devam et.", "DEVAM", "Peki, devam edelim!", "Anladım.", "Continue"])(
+it.each(["Tamam, devam et.", "DEVAM", "Peki, devam edelim!", "Atla", "Continue"])(
+  "%s bekleyen soruyu puansız atlar, yeni soru için model veya kredi kullanmaz", async content => {
+    const res = await submit([prompt, { role: "user", content }]);
+    const data = await res.json();
+    expect(data).toMatchObject({ skipped: true, creditsUsed: 0, done: false });
+    expect(data.reply).not.toBe(prompt.content);
+    expect(data.reply).toMatch(/Kesirler.*[?]$/u);
+    expect(h.screen).toHaveBeenCalled();
+    expect(h.reserve).not.toHaveBeenCalled();
+    expect(h.model).not.toHaveBeenCalled();
+    expect(h.commit).not.toHaveBeenCalled();
+  },
+);
+it("açıklamadan sonra devam etmek soru atlamaz", async () => {
+  expect(await (await submit([teacher, { role: "user", content: "Devam et" }])).json())
+    .toMatchObject({ skipped: false, creditsUsed: 0 });
+});
+it.each(["Anladım.", "Soruyu tekrarla", "Tekrar sor"])(
   "yanıt olmayan %s için aynı soruyu döndürür, kredi veya model kullanmaz", async content => {
     const res = await submit([prompt, { role: "user", content }]);
     expect(await res.json()).toMatchObject({ reply: prompt.content, repeated: true, creditsUsed: 0 });

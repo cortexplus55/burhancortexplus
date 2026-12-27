@@ -14,10 +14,13 @@ export function qaAction(text: string | undefined, dialogue?: DialogueTurn | nul
   const line = words(text);
   if (!/[\p{L}\p{N}]/u.test(text)) return "repeat";
   if (dialogue?.cue === "pause") return "pause";
+  // A short navigation command is distinct from a real answer containing “devam”.
+  if (/^(?:(?:tamam|peki|evet|hadi|lutfen|olur|haydi|anladim|simdi|hocam|okay|ok|yes) )*(?:devam(?: et| edelim| etsene| edebiliriz| eder misin)?|go on|continue|resume)(?: hocam| lutfen| please)?$/u.test(line)) return "next";
+  if (/^(?:soruyu tekrarla|tekrar sor|repeat the question)$/u.test(line)) return "repeat";
   if (/^(?:bana )?(?:bir )?soru sor(?:ar misin|abilir misin)?(?: lutfen)?$/.test(line)) return "next";
   if (dialogue?.cue === "skip" || /^(?:(?:tamam|peki|hadi|lutfen) )*(?:gec|pas|atla|sonraki|siradaki|diger|yeni|baska|next|skip)(?: bir)?(?: soru(?:yu|ya)?| question)?(?: sor| gec| ver)?(?: lutfen)?$/.test(line)) return "next";
   if (dialogue?.cue === "resume" || dialogue?.cue === "ack" ||
-      /^(?:(?:peki|evet|tamam|olur|haydi|hadi|anladim|simdi|hocam|lutfen|okay|ok|yes) )*(?:tamam|olur|peki|anladim|devam(?: et| edelim| etsene| edebiliriz| eder misin)?|tekrar sor|soruyu tekrarla|kaldigimiz yerden devam et|go on|continue|resume|ok|okay)(?: hocam| lutfen| please)?$/.test(line)) return "repeat";
+      /^(?:(?:peki|evet|tamam|olur|haydi|hadi|anladim|simdi|hocam|lutfen|okay|ok|yes) )*(?:tamam|olur|peki|anladim|kaldigimiz yerden devam et|ok|okay)(?: hocam| lutfen| please)?$/.test(line)) return "repeat";
   if (dialogue?.cue === "hint" || /^(?:bir )?(?:ipucu|hint|bilmiyorum|bilemedim|fikrim yok|hatirlamiyorum|i dont know)(?: lutfen)?$/.test(line)) return "hint";
   if (/^(?:bilmiyorum )?(?:(?:sen|bana|cevabi|cozumu|soruyu|cevabini|bir daha|lutfen) )*(?:anlat|acikla|soyle|goster|coz|cevabi ver|tell me|explain)(?:ir misin|r misin| lutfen)?$/.test(line)) return "explain";
   if (dialogue && dialogue.cue !== "correction") return "explain";
@@ -31,6 +34,24 @@ export function qaAnswerCount(history: Line[]) {
     const cue = readTeacherDialogue(item.content, history.slice(Math.max(0, index - 8), index), "voice", true);
     return n + Number(qaAction(item.content, cue) === "answer");
   }, 0);
+}
+
+/** A skip never buys a model turn. Use the lesson's next subtopic for a short
+ * retrieval prompt. Keep the earlier question available for voluntary review. */
+export function nextRecallQuestion(history: Line[], topic: string, subtopics: string[], english: boolean) {
+  const labels = [...new Set([...subtopics, topic].map(s => spokenReply(s).replace(/[?!]/gu, " ").trim().slice(0, 100)).filter(Boolean))];
+  const prompts = labels.flatMap(label => english
+    ? ['Can you give a concrete example of “' + label + '”?',
+       'How would you explain “' + label + '” in one sentence?',
+       'What mistake could someone make when applying “' + label + '”?',
+       'What prior knowledge is useful for understanding “' + label + '”?']
+    : ['“' + label + '” için somut bir örnek verebilir misin?',
+       '“' + label + '” konusunu tek cümleyle nasıl açıklarsın?',
+       '“' + label + '” konusunda sık yapılan bir hata ne olabilir?',
+       '“' + label + '” konusunu anlamak için önce neyi bilmek gerekir?']);
+  const past = history.filter(m => m.role === "assistant").map(m => words(m.content));
+  return prompts.find(q => !past.some(line => line.endsWith(words(q)))) ??
+    prompts.find(q => !past.at(-1)?.endsWith(words(q))) ?? topicQuestion(topic, english);
 }
 
 export function qaDirections(action: Action) {

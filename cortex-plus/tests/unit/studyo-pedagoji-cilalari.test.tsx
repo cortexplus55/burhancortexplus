@@ -336,7 +336,7 @@ describe("Sınav sabahı kâğıdı: sayısı 0 olan süzgeç çipi çizilmez", 
     expect(screen.getByRole("button", { name: /A4 Kağıt Önizlemesi/ })).toBeTruthy();
   });
 
-  it("dört süzgecin de maddesi varsa dördü de görünür; yazdırmadan önce süzgeç Tümü'ne döner", () => {
+  it("dört süzgecin de maddesi varsa dördü de görünür; yazdırmada seçilen bölüm korunur", () => {
     const sheet = buildCramSheet({
       topics: [{ key: "t", label: "Basınç" }],
       lessons: [
@@ -371,6 +371,8 @@ describe("Sınav sabahı kâğıdı: sayısı 0 olan süzgeç çipi çizilmez", 
     act(() => {
       window.dispatchEvent(new Event("beforeprint"));
     });
-    expect(screen.getByRole("button", { name: /Tümü/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /Sınav Tuzakları/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("region", { name: "Formül özeti" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "En çok yanıldığın noktalar" })).toBeNull();
   });
 });

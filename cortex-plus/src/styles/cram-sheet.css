@@ -707,6 +707,14 @@
   margin: 10mm;
 }
 
+.cp-cram-invite-opt {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 44px;
+  font-size: .875rem;
+}
+
 @media print {
   html:has(.cp-cram-sheet),
   body:has(.cp-cram-sheet),
@@ -732,6 +740,7 @@
   body:has(.cp-cram-sheet) .cp-inapp-banner,
   body:has(.cp-cram-sheet) .cp-plus-limit-banner,
   body:has(.cp-cram-sheet) [data-sonner-toaster],
+  .cp-cram-sheet:not([data-print-invite="yes"]) .cp-cram-sign-qr,
   .cp-cram-sheet .cp-cram-actions,
   .cp-cram-sheet .cp-cram-toolbar {
     display: none !important;
