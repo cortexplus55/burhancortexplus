@@ -679,13 +679,14 @@
   .cxm-home[data-cp-screen="1"] .cxm-focus-step { margin-block:2px 6px; }
   .cxm-first[data-cp-screen="2"] {padding-block:5px;gap:8px;}
   .cxm-first[data-cp-screen="2"] .cxm-first-card {padding:9px 12px;}
-  .cxm-first[data-cp-screen="2"] .cxm-first-row {min-height:48px;padding:4px 10px;}
+  .cxm-first[data-cp-screen="2"] .cxm-first-row {min-height:68px;padding:4px 10px;}
   .cxm-first[data-cp-screen="2"] .cxm-first-row-text span {display:none;}
   .cxm-first[data-cp-screen="2"] .cxm-first-credit {margin-top:0;}
 }
 @media screen and (max-width:767px) and (max-height:610px) {
   .cxm-first[data-cp-screen="2"] .cxm-first-sub {display:none;}
-  .cxm-first:is([data-cp-screen="2"],[data-cp-screen="4"]) .cxm-first-actions > button { min-height:46px; }
+  .cxm-first[data-cp-screen="2"] { gap:6px; }
+  .cxm-first[data-cp-screen="2"] .cxm-first-card { padding-block:7px; }
   .cp-sor-root:has(.cxm-first[data-cp-screen="4"]) .cx-home-top {padding-block:calc(6px + env(safe-area-inset-top, 0px)) 6px;}
   .cp-sor-main:has(.cxm-first[data-cp-screen="4"]) .cx-thist {padding-top:0;}
   .cxm-first[data-cp-screen="4"] .cxm-first-credit {margin-top:0;}
