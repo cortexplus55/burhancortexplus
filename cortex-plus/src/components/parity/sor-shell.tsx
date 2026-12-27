@@ -14,6 +14,7 @@ import { AskBar } from "@/components/mobile/ask-bar";
 import { askBarOnPath } from "@/lib/mobile/ask-bar-routes";
 import { teacherCharacter } from "@/lib/teacher/characters";
 import { SectionLinks } from "@/components/parity/section-links";
+import { LibrarySearch } from "@/components/parity/library-search";
 import { PodcastMini } from "@/components/parity/podcast-continuity";
 import { StudentBottomNav } from "@/components/parity/student-bottom-nav";
 import { cn } from "@/lib/utils";
@@ -475,7 +476,6 @@ export function ParitySorShell({
       {/* Telefona kurulum olayı (20 Kasım 2026, Faz 8): sayfa geçişlerinde de saklanır; "Ana Ekrana Ekle" kartı okur. */}
       <InstallPromptCapture />
       {/* Devam eden uzun işler (3 Aralık 2026): podcast, video, yazılı deneme sunucuda sürerken köşede küçük gösterge. */}
-      {chrome === "session" ? null : <RunningJobsIndicator />}
       {showTopBar ? (
         <header className="cx-home-top">
           {/* Logo (13 Kasım 2026, tasarım tahtası): depodaki dosya düz <img>; üstünde iki maskeli katman (parıltı, renk
@@ -529,6 +529,7 @@ export function ParitySorShell({
             </button>
           </div>
           <div className="cx-home-actions">
+            <RunningJobsIndicator />
             {/* Masaüstü "Başla" (10 Aralık 2026, PR-4B): telefonun "+"sıyla aynı eylem listesini açar; öğretmenle konuşma
                 listenin "Soru yaz" satırında. "+" bölgesinde (Çalışma Stüdyosu ve araçlar) etkin görünür. */}
             <button
@@ -679,6 +680,7 @@ export function ParitySorShell({
                 <X aria-hidden />
               </button>
             </div>
+            <LibrarySearch />
             <SectionLinks pathname={pathname ?? ""} onNavigate={closeMenu} />
             <ContextHelp path={pathname ?? ""} key={pathname} />
             <nav className="cx-lib-list" aria-label="Kütüphane">

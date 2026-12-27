@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { PdfQuote } from "@/components/parity/pdf-quote";
+import "@/styles/library-search.css";
 import { cn } from "@/lib/utils";
 import "@/styles/source-pdf-viewer.css";
 
@@ -24,7 +26,7 @@ type PdfDocument = Awaited<PdfLoadingTask["promise"]>;
 export const PDF_OPEN_FAILED = "PDF önizlemesi açılamadı.";
 export const PDF_PAGE_FAILED = "Bu sayfa açılamadı.";
 
-async function loadPdfjs(): Promise<PdfjsModule> {
+export async function loadPdfjs(): Promise<PdfjsModule> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   // İşçi dosyası kurulumda public/'e kopyalanır (`scripts/copy-pdf-worker.mjs`); aynı köken, CSP `worker-src 'self'`.
   if (!pdfjs.GlobalWorkerOptions.workerSrc) pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
@@ -49,10 +51,12 @@ function cancelled(error: unknown): boolean {
 
 export function SourcePdfViewer({
   signedUrl,
+  documentId,
   page,
   onPageChange,
 }: {
   signedUrl: string;
+  documentId?: string;
   /** Gösterilecek sayfa (1'den). Başlık ve sayaç da bunu okur. */
   page: number;
   onPageChange: (page: number) => void;
@@ -177,6 +181,7 @@ export function SourcePdfViewer({
           </button>
         </div>
       ) : null}
+      {documentId && !busy && !error ? <PdfQuote key={`${documentId}:${page}`} doc={documentId} page={page} /> : null}
       {error ? (
         <p className="cx-pdf-error" role="alert">
           {error}

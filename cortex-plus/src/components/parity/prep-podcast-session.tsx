@@ -30,11 +30,13 @@ export function PrepPodcastSession({
   prepId,
   topicId,
   topicLabel,
+  cacheOnly = false,
   length,
 }: {
   prepId: string;
   topicId: string;
   topicLabel: string;
+  cacheOnly?: boolean;
   length: PodcastLength;
 }) {
   const router = useRouter();
@@ -81,7 +83,7 @@ export function PrepPodcastSession({
       required?: number;
       available?: number;
       deficit?: number;
-    }>("/api/learning/exam-prep/podcast", () => ({ prepId, topicId, length, clientRequestId: id, statusId: id, background: true }), {
+    }>("/api/learning/exam-prep/podcast", () => ({ prepId, topicId, length, clientRequestId: id, statusId: id, ...(cacheOnly ? { cacheOnly: true } : { background: true }) }), {
       onBusy: () => {
         if (alive) setQueued(true);
       },
@@ -135,7 +137,7 @@ export function PrepPodcastSession({
     return () => {
       alive = false;
     };
-  }, [attempt, prepId, topicId, topicLabel, length, isAdmin, router, runningJobId]);
+  }, [attempt, prepId, topicId, topicLabel, length, isAdmin, router, runningJobId, cacheOnly]);
 
   // Kalıcı işin yoklaması: bitince aynı istek önbellekten 0 Kredi ile bölümü getirir; iade ancak cüzdanda doğrulanınca gösterilir.
   useEffect(() => {

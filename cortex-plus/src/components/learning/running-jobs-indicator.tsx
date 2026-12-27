@@ -10,6 +10,7 @@ import {
   RUNNING_JOBS_POLL_MS,
   RUNNING_JOB_COPY,
   dropRunningJob,
+  jobProgress,
   readRunningJobs,
   settleRunningJob,
   type RunningJob,
@@ -18,16 +19,20 @@ import {
 import "@/styles/running-jobs.css";
 
 /** Sunucudaki işin durumu (salt okur; kredi ve model yok). Ulaşılamazsa null: bir sonraki turda yeniden sorulur. */
-async function pollRunningJob(job: RunningJob): Promise<RunningJobState | { state: "done"; href: string } | null> {
+async function pollRunningJob(job: RunningJob): Promise<RunningJobState | { state: "done"; href: string } | { state: "running"; percent: number } | null> {
   try {
+    if (job.poll.type === "cards") return null;
     if (job.poll.type === "mock") {
       const params = new URLSearchParams({ prepId: job.poll.prepId, since: job.poll.since });
       if (job.poll.jobId) params.set("jobId", job.poll.jobId);
       const res = await fetch(`/api/learning/exam-prep/mock-exam/status?${params.toString()}`, { cache: "no-store" });
       if (!res.ok) return null;
-      const data = (await res.json().catch(() => null)) as { state?: unknown; examId?: unknown } | null;
+      const data = (await res.json().catch(() => null)) as { state?: unknown; examId?: unknown; ready?: number; promised?: number } | null;
       if (data?.state === "published" && typeof data.examId === "string") {
         return { state: "done", href: `/deneme-sinavlari/${job.poll.prepId}/deneme/${data.examId}` };
+      }
+      if (data?.state === "running" && typeof data.ready === "number" && typeof data.promised === "number" && data.promised > 0) {
+        return { state: "running", percent: data.ready * 100 / data.promised };
       }
       return data?.state === "failed" ? "failed" : data?.state === "running" ? "running" : null;
     }
@@ -80,6 +85,9 @@ async function pollRunningJob(job: RunningJob): Promise<RunningJobState | { stat
 export function RunningJobsIndicator() {
   const pathname = usePathname() ?? "";
   const [jobs, setJobs] = useState<RunningJob[]>([]);
+  const [expanded, expand] = useState(false);
+  const [clock, setClock] = useState(0);
+  const [measured, setMeasured] = useState<Record<string, number>>({});
   const refresh = useCallback(() => setJobs(readRunningJobs()), []);
 
   useEffect(() => {
@@ -101,10 +109,15 @@ export function RunningJobsIndicator() {
     if (!runningKey) return;
     let alive = true;
     const tick = async () => {
-      for (const job of readRunningJobs().filter((item) => item.state === "running")) {
+      const current = readRunningJobs().filter(item => item.state === "running");
+      if (current.map(job => job.id).join("|") !== runningKey) refresh();
+      for (const job of current) {
         const state = await pollRunningJob(job);
         if (!alive) return;
-        if (state && typeof state === "object") settleRunningJob(job.id, "done", state.href);
+        if (state && typeof state === "object") {
+          if (state.state === "running") setMeasured(prev => ({ ...prev, [job.id + job.startedAt]: state.percent }));
+          else settleRunningJob(job.id, "done", state.href);
+        }
         else if (state === "done" || state === "failed") settleRunningJob(job.id, state);
       }
     };
@@ -114,29 +127,41 @@ export function RunningJobsIndicator() {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [runningKey]);
+  }, [runningKey, refresh]);
+
+  useEffect(() => {
+    if (!expanded || !runningKey) return;
+    const tick = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, [expanded, runningKey]);
 
   const visible = jobs.filter((job) => job.href.split("?")[0] !== pathname);
   if (!visible.length) return null;
 
   return (
     <aside className="cp-running-jobs" aria-label="Devam eden işler">
-      <ul>
+      <button type="button" className="cp-running-toggle" aria-label={`Hazırlanan içerikler (${visible.length})`}
+        aria-expanded={expanded} onClick={() => { setClock(Date.now()); expand(!expanded); }}>
+        {visible.some(item => item.state === "running") ? <LoaderCircle className="cp-running-job-spin h-4 w-4" aria-hidden />
+          : visible.some(item => item.state === "failed") ? <RotateCcw className="h-4 w-4" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
+        {visible.length}
+      </button>
+      {expanded ? <ul>
         {visible.map((job) => (
           <li key={job.id} className="cp-running-job" data-state={job.state}>
             {job.state === "running" ? (
-              <span className="cp-running-job-body" role="status" aria-live="polite">
+              <span className="cp-running-job-body">
                 <LoaderCircle className="cp-running-job-spin h-4 w-4" aria-hidden />
                 <span>
                   <strong>{job.label}</strong> {RUNNING_JOB_COPY.running}
-                  {job.estimate ? <em> · {job.estimate}</em> : null}
+                  {job.estimate ? <em>{jobProgress(job, clock, measured[job.id + job.startedAt])}</em> : null}
                 </span>
               </span>
             ) : job.state === "done" ? (
               <Link href={job.href} className="cp-running-job-body cp-running-job-ready" onClick={() => dropRunningJob(job.id)}>
                 <Check className="h-4 w-4" aria-hidden />
                 <span>
-                  <strong>{job.label}</strong> · {RUNNING_JOB_COPY.ready}
+                  <strong>{job.label}</strong> · %100 · {RUNNING_JOB_COPY.ready}
                 </span>
               </Link>
             ) : (
@@ -154,7 +179,7 @@ export function RunningJobsIndicator() {
             ) : null}
           </li>
         ))}
-      </ul>
+      </ul> : null}
     </aside>
   );
 }

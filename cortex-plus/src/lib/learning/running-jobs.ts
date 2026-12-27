@@ -2,13 +2,15 @@
   Devam eden uzun işler (3 Aralık 2026, Merkezi Kredi): 1 Dk Çizimli Video, Video ders, Podcast ve Yazılı Deneme
   kalıcı arka plan işidir (sunucuda `after()`; sayfadan ayrılınca iptal olmaz). Öğrenci başka konuya ya da sohbete
   geçebilir: köşedeki küçük gösterge (`RunningJobsIndicator`) bu listeyi okur, işi sunucudan yoklar ve bitince
-  "Hazır · Aç (0 Kredi)" der; düşerse "Kredin iade edildi".
+  "Hazır · Aç (0 Kredi)" der; düşerse işlem geçmişine yönlendirir.
 
   Liste yalnız bu tarayıcıda (localStorage); sunucu işin kendisini tutar (iş kaydı / "hazırlanıyor" kaydı), liste
   kaybolsa da iş sürer ve bildirim çanına düşer. Saf okuma/yazma; tarayıcı dışında boş.
 */
 
 export type RunningJobPoll =
+  /** Kart çağrısının sonucunu ilk isteğin kendisi bildirir. İkinci bir üretim veya yoklama yok. */
+  | { type: "cards" }
   /** Yol adımı (podcast): düğüm ucunun salt okuyan `resume` yoklaması. */
   | { type: "node"; prepId: string; nodeId: string; attemptId: string }
   /** Hazırlığın podcast sayfası: podcast iş kaydı (`?job=`). */
@@ -106,4 +108,18 @@ export function settleRunningJob(id: string, state: Exclude<RunningJobState, "ru
 
 export function dropRunningJob(id: string): void {
   writeRunningJobs(readRunningJobs().filter((job) => job.id !== id));
+}
+
+/** Süre tahminini ilerleme sanmayalım. Yayımlanma onayı gelmeden %100 yok. */
+export function jobProgress(job: RunningJob, now: number, measured?: number) {
+  if (job.state === "done") return "%100";
+  if (job.state !== "running") return null;
+  const seconds = Number(job.estimate?.match(/(\d+)\s*sn/)?.[1]);
+  const elapsed = Math.max(0, (now - job.startedAt) / 1000);
+  if (!seconds || !Number.isFinite(elapsed)) return job.estimate;
+  const left = Math.ceil(seconds - elapsed);
+  const part = measured != null && Number.isFinite(measured)
+    ? "%" + Math.max(0, Math.min(99, Math.floor(measured)))
+    : "Tahmini %" + Math.min(95, Math.floor(elapsed / seconds * 100));
+  return part + (left > 0 ? " · Yaklaşık " + left + " sn kaldı" : " · Beklenenden uzun sürüyor");
 }

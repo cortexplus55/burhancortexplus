@@ -105,7 +105,7 @@ export function SourcePageButton({
             {loading ? <p>Sayfa açılıyor…</p> : null}
             {error ? <p role="alert">{error}</p> : null}
             {preview?.signedUrl ? (
-              <SourcePdfViewer signedUrl={preview.signedUrl} page={pdfPage ?? preview.page} onPageChange={setPdfPage} />
+              <SourcePdfViewer documentId={documentId} signedUrl={preview.signedUrl} page={pdfPage ?? preview.page} onPageChange={setPdfPage} />
             ) : null}
             {preview && !preview.signedUrl ? (
               <pre className="als-source-drawer-text">{preview.text ?? "Bu sayfanın metni yok."}</pre>
@@ -255,7 +255,7 @@ export function SourceNotesButton({
             <img className="als-source-notes-image" src={preview.signedUrl} alt={`${target.label} (yüklediğin hâliyle)`} />
           ) : null}
           {preview && preview !== "error" && preview.kind === "pdf" && preview.signedUrl ? (
-            <SourcePdfViewer signedUrl={preview.signedUrl} page={pdfShown ?? preview.page} onPageChange={setPdfPage} />
+            <SourcePdfViewer documentId={documentId} signedUrl={preview.signedUrl} page={pdfShown ?? preview.page} onPageChange={setPdfPage} />
           ) : null}
           {preview && preview !== "error" && preview.kind === "text" ? (
             <pre className="als-source-drawer-text">{preview.text ?? "Bu sayfanın metni yok."}</pre>
@@ -354,7 +354,7 @@ export function SourceFigureCard({
       </figcaption>
       {preview?.signedUrl ? (
         <div className="als-source-figure-stage">
-          <SourcePdfViewer signedUrl={preview.signedUrl} page={pdfPage ?? preview.page} onPageChange={setPdfPage} />
+          <SourcePdfViewer documentId={documentId} signedUrl={preview.signedUrl} page={pdfPage ?? preview.page} onPageChange={setPdfPage} />
         </div>
       ) : (
         (hintList ?? <p className="als-source-figure-wait">Şema yükleniyor…</p>)
