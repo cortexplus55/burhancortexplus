@@ -3604,3 +3604,51 @@
 .apw-ready-note-detail {
   color: var(--cx-text-secondary);
 }
+
+
+/* 27A · Dar ekranda seçili sınav tek satırda değiştirilebilir.
+   Liste açıldığında doğal akışta kalır, klavye veya menünün üstüne sabitlenmez. */
+.apw .apw-track-picker .apw-track-toggle,
+.apw .apw-subject-form .apw-subject-next { display: none; }
+.apw .apw-subject-form .apw-sublabel { display: block; }
+.apw .apw-official-entry + .apw-subject-form { margin-top: .75rem; }
+@media (max-width: 767px) {
+  .apw:has(.apw-track-picker) > .apw-side,
+  .apw .apw-track-toggle[aria-expanded="false"] + .apw-tracks,
+  .apw .apw-subject-form + .apw-add-own,
+  .apw .apw-step:has(.apw-track-picker) .apw-official-entry-text > span,
+  .apw .apw-step:has(.apw-track-picker) > .apw-say { display: none; }
+  .apw .apw-track-picker { margin-top: 1rem; }
+  .apw .apw-track-picker .apw-sublabel,
+  .apw .apw-subject-form .apw-sublabel { margin-block: 0 .375rem; }
+  .apw .apw-track-picker .apw-track-toggle {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 46px;
+    width: 100%;
+    padding-inline: 1rem;
+    border-radius: 14px;
+    font-size: 1rem;
+  }
+  .apw .apw-track-toggle svg { transform: rotate(90deg); }
+  .apw .apw-track-toggle[aria-expanded="true"] svg { transform: rotate(-90deg); }
+  .apw .apw-track-picker .apw-tracks { margin-top: .5rem; }
+  .apw .apw-subject-form { margin-top: .75rem; }
+  .apw .apw-subject-form .apw-subject-next {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: .5rem;
+    margin-top: .75rem;
+    width: 100%;
+    min-height: 46px;
+    box-shadow: none;
+  }
+}
+@media (max-width: 767px) and (max-height: 640px) {
+  .apw .apw-step:has(.apw-track-picker) .apw-official-entry { min-height: 44px; margin-top: .375rem; padding: .4rem .6rem; }
+  .apw .apw-track-picker, .apw .apw-subject-form, .apw .apw-official-entry + .apw-subject-form,
+  .apw .apw-subject-form .apw-subject-next { margin-top: .375rem; }
+}

@@ -127,9 +127,6 @@ export function InsufficientCreditsDialog({
           <Link href="/deneme-sinavlari/hazirliklarim" className="cx-credit-btn cx-glass" onClick={onClose}>Hazırlıklarım ve özetlerim</Link>
         </nav>
       </details>
-      {available === 0 ? (
-        <Link href={packagesHref(returnTo)} className="cx-credit-btn cx-brand" onClick={onClose}>Kredi al</Link>
-      ) : (
       <details name={titleId} className="cx-credit-methods">
         <summary className="cx-credit-btn cx-brand">Kredi al</summary>
         <div className="cx-credit-actions">
@@ -180,7 +177,6 @@ export function InsufficientCreditsDialog({
         <span>{REFERRAL_EARN_LINE}</span>
       </Link>
       </details>
-      )}
     </CreditSheet>
   );
 }

@@ -25,6 +25,15 @@ for (const [width, height] of [[320, 568], [360, 800], [390, 844], [430, 932]] a
       const tracks = page.getByRole("group", { name: "Sınav türü" });
       const labels = page.locator(".apw-subject-name");
       await expect(nav).toBeVisible();
+      const toggle = page.getByRole("button", { name: /Sınav türünü değiştir, YKS/ });
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(tracks).toBeHidden();
+      const search = page.getByRole("textbox", { name: "Ders ara" });
+      const proceed = page.getByRole("button", { name: "Devam et", exact: true });
+      await expect(search).toBeInViewport();
+      await expect(proceed).toBeDisabled();
+      expect((await proceed.boundingBox())!.y + (await proceed.boundingBox())!.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+      await toggle.tap();
       await expect(tracks.getByRole("button")).toHaveCount(11);
       await expect(labels.last()).toHaveText("Bilgisayar");
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -43,6 +52,8 @@ for (const [width, height] of [[320, 568], [360, 800], [390, 844], [430, 932]] a
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await expect(tracks.getByRole("button", { name: "YKS (TYT+AYT)" })).toHaveAttribute("aria-pressed", "true");
       await tracks.getByRole("button", { name: "DUS", exact: true }).tap();
+      await expect(tracks).toBeHidden();
+      await expect(page.getByRole("button", { name: /Sınav türünü değiştir, DUS/ })).toBeFocused();
       await expect(page.getByTestId("official-setup-entry")).toHaveAttribute("href", /sinav=dus$/);
       await page.getByRole("button", { name: "Bilgisayar", exact: true }).tap();
       await expect(page.getByRole("heading", { name: "Sınav ne zaman?" })).toBeInViewport();

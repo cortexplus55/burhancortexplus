@@ -158,7 +158,10 @@ export function RealtimeVoiceSettings(props: {
               ))}
             </div>
           </fieldset>
-          <LessonMemorySettings />
+          <details className="cx-rv-privacy">
+            <summary>Ders hafızası ve yazılı geçmiş</summary>
+            <LessonMemorySettings />
+          </details>
         </div>
       ) : null}
     </span>

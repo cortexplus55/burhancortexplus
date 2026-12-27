@@ -134,7 +134,11 @@ describe("Yetersiz Kredi: tek pencere", () => {
     fireEvent.click(within(dialog).getByText("Ücretsiz çalışmaya devam et"));
     expect(within(dialog).getByRole("link", { name: "Bilgi kartlarım" }).getAttribute("href")).toBe("/flashcardlar");
     expect(within(dialog).getByRole("link", { name: "Hazır podcast’ler" }).getAttribute("href")).toBe("/sinav-radyosu");
-    expect(within(dialog).getByRole("link", { name: "Kredi al" }).getAttribute("href")).toContain("/pay");
+    const buy = within(dialog).getByText("Kredi al");
+    expect(buy.closest("details")?.open).toBe(false);
+    fireEvent.click(buy);
+    expect(buy.closest("details")?.open).toBe(true);
+    expect(within(dialog).getByRole("link", { name: "Paketleri İncele" }).getAttribute("href")).toContain("/pay");
   });
 
   it("cp:insufficient-credits olayı sayılarla açar; önerilen paket eksiği kapatan en küçük", () => {

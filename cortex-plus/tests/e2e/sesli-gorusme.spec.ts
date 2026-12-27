@@ -355,6 +355,9 @@ test.describe("Bilge · işlemle konuş", () => {
     const settings = call.getByRole("dialog", { name: "Ses ayarları" });
     await expect(settings).toBeInViewport({ ratio: .99 });
     const memory = settings.getByRole("button", { name: "Ders hafızasına izin ver" });
+    await expect(memory).toBeHidden();
+    await settings.getByText("Ders hafızası ve yazılı geçmiş").click();
+    await expect(memory).toBeVisible();
     await memory.scrollIntoViewIfNeeded();
     await expect(memory).toBeInViewport({ ratio: .99 });
     await page.keyboard.press("Escape");

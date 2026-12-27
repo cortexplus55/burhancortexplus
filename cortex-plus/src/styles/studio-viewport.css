@@ -328,3 +328,22 @@ html:not(.cx-native) .cp-sor-root > .cp-sor-bottomnav[data-cp-design] { font-fam
     text-align: center;
   }
 }
+
+/* Liste sayfalarında yalnız içerik alanı kayar. Alt menü ayrı bir satırda kalır. */
+@media screen and (max-width:767px) and (min-height:520px) {
+  .cp-sor-root:has(> .cp-sor-bottomnav):has(> .cp-sor-main :is(
+    [data-cp-screen="12"], [data-cp-screen="24"], [data-cp-screen="40"], [data-cp-screen="55"],
+    [data-cp-screen="58"], [data-cp-screen="60"], [data-cp-screen="63"], [data-cp-screen="64"],
+    [data-cp-screen="68"], [data-cp-screen="122"], [data-cp-screen="124"], [data-cp-screen="129"], [data-cp-screen="132"]
+  )) {
+    height:100dvh;
+    min-height:0;
+    > .cp-sor-main {
+      min-height:0;
+      flex:1 1 auto;
+      overflow-y:auto;
+      scroll-padding-block:10px;
+    }
+    > .cp-sor-bottomnav { flex-shrink:0; }
+  }
+}

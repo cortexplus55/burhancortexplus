@@ -2,7 +2,7 @@
 
 import { studioScreen } from "@/lib/studio-screen";
 import { uploadPreviewLine, type UploadPageKinds } from "@/lib/billing/upload-preview";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { isFreePageLimitError, isPhotoQuotaError } from "@/lib/documents/process-errors";
@@ -365,6 +365,9 @@ export function ExamCreateWizard({
 
   const [subject, setSubject] = useState("");
   const [subjectQuery, setSubjectQuery] = useState("");
+  const [tracksOpen, setTracksOpen] = useState(false);
+  const trackToggle = useRef<HTMLButtonElement>(null);
+  const tracksId = useId();
   const [examTrack, setExamTrack] = useState<(typeof EXAM_TRACKS)[number]["id"] | null>(() =>
     examTrackForGoal(profileGoal),
   );
@@ -566,6 +569,7 @@ export function ExamCreateWizard({
     setPaywall(true);
   };
   const pickSubject = (value: string) => {
+    setTracksOpen(false);
     setSubject(value);
     if (prepLimitReached) {
       openPaywall(FREE_PREP_LIMIT_MESSAGE);
@@ -587,6 +591,7 @@ export function ExamCreateWizard({
     setStep("subject");
     setSubject("");
     setSubjectQuery("");
+    setTracksOpen(false);
     setExamDate("");
     setExamTime("");
     setExamPlace("");
@@ -1898,24 +1903,43 @@ export function ExamCreateWizard({
 
       {step === "subject" ? (
         <section className="apw-step">
-          {/* 8 Kasım 2026: başlık "Hangi ders?" diyordu ama ilk sorulan sınav türüydü; 11 tür tek sütunda ders kutusunu
-              telefonda ilk ekranın dışına itiyordu. Sınav türü küçük haplar, ders aynı ekranda. */}
+          {/* Telefonda sınav seçimi açılır. Ders araması ve öneri kutuları aynı adımda kalır. */}
           <span aria-hidden="true" className="v2-gem v2-gem-5 exam-orbit" />
           <h1>Hangi sınava, hangi derse?</h1>
           <TeacherSay>Birlikte hazırlanalım. Önce sınavını ve dersini söyle; planı adım adım birlikte kuracağız.</TeacherSay>
-          <p className="apw-sublabel">Sınav türü</p>
-          <div className="apw-quick apw-tracks" role="group" aria-label="Sınav türü">
-            {EXAM_TRACKS.map((track) => (
-              <button
-                key={track.id}
-                type="button"
-                className={examTrack === track.id ? "apw-quick-btn apw-quick-btn--on" : "apw-quick-btn"}
-                aria-pressed={examTrack === track.id}
-                onClick={() => setExamTrack(track.id)}
-              >
-                {track.label}
-              </button>
-            ))}
+          <div className="apw-track-picker" onKeyDown={e => {
+            if (e.key === "Escape" && tracksOpen) {
+              e.preventDefault();
+              setTracksOpen(false);
+              trackToggle.current?.focus();
+            }
+          }}>
+            <p className="apw-sublabel">Sınav türü</p>
+            <button type="button" className="apw-track-toggle apw-quick-btn" ref={trackToggle}
+              aria-label={trackLabel ? "Sınav türünü değiştir, " + trackLabel : "Sınav türünü seç"}
+              aria-controls={tracksId} aria-expanded={tracksOpen} onClick={() => setTracksOpen(open => !open)}>
+              {trackLabel ?? "Sınav seç"}
+              <ChevronRight size={18} aria-hidden />
+            </button>
+            <div className="apw-quick apw-tracks" id={tracksId} role="group" aria-label="Sınav türü">
+              {EXAM_TRACKS.map((track) => (
+                <button
+                  key={track.id}
+                  type="button"
+                  className={examTrack === track.id ? "apw-quick-btn apw-quick-btn--on" : "apw-quick-btn"}
+                  aria-pressed={examTrack === track.id}
+                  onClick={() => {
+                    setExamTrack(track.id);
+                    if (tracksOpen) {
+                      setTracksOpen(false);
+                      trackToggle.current?.focus();
+                    }
+                  }}
+                >
+                  {track.label}
+                </button>
+              ))}
+            </div>
           </div>
           {setupHref ? (
             <a
@@ -1935,14 +1959,26 @@ export function ExamCreateWizard({
               <ChevronRight className="apw-official-entry-go h-5 w-5" aria-hidden />
             </a>
           ) : null}
-          <p className="apw-sublabel">Ders</p>
-          <input
-            className="apw-search"
-            value={subjectQuery}
-            onChange={(e) => setSubjectQuery(e.target.value)}
-            placeholder="Ders ara ya da kendi dersini yaz"
-            aria-label="Ders ara"
-          />
+          <form className="apw-subject-form" onSubmit={e => {
+            e.preventDefault();
+            const query = subjectQuery.trim();
+            if (query) pickSubject(subjectMatches.find(item => item.toLocaleLowerCase("tr") === query.toLocaleLowerCase("tr")) ?? query);
+          }}>
+            <label className="apw-sublabel" htmlFor={tracksId + "-subject"}>Ders</label>
+            <input
+              className="apw-search"
+              id={tracksId + "-subject"}
+              value={subjectQuery}
+              onFocus={() => setTracksOpen(false)}
+              onChange={(e) => setSubjectQuery(e.target.value)}
+              placeholder="Ders ara ya da kendi dersini yaz"
+              aria-label="Ders ara"
+              enterKeyHint="next"
+            />
+            <button type="submit" className="apw-cta apw-subject-next" disabled={!subjectQuery.trim()}>
+              Devam et <CtaArrow />
+            </button>
+          </form>
           {subjectQuery.trim() && !subjectMatches.includes(subjectQuery.trim()) ? (
             <button
               type="button"

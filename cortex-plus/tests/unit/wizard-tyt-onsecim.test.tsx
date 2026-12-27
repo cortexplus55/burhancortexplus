@@ -76,3 +76,25 @@ it.each([400, 1700])("yerel kayıt sonrası %i ms anında çıkışta bir sunucu
   await vi.advanceTimersByTimeAsync(2000);
   expect(writes()).toHaveLength(1);
 });
+
+it("sınav seçimi Escape ile ve seçim sonrasında kapanır, ders araması klavyeyle devam eder", async () => {
+  render(<ExamCreateWizard profileGoal="YKS hazırlık" onUseChat={() => undefined} />);
+  const toggle = screen.getByRole("button", { name: /Sınav türünü değiştir/ });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  const tracks = screen.getByRole("group", { name: "Sınav türü" });
+  fireEvent.keyDown(within(tracks).getByRole("button", { name: "TYT" }), { key: "Escape" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(toggle);
+  fireEvent.click(toggle);
+  fireEvent.click(within(tracks).getByRole("button", { name: "TYT" }));
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.textContent).toBe("TYT");
+  const search = screen.getByRole("textbox", { name: "Ders ara" });
+  const next = screen.getByRole("button", { name: "Devam et" });
+  expect(next.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(search, { target: { value: "matematik" } });
+  expect(next.hasAttribute("disabled")).toBe(false);
+  fireEvent.submit(search.closest("form")!);
+  expect(await screen.findByRole("heading", { name: "Sınav ne zaman?" })).toBeTruthy();
+});
