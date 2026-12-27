@@ -319,7 +319,7 @@
   }
   [data-cp-screen="36"] .lc-choice { min-height: 48px; border-radius: 16px; padding: 12px 14px; }
   [data-cp-screen="36"] .lc-choice:not([data-tone]) { background: var(--v2-surface); border-color: var(--v2-line); color: var(--v2-ink); }
-  .exam-level-meter {
+  :is(.exam-level-meter, .exam-paper-count progress) {
     display: block;
     width: 100%;
     height: 6px;
@@ -331,9 +331,9 @@
     background: var(--v2-raised);
     accent-color: var(--v2-accent);
   }
-  .exam-level-meter::-webkit-progress-bar { background: var(--v2-raised); }
-  .exam-level-meter::-webkit-progress-value { background: var(--v2-shine); border-radius: 20px; }
-  .exam-level-meter::-moz-progress-bar { background: var(--v2-shine); border-radius: 20px; }
+  :is(.exam-level-meter, .exam-paper-count progress)::-webkit-progress-bar { background: var(--v2-raised); }
+  :is(.exam-level-meter, .exam-paper-count progress)::-webkit-progress-value { background: var(--v2-shine); border-radius: 20px; }
+  :is(.exam-level-meter, .exam-paper-count progress)::-moz-progress-bar { background: var(--v2-shine); border-radius: 20px; }
 }
 
 @media screen and (max-width: 900px) {
@@ -813,7 +813,9 @@
   [data-cp-screen="67"] .cp-paper-photos li { width: 100%; border-radius: 13px; }
   [data-cp-screen="67"] .cp-paper-photos img { width: 100%; object-fit: contain; background: var(--v2-raised); }
   [data-cp-screen="67"] .cp-paper-photos button { min-height: 44px; min-width: 44px; }
-  [data-cp-screen="67"] .exam-level-meter { margin: 0; }
+  /* Fotoğraf önizlemelerinin altında sayıyla aynı etikette tek gösterge. */
+  [data-cp-screen="67"] .cp-paper-step:has(.exam-paper-count) > .exam-level-meter { display: none; }
+  [data-cp-screen="67"] .exam-paper-count progress { margin: 0; }
 }
 
 /* Kısa ekranlarda süs yerine sınav seçeneklerine alan ayır. */
@@ -1834,6 +1836,10 @@
   [data-cp-screen="55"].camp-card .exam-stage-track { margin-block: .375rem; }
 }
 @media screen and (max-width: 900px) and (max-height: 640px) {
+  /* Kısa telefonda şıklarla sabit kontrol düğmesi arasında boşluk bırak. */
+  [data-cp-screen="48"].space-y-6:has(> [data-short-options]) > :is([role="progressbar"], h2, [data-short-options]) {
+    margin-block-start: 14px;
+  }
   [data-cp-screen="30"].cp-topic-pick-page .exam-cell-division { margin-block: 5px; }
   .exam-study-session[data-overview] { padding-block-start: .75rem; }
   .exam-study-session[data-overview] .exam-study-plan { gap: 6px; }
@@ -1858,4 +1864,39 @@
   }
   [data-cp-screen="59"] .cp-exam-school-picker > :not(button) { grid-column: 1/-1; }
   [data-cp-screen="59"] .cp-exam-school-picker > button.cp-chip { margin-top: 8px; min-height: 48px; }
+}
+
+/* Kısa telefonlarda okul adı ve ilk hazırlık, katılım düğmesine alan bırakır. */
+@media screen and (max-width: 900px) and (max-height: 720px) {
+  [data-cp-screen="60"].cp-exam-page { padding-block-start: .75rem; }
+  [data-cp-screen="60"] .cp-exam-subpage-title {
+    max-width: none;
+    font-size: clamp(22px,6.75vw,28px);
+    margin-bottom: .75rem;
+  }
+  [data-cp-screen="60"] .cp-school-feed { gap: .75rem; }
+  [data-cp-screen="60"] .cp-school-feed .cp-filter-chips { margin-block: 0; }
+  [data-cp-screen="60"] .cp-school-card { gap: .5rem; padding: .625rem .75rem; }
+  [data-cp-screen="60"] .cp-school-icon { display: none; }
+  [data-cp-screen="60"] .cp-school-name { font-size: .9375rem; }
+  [data-cp-screen="60"] .cp-school-item { padding-block: .75rem; }
+  [data-cp-screen="60"] .cp-school-item-head { padding-bottom: .375rem; }
+  [data-cp-screen="60"] .cp-school-item-foot { margin-top: .5rem; }
+  [data-cp-screen="60"] .cp-school-item-foot .cp-exam-discover-cta { margin-top: 0; }
+}
+
+@media screen and (max-width: 360px) and (max-height: 610px) {
+  /* Yeterince kısa etiketler paylaşan kişiyle aynı satıra sığar. */
+  [data-cp-screen="60"] .cp-school-item {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .375rem .5rem;
+    align-items: center;
+  }
+  [data-cp-screen="60"] .cp-school-item-head { padding-bottom: 0; border: 0; max-width: 100%; }
+  [data-cp-screen="60"] .cp-school-subject { margin-top: 0; }
+  [data-cp-screen="60"] .cp-school-item :is(.cp-school-title,.cp-school-item-foot) {
+    width: 100%;
+    margin-top: 0;
+  }
 }

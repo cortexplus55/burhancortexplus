@@ -7,7 +7,7 @@ test.use({
   userAgent: "Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36 CortexPlusApp/1 (android)",
 });
 
-for (const [width, height] of [[320,568],[360,740],[390,844]]) {
+for (const [width, height] of [[320,568],[360,740],[390,844],[430,932]]) {
   test(`Kayıtlı sesli ders · defteri aç ve görüşme özetine dön · ${width} @public`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.addInitScript(() => {
@@ -17,7 +17,10 @@ for (const [width, height] of [[320,568],[360,740],[390,844]]) {
     });
     await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=sesli-defter&plan=plus&yuz=1&mobil=1");
     const book = page.locator(".cx-v3 .cx-lesson-book");
-    await book.locator("summary").click();
+    const heading = book.locator("summary");
+    await expect(book).toHaveJSProperty("open", false);
+    await heading.click();
+    await expect(book).toHaveJSProperty("open", true);
     await expect(book).toHaveAttribute("data-cp-design", studioChoices[145]);
     await expect(book.locator("li")).toHaveCount(2);
     await expect(book.locator("li").last()).toContainText("6√2");
@@ -34,6 +37,12 @@ for (const [width, height] of [[320,568],[360,740],[390,844]]) {
       await expect(resume).toBeInViewport({ ratio: 0.98 });
     }
     await resume.click({ trial: true });
+    await heading.click();
+    await expect(book).toHaveJSProperty("open", false);
+    await expect(resume).toBeHidden();
+    await heading.click();
+    await expect(book).toHaveJSProperty("open", true);
+    await expect(resume).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.locator('.cx-v3 [aria-label="Geri"]').first().click();
     const recap = page.getByTestId("teacher-v3-recap");
