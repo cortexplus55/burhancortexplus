@@ -1,5 +1,5 @@
 // Ortak okuyucu. Uygulama çevrimiçiyken pakete gömülür, çevrimdışı ilk açılışta
-// aynı dosyayı telefondaki offline.html okur. Burada ağ çağrısı veya hesap verisi yok.
+// aynı dosyayı telefondaki offline.html okur. Yerel ilk açılış salt okunurdur.
 export const STORAGE_KEY = "cp.study.offline.v1";
 const MAX_ENTRIES = 16;
 const LIMIT = 120000;
@@ -17,12 +17,14 @@ function clean(value) {
 
 export function compactEntry(entry) {
   const title = clean(entry?.title);
-  if (entry.kind === "summary" && Array.isArray(entry.lines) && entry.lines.length) {
-    return { kind: "summary", title, lines: entry.lines.map(clean) };
+  const receipt = validTicket(entry.ticket) ? { ticket: entry.ticket } : {};
+  if (["summary", "lesson", "podcast"].includes(entry.kind) && Array.isArray(entry.lines) && entry.lines.length) {
+    const file = entry.kind === "podcast" && validFile(entry.audio) ? { audio: entry.audio } : {};
+    return { kind: entry.kind, title, lines: entry.lines.map(clean), ...receipt, ...file };
   }
   if (entry.kind === "cards" && Array.isArray(entry.cards) && entry.cards.length) {
     const cards = entry.cards.map((c) => ({ front: clean(c?.front), back: clean(c?.back) }));
-    return { kind: "cards", title, cards };
+    return { kind: "cards", title, cards, ...receipt };
   }
   throw new Error(BAD_ITEM);
 }
@@ -44,7 +46,10 @@ function toBase64(bytes) {
 }
 
 function fromBase64(value) {
-  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+  const text = atob(value);
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return bytes;
 }
 
 async function derive(password, salt) {
@@ -141,7 +146,112 @@ export async function clearOfflineStudy() {
   ++identityVersion;
   closeReader?.();
   // Çıkışta yalnız açık hesabı temizle. Başka hesaba ait kayıtları arama.
-  if (key) await Promise.all([preferences("remove", key), preferences("remove", OWNER_KEY)]).catch(() => undefined);
+  if (key) await Promise.all([preferences("remove", key), preferences("remove", OWNER_KEY), preferences("remove", key + ".queue"), clearAudio(key)]).catch(() => undefined);
+}
+
+// Kuyrukta açık metin, belge kimliği, başlık veya ses bulunmaz. Sunucu bu kapalı
+// biletin hem sahibini hem de kaynağın hâlâ erişilebilir olduğunu yeniden doğrular.
+const validTicket = value => typeof value === "string" && /^v1\.[\w-]{20,760}$/.test(value);
+const validFile = value => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+let syncing;
+let edits = Promise.resolve();
+function editQueue(key, edit) {
+  const write = edits.then(async () => {
+    if (!key || activeKey !== key) return [];
+    const text = (await preferences("get", key + ".queue")).value;
+    const rows = text ? JSON.parse(text) : [];
+    if (!Array.isArray(rows) || activeKey !== key) return [];
+    const next = edit(rows.filter(validTicket));
+    if (next.length > 64) throw new Error("Bekleyen tekrarlar için önce internete bağlan.");
+    if (next.length) await preferences("set", key + ".queue", JSON.stringify(next));
+    else await preferences("remove", key + ".queue");
+    return next;
+  });
+  edits = write.catch(() => undefined);
+  return write;
+}
+
+export async function queueOfflineProgress(ticket) {
+  if (!validTicket(ticket) || !activeKey) throw new Error(STORAGE_ERROR);
+  await editQueue(activeKey, rows => rows.includes(ticket) ? rows : [...rows, ticket]);
+}
+
+export async function syncOfflineProgress() {
+  const key = activeKey;
+  if (!key || navigator.onLine === false) return;
+  if (syncing?.key === key) return syncing.work;
+  const work = (async () => {
+    await edits;
+    const text = (await preferences("get", key + ".queue")).value;
+    if (!text || activeKey !== key) return;
+    const rows = JSON.parse(text);
+    if (!Array.isArray(rows)) return;
+    for (const ticket of rows.filter(validTicket)) {
+      if (activeKey !== key || navigator.onLine === false) break;
+      const result = await fetch("/api/learning/offline-study", {
+        method: "POST", cache: "no-store", redirect: "error",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket }),
+      });
+      if (!result.ok || !(await result.json()).synced) continue;
+      await editQueue(key, current => current.filter(entry => entry !== ticket));
+      window.dispatchEvent?.(new Event("cp:offline-synced"));
+    }
+  })().catch(() => undefined);
+  syncing = { key, work };
+  try { await work; } finally { if (syncing?.work === work) syncing = undefined; }
+}
+
+async function audioFile(method, owner, id, data) {
+  if (!owner || !validFile(id) || !window.Capacitor?.nativePromise) throw new Error(STORAGE_ERROR);
+  const path = owner + "." + id + ".bin";
+  return window.Capacitor.nativePromise("Filesystem", method, { path, directory: "CACHE", encoding: "utf8", data });
+}
+
+async function clearAudio(owner) {
+  if (!owner) return;
+  const id = (await preferences("get", owner + ".audio")).value;
+  if (validFile(id)) await audioFile("deleteFile", owner, id).catch(() => undefined);
+  await preferences("remove", owner + ".audio");
+}
+
+// Medya uygulamanın özel önbelleğinde ayrı ve şifreli. İşletim sistemi temizlerse
+// dersin metinleri ve eşitleme kuyruğu okunabilir kalır.
+async function encryptTracks(tracks, password, maxMB) {
+  const length = tracks.reduce((total, track) => total + 4 + track.length, 0);
+  if (![4, 12, 32].includes(maxMB) || (length + 32) * 4 / 3 + 262144 > maxMB * 1024 * 1024) throw new Error(FULL);
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const track of tracks) {
+    new DataView(bytes.buffer).setUint32(offset, track.length);
+    bytes.set(track, offset + 4);
+    offset += track.length + 4;
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const secret = await derive(password, salt);
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, secret, bytes);
+  return ["audio1", toBase64(salt), toBase64(iv), toBase64(new Uint8Array(cipher))].join(".");
+}
+
+async function readTracks(owner, id, password) {
+  const { data } = await audioFile("readFile", owner, id);
+  if (typeof data !== "string" || data.length > 32 * 1024 * 1024) throw new Error(STORAGE_ERROR);
+  const [version, salt, iv, cipher] = data.split(".");
+  if (version !== "audio1") throw new Error(STORAGE_ERROR);
+  const secret = await derive(password, fromBase64(salt));
+  const bytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(iv) }, secret, fromBase64(cipher));
+  const tracks = [];
+  const view = new DataView(bytes);
+  let offset = 0;
+  while (offset < bytes.byteLength) {
+    const length = view.getUint32(offset);
+    if (!length || offset + 4 + length > bytes.byteLength) throw new Error(STORAGE_ERROR);
+    offset += 4;
+    const track = new Uint8Array(bytes, offset, length);
+    tracks.push(new Blob([track], { type: track[0] === 82 ? "audio/wav" : "audio/mpeg" }));
+    offset += length;
+  }
+  return tracks;
 }
 
 function node(tag, text, cls) {
@@ -171,7 +281,7 @@ function passwordBox(label) {
 
 // Açık görünüm bir tek paneldir. Parola ve açık metin yalnız burada tutulur.
 // Arka plana geçişte, kilitte ve çıkışta oturum temizlenir.
-export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
+export function openOfflineStudy({ entry, snapshot, onClose, prepare } = {}) {
   closeReader?.();
   const ticket = ++sequence;
   const active = () => sequence === ticket;
@@ -180,6 +290,8 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
   let items = [];
   let password = "";
   let busy = false;
+  const stop = new AbortController();
+  let stopAudio;
   const origin = document.activeElement;
   const dialog = node("dialog", null, "cp-off-study");
   dialog.setAttribute("aria-label", "Çevrimdışı çalışmalarım");
@@ -190,6 +302,8 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
     if (closeReader !== close) return;
     closeReader = undefined;
     sequence++;
+    stop.abort();
+    stopAudio?.();
     items = [];
     password = "";
     document.removeEventListener("visibilitychange", onHidden);
@@ -222,6 +336,8 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
   document.addEventListener("keydown", onKey, true);
 
   function pane(...children) {
+    stopAudio?.();
+    stopAudio = undefined;
     main.replaceChildren(...children);
     status.textContent = "";
     dialog.scrollTop = 0;
@@ -252,16 +368,60 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
     const value = next.length ? await encryptStudy(next, password) : undefined;
     if (!active()) return;
     await preferences(value ? "set" : "remove", key, value);
+    if (!next.some(item => item.audio)) await clearAudio(key).catch(() => undefined);
     items = next;
     if (!next.length) password = "";
   }
 
+  function finished(item) {
+    if (readOnly || !item.ticket) return list();
+    void run(async () => {
+      await queueOfflineProgress(item.ticket);
+      void syncOfflineProgress();
+      list();
+      status.textContent = "Tekrar kaydedildi. Bağlantın olduğunda ücretsiz eşitlenecek.";
+    });
+  }
+
   function study(item) {
     const back = action("Kayıtlarıma dön", list);
-    if (item.kind === "summary") {
+    if (item.kind !== "cards") {
       const lines = node("ul");
       for (const line of item.lines) lines.append(node("li", line));
       pane(node("h2", item.title), back, lines);
+      if (item.audio && !readOnly) {
+        const player = node("audio");
+        player.controls = true;
+        player.preload = "metadata";
+        lines.before(player);
+        let src;
+        let playing = true;
+        stopAudio = () => {
+          playing = false;
+          player.pause();
+          if (src) URL.revokeObjectURL(src);
+          player.onended = null;
+          player.removeAttribute("src");
+        };
+        void readTracks(key, item.audio, password).then(tracks => {
+          if (!playing || !active()) return;
+          let index = 0;
+          const play = () => {
+            if (src) URL.revokeObjectURL(src);
+            src = URL.createObjectURL(tracks[index]);
+            player.src = src;
+          };
+          play();
+          player.onended = () => {
+            if (++index >= tracks.length) return finished(item);
+            play();
+            void player.play().catch(() => undefined);
+          };
+        }).catch(() => {
+          if (playing && active()) status.textContent = "Ses kaydı açılamadı. Wi-Fi üzerinden paketi yenileyebilirsin.";
+        });
+      }
+      if (item.ticket && !readOnly) main.append(action("Tekrarı bitir", () => finished(item), "cp-off-primary"));
       return;
     }
     let index = 0;
@@ -277,7 +437,7 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
       prev.disabled = index === 0;
       const last = index + 1 === item.cards.length;
       nav.append(prev, action(last ? "Bitir" : "Sonraki", () => {
-        if (last) return list();
+        if (last) return finished(item);
         index++;
         flipped = false;
         card();
@@ -293,7 +453,7 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
     const entries = node("div", null, "cp-off-list");
     for (const item of items) {
       const row = node("div", null, "cp-off-row");
-      const type = item.kind === "summary" ? "Özet" : item.cards.length + " kart";
+      const type = item.kind === "cards" ? item.cards.length + " kart" : item.kind === "lesson" ? "Ders" : item.kind === "podcast" ? (readOnly ? "Podcast metni" : "Podcast") : "Özet";
       row.append(action(type + " · " + item.title, () => study(item)));
       if (!readOnly) {
         const remove = action("Sil", () => {
@@ -310,8 +470,65 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
       entries.append(row);
     }
     pane(node("h2", "Kayıtlarım"), entries, node("p", items.length
-      ? "Bu tekrar kredi harcamaz ve ders ilerlemeni değiştirmez."
+      ? (readOnly ? "Bu açılışta yalnızca okuyabilirsin. İlerlemen değişmez." : "Günlük paketteki tekrarlar ücretsiz eşitlenir. Sınav puanın değişmez.")
       : "Bir özeti veya kart destesini açıp “Çevrimdışı kaydet”i seç."));
+    if (!readOnly && prepare && navigator.onLine !== false) main.append(action("Wi-Fi ile günlük paket", daily));
+  }
+
+  function daily() {
+    const size = node("select");
+    size.setAttribute("aria-label", "Paketin saklama sınırı");
+    for (const amount of [4, 12, 32]) {
+      const option = node("option", amount + " MB");
+      option.value = String(amount);
+      size.append(option);
+    }
+    const input = passwordBox("Yeni çevrimdışı parola");
+    const repeat = passwordBox("Parolayı tekrarla");
+    const submit = action("İzin ver ve indir", () => run(async () => {
+      if (!password && input.value !== repeat.value) throw new Error("Parolalar aynı olmalı.");
+      const provided = password || input.value;
+      if (provided.trim().length < 10) throw new Error(SHORT);
+      const limit = Number(size.value);
+      const pack = await prepare(limit, stop.signal);
+      if (!active()) return;
+      if (key !== STORAGE_KEY + "." + pack.owner) throw new Error(STORAGE_ERROR);
+      let next = items.filter(item => !item.ticket);
+      const id = pack.audio.length ? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("") : null;
+      for (const item of pack.entries) {
+        if (!validTicket(item.ticket)) throw new Error(BAD_ITEM);
+        next = addEntry(next, item.kind === "podcast" ? { ...item, audio: id } : item);
+      }
+      const encrypted = await encryptStudy(next, provided);
+      const media = id ? await encryptTracks(pack.audio, provided, limit) : null;
+      if (!active()) return;
+      const previous = (await preferences("get", key + ".audio")).value;
+      if (!active()) return;
+      try {
+        if (id) await audioFile("writeFile", key, id, media);
+        if (!active()) throw new Error(STORAGE_ERROR);
+        await preferences(id ? "set" : "remove", key + ".audio", id || undefined);
+        if (!active()) throw new Error(STORAGE_ERROR);
+        await preferences("set", key, encrypted);
+      } catch {
+        if (id) await audioFile("deleteFile", key, id).catch(() => undefined);
+        if (activeKey === key) await preferences(previous ? "set" : "remove", key + ".audio", previous || undefined).catch(() => undefined);
+        throw new Error(FULL);
+      }
+      if (validFile(previous)) await audioFile("deleteFile", key, previous).catch(() => undefined);
+      if (!active()) return;
+      items = next;
+      password = provided;
+      input.value = repeat.value = "";
+      list();
+      status.textContent = (pack.today ? "Günlük paket hazır." : "Bugüne ait ders bulunamadı. Son çalışmaların hazır.") +
+        (pack.missingAudio ? " Sesi eksik podcast indirilmedi." : "");
+    }), "cp-off-primary");
+    pane(node("h2", "Günlük paket"), node("p", "Bugünün hazır derslerini, özetlerini, kartlarını ve varsa son podcast’i indir. Bugün ders yoksa son çalışmaların alınır. Yeni paket eskisinin yerini alır. Elle kaydettiklerin korunur."),
+      node("p", "Yalnız bu indirmeye izin verirsin. Wi-Fi kesilirse indirme durur. Tekrarların bağlantı gelince ücretsiz eşitlenir."),
+      node("p", "Saklama sınırı"), size,
+      ...(!password ? [node("p", "Hesap şifrenden farklı, en az 10 karakterlik bir parola seç. Çıkışta kopyalar silinir."), input, repeat] : []),
+      submit, action("Vazgeç", list));
   }
 
   function login(value) {
@@ -348,7 +565,7 @@ export function openOfflineStudy({ entry, snapshot, onClose } = {}) {
     });
     pane(node("h2", entry ? entry.title : "Kayıtlarım"),
       node("p", create ? "Yalnız bu telefona, şifreli olarak kaydedilir. Hesap şifrenden farklı, en az 10 karakterli bir parola seç. Çıkış yaptığında kopyalar silinir."
-        : "Bu telefona kaydettiğin özet ve kartları açmak için çevrimdışı parolanı gir."), form);
+        : "Bu telefona kaydettiğin içerikleri açmak için çevrimdışı parolanı gir."), form);
     if (value && !readOnly) {
       main.append(action("Parolamı unuttum", () => {
         pane(node("h2", "Çevrimdışı kayıtları sıfırla"), node("p", "Bu telefondaki tüm çevrimdışı kopyalar silinecek. Hesabındaki dersler korunur."),

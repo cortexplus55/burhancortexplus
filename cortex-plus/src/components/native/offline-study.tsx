@@ -3,11 +3,12 @@
 import { BookOpen, Download } from "lucide-react";
 import { useNativeApp } from "@/lib/platform/use-native-app";
 import { interceptNativeOverlay } from "@/lib/platform/native-back-intercept";
+import { downloadDaily } from "@/lib/platform/offline-daily";
 import { openOfflineStudy, type OfflineEntry } from "../../../mobile/www/offline-study.js";
 import "../../../mobile/www/offline-study.css";
 
 function open(entry?: OfflineEntry) {
-  const close = openOfflineStudy({ entry, onClose: () => release() });
+  const close = openOfflineStudy({ entry, prepare: downloadDaily, onClose: () => release() });
   const release = interceptNativeOverlay(() => {
     close();
     return true;

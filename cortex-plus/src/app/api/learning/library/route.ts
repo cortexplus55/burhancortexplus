@@ -69,8 +69,8 @@ export async function GET(request: Request) {
   }
 
   const sourceIds = [...new Set(preps.flatMap(prepSources))];
-  const [activity, docs, nodes, podcasts, exams, videos, quotes] = await Promise.all([
-    service.from("exam_prep_node_attempts").select("exam_prep_id,node_id,created_at,topic_id,material:payload->>type,duration:payload->>length,building:payload->>building")
+  const [activity, docs, nodes, podcasts, exams, videos, quotes, repeats] = await Promise.all([
+    service.from("exam_prep_node_attempts").select("id,exam_prep_id,node_id,created_at,topic_id,material:payload->>type,duration:payload->>length,building:payload->>building")
       .eq("user_id", userId).in("exam_prep_id", ids).order("created_at", { ascending: false }).limit(500),
     sourceIds.length ? service.from("documents").select("id,file_name").eq("user_id", userId).is("deleted_at", null)
       .in("id", sourceIds).limit(500) : Promise.resolve({ data: [], error: null }),
@@ -84,16 +84,24 @@ export async function GET(request: Request) {
       .eq("user_id", userId).in("exam_prep_id", ids).order("created_at", { ascending: false }).limit(500),
     service.from("topic_quotes").select("id,exam_prep_id,topic_id,document_id,source_page,notebook_page,quote")
       .eq("user_id", userId).in("exam_prep_id", ids).order("created_at", { ascending: false }).limit(500),
+    service.from("adaptive_learning_events").select("exam_prep_id,created_at,payload")
+      .eq("user_id", userId).eq("event_type", "offline_repeat").in("exam_prep_id", ids)
+      .order("created_at", { ascending: false }).limit(500),
   ]);
   if (quotes.error && !query && !readyOnly) return unavailable();
   const courses = preps.map(prep => ({
     id: prep.id, name: name(prep),
-    last: activity.data?.find(row => row.exam_prep_id === prep.id)?.created_at ?? null,
+    last: [
+      activity.data?.find(row => row.exam_prep_id === prep.id)?.created_at,
+      repeats.data?.find(row => row.exam_prep_id === prep.id)?.created_at,
+    ].filter(Boolean).sort().pop() ?? null,
   }));
   const items: LibraryEntry[] = [];
   for (const prep of preps) {
     const courseId = prep.id;
     const base = examPrepHomeHref(courseId);
+    const repeated = new Set((repeats.data ?? []).filter(item => item.exam_prep_id === courseId)
+      .map(item => item.payload?.source).filter(Boolean));
     const sources = prepSources(prep);
     const materials = (docs.data ?? []).filter(item => sources.includes(item.id));
     const source = materials.length === 1 ? materials[0].file_name || name(prep) : name(prep);
@@ -121,14 +129,14 @@ export async function GET(request: Request) {
         item.exam_prep_id === courseId && item.topic_label === topic.label && item.length === parsePodcastLength(attempt?.duration)
       )) continue;
       items.push({ courseId, key: row.id, title: row.title, type: types[row.kind] ?? "Çalışma", source: topic?.label || source, ready: true,
-        href: examPrepNodeHref(courseId, row.id) });
+        repeated: repeated.has(attempt?.id), href: examPrepNodeHref(courseId, row.id) });
     }
     for (const row of podcasts.data ?? []) {
       if (row.exam_prep_id !== courseId) continue;
       const topic = courseTopics.find(item => item.label === row.topic_label);
       if (!topic) continue;
       items.push({ courseId, key: row.id, title: row.title, type: "Podcast", source: row.topic_label, ready: true,
-        href: examPrepPodcastHref(courseId, topic.id, parsePodcastLength(row.length)) + "&kayitli=1" });
+        repeated: repeated.has(row.id), href: examPrepPodcastHref(courseId, topic.id, parsePodcastLength(row.length)) + "&kayitli=1" });
     }
     for (const row of videos.data ?? []) {
       if (row.exam_prep_id !== courseId) continue;
@@ -143,7 +151,7 @@ export async function GET(request: Request) {
   const groups = groupLibrary(courses, items, query, readyOnly);
   return reply({
     groups,
-    partial: [activity, docs, nodes, podcasts, exams, videos, quotes].some(result => Boolean(result.error) || result.data?.length === 500) ||
+    partial: [activity, docs, nodes, podcasts, exams, videos, quotes, repeats].some(result => Boolean(result.error) || result.data?.length === 500) ||
       preps.length >= 100 || topics.data?.length === 1000 || nodes.data?.length === 1000 || quotes.data?.length === 500,
   });
 }

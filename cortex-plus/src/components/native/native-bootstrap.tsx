@@ -5,7 +5,7 @@ import { consumeWidgetLaunch } from "@/lib/platform/widget-launch";
 import { NativeShareInbox } from "@/components/native/native-share-inbox";
 import { useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { bindOfflineOwner } from "../../../mobile/www/offline-study.js";
+import { bindOfflineOwner, syncOfflineProgress } from "../../../mobile/www/offline-study.js";
 import { toast } from "sonner";
 import { isNativeApp, useNetworkStatus } from "@/lib/platform/native";
 import { appUrlPath } from "@/lib/platform/native-links";
@@ -84,12 +84,13 @@ export function NativeBootstrap() {
               return;
             }
             await bindOfflineOwner(knownId);
+            if (knownId) void syncOfflineProgress();
           }).catch(() => {
             if (request === version) { knownId = null; retry = true; }
           });
         }, 0);
       };
-      const online = () => { if (retry) verify(); };
+      const online = () => { if (retry) verify(); else if (knownId) void syncOfflineProgress(); };
       const { data } = auth.onAuthStateChange((event, session) => {
         if (!active) return;
         if (!session) {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { RUNNING_JOBS_EVENT, RUNNING_JOBS_KEY } from "@/lib/learning/running-jobs";
 import type { LibraryEntry, LibraryGroup } from "@/lib/learning/library";
+import { OfflineOpen } from "@/components/native/offline-study";
 import { SourcePageButton } from "@/components/parity/source-page-drawer";
 import "@/styles/library-search.css";
 
@@ -58,11 +59,13 @@ export function LibrarySearch() {
   useEffect(() => {
     const changed = () => setReload(previous => previous + 1);
     window.addEventListener("cp:quote-saved", changed);
+    window.addEventListener("cp:offline-synced", changed);
     const updatedInAnotherTab = (event: StorageEvent) => { if (event.key === RUNNING_JOBS_KEY) changed(); };
     window.addEventListener(RUNNING_JOBS_EVENT, changed);
     window.addEventListener("storage", updatedInAnotherTab);
     return () => {
       window.removeEventListener("cp:quote-saved", changed);
+      window.removeEventListener("cp:offline-synced", changed);
       window.removeEventListener(RUNNING_JOBS_EVENT, changed);
       window.removeEventListener("storage", updatedInAnotherTab);
     };
@@ -95,6 +98,7 @@ export function LibrarySearch() {
         <button type="button" aria-pressed={view === "notes"} onClick={() => { setView(view === "notes" ? "search" : "notes"); setValue(""); }}>Konu defterim</button>
         <button type="button" aria-pressed={view === "ready"} onClick={() => { setView(view === "ready" ? "search" : "ready"); setValue(""); }}>Hazır olanlar</button>
       </div>
+      {view === "ready" ? <OfflineOpen /> : null}
       {active ? error ? <p role="alert">Kayıtlar açılamadı. Tekrar deneyebilirsin.</p>
         : !results ? <p role="status">Aranıyor…</p> : (
           <>
@@ -107,7 +111,7 @@ export function LibrarySearch() {
                 {group.items.map(item => item.quote
                   ? <NotebookItem key={item.key} item={item} />
                   : <Link key={item.key} href={item.href!} prefetch={false}>
-                      <span>{item.title}</span><small>{item.type} · {item.source}</small>
+                      <span>{item.title}</span><small>{item.type} · {item.source}{item.repeated ? " · Çevrimdışı tekrar tamamlandı" : ""}</small>
                     </Link>)}
               </section>
             ))}

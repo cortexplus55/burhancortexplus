@@ -143,7 +143,7 @@ export async function POST(request: Request) {
     // Ders sonu "Şimdi dinle" bölümünün kalıcı önbelleği (19 Kasım 2026, Faz 1-A §4.2): kontrolsüz bölüm ayrı anahtarla
     // saklanır; aynı konuda ikinci dinleme senaryoyu yeniden yazmaz, kredi yazmaz. Satır sesleri zaten `lesson_audio`
     // önbelleğinde: ikinci açılışta ses de anında gelir.
-    if (!withCheck) {
+    if (!withCheck || parsed.data.cacheOnly) {
       const plain = await readPodcastCache(service, prepId, topic.label, length, "plain", true).catch(() => undefined);
       if (plain === undefined) return errorResponse(503, "podcast_cache_unavailable", { settlement: "not_charged" });
       if (plain) {
