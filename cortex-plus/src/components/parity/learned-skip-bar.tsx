@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { ChevronRight, RotateCcw } from "lucide-react";
 import { LEARNED_SKIP_COPY, TARGETED_FIRST_COPY } from "@/lib/learning/learned-skip-copy";
 import { examPrepHomeHref, examPrepNodeHref, examPrepTargetedReviewHref } from "@/lib/learning/exam-prep-hrefs";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
@@ -51,13 +52,13 @@ export function LearnedSkipBar({ prepId, nodeId }: { prepId: string; nodeId: str
 export function TargetedFirstBar({ prepId }: { prepId: string }) {
   return (
     <section className="cp-learned-skip cp-learned-skip--targeted" aria-label={TARGETED_FIRST_COPY.title} data-testid="targeted-first">
-      <span className="cp-badge cp-badge--coral">Eksik var</span>
-      <div className="cp-learned-skip-text">
-        <strong>{TARGETED_FIRST_COPY.title}</strong>
-        <p>{TARGETED_FIRST_COPY.body}</p>
-      </div>
-      <Link href={examPrepTargetedReviewHref(prepId)} className="cp-report-btn">
-        {TARGETED_FIRST_COPY.action}
+      <Link href={examPrepTargetedReviewHref(prepId)} className="cp-setup-review" aria-label={TARGETED_FIRST_COPY.action}>
+        <RotateCcw size={20} aria-hidden />
+        <span>
+          <strong>{TARGETED_FIRST_COPY.title}</strong>
+          <span>{TARGETED_FIRST_COPY.body}</span>
+        </span>
+        <ChevronRight size={18} aria-hidden />
       </Link>
     </section>
   );

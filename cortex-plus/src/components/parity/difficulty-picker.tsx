@@ -20,6 +20,7 @@ export const DIFFICULTY_OPTIONS: { id: DifficultyLevel; label: string; hint: str
 
 export function DifficultyPicker({ value, onChange }: { value: DifficultyLevel; onChange: (value: DifficultyLevel) => void }) {
   const baseId = useId();
+  const selected = DIFFICULTY_OPTIONS.find((option) => option.id === value);
   function onKey(event: KeyboardEvent<HTMLDivElement>) {
     if (!["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"].includes(event.key)) return;
     event.preventDefault();
@@ -60,8 +61,9 @@ export function DifficultyPicker({ value, onChange }: { value: DifficultyLevel; 
         })}
       </div>
       <p className="v2-difficulty-note" aria-live="polite">
-        <span>Örnek soru biçimi</span>
+        <span>{selected?.label} · Örnek soru</span>
         {value === "kolay" ? "Bu kavramın tanımı nedir?" : value === "orta" ? "İki örneği birbirinden ne ayırıyor?" : "İlk koşul değişirse sonuç nasıl etkilenir?"}
+        <small>{selected?.hint}</small>
       </p>
     </div>
   );

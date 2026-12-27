@@ -35,7 +35,7 @@ export function SaveStatus({ life }: { life: NodeLifecycle }) {
   );
 }
 
-export function StudyBar({ life }: { life: NodeLifecycle }) {
+export function StudyBar({ life, setupTitle }: { life: NodeLifecycle; setupTitle?: string }) {
   const { stage, isTimedExam, timeLeft, formatTimer, requestExit, cinematicLesson, cinematicPodcast, cinematicLoading, oralOwnsChrome } = life;
   return (
     <>
@@ -43,6 +43,7 @@ export function StudyBar({ life }: { life: NodeLifecycle }) {
       // kıyas ürününde oturumda tek çıkış sağ üstteki × (3 Ekim 2026); üst çubuk da yok.
       // × hiçbir durumda kilitlenmez (30 Ekim 2026): kayıt sürerken ya da düşmüşken de çıkılabilir.
       <div className="cp-exam-study-bar">
+        {setupTitle ? <h1 className="cp-setup-title">{setupTitle}</h1> : null}
         {stage === "play" && isTimedExam ? (
           <span className={cn("cp-exam-timer", timeLeft < 120 && "cp-exam-timer--urgent")}>
             ⏱ {formatTimer(timeLeft)}

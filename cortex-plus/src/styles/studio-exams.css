@@ -162,7 +162,20 @@
     grid-template-columns: repeat(auto-fit,minmax(min(142px,100%),1fr));
     gap: 10px;
   }
-  [data-cp-screen="26"] .osf-card { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+  [data-cp-screen="26"] .osf-card {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    align-content: start;
+    justify-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 12px 8px;
+    text-align: center;
+    text-wrap: balance;
+    line-height: 1.35;
+  }
+  [data-cp-screen="26"] .osf-card strong { font-size: 1rem; }
+  [data-cp-screen="26"] .osf-card svg { display: none; }
   [data-cp-screen="26"] .osf-alt a { display: inline-flex; align-items: center; min-height: 44px; }
   [data-cp-screen="26"] .osf-card svg { color: var(--v2-accent); }
   [data-cp-screen="26"] .osf-card span { font-size: 13px; }
@@ -754,7 +767,7 @@
      oturumdan gelir. Baskı ve fotoğraf seçimi tarayıcıya aittir. */
   .cp-paper[data-cp-design] {
     padding: var(--v2-gap) var(--v2-space) max(var(--v2-gap),env(safe-area-inset-bottom));
-    min-block-size: calc(100svh - 120px);
+    min-block-size: 100svh;
     display: grid;
     align-items: center;
   }
@@ -829,4 +842,152 @@
   }
   [data-cp-screen="66"] .cp-paper-ring { grid-row: 1/4; grid-column: 1; margin: auto; }
   [data-cp-screen="66"] .cp-paper-quiet, [data-cp-screen="66"] .cp-paper-lead, [data-cp-screen="66"] .cp-paper-primary { grid-column: 2; }
+}
+
+/* 116-C. Öneri, seviye ve başlatma aynı kurulum sayfasına aittir. */
+.cp-setup-title { font-weight: 700; font-size: 1.4rem; line-height: 1.18; overflow-wrap: anywhere; }
+.cp-setup-topic { margin-top: .4rem; line-height: 1.4; }
+.cp-learned-skip.cp-learned-skip--targeted {
+  background: var(--c-surface-1);
+  color: var(--c-text);
+  padding: 0;
+  width: 100%;
+  margin: 0;
+  border-color: var(--cp-border);
+}
+.cp-setup-review {
+  width: 100%;
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: .8rem;
+  padding: .75rem .9rem;
+  border-radius: inherit;
+  font-size: .875rem;
+  line-height: 1.4;
+  color: inherit;
+  text-decoration: none;
+}
+.cp-setup-review strong { display: block; font-size: 1rem; }
+.cp-setup-review > span > span { display: block; color: var(--cp-muted); }
+
+@media screen and (max-width: 900px) {
+  .cp-sor-root--session .cp-sor-main:has(.cp-exam-node[data-cp-design]) { padding-top: 0; }
+  .cp-exam-page.cp-exam-node[data-cp-design] {
+    min-block-size: 100svh;
+    padding: max(.875rem, env(safe-area-inset-top)) var(--v2-space) calc(1.25rem + env(safe-area-inset-bottom) + var(--cookie-bar-height, 0px));
+    display: flex;
+    flex-direction: column;
+    gap: clamp(14px, 2.7svh, 24px);
+    --setup-width: 32rem;
+  }
+  .cp-exam-node[data-cp-design] > :is(.cp-exam-study-bar, .cp-exam-setup-card) {
+    width: min(100%,var(--setup-width));
+    padding: 0;
+    margin: 0 auto;
+    background: none;
+    border: none;
+    border-radius: 0;
+    color: inherit;
+  }
+  .cp-exam-node[data-cp-design] .cp-setup-title {
+    font: 700 clamp(1.6rem,7.2vw,2rem)/1.14 var(--v2-head);
+    letter-spacing: -.025em;
+    word-spacing: .05em;
+  }
+  .cp-exam-node[data-cp-design] .cp-session-close {
+    background: var(--v2-surface);
+    color: var(--v2-ink);
+    border: 1px solid var(--v2-line);
+  }
+  .cp-exam-node[data-cp-design] > .cp-exam-setup-card {
+    flex: 1 0 auto;
+    gap: clamp(16px,3svh,28px);
+    justify-content: space-between;
+  }
+  .cp-setup-context > .cp-lesson-kicker {
+    margin: 0;
+    color: var(--v2-muted);
+    font: 500 .875rem/1.45 var(--v2-font);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .cp-setup-context > .cp-setup-topic {
+    font: 600 clamp(1.125rem,5.1vw,1.375rem)/1.35 var(--v2-font);
+    letter-spacing: -.015em;
+    text-wrap: pretty;
+  }
+  .cp-exam-setup-card .cp-learned-skip { margin: 0; width: 100%; }
+  .cp-exam-setup-card .cp-learned-skip .cp-badge { display: none; }
+  .cp-exam-setup-card .cp-setup-review > svg { color: var(--v2-accent); }
+  .cp-exam-setup-card .cp-setup-review:active { background: var(--v2-raised); }
+  .cp-exam-node .cp-exam-setup-card .cp-diff[data-cp-screen="116"] {
+    background: transparent;
+    padding: 0;
+    gap: .75rem;
+  }
+  .cp-diff[data-cp-screen="116"] .cp-diff-options { grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; }
+  .cp-diff[data-cp-screen="116"] .cp-diff-option {
+    border-radius: 999px;
+    min-block-size: 46px;
+    padding: .625rem .25rem;
+    align-items: center;
+    justify-content: center;
+    background: var(--v2-raised);
+    text-align: center;
+  }
+  .cp-diff[data-cp-screen="116"] .cp-diff-option.is-on { background: var(--v2-cta); color: var(--v2-on-primary); }
+  .cp-diff[data-cp-screen="116"] .cp-diff-bars,
+  .cp-diff[data-cp-screen="116"] .cp-diff-hint { display: none; }
+  .cp-diff[data-cp-screen="116"] .v2-difficulty-note {
+    gap: .5rem;
+    margin: .5rem 0 0;
+    padding: clamp(14px,4.5vw,22px);
+    line-height: 1.3;
+    background: linear-gradient(#56468e09 1px,transparent 1px) 0 0/20px 20px,
+      linear-gradient(90deg,#56468e09 1px,transparent 1px) 0 0/20px 20px,#fffdf8;
+    border-color: #eae4dc;
+    border-radius: 18px;
+    font-size: clamp(1.375rem,6.5vw,1.75rem);
+  }
+  .cp-diff[data-cp-screen="116"] .v2-difficulty-note span { color: var(--v2-accent); }
+  .cp-diff[data-cp-screen="116"] .v2-difficulty-note small { font: 500 .875rem/1.4 var(--v2-font); color: var(--v2-muted); }
+  .cp-exam-node[data-cp-design] .cp-exam-setup-card > .cp-exam-continue--primary {
+    width: 100%;
+    min-height: 54px;
+    margin: clamp(0px,6svh - 38px,24px) 0 0;
+    background: var(--v2-cta);
+    color: var(--v2-on-primary);
+  }
+}
+@media screen and (max-height: 705px) and (max-width: 900px) {
+  .cp-exam-page.cp-exam-node[data-cp-design],
+  .cp-exam-node[data-cp-design] > .cp-exam-setup-card { gap: .75rem; }
+  .cp-diff[data-cp-screen="116"] .v2-difficulty-note { margin-block-start: 0; padding: .75rem; gap: .25rem; }
+}
+
+@media screen and (max-width: 900px) {
+  /* Kısa içerik bitince, sabit deneme çubuğunun arkasında koyu bir şerit kalmasın. */
+  .mock-exam-root[data-cp-screen="41"] { min-block-size: 100svh; }
+  .cp-exam-page:is([data-cp-screen="30"], [data-cp-screen="48"], [data-cp-screen="57"],
+    [data-cp-screen="58"], [data-cp-screen="59"], [data-cp-screen="60"], [data-cp-screen="63"]) {
+    min-block-size: calc(100svh - var(--safe-top, 0px) - 64px);
+    padding-inline: var(--v2-space);
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    overflow-wrap: anywhere;
+  }
+  .cp-sor-main:has(> .cp-exam-page[data-cp-screen]) > .cp-exam-page[data-cp-screen] { flex: 1 0 auto; }
+  :is([data-cp-screen="24"], [data-cp-screen="25"], [data-cp-screen="27"], [data-cp-screen="31"],
+    [data-cp-screen="57"], [data-cp-screen="58"]) :is(button, a[href]) {
+    scroll-margin-block: 72px calc(104px + env(safe-area-inset-bottom));
+  }
+  [data-cp-screen="24"] .cp-prep-card-title,
+  [data-cp-screen="31"] .cp-path-next-title,
+  [data-cp-screen="57"] .cp-prep-card-title {
+    line-height: 1.32;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .cp-exam-node:not([data-cp-design]):has(.cp-quiz-action-bar) { padding-top: .25rem; }
+  .cp-exam-node:has(.cp-quiz-action-bar) > .cp-exam-study-bar { padding-block: 0 .5rem; }
 }

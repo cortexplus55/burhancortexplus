@@ -458,10 +458,11 @@ export default async function ExamNodePage({
   ];
 
   const session = (
-    <>
-      {learnedSkip ? <LearnedSkipBar prepId={prep.id as string} nodeId={node.id as string} /> : null}
-      {targetedFirst ? <TargetedFirstBar prepId={prep.id as string} /> : null}
       <ExamNodeSession
+        reviewOffer={
+          learnedSkip ? <LearnedSkipBar prepId={prep.id as string} nodeId={node.id as string} /> :
+          targetedFirst ? <TargetedFirstBar prepId={prep.id as string} /> : null
+        }
         prepId={prep.id}
         nodeId={node.id}
         kind={node.kind as PlanNodeKind}
@@ -502,7 +503,6 @@ export default async function ExamNodePage({
         reviewAttemptId={reviewAttemptId}
         restudyNextHref={restudyNextHref}
       />
-    </>
   );
   return (
     <ParitySorShell {...shell} chrome="session">

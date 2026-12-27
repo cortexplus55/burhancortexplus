@@ -70,7 +70,13 @@ export function OpenSignals({ life }: { life: NodeLifecycle }) {
   );
 }
 
-export function SetupScreens({ life }: { life: NodeLifecycle }) {
+/** Aynı koşul başlığı, renkleri ve kurulum formunu birlikte açıp kapatır. */
+export function isActivitySetup(life: NodeLifecycle) {
+  return life.stage === "setup" && !life.loading && !life.autoOpening && !life.backgroundWait &&
+    !life.backgroundFailed && life.kind !== "lesson" && !life.reviewSaved;
+}
+
+export function SetupScreens({ life, reviewOffer }: { life: NodeLifecycle; reviewOffer?: React.ReactNode }) {
   const { instantLesson } = life;
   const { prepId, nodeId, kind, prepTitle, reviewSaved, rewriteHref, rewriteLesson, autoOpening, backgroundWait, backgroundFailed, setBackgroundFailed, sourceName, unitTitle, activityMinutes, router, topicLabel, meta, stage, setStage, familiarity, difficulty, setDifficulty, podcastLength, setPodcastLength, voiceLocked, voiceMode, setVoiceMode, loading, generationError, queueNote, generationFailure, setPaywall, setPaywallGate, start, mood } = life;
   // Uzun adımın kalıcı işi (3 Aralık 2026): bekleme kartı işi izler; düşerse hata ve "Kredin iade edildi".
@@ -167,11 +173,13 @@ export function SetupScreens({ life }: { life: NodeLifecycle }) {
         />
       ) : null}
 
-      {stage === "setup" && !loading && !backgroundShown && kind !== "lesson" && !reviewSaved ? (
+      {isActivitySetup(life) ? (
         <article className="cp-exam-setup-card">
-          <p className="cp-lesson-kicker">{prepTitle}</p>
-          <h1>{meta.setupLabel}</h1>
-          {topicLabel ? <p className="text-sm text-[var(--cp-muted)]">{topicLabel}</p> : null}
+          <header className="cp-setup-context">
+            <p className="cp-lesson-kicker">{prepTitle}</p>
+            {topicLabel && topicLabel !== prepTitle ? <p className="cp-setup-topic">{topicLabel}</p> : null}
+          </header>
+          {reviewOffer}
           {/* 8 Kasım 2026: sürgü yerine anlamı yazan üç seçenek; hazır müfredat testinde de soru katmanını belirler. */}
           <DifficultyPicker value={difficulty} onChange={setDifficulty} />
           {kind === "podcast" ? (

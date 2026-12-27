@@ -71,7 +71,7 @@
   scroll-margin-top: 100px;
   align-items: center;
 }
-.v2-conversation > :not(.v2-gem) { grid-column: 1 / -1; }
+.v2-conversation > :is(label,p) { grid-column: 1 / -1; }
 .v2-conversation label {
   display: flex; align-items: center; justify-content: space-between;
   gap: 12px; min-height: 48px; cursor: pointer;
@@ -99,6 +99,34 @@
 .v2-conversation input:disabled { opacity: .5; }
 .v2-cancel-deletion { display: inline-block; margin: 10px 12px 10px 0; text-decoration: underline; }
 .v2-profile-preview, .v2-settings-tabs, .v2-difficulty-note, .v2-reminder-note, .v2-payment-check { display: none; }
+
+/* Offline status and dismissal belong to one row, independent of either
+   offline action wrapping. The warning can be dismissed even in landscape. */
+.cx-offline-bar.cp-off-options[data-cp-screen="150"] {
+  padding-block-start: 2px;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px);
+  overflow-y: auto;
+}
+.cx-offline-heading {
+  display: grid;
+  flex: 1 0 100%;
+  grid-template-columns: auto minmax(0,1fr) 44px;
+  gap: 8px;
+  align-items: center;
+}
+.cx-offline-bar.cp-off-options .cx-offline-close {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0;
+  color: inherit;
+  border-radius: 50%;
+  background: transparent;
+}
+.cx-offline-bar.cp-off-options .cx-offline-close:focus-visible {
+  outline: 2px solid var(--cx-focus);
+  outline-offset: -3px;
+}
 
 @media (max-width: 900px) {
   /* 98–102. Opening paper, live greeting, goal list, exam directory and agenda. */
@@ -289,12 +317,22 @@
     border-radius: var(--v2-radius);
     padding: clamp(12px, 4vw, 20px);
   }
-  [data-cp-screen="115"] .cp-first-step-head { align-items: center; }
+  [data-cp-screen="115"] .cp-first-step-head { align-items: flex-start; gap: 8px; }
+  [data-cp-screen="115"] .cp-first-step-head .cp-first-step-hide {
+    width: 44px; height: 44px; justify-content: center;
+    background: var(--v2-surface); color: var(--v2-ink);
+  }
+  /* The button's accessible label already names the close action. */
+  [data-cp-screen="115"] .cp-first-step-hide[aria-label] span { display: none; }
   [data-cp-screen="115"] .cp-first-step-title {
     font: 700 clamp(18px,5vw,23px)/1.24 var(--v2-head);
     letter-spacing: -.035em;
   }
   [data-cp-screen="115"] .cp-first-step-card { border-radius: 18px; }
+  [data-cp-screen="115"] .cp-first-step-main {
+    min-height: 48px; border-radius: var(--v2-button-radius); padding: 10px 14px;
+    justify-content: center; text-align: center; font-size: 15px; line-height: 1.35;
+  }
   [data-cp-screen="115"] .cp-first-step-card--upload,
   [data-cp-screen="116"] .v2-difficulty-note,
   [data-cp-screen="135"] .cx-trial-card,
@@ -386,8 +424,23 @@
   .v2-profile-preview .v2-gem { mix-blend-mode: screen; background-image: url(/studio/aura.webp); }
   .v2-profile-preview > div { display: grid; gap: 4px; min-width: 0; }
   .v2-profile-preview small { color: #e5e4fa; font: 500 12px/1.5 var(--v2-mono); }
-  [data-cp-screen="118"] .cp-profile-tabs button { min-height: 44px; color: var(--v2-muted); }
+  [data-cp-screen="118"] .cp-profile-panel-head button {
+    display: grid; place-items: center; width: 44px; height: 44px;
+  }
+  [data-cp-screen="118"] .cp-profile-tabs {
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1.45fr);
+    gap: 4px; padding: 4px; border-radius: 16px; background: var(--v2-surface);
+  }
+  [data-cp-screen="118"] .cp-profile-tabs button {
+    min-height: 44px; padding: 6px 3px; color: var(--v2-muted);
+    font: 600 14px/1.25 var(--v2-head); text-align: center; overflow-wrap: anywhere;
+  }
   [data-cp-screen="118"] .cp-profile-tabs button.cp-profile-tabs--active { color: var(--v2-on-primary); background: var(--v2-cta); }
+  [data-cp-screen="118"] .cp-profile-body .cp-exam-continue {
+    min-height: 48px; border-radius: var(--v2-button-radius);
+    background: var(--v2-cta); color: var(--v2-on-primary); box-shadow: none;
+  }
+  [data-cp-screen="118"] .cp-settings-link { display: inline-flex; align-items: center; min-height: 44px; }
   [data-cp-screen="118"] .cp-field :is(input,select,textarea) {
     background: var(--v2-surface); color: var(--v2-ink); border-color: var(--v2-line);
     border-radius: 15px; font-size: 16px;
@@ -438,8 +491,9 @@
     font-size: 14px; font-weight: 600; color: var(--v2-ink);
   }
   .v2-settings-tabs a:is(:focus-visible,:hover) { text-decoration: underline; text-underline-offset: 4px; }
-  .v2-conversation { border: 1px solid var(--v2-line); }
-  .v2-conversation > div { grid-column: 2; }
+  .v2-conversation { border: 1px solid var(--v2-line); grid-template-columns: auto minmax(0,1fr); }
+  .v2-conversation > .v2-gem { --v2-size: clamp(44px,14vw,62px); }
+  .v2-conversation > .v2-gem + div { grid-column: 2; }
   .v2-conversation > div > span { color: var(--v2-muted); font: 500 12px/1.5 var(--v2-mono); }
   .v2-conversation h2 { margin-top: 4px; letter-spacing: -.03em; }
   [data-cp-screen="122"] .cp-set-group { scroll-margin-top: 96px; }
@@ -450,16 +504,28 @@
     color: var(--v2-ink);
   }
   [data-cp-screen="122"] .cp-set-group-desc { color: var(--v2-muted); font-size: 14px; line-height: 1.5; }
-  [data-cp-screen="122"] .cp-set-row { min-height: 56px; }
+  [data-cp-screen="122"] .cp-set-row { width: 100%; min-height: 56px; text-align: left; }
+  [data-cp-screen="122"] .cp-pp-appearance { border-radius: 18px; }
+  [data-cp-screen="122"] .cp-pp-appearance-options button { min-height: 44px; }
   [data-cp-screen="122"] .cp-set-row-text strong { color: var(--v2-ink); }
   [data-cp-screen="122"] .cp-set-row-text > span { color: var(--v2-muted); }
   .cp-set-group[data-cp-design="C"] { padding: 17px 14px; border-radius: var(--v2-radius); }
-  .cp-set-group[data-cp-design="C"] .cp-set-group-title { color: var(--v2-ink); font: 700 21px/1.25 var(--v2-head); }
+  .cp-set-group[data-cp-design="C"] .cp-set-group-title {
+    color: var(--v2-ink); font: 700 21px/1.25 var(--v2-head);
+    text-transform: none; letter-spacing: -.025em;
+  }
   [data-cp-screen="122"] :is(.cx-np,.cp-set-tm)[data-cp-design] { background: var(--v2-surface); border-radius: 18px; }
   .cp-set-tm[data-cp-screen="125"] .cp-set-tm-text strong { color: var(--v2-ink); }
+  .cp-set-tm[data-cp-screen="125"] .cp-set-tm-switch[aria-checked="true"],
+  .cx-np[data-cp-screen="124"] [role="switch"][aria-checked="true"] { background: var(--v2-accent); }
+  .cp-set-tm[data-cp-screen="125"] .cp-set-tm-switch[aria-checked="false"],
+  .cx-np[data-cp-screen="124"] [role="switch"][aria-checked="false"] { background: var(--v2-muted); }
   .cx-bell-panel[data-cp-design] { background: var(--v2-wash) var(--v2-bg); }
-  [data-cp-screen="123"] .cx-nl { background: transparent; }
+  .cx-nl[data-cp-screen="123"] { border-radius: var(--v2-radius); padding: 10px; }
+  .cx-nl[data-cp-screen="123"] .cx-nl-bar { padding-inline: 6px; gap: 6px; }
+  .cx-nl[data-cp-screen="123"] .cx-nl-markall { background: var(--v2-surface); }
   [data-cp-screen="123"] :is(.cx-nl-list,.cx-bell-list) { display: grid; gap: 12px; padding: 8px; }
+  .cx-nl[data-cp-screen="123"] .cx-nl-list { padding: 0; grid-template-columns: minmax(0,1fr); }
   [data-cp-screen="123"] :is(.cx-nl-item,.cx-bell-item) {
     border: 1px solid var(--v2-line); border-radius: 20px 20px 20px 5px;
     background: var(--v2-surface); padding: 14px; min-width: 0;
@@ -473,9 +539,20 @@
     background: #fff; color: var(--cx-text-primary); color-scheme: light;
   }
   .cx-np-guest .cx-np[data-cp-screen="124"] { background: var(--v2-surface); }
-  .cx-np[data-cp-design] .v2-reminder-note { display: grid; margin: 22px 14px; }
-  [data-cp-screen="124"] .cx-np-slots { gap: 8px; flex-wrap: wrap; }
-  [data-cp-screen="124"] .cx-np-slot { min-height: 44px; border-color: var(--v2-line); color: var(--v2-muted); }
+  /* Standalone, account and email views have different outer padding.
+     Only the standalone version needs its own inset. */
+  .cx-np[data-cp-screen="124"] { padding: 16px; border-radius: var(--v2-radius); }
+  .cx-np-guest .cx-np[data-cp-screen="124"] { padding: 0; }
+  .cx-np[data-cp-design] .v2-reminder-note { display: grid; margin: 9px 3px; }
+  [data-cp-screen="124"] .cx-np-row { gap: 12px; }
+  [data-cp-screen="124"] .cx-np-slots {
+    display: grid; width: 100%; grid-template-columns: repeat(4,minmax(0,1fr));
+    gap: 4px; border-radius: 18px;
+  }
+  [data-cp-screen="124"] .cx-np-slot {
+    min-height: 44px; min-width: 0; padding-inline: 2px; border-radius: 14px;
+    border-color: var(--v2-line); color: var(--v2-muted);
+  }
   [data-cp-screen="124"] .cx-np-slot.is-active { background: var(--v2-cta); color: var(--v2-on-primary); }
   [data-cp-screen="125"] .cp-set-row-icon { background: var(--v2-raised); color: var(--v2-accent); }
 
@@ -494,6 +571,10 @@
   [data-cp-screen="127"] .v2-cancel-deletion { display: flex; margin: 0; text-decoration: none; width: 100%; }
   [data-cp-screen="127"] .cx-del-submit { width: 100%; min-height: 48px; color: var(--cx-danger); }
   [data-cp-screen="128"] form[data-cp-design] { background: transparent; margin-inline: auto; }
+  [data-cp-screen="128"] .cp-section-title { font: 700 19px/1.3 var(--v2-head); }
+  [data-cp-screen="128"] .cp-section-desc {
+    margin: 6px 0 18px; font-size: 14px; line-height: 1.5; color: var(--v2-muted);
+  }
   form[data-cp-screen="128"] :is(input,textarea,select) {
     font-size: 16px; line-height: 1.5; background: var(--v2-surface);
     border: 1px solid var(--v2-line); border-radius: 16px;
@@ -562,6 +643,20 @@
     --cpx-border: var(--v2-line);
     color: var(--v2-ink);
     background: var(--v2-wash) var(--v2-bg);
+  }
+  #planlar .cs-app[data-cp-screen="133"]:not(.min-h-dvh) {
+    padding: clamp(12px,3.6vw,18px); border-radius: var(--v2-radius);
+  }
+  [data-cp-screen="133"] .cortex-premium-section-title {
+    color: var(--v2-ink); font: 700 clamp(22px,6vw,28px)/1.2 var(--v2-head);
+    letter-spacing: -.03em;
+  }
+  [data-cp-screen="149"] .cp-veli-wa-choices {
+    grid-template-columns: minmax(0,1fr);
+  }
+  [data-cp-screen="149"] .cp-veli-wa-choices .cp-veli-wa-choice {
+    display: grid; grid-template-columns: minmax(0,1fr) auto;
+    align-items: center; gap: 8px;
   }
   #planlar [data-cp-screen="133"] .cs-pay-card {
     background: var(--v2-surface); border: 1px solid var(--v2-line); border-radius: 21px;
