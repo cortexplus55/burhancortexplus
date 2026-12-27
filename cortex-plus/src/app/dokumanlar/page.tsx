@@ -3,6 +3,7 @@ import { FileText, ListTree, MessageCircle, Plus } from "lucide-react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/app-shell";
 import { DocumentRetryButton } from "@/components/documents/document-retry-button";
+import { DocumentCompare } from "@/components/documents/document-compare";
 import { DocumentTrash, type TrashEntry } from "@/components/documents/document-trash";
 import { DocumentDeleteButton } from "@/components/documents/document-delete-button";
 import { DocumentStatusPoller } from "@/components/documents/document-status-poller";
@@ -153,6 +154,9 @@ export default async function DokumanlarPage() {
         {trash.error ? (
           <p className="cp-docs-note" role="status">Çöp kutusuna şu anda ulaşılamıyor.</p>
         ) : <DocumentTrash entries={trash.data ?? []} />}
+        <DocumentCompare pdfs={(documents ?? [])
+          .filter(item => item.status === "completed" && documentKind(item.file_name) === "pdf")
+          .map(item => ({ id: item.id, name: item.file_name, date: formatDate(item.created_at), prepId: prepByDocument.get(item.id) }))} />
         {documents?.length ? (
           /* 20 Kasım 2026 (Faz 3): kartlar burada çizilir; arama ve süzgeç tarayıcıda (`DocumentsBrowser`). */
           <DocumentsBrowser
