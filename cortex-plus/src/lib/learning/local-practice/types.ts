@@ -23,6 +23,7 @@ export type PracticeView = {
   outcomes?: Partial<Record<"apply" | "retry" | "transfer", boolean>>;
   assisted?: boolean;
   teacherReason?: string;
+  alternative?: { teacher: TeacherCharacterId; reason: string };
   reasonText?: string;
   openBoard?: boolean;
   prompt?: string;

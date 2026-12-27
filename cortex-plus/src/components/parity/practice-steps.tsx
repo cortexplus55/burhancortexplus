@@ -276,6 +276,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
     {choosing && <fieldset className="als-toolbar" disabled={busy || conflict || talk}>
       <legend>Yalnız bu dersin öğretmeni</legend>
       {step.teacherReason && <p className="als-hint">{step.teacherReason}</p>}
+      {step.alternative && <p className="als-hint">{step.alternative.reason}</p>}
       <button type="button" className="als-brief-reopen !min-h-11" aria-pressed={!step.override}
         onClick={() => void send("teacher", false, "auto")}>Ders tercihine dön · otomatik</button>
       {TEACHER_CHARACTERS.map(person =>

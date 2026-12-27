@@ -28,6 +28,7 @@ export const practiceSchema = z.object({
   // Present only in a local, explicitly authored general-learning manifest.
   general: z.object({ teacherBoard: z.boolean(), skipCheck: z.boolean().optional(), level: z.enum(["unsure", "new", "familiar"]).optional(),
     teacher: z.enum(TEACHER_CHARACTER_IDS).optional(), reason: label.optional(),
+    alternative: z.object({ teacher: z.enum(TEACHER_CHARACTER_IDS), reason: label }).optional(),
     method: z.enum(["scale", "contrast", "narrative"]).optional(),
     goal: z.enum(["understand", "use", "compare"]).optional(), listen: z.boolean().optional() }).optional(),
   board: z.unknown().optional(),
@@ -110,6 +111,8 @@ function guidance(p: Practice, phase: PracticeView["phase"], state: Checkpoint, 
     ...(phase === "result" || phase === "report" ? { outcomes, assisted: state.supportRequested } : {}),
     ...(phase === "example" && p.general.skipCheck ? { skipCheck: true } : {}),
     ...(reason ? { teacherReason: reason } : {}),
+    ...(p.general.alternative && p.general.alternative.teacher !== teacher
+      ? { alternative: p.general.alternative } : {}),
     ...(phase === "result" && state.deferred ? { deferred: true } : {}) };
 }
 
