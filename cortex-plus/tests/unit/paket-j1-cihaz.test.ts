@@ -174,6 +174,43 @@ describe("cihaz sınırı · göç canlı gibi çalışıyor", () => {
     await db.exec("TRUNCATE public.user_device_sessions, auth.sessions");
   });
 
+  it("geçici oturum bitince yeni cihaz eski telefonu düşürmez, geri alma da süreyi uzatmaz", async () => {
+    const [phone, shared, next] = [session(PAIR, 4), session(PAIR, 5), session(PAIR, 6)];
+    await db.exec("BEGIN");
+    try {
+      for (const sid of [phone, shared]) {
+        await signIn(PAIR, sid);
+        await touch(PAIR, sid);
+      }
+      await age(phone, 120);
+      const handle = (await db.query<{handle:string}>(
+        "SELECT handle FROM student_devices($1,$2) WHERE current_device", [PAIR,shared])).rows[0]!.handle;
+      const managed = await db.query<{done:boolean}>(
+        "SELECT manage_student_device($1,$2,$3,'temporary') AS done", [PAIR,shared,handle]);
+      expect(managed.rows[0]!.done).toBe(true);
+      await db.query("UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id=$1", [shared]);
+      expect(await touch(PAIR, shared)).toEqual({ revoked: true });
+      await signIn(PAIR, next);
+      expect(await touch(PAIR, next)).toEqual({ revoked: false, dropped: 0 });
+      expect(await devices(PAIR)).toEqual([
+        { session_id: phone, revoked: false }, { session_id: next, revoked: false },
+      ]);
+      expect(await authSessions(PAIR)).toEqual([phone, shared, next]);
+      expect(await touch(PAIR, shared)).toEqual({ revoked: true });
+      const rollback = read("supabase/rollback/20261217_bekleyen_gocler_geri_al.sql")
+        .split("-- ── 19) 20261228100000_student_devices")[1]!.split("-- ── 18)")[0]!;
+      await db.exec(rollback);
+      const grants = await db.query<{active:boolean;manage:boolean}>(`
+        SELECT has_function_privilege('service_role','public.touch_device_session(uuid,uuid,text)','EXECUTE') AS active,
+          has_function_privilege('service_role','public.manage_student_device(uuid,uuid,uuid,text)','EXECUTE') AS manage`);
+      expect(grants.rows[0]).toEqual({active:true,manage:false});
+      expect(await touch(PAIR, shared)).toEqual({ revoked: true });
+      expect(await touch(PAIR, phone)).toEqual({ revoked: false, dropped: 0 });
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
+
   it("üçüncü cihaz: en uzun süredir görünmeyen düşer, Supabase oturumu silinir; yeni ve son görülen kalır", async () => {
     const [a, b, c] = [session(STUDENT, 1), session(STUDENT, 2), session(STUDENT, 3)];
     await signIn(STUDENT, a);

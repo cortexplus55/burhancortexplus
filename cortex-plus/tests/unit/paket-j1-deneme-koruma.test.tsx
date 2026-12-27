@@ -159,7 +159,7 @@ describe("exam-draft: hangisi yeniyse o", () => {
     expect(pickNewerExamDraft(null, null)).toBeNull();
   });
 
-  it("kazananın cevabı üstün, öbürünün yalnız boş kalan cevapları eklenir; fark varsa sunucuya gider", () => {
+  it("kazananın açıkça sildiği yanıt geri gelmez, hiç olmayan anahtarlar korunur", () => {
     const at = Date.parse("2026-10-31T09:00:00Z");
     const local = localDraft({
       answers: { a: "0,5 mol", b: "" },
@@ -174,9 +174,18 @@ describe("exam-draft: hangisi yeniyse o", () => {
       updatedAt: "2026-10-31T08:50:00Z",
     });
     expect(resume.from).toBe("local");
-    expect(resume.answers).toEqual({ a: "0,5 mol", b: "Avogadro sayısı", c: ["H2O"] });
+    expect(resume.answers).toEqual({ a: "0,5 mol", b: "", c: ["H2O"] });
     expect(resume.cursor).toBe(3);
     expect(resume.push).toBe(true);
+  });
+
+  it("sunucudaki açık silme eski tarayıcı yanıtıyla dolmaz ve yeniden kaydedilmez", () => {
+    const at = Date.parse("2026-10-31T09:00:00Z");
+    const local = localDraft({ answers: { a: "42", b: ["B"] }, updatedAt: at, savedAt: at });
+    const resume = resolveExamResume(local, {
+      answers: { a: "", b: [] }, flaggedIds: [], cursor: 1, updatedAt: "2026-10-31T09:01:00Z",
+    });
+    expect(resume).toMatchObject({ from: "server", answers: { a: "", b: [] }, push: false });
   });
 
   it("sunucu taslağı göçsüz: soru ve kayıt anı `__meta`'da; okurken cevaplardan ayrılır", () => {
@@ -434,6 +443,68 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     await tick(800);
     expect(net.saves()).toHaveLength(1);
     expect(net.saves()[0]).toMatchObject({ answers: { [Q[0]]: "Pascal" }, cursorIndex: 2 });
+  });
+
+  it("son saniyelerde her seçim gecikmesiz ve artan sıra numarasıyla sunucuya gider", async () => {
+    useFakeClock();
+    const net = fakeFetch(url => url.includes("action=start")
+      ? startReply({ lease: Q[3], timeLeftSec: 1, deadlineAt: new Date(Date.now() + 1000).toISOString() })
+      : { data: { ok: true } });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    await tick(650);
+    fireEvent.click(screen.getByRole("button", { name: /Newton/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Pascal/ }));
+    expect(net.saves()).toMatchObject([
+      { sequence: 1, answers: { [Q[0]]: "Newton" } },
+      { sequence: 2, answers: { [Q[0]]: "Pascal" } },
+    ]);
+    await tick(350);
+    expect(net.grades()).toMatchObject([{ sequence: 3, answers: { [Q[0]]: "Pascal" } }]);
+  });
+
+  it("durmadan yazarken ilk sunucu kaydı sürekli ertelenmez", async () => {
+    useFakeClock();
+    const net = fakeFetch(url => url.includes("action=start")
+      ? startReply({ lease: Q[3], cursorIndex: 2 }) : { data: { ok: true } });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    const field = screen.getByPlaceholderText("Cevabını yaz");
+    for (let i = 0; i < 6; i++) {
+      fireEvent.change(field, { target: { value: "Sürtünme".slice(0, i + 1) } });
+      await tick(250);
+    }
+    expect(net.saves()).toMatchObject([{ answers: { [Q[2]]: "Sürtün" } }]);
+  });
+
+  it("teslimden sonra hata durumunda düzenlemeyi açmadan sunucudaki kilitli cevapla tekrar dener", async () => {
+    useFakeClock();
+    let starts = 0;
+    let grades = 0;
+    const net = fakeFetch(url => {
+      if (url.includes("action=start")) return ++starts === 1 ? startReply({ lease: Q[2] })
+        : startReply({ frozen: true, lease: Q[3], answers: { [Q[0]]: "Pascal" } });
+      if (url.includes("/exam/grade") && ++grades === 1) return { status: 503, data: { code: "grade_failed" } };
+      return { data: { ok: true } };
+    });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={[PHYSICS[0]]} />);
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: /Pascal/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Sınavı bitir" }));
+    fireEvent.click(screen.getByRole("button", { name: "Evet, sınavı bitir" }));
+    expect(screen.queryByRole("button", { name: /Newton/ })).toBeNull();
+    await tick();
+    fireEvent.keyDown(window, { key: "b" });
+    await tick(1000);
+    expect(net.saves()).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /Newton/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Tekrar kontrol et" }));
+    await tick();
+    expect(net.grades()).toMatchObject([
+      { lease: Q[2], answers: { [Q[0]]: "Pascal" } },
+      { lease: Q[3], answers: { [Q[0]]: "Pascal" } },
+    ]);
+    expect(mocks.push).toHaveBeenCalledTimes(1);
   });
 
   it("açılış isteği düşerse taslakla devam: cevaplar ve süre taslaktaki bitiş anından", async () => {

@@ -412,15 +412,15 @@ describe("yazılı deneme: kıyas ürünü gibi çoktan seçmeli + açık uçlu"
     q1: "Bebeğin kaç aylık olduğuna ve ne kadar hasta göründüğüne bakarım; termometredeki sayı tek başına karar verdirmez.",
     q2: "Ateş ve öksürük olur.",
   };
-  const grade = async () => {
+  const grade = async (given = answers) => {
     const service = fakeService({
       practice_exams: { id: "e1", title: "Pediatri", user_id: "u1", deadline_at: null, blueprint: null },
       practice_exam_questions: questions,
       practice_exam_attempts: { id: "a1" },
     });
-    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() }, service: service as never, userId: "u1", examId: "e1", answers });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() }, service: service as never, userId: "u1", examId: "e1", answers: given });
     const reviews = service.inserted.practice_exam_item_reviews?.[0] as Array<{ question_id: string; verdict: string; points_earned: number }>;
-    return { result, reviews: Object.fromEntries(reviews.map((row) => [row.question_id, row])) };
+    return { result, reviews: Object.fromEntries((reviews ?? []).map((row) => [row.question_id, row])) };
   };
 
   it("açık uçlu cevabı yapay zekâ ölçüt başına alıntıyla notlar; sözcükleri farklı doğru cevap tam puan alır", async () => {
@@ -445,17 +445,23 @@ describe("yazılı deneme: kıyas ürünü gibi çoktan seçmeli + açık uçlu"
     expect(credits.recordUsage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ actionCode: "PRACTICE_EXAM_GRADE" }));
   });
 
-  it("yarısını karşılayan cevap kısmen; model düşerse not yine çıkar (eski yerel yöntem)", async () => {
+  it("yarısını karşılayan cevap kısmen, değerlendirme kesilirse eksik not kesinleşmez", async () => {
     ai.reply = JSON.stringify({
       items: [{ index: 0, criteria: [{ index: 0, met: true, quote: "ne kadar hasta göründüğüne bakarım" }, { index: 1, met: false }] }],
     });
-    const partial = await grade();
+    const partial = await grade({ ...answers, q2: "" });
     expect(partial.reviews.q1).toMatchObject({ verdict: "kismen", points_earned: 5 });
 
-    ai.reply = "bozuk";
-    const fallback = await grade();
-    expect(fallback.result.ok).toBe(true);
-    expect(fallback.reviews.q1?.verdict).toBeDefined();
+    const missing = await grade();
+    expect(missing.result).toMatchObject({ ok: false, status: 503 });
+    expect(missing.reviews).toEqual({});
+    for (const reply of ["bozuk", JSON.stringify({items:[{index:0,criteria:[]}]}),
+      JSON.stringify({items:[{index:0,criteria:[{index:0,met:true,quote:"Ense sertliği"},{index:0,met:false}]}]})]) {
+      ai.reply = reply;
+      const failed = await grade({q1: "", q2: "Ense sertliği"});
+      expect(failed.result).toMatchObject({ok:false, status:503});
+      expect(failed.reviews).toEqual({});
+    }
   });
 
   it("ayrıştırıcı: bilinmeyen soru ve ölçüt dizini, alıntısız 'met' düşer", () => {

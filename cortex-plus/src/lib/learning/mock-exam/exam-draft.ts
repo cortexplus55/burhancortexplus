@@ -232,7 +232,7 @@ function hasValue(value: ExamAnswerValue | undefined): boolean {
 }
 
 /**
- * Açılış: kazananın cevapları üstün, öbür kopyanın kazananda boş kalan cevapları eklenir. İşaretler
+ * Açılış: kazananın cevapları üstün, öbür kopyanın yalnız hiç kaydedilmemiş anahtarları eklenir. İşaretler
  * ve soru kazanandan (sunucuda soru yoksa taslaktan). `push`: sonuç sunucudakinden farklı, hemen
  * kaydedilmeli.
  */
@@ -247,7 +247,8 @@ export function resolveExamResume(
   const loser = from === "local" ? server : local;
   const answers: ExamAnswers = { ...winner.answers };
   for (const [key, value] of Object.entries(loser?.answers ?? {})) {
-    if (!hasValue(answers[key]) && hasValue(value)) answers[key] = value;
+    // "" ve [] bilinçli silme olabilir. Eski kopyadan geri getirilirse boş yanıt yanlış sayılır.
+    if (!Object.prototype.hasOwnProperty.call(answers, key) && hasValue(value)) answers[key] = value;
   }
   const cursor =
     from === "local"

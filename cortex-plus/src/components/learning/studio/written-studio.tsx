@@ -1,7 +1,7 @@
 "use client";
 
 import { useExamDevice } from "@/components/parity/exam-device";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { toast } from "sonner";
 import {
@@ -74,6 +74,7 @@ export function WrittenStudio({
   const [questions, setQuestions] = useState<Question[]>([]);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const pendingSubmission = useRef<{ id: string; answers: Record<string, string>; cursor: number } | null>(null);
   const [score, setScore] = useState<number | null>(null);
   const [analysis, setAnalysis] = useState("");
   const [paywall, setPaywall] = useState(false);
@@ -163,10 +164,20 @@ export function WrittenStudio({
     try {
       const record = await device.open(id, prep, challenge);
       if (!record) return;
-      if (record.answers && typeof record.answers === "object") {
-        setAnswers(Object.fromEntries(Object.entries(record.answers).filter(([, value]) => typeof value === "string")));
+      const saved = Object.fromEntries(Object.entries(record.answers ?? {}).filter(
+        (pair): pair is [string, string] => typeof pair[1] === "string",
+      ));
+      const cursor = typeof record.cursorIndex === "number" ? record.cursorIndex : 0;
+      const pending = pendingSubmission.current;
+      pendingSubmission.current = null;
+      if (record.frozen) {
+        await finish({ id, prep, answers: saved, cursor });
+        return;
       }
-      if (typeof record.cursorIndex === "number") setIndex(Math.max(0, Math.min(record.cursorIndex, Math.max(0, questions.length - 1))));
+      // Bağlantı teslim sunucuya ulaşmadan koptuysa bu cihazın son yanıtları korunur.
+      const unsent = !challenge && !record.adoptServer && pending?.id === id ? pending : null;
+      setAnswers(unsent?.answers ?? saved);
+      setIndex(Math.max(0, Math.min(unsent?.cursor ?? cursor, Math.max(0, questions.length - 1))));
       setPhase("play");
     } catch {
       device.interrupt({ code: "restart" }, id, prep);
@@ -175,6 +186,7 @@ export function WrittenStudio({
 
   useEffect(() => {
     if (!examId || phase !== "play" || device.prompt || !Object.keys(answers).length) return;
+    let current = true;
     const id = window.setTimeout(async () => {
       const credentials = device.next(examId);
       if (!credentials) return;
@@ -183,12 +195,15 @@ export function WrittenStudio({
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ examId, ...credentials, answers, cursorIndex: index }),
         });
-        if (!saved.ok && !device.interrupt(await saved.json(), examId, prepId)) throw new Error("save");
+        if (!saved.ok) {
+          const data = await saved.json();
+          if (current && !pendingSubmission.current && !device.interrupt(data, examId, prepId)) throw new Error("save");
+        }
       } catch {
-        toast.error("Yanıtlar bu cihazda. Kaydetmek için bağlantını kontrol et.");
+        if (current && !pendingSubmission.current) toast.error("Yanıtlar bu cihazda. Kaydetmek için bağlantını kontrol et.");
       }
     }, 700);
-    return () => window.clearTimeout(id);
+    return () => { current = false; window.clearTimeout(id); };
     // Oturum nesnesi değil, öğrencinin düzenlemeleri kayıt başlatır.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [examId, phase, device.prompt, answers, index, prepId]);
@@ -213,26 +228,25 @@ export function WrittenStudio({
     return value === option;
   }
 
-  async function finish() {
-    if (!examId) return;
-    const credentials = device.next(examId);
+  async function finish(retry?: { id: string; prep: string | null; answers: Record<string, string>; cursor: number }) {
+    const id = retry?.id ?? examId;
+    if (!id) return;
+    const prep = retry ? retry.prep : prepId;
+    const credentials = device.next(id);
     if (!credentials) return void await resumeDevice();
+    const submitted = { id, answers: retry?.answers ?? answers, cursor: retry?.cursor ?? index };
+    pendingSubmission.current = submitted;
     setPhase("grading");
     const result = await postStudio<{ score?: number; analysis?: string }>(
       "/api/learning/exam/grade",
-      { examId, answers, ...credentials, cursorIndex: index },
+      { examId: id, answers: submitted.answers, ...credentials, cursorIndex: submitted.cursor },
     );
-    if ("paywall" in result) {
-      setPaywall(true);
-      setPhase("play");
-      return;
-    }
-    if (!result.ok) {
+    if ("paywall" in result || !result.ok) {
       if (result.code === "conflict") return void await resumeDevice();
-      if (!device.interrupt(result, examId, prepId)) toast.error(result.error);
-      setPhase("play");
+      if ("paywall" in result || !device.interrupt(result, id, prep)) device.interrupt({ code: "recheck" }, id, prep);
       return;
     }
+    pendingSubmission.current = null;
     setScore(result.data.score ?? 0);
     setAnalysis(result.data.analysis ?? "Kağıdın değerlendirildi.");
     markProgressStale(null);

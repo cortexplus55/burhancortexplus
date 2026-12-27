@@ -208,6 +208,11 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
       answer: answerTextOf(q),
     })),
   );
+  // Tek sözcük veya sayının eşleşmesi bütün ölçütleri kanıtlayamaz.
+  // claim ile dondurulan yanıtları sakla, hatalı bir puanı kesinleştirme.
+  if (openQuestions.some((_, index) => !judged.has(index))) {
+    return { ok: false, status: 503, error: "Yanıtların kayıtlı. Yazılı değerlendirme tamamlanamadı. Yeniden dene." };
+  }
   const judgementFor = new Map(openQuestions.map((q, index) => [q.id, judged.get(index)]));
 
   const items: MockGradeItem[] = gradeables.map((q) => {
@@ -273,70 +278,27 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
           topicLabel: q.topicLabel?.trim() || "Konu",
         };
       }
-      // Alıntı: model_answer / rubrik maddelerinden cevapta geçen parçalar
-      const quotes = rubric
-        .map((r) => {
-          const seed = (q.modelAnswer || r.criterion).slice(0, 80);
-          const quote = findQuote(answerText, seed) || findQuote(answerText, r.criterion);
-          return quote ? { criterion: r.criterion, quote } : null;
-        })
-        .filter((x): x is { criterion: string; quote: string } => Boolean(x));
-      // Rubrik maddesi için öğrencinin cevabından kısa alıntı yoksa kelime örtüşmesi
-      const expanded = rubric.map((r) => {
-        const existing = quotes.find((qte) => qte.criterion === r.criterion);
-        if (existing) return existing;
-        const hit = answerText
-          .split(/[.!?\n]/)
-          .map((s) => s.trim())
-          .find((s) => s.length >= 8 && fold(s).includes(fold(r.criterion).slice(0, 12)));
-        return hit ? { criterion: r.criterion, quote: hit.slice(0, 120) } : null;
-      }).filter((x): x is { criterion: string; quote: string } => Boolean(x));
-
-      const graded = gradeRubricAnswer(answerText, rubric, expanded);
-      const tuned = answerText.trim()
-        ? adjustScoredAnswer({
-            answer: answerText,
-            expected: q.numericExpected ?? null,
-            tolerance: q.numericTolerance,
-            maxPoints: graded.max,
-            modelAnswer: q.modelAnswer,
-            criteria: rubric.map((row) => row.criterion),
-            earned: graded.invalid ? 0 : graded.earned,
-            steps: codeSteps,
-          })
-        : { earned: 0 as number, step: undefined as string | undefined };
-      const verdict: MockGradeItem["verdict"] = !answerText.trim()
-        ? "bos"
-        : tuned.earned <= 0
-          ? "yanlis"
-          : tuned.earned >= graded.max
-            ? "dogru"
-            : "kismen";
+      // Boş sorunun cevabı yok. Dolu cevaplar yukarıda hakem kontrolünden geçti.
+      const graded = gradeRubricAnswer(answerText, rubric, []);
       return {
         questionId: q.id,
         userAnswer: answerText,
-        isCorrect: verdict === "dogru",
-        pointsEarned: tuned.earned,
+        isCorrect: false,
+        pointsEarned: 0,
         pointsMax: graded.max,
-        verdict,
+        verdict: "bos",
         explanation: q.explanation ?? "",
         feedback: {
-          met: graded.met,
+          met: [],
           missed: graded.missed,
           invalid: graded.invalid,
-          quotes: expanded,
-          ...workStepFeedback(codeSteps, tuned.step),
+          quotes: [],
           ...deriveRedPen({
             maxPoints: graded.max,
-            awarded: tuned.earned,
-            criteria: rubric.map((row) => ({
-              criterion: row.criterion,
-              points: Number(row.points) || 0,
-              met: graded.met.includes(row.criterion),
-            })),
-            steps: codeSteps,
-            scoreNote: tuned.step,
-            blank: !answerText.trim(),
+            awarded: 0,
+            criteria: rubric.map((row) => ({ criterion: row.criterion, points: Number(row.points) || 0, met: false })),
+            steps: [],
+            blank: true,
           }),
         },
         topicId: q.topicId ?? null,
@@ -535,35 +497,7 @@ function extractUnit(text: string): string | null {
   return m?.[1] ?? null;
 }
 
-function findQuote(answer: string, seed: string): string | null {
-  const foldedAnswer = fold(answer);
-  const foldedSeed = fold(seed);
-  if (!foldedSeed || foldedSeed.length < 3) return null;
-  if (!foldedAnswer.includes(foldedSeed.slice(0, Math.min(20, foldedSeed.length)))) {
-    // Sayısal alıntı
-    const nums = seed.match(/\d+(?:[.,]\d+)?/g) ?? [];
-    for (const n of nums) {
-      if (answer.includes(n)) return n;
-    }
-    return null;
-  }
-  const idx = foldedAnswer.indexOf(foldedSeed.slice(0, Math.min(16, foldedSeed.length)));
-  if (idx < 0) return null;
-  return answer.slice(Math.max(0, idx), Math.min(answer.length, idx + 80)).trim() || null;
-}
-
-function fold(s: string) {
-  return s
-    .toLocaleLowerCase("tr")
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "");
-}
-
-/**
- * Açık uçlu cevapları tek çağrıda notlatır (bkz. open-grade.ts). Değerlendirme denemenin
- * ücretine dahil: kullanım yazılır, kredi düşmez. Çağrı düşerse boş döner; o cevaplar
- * eski yerel yöntemle (alıntı / kelime örtüşmesi) notlanır, not kaybolmaz.
- */
+/** Eksik değerlendirmede teslim korunur. Yeniden denemede aynı yanıtlar kullanılır. */
 async function judgeOpenAnswers(
   service: SupabaseClient,
   userId: string,
@@ -588,7 +522,7 @@ async function judgeOpenAnswers(
       tokensIn: response.usage?.prompt_tokens ?? 0,
       tokensOut: response.usage?.completion_tokens ?? 0,
     }).catch(onNodeFailure("mock_exam_usage_record_failed", { site: "open_grade" }));
-    return parseOpenGrade(parseModelJson(response.choices[0]?.message?.content ?? ""), items);
+    return parseOpenGrade(parseModelJson(response.choices[0]?.message?.content ?? ""), items, true);
   } catch (error) {
     console.error("exam_open_grade_failed", {
       count: items.length,

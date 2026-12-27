@@ -125,7 +125,9 @@ export function ParityExamRunner({
   const indexRef = useRef(0);
   /** Sunucunun bitiş anı; taslağa yazılır, açılış isteği düşerse saat buradan sürer. */
   const deadlineRef = useRef<string | null>(null);
-  /** Aynı anda tek kayıt isteği: yeniden denenen eski küme yenisinin üstüne yazılmasın. */
+  // Normalde tek kayıt isteği. Son saniyelerde eski ağ isteğini beklemeyiz.
+  // Sunucuda sıra numarası, istemcide istek kimliği geç yanıtları ayırır.
+  const pendingSince = useRef<number | null>(null);
   const saveFlightRef = useRef<{ running: boolean; queued: boolean }>({ running: false, queued: false });
 
   const current = questions[index];
@@ -170,12 +172,18 @@ export function ParityExamRunner({
     setIndex(at);
   }
 
-  /** Kayıt isteği: tek uçuş; uçarken gelen düzenleme bitince en son kümeyle bir kez daha gider. */
-  async function sendSave() {
+  function cancelPendingSave() {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    pendingSince.current = null;
+    saveFlightRef.current = { running: false, queued: false };
+    setSaving(false);
+  }
+
+  async function sendSave(urgent = false) {
     if (device.blocked.current || submitting.current || finished) return;
-    const flight = saveFlightRef.current;
-    if (flight.running) {
-      flight.queued = true;
+    if (saveFlightRef.current.running && !urgent) {
+      saveFlightRef.current.queued = true;
       return;
     }
     const credentials = device.next(examId);
@@ -183,8 +191,8 @@ export function ParityExamRunner({
       setSaveError(true);
       return;
     }
-    flight.running = true;
-    flight.queued = false;
+    const flight = { running: true, queued: false };
+    saveFlightRef.current = flight;
     const sentAt = readExamDraft(examDraftStorage(), examId)?.updatedAt ?? Date.now();
     setSaving(true);
     setSaveError(false);
@@ -204,28 +212,43 @@ export function ParityExamRunner({
         },
         { timeoutMs: SAVE_TIMEOUT_MS, retryDelaysMs: SAVE_RETRY_DELAYS_MS },
       );
+      if (saveFlightRef.current !== flight) return;
       if (res.ok) markExamDraftSaved(examDraftStorage(), examId, sentAt);
       else if (!submitting.current) {
         const notice = await res.json().catch(() => ({}));
+        if (saveFlightRef.current !== flight) return;
         if (notice.code === "expired") setTimeLeft(0);
         else if (!device.interrupt(notice, examId, prepId)) setSaveError(true);
       }
     } catch {
       // Ağ ya da zaman aşımı: cevaplar tarayıcı taslağında, açılışta yeniden gönderilir.
-      setSaveError(true);
+      if (saveFlightRef.current === flight) setSaveError(true);
     } finally {
-      setSaving(false);
-      flight.running = false;
-      if (flight.queued) void sendSave();
+      if (saveFlightRef.current === flight) {
+        setSaving(false);
+        flight.running = false;
+        if (flight.queued) void sendSave();
+      }
     }
   }
 
   function persist(delayMs = ANSWER_SAVE_DEBOUNCE_MS) {
     if (saveTimer.current) clearTimeout(saveTimer.current);
+    const now = Date.now();
+    if (endMs.current != null && endMs.current - now <= 5000) {
+      pendingSince.current = null;
+      saveTimer.current = null;
+      void sendSave(true);
+      return;
+    }
+    // Kesintisiz yazı normalde beklemeyi her harfte başa alıyordu.
+    pendingSince.current ??= now;
+    const delay = Math.max(0, Math.min(delayMs, pendingSince.current + 1500 - now));
     saveTimer.current = setTimeout(() => {
       saveTimer.current = null;
+      pendingSince.current = null;
       void sendSave();
-    }, delayMs);
+    }, delay);
   }
 
   /**
@@ -258,6 +281,7 @@ export function ParityExamRunner({
       const data = await device.open(examId, prepId, challenge);
       if (!data) return;
       payload = data;
+      cancelPendingSave();
       setSaveError(false);
       setTimeUp(false);
     } catch {
@@ -366,6 +390,14 @@ export function ParityExamRunner({
       void submit();
       return;
     }
+    // Son değişiklik eski ağ isteğinin arkasında bekliyorsa yeni tuş bekleme.
+    if (timeLeft <= 5 && !submitting.current &&
+        (saveTimer.current != null || saveFlightRef.current.queued)) {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      pendingSince.current = null;
+      void sendSave(true);
+    }
     if (timeLeft <= 300 && timeLeft > 120 && !announced5) {
       setAnnounced5(true);
       toast.message("Son 5 dakika.");
@@ -424,6 +456,7 @@ export function ParityExamRunner({
       return;
     }
     submitting.current = true;
+    cancelPendingSave();
     setLoading(true);
     setShowFinish(false);
     try {
@@ -438,14 +471,11 @@ export function ParityExamRunner({
           elapsedSeconds: Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000)),
         }),
       });
-      // 402 beklenmez; yine de yakala
-      if (res.status === 402) {
-        toast.error("Değerlendirme şu anda yapılamadı. Yanıtların korundu.");
-        return;
-      }
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (!device.interrupt(payload, examId, prepId)) toast.error(payload.error ?? "Değerlendirme yapılamadı.");
+        // Teslimden sonra notlandırma başarısız olsa bile sunucudaki yanıtlar kilitli kalır.
+        // Düzenlemeyi yalnız yeni start açık bir taslağı doğrularsa geri aç.
+        if (!device.interrupt(payload, examId, prepId)) device.interrupt({ code: "recheck" }, examId, prepId);
         return;
       }
       // Notlandı: taslak silinir, bekleyen kayıt gitmez, çıkış uyarısı kalkar.
@@ -456,8 +486,7 @@ export function ParityExamRunner({
       markProgressStale(prepId);
       router.push(`/deneme-sinavlari/${prepId}/sonuc?examId=${examId}`);
     } catch {
-      toast.error("Bağlantı hatası oluştu.");
-
+      device.interrupt({ code: "recheck" }, examId, prepId);
     } finally {
       setLoading(false);
       submitting.current = false;
@@ -480,7 +509,7 @@ export function ParityExamRunner({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (device.blocked.current || loading || finished || timeUp || showExit || showFinish) return;
+      if (device.blocked.current || submitting.current || loading || finished || timeUp || showExit || showFinish) return;
       if (e.key === "Escape") {
         setFlagChoices(false);
         setShowMap(false);
@@ -508,6 +537,13 @@ export function ParityExamRunner({
   if (!questions.length) return <p role="status">Bu denemede geçerli soru kalmadı.</p>;
 
   if (device.prompt) return device.panel(prepId, startSession);
+  if (loading || finished) return (
+    <section className="mock-exam-root flex min-h-[65dvh] flex-col items-center justify-center p-6" role="status">
+      {loading && <Loader2 aria-hidden className="mb-3 h-8 w-8 animate-spin text-action" />}
+      {timeUp && <h2 className="text-xl font-semibold">Süre doldu</h2>}
+      <p>{finished ? "Sonucun hazır." : "Yanıtların değerlendiriliyor…"}</p>
+    </section>
+  );
 
   const selected = answers[current.id];
   const blanks = questions.length - answeredCount;
@@ -583,7 +619,7 @@ export function ParityExamRunner({
         {saving ? "Kaydediliyor…" : saveError ? (
           <button
             type="button"
-            className="mock-exam-save-error text-[color:var(--pm-danger,#ef4444)]"
+            className="mock-exam-save-error min-h-11 max-w-full rounded-xl px-3 text-[color:var(--pm-danger,#ef4444)]"
             onClick={() => void startSession()}
           >
             Cevap kaydedilemedi · Yeniden dene

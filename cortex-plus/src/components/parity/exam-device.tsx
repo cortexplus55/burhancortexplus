@@ -29,7 +29,7 @@ export function useExamDevice() {
   const [opening, setOpening] = useState(false);
 
   function interrupt(payload: Payload, examId: string, prepId: string | null) {
-    if (!["conflict", "completed", "locked", "restart"].includes(String(payload.code))) return false;
+    if (!["conflict", "completed", "locked", "restart", "recheck"].includes(String(payload.code))) return false;
     blocked.current = true;
     ticket.current = null;
     if (payload.code === "completed" && prepId) {
@@ -39,6 +39,11 @@ export function useExamDevice() {
         challenge: payload.challenge,
         title: "Deneme başka bir cihazda açık",
         reason: "Burada devam edersen son kaydedilen yanıtların açılır. Diğer cihazdan yanıt gönderilemez. Sınavın bitiş saati değişmez.",
+      });
+    } else if (payload.code === "recheck") {
+      setPrompt({
+        title: "Teslim durumu doğrulanamadı",
+        reason: "Önce kaydı kontrol edelim. Teslim alındıysa aynı yanıtlarla değerlendirmeye devam edeceğiz.",
       });
     } else {
       setPrompt({

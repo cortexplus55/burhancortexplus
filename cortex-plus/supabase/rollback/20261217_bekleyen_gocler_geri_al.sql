@@ -27,6 +27,7 @@ REVOKE UPDATE(notebook_page) ON TABLE public.topic_quotes FROM service_role;
 
 -- ── 19) 20261228100000_student_devices
 -- Kapatılan oturumlar yeniden açılmaz, ortak cihazın süre sınırı kaldırılmaz.
+-- touch_device_session süresi dolan cihazları dışlamaya devam eder. Eski işleve dönmeyin.
 ALTER TABLE public.user_device_sessions DISABLE TRIGGER student_device_notice_on_insert;
 REVOKE EXECUTE ON FUNCTION public.student_devices(uuid,uuid),
   public.manage_student_device(uuid,uuid,uuid,text) FROM service_role;

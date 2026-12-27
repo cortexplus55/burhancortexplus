@@ -79,7 +79,7 @@ export function openGradeUserPrompt(items: OpenGradeItem[]): string {
 }
 
 /** Model çıktısı → soru başına karşılanan ölçütlerin alıntıları. Bozuk satır düşer. */
-export function parseOpenGrade(raw: unknown, items: OpenGradeItem[]): Map<number, OpenJudgement> {
+export function parseOpenGrade(raw: unknown, items: OpenGradeItem[], requireComplete = false): Map<number, OpenJudgement> {
   const out = new Map<number, OpenJudgement>();
   const list = (raw as { items?: unknown } | null)?.items;
   if (!Array.isArray(list)) return out;
@@ -89,6 +89,17 @@ export function parseOpenGrade(raw: unknown, items: OpenGradeItem[]): Map<number
     const item = items[index];
     if (!Number.isInteger(index) || !item || out.has(index)) continue;
     const criteria = Array.isArray(row.criteria) ? row.criteria : [];
+    if (requireComplete) {
+      if (typeof row.index !== "number" || criteria.length !== item.criteria.length) continue;
+      const checked = new Set<number>();
+      for (const value of criteria) {
+        const cell = (value ?? {}) as Record<string, unknown>;
+        if (typeof cell.index !== "number" || !Number.isInteger(cell.index) || !item.criteria[cell.index] ||
+            typeof cell.met !== "boolean" || (cell.met && (typeof cell.quote !== "string" || !cell.quote.trim()))) continue;
+        checked.add(cell.index);
+      }
+      if (checked.size !== item.criteria.length) continue;
+    }
     const quotes = criteria.flatMap((value) => {
       const cell = (value ?? {}) as Record<string, unknown>;
       const criterion = item.criteria[Number(cell.index)];

@@ -375,6 +375,41 @@ describe("yazılı deneme aracı: açık uçlu ve tek doğru cevaplı soru", () 
   });
 });
 
+it("yazılı stüdyosunda teslim belirsizse önce sunucu kaydı doğrulanır ve kilitli yanıt değiştirilemez", async () => {
+  const grades: unknown[] = [];
+  let opens = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    if (url.includes("/exam/grade")) {
+      grades.push(body);
+      return grades.length === 1
+        ? Response.json({ code: "grade_failed" }, { status: 400 })
+        : Response.json({ score: 80, analysis: "Sonuç hazır." });
+    }
+    if (url.includes("action=start")) return ++opens === 1 ? Response.json({ lease: "first" })
+      : Response.json({ lease: "second", frozen: true, answers: { q: "Pascal" } });
+    return Response.json({ examId:"e", title:"Fizik", questions:[
+      { id:"q", text:"Basıncın birimi nedir?", options:["Pascal","Newton"], question_type:"mcq" },
+    ] });
+  }));
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  try {
+    const { WrittenStudio } = await import("@/components/learning/studio/written-studio");
+    render(<WrittenStudio creditCost={15} initialTopic="Fizik" />);
+    fireEvent.click(screen.getByRole("button", { name:"Yazılıyı aç" }));
+    fireEvent.click(await screen.findByRole("button", { name:/Pascal/ }));
+    fireEvent.click(screen.getByRole("button", { name:"Kağıdı teslim et" }));
+    const retry = await screen.findByRole("button", { name:"Tekrar kontrol et" });
+    expect(screen.queryByRole("button", { name:/Newton/ })).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByText("%80")).toBeTruthy();
+    expect(grades).toMatchObject([
+      { lease:"first", answers:{ q:"Pascal" } },
+      { lease:"second", answers:{ q:"Pascal" } },
+    ]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 describe("kurulum sihirbazı: ders adımı", () => {
   // Canlıda "Farmakoloji" yazınca altında hiçbir şey olmayan iki başlık kalıyordu.
   it("aramayla eşleşen ders yoksa 'Devam ettiklerin' ve 'Dersler' başlıkları çizilmez", () => {
