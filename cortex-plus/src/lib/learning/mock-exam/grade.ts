@@ -361,10 +361,11 @@ export function gradeDeterministicItem(
   }
 
   if (question.type === "mcq" || question.type === "true_false") {
-    const ok = sameOptionSet(selected, correct.length ? correct : [correct[0] ?? ""]);
+    const single = selected.length === 1 && correct.length === 1;
+    const ok = single && sameOptionSet(selected, correct);
     // true_false: "Doğru"/"Yanlış" veya doğru önerme metni
     const altOk =
-      question.type === "true_false" &&
+      single && question.type === "true_false" &&
       correct.some((c) => fold(c) === fold(selected[0] ?? ""));
     const hit = ok || altOk;
     return baseItem(
@@ -553,6 +554,9 @@ export function normalizeSubmittedAnswer(
   type: MockQuestionType,
 ): string | string[] {
   if (Array.isArray(value)) {
+    if (type === "mcq" || type === "true_false") {
+      return value.length === 1 && typeof value[0] === "string" ? value[0].trim() : "";
+    }
     return value.map(String).map((s) => s.trim()).filter(Boolean);
   }
   if (value == null) return type === "multi_mcq" ? [] : "";

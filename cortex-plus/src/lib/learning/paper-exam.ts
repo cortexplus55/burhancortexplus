@@ -7,7 +7,7 @@
  * (en çok 10) → "el yazını okuyup çözümlerini değerlendirir ve not verir".
  *
  * Bizde fotoğraflar öğretmen modeline okutulur; okunan cevaplar uygulamadaki cevapla
- * aynı biçime çevrilir (çoktan seçmelide şıkkın metni, çok cevaplıda liste, açık uçluda
+ * aynı biçime çevrilir (çoktan seçmelide tek şıkkın metni, açık uçluda
  * yazı) ve aynı notlandırmadan geçer.
  */
 
@@ -32,9 +32,16 @@ export type PaperQuestion = {
  */
 export type PaperRead = { n: number; choices?: string[]; text?: string; lines?: string[]; unreadable?: boolean };
 
-const CHOICE_TYPES = new Set(["mcq", "multi_mcq", "true_false"]);
+const CHOICE_TYPES = new Set(["mcq", "true_false"]);
 
-/** Kâğıtta şıkları olan soru (çoktan seçmeli, çok cevaplı, doğru/yanlış). */
+/** Baskı ve fotoğraf okuma aynı, kesintisiz numaralandırmayı kullanır. */
+export function paperQuestions(questions: PaperQuestion[]): PaperQuestion[] {
+  return questions.filter((q) => q.question_type !== "multi_mcq").map((q) =>
+    q.question_type === "true_false" && !q.options.length ? { ...q, options: ["Doğru", "Yanlış"] } : q,
+  );
+}
+
+/** Kâğıtta şıkları olan soru (çoktan seçmeli, doğru/yanlış). */
 export function isChoiceQuestion(question: PaperQuestion): boolean {
   return CHOICE_TYPES.has(question.question_type) && question.options.length > 0;
 }
@@ -90,16 +97,15 @@ export function paperAnswerText(row: Pick<PaperRead, "text" | "lines">): string 
 }
 
 export function paperReadUserPrompt(questions: PaperQuestion[]): string {
-  const lines = questions.map((question, index) => {
+  const lines = paperQuestions(questions).map((question, index) => {
     const n = index + 1;
     if (isChoiceQuestion(question)) {
       const letters = question.options.map((_, i) => PAPER_LETTERS[i] ?? String(i + 1)).join(", ");
-      const multi = question.question_type === "multi_mcq" ? " (birden fazla işaret olabilir)" : "";
-      return `${n}. şıklı soru${multi}; şıklar: ${letters}`;
+      return `${n}. şıklı soru; şıklar: ${letters}`;
     }
     return `${n}. yazılı cevaplı soru`;
   });
-  return `SORULAR (${questions.length}):\n${lines.join("\n")}`;
+  return `SORULAR (${lines.length}):\n${lines.join("\n")}`;
 }
 
 export function parsePaperRead(raw: unknown): PaperRead[] {
@@ -129,27 +135,33 @@ export function parsePaperRead(raw: unknown): PaperRead[] {
 export function paperAnswers(
   questions: PaperQuestion[],
   read: PaperRead[],
-): { answers: Record<string, string | string[]>; unread: number[] } {
-  const byNumber = new Map(read.map((row) => [row.n, row]));
-  const answers: Record<string, string | string[]> = {};
+): { answers: Record<string, string>; unread: number[] } {
+  // Aynı soru iki fotoğrafta görünebilir. Son okuma önceki işareti ezmemeli.
+  const byNumber = new Map<number, PaperRead[]>();
+  for (const row of read) {
+    const rows = byNumber.get(row.n);
+    if (rows) rows.push(row);
+    else byNumber.set(row.n, [row]);
+  }
+  const answers: Record<string, string> = {};
   const unread: number[] = [];
-  questions.forEach((question, index) => {
+  paperQuestions(questions).forEach((question, index) => {
     const n = index + 1;
-    const row = byNumber.get(n);
-    if (!row || row.unreadable) {
+    const readings = byNumber.get(n) ?? [];
+    const row = readings.at(-1);
+    const choice = isChoiceQuestion(question);
+    if (!row || row.unreadable || (choice && readings.some((reading) => reading.unreadable))) {
       unread.push(n);
       return;
     }
-    if (isChoiceQuestion(question)) {
-      const picked = [...new Set(row.choices ?? [])]
-        .map((letter) => PAPER_LETTERS.indexOf(letter as (typeof PAPER_LETTERS)[number]))
-        .filter((i) => i >= 0 && i < question.options.length)
-        .map((i) => question.options[i]!);
-      if (question.question_type === "multi_mcq") {
-        if (picked.length) answers[question.id] = picked;
-      } else if (picked.length === 1) {
-        answers[question.id] = picked[0]!;
+    if (choice) {
+      const marks = [...new Set(readings.flatMap((reading) => reading.choices ?? []))];
+      if (marks.length !== 1) {
+        if (readings.length > 1 && marks.length > 1) unread.push(n);
+        return;
       }
+      const index = PAPER_LETTERS.indexOf(marks[0] as (typeof PAPER_LETTERS)[number]);
+      if (index >= 0 && index < question.options.length) answers[question.id] = question.options[index]!;
       return;
     }
     const text = paperAnswerText(row);

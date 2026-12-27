@@ -34,6 +34,7 @@ const credits = vi.hoisted(() => {
 
 const quiz = vi.hoisted(() => ({
   fail: false,
+  twoKeysOnce: false,
   /** İlk denemede boş dönen konular (canlıda Nefroloji). */
   failOnce: new Set<string>(),
   calls: [] as Array<{ topicLabel?: string; held?: string; multi?: boolean }>,
@@ -111,6 +112,8 @@ vi.mock("@/lib/learning/exam-quiz-generate", () => ({
     if (quiz.fail) return { ok: false, status: 503, error: "generation_failed" };
     if (input.topicLabel && quiz.failOnce.delete(input.topicLabel)) return { ok: false, status: 503, error: "generation_failed" };
     const count = input.count ?? 1;
+    const twoKeys = quiz.twoKeysOnce;
+    quiz.twoKeysOnce = false;
     // Deneme benzer soruları eler; her konunun sorusu kendi sözcükleriyle yazılır.
     const words = `${input.topicLabel} ${input.topicLabel?.split("").reverse().join("")} vaka${quiz.calls.length}`;
     return {
@@ -118,9 +121,9 @@ vi.mock("@/lib/learning/exam-quiz-generate", () => ({
       questions: Array.from({ length: count }, (_, i) => ({
         text: `${words} soru${i}${quiz.calls.length}?`,
         options: [`${input.topicLabel} A`, `${input.topicLabel} B`, `${input.topicLabel} C`, `${input.topicLabel} D`],
-        // Çok cevaplı yer bu konudaysa öğretmen son soruyu "hangileri" yazar (iki doğru).
+        // Model tek seçim istendiğinde de ikinci anahtar gönderebilir.
         correct:
-          input.multi && i === count - 1
+          (input.multi || twoKeys) && i === count - 1
             ? [`${input.topicLabel} A`, `${input.topicLabel} C`]
             : [`${input.topicLabel} ${"ABCD"[i % 4]}`],
         multi: Boolean(input.multi && i === count - 1),
@@ -132,7 +135,7 @@ vi.mock("@/lib/learning/exam-quiz-generate", () => ({
 }));
 
 import { defaultSlots } from "@/lib/learning/mock-exam/blueprint";
-import { createMockExam, topUpTargets } from "@/lib/learning/mock-exam/create";
+import { assembleMockExamQuestions, createMockExam, topUpTargets } from "@/lib/learning/mock-exam/create";
 import { gradeMockExam } from "@/lib/learning/mock-exam/grade-exam";
 import { parseOpenGrade } from "@/lib/learning/mock-exam/open-grade";
 import { runTeacherQuiz } from "@/lib/learning/teacher-quiz-run";
@@ -195,6 +198,7 @@ beforeEach(() => {
   credits.refundCredits.mockClear();
   credits.recordUsage.mockClear();
   quiz.fail = false;
+  quiz.twoKeysOnce = false;
   quiz.calls = [];
   quiz.oral = [];
   quiz.failOnce = new Set();
@@ -304,6 +308,33 @@ describe("öğretmen test motoru: ayrılmış krediyle çalışma", () => {
 });
 
 describe("yazılı deneme: eksik kalan konu", () => {
+  it("eski çoklu taslak ve ikinci anahtar eklense de aynı rezervasyonla geçerli soru tamamlanır", async () => {
+    const { id: topicId, label: topicLabel } = TOPICS[0];
+    quiz.twoKeysOnce = true;
+    const result = await assembleMockExamQuestions({
+      service: fakeService() as never, userId: "u1", isPremium: true, prepTitle: "Deneme",
+      reservationId: "res:devam", chargeKey: "key", documentId: null, topics: [TOPICS[0]],
+      blueprint: {
+        preset: "real", questionCount: 1, durationMinutes: 5, slots: [{ type: "multi_mcq", points: 7 }],
+        allocation: [{ topicId, topicLabel, count: 1, weightPercent: null, examHeavy: false }],
+        formatSummary: null, fromSyllabus: true, allowNumeric: false,
+      },
+      prior: [{
+        type: "multi_mcq", text: "Aşağıdaki durumlardan hangileri doğrudur?",
+        options: ["Bir", "İki", "Üç"], correctAnswers: ["Bir", "İki"], explanation: "İlk ikisi.",
+        points: 7, topicId, topicLabel, difficulty: "medium", optionWhy: [], rubric: [], modelAnswer: "",
+        source: { documentId: null, page: null, label: "Kaynak" },
+      }],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.questions).toHaveLength(1);
+    expect(result.questions[0]).toMatchObject({ type: "mcq", points: 7, correctAnswers: [topicLabel + " A"] });
+    expect(result.questions[0].text).toContain("vaka2");
+    expect(quiz.calls).toHaveLength(2);
+    expect(quiz.calls.every(call => call.held === "res:devam" && call.multi === false)).toBe(true);
+    expect(credits.reserveCredits).not.toHaveBeenCalled();
+  });
+
   it("ilk turda boş dönen konu yeniden denenir; listenin ilk konusu değil", async () => {
     quiz.failOnce = new Set(["Nefroloji"]);
     const service = fakeService();
@@ -463,5 +494,53 @@ describe("yazılı deneme: eksik tamamlama", () => {
     expect(source).not.toContain("Planlanan ");
     expect(source).toContain("assertDeliverable");
     expect(source).toContain("note: null");
+  });
+});
+
+describe("etkin denemede tek doğru şık", () => {
+  const exam = { id: "e1", title: "Matematik", user_id: "u1", deadline_at: null, blueprint: null };
+  const valid = { id: "ok", question_text: "Mutlak değer?", options: ["|x|", "x"], question_type: "mcq", correct_answer: "|x|", points: 5 };
+  const invalid = [
+    { ...valid, id: "multiple", question_type: "multi_mcq", correct_answers: ["|x|", "x"] },
+    { ...valid, id: "conflict", correct_answers: ["x"] },
+    { ...valid, id: "two", correct_answers: ["|x|", "x"] },
+    { ...valid, id: "missing", correct_answer: null },
+  ];
+
+  it("çıkarılan soruları puandan, kaydedilen cevaplardan, işaretlerden ve incelemeden ayırır", async () => {
+    const service = fakeService({
+      practice_exams: exam,
+      practice_exam_questions: [invalid[0], valid, ...invalid.slice(1)],
+      practice_exam_attempts: { id: "a1" },
+    });
+    const result = await gradeMockExam({
+      service: service as never, userId: "u1", examId: "e1",
+      answers: { multiple: ["x", "|x|"], conflict: "x", two: "x", missing: "x", ok: "|x|" },
+      flaggedIds: ["multiple", "ok"],
+    });
+    expect(result).toMatchObject({ ok: true, score: 100, correct: 1, wrong: 0, blank: 0 });
+    const attempt = service.inserted.practice_exam_attempts[0] as { answers: unknown; flagged_ids: unknown };
+    expect(attempt.answers).toEqual({ ok: "|x|" });
+    expect(attempt.flagged_ids).toEqual(["ok"]);
+    expect(service.inserted.practice_exam_item_reviews[0]).toEqual([expect.objectContaining({ question_id: "ok", verdict: "dogru" })]);
+    expect(service.inserted.weak_topics).toBeUndefined();
+  });
+
+  it("geçerli tek şıklı soruya iki işaret verilirse birini seçmez", async () => {
+    const service = fakeService({ practice_exams: exam, practice_exam_questions: [valid], practice_exam_attempts: { id: "a1" } });
+    const result = await gradeMockExam({ service: service as never, userId: "u1", examId: "e1", answers: { ok: ["x", "|x|"] } });
+    expect(result).toMatchObject({ ok: true, score: 0, correct: 0, blank: 1 });
+    expect(service.inserted.practice_exam_attempts[0]).toMatchObject({ answers: { ok: "" } });
+  });
+
+  it("geçerli soru yoksa hiçbir not, kullanım veya kredi işlemi yazmaz", async () => {
+    const service = fakeService({ practice_exams: exam, practice_exam_questions: invalid });
+    const result = await gradeMockExam({ service: service as never, userId: "u1", examId: "e1", answers: { conflict: "|x|" } });
+    expect(result).toMatchObject({ ok: false, status: 422 });
+    expect(service.inserted).toEqual({});
+    expect(ai.calls).toBe(0);
+    expect(credits.recordUsage).not.toHaveBeenCalled();
+    expect(credits.reserveCredits).not.toHaveBeenCalled();
+    expect(credits.commitCredits).not.toHaveBeenCalled();
   });
 });

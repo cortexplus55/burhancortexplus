@@ -8,24 +8,26 @@ import "@/styles/ui-v2-deneme.css";
 export const dynamic = "force-dynamic";
 
 const options = [
-  "Sürekli büyüme hızını artıran unsur teknolojik ilerlemedir.",
-  "Tasarruf oranındaki artış uzun dönem gelir düzeyini düşürür.",
-  "Tasarruf oranındaki artış sürekli büyüme hızını tek başına artırır.",
-  "Nüfus artışı tek başına kişi başına büyümeyi hızlandırır.",
-  "Tasarruf oranındaki artış uzun dönem gelir düzeyini yükseltir.",
+  "Sürekli teknolojik ilerleme",
+  "Nüfus artışının hızlanması",
+  "Tasarruf oranının bir kez artması",
+  "Başlangıç sermayesinin artması",
+  "Amortisman oranının bir kez düşmesi",
 ];
 
-/** Kayıtlı iki doğru seçenek ve eski bir açık uçlu yanıttaki çelişkili işaret. */
-export default function ReviewDemo() {
+/** Tek cevaplı hazırlık, öğrenci yanıtı ve eski anahtarlar için yerel inceleme. */
+export default async function ReviewDemo({ searchParams }: { searchParams: Promise<{ eski?: string }> }) {
   if (!e2eFixturesEnabled()) notFound();
+  const legacy = (await searchParams).eski === "1";
   return (
     <PrepFixtureShell chrome="session">
       <UiScope keys={["deneme"]}>
         <ExamQuestionReviewClient
           prepId="yerel" examId="ornek" examTitle="Makroekonomi" score={25}
           questions={[
-            { id: "1", question_type: "multi_mcq", question_text: "Solow büyüme modeline göre hangi ifadeler doğrudur?",
-              options, correct_answer: options[0], correct_answers: [options[0], options[4]] },
+            { id: "1", question_type: legacy ? "multi_mcq" : "mcq",
+              question_text: "Solow modelinde kişi başına gelirin uzun dönemde sürekli büyümesini ne sağlar?",
+              options, correct_answer: options[0], correct_answers: legacy ? [options[0], options[4]] : [options[0]] },
             { id: "2", question_text: "Nakit tutma eğilimi artarken parasal taban sabit kalırsa para çarpanı ve para arzı nasıl değişir?",
               options: [], correct_answer: null,
               model_answer: "Daha çok nakit tutulduğunda bankaların mevduat yaratma kapasitesi azalır. Para çarpanı küçülür ve para arzı düşer." },
@@ -36,7 +38,7 @@ export default function ReviewDemo() {
           ]}
           reviews={[
             { id: "r1", question_id: "1", user_answer: options[2], is_correct: false, liked: false,
-              explanation: "Tasarruf artışı gelir düzeyini yükseltir. Kişi başına kalıcı büyüme için teknolojik ilerleme gerekir." },
+              explanation: "Daha fazla tasarruf gelir düzeyini yükseltir. Büyümenin sürmesi için üretkenliğin de sürekli artması gerekir." },
             { id: "r2", question_id: "2", user_answer: "bilmiyorum.", is_correct: false, liked: false, verdict: "yanlis",
               explanation: "Para arzı, parasal taban ile para çarpanının çarpımıdır.", points_earned: 0, points_max: 10,
               feedback: { met: [], missed: ["Para çarpanının azalması", "Para arzının azalması"],

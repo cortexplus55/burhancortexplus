@@ -45,10 +45,13 @@ describe("sayfalar", () => {
     expect(read("src/app/admin/feature-flags/page.tsx")).toContain('key: "ui.v2.deneme"');
   });
 
-  it("sonuç: bayrak açıkken büyük puan, çubuk ve tek ana düğme; kapalıyken soru sırası sorgusu yok", () => {
+  it("sonuç: iki görünüm de incelemeyle aynı tek cevaplı soruları sayar", () => {
     const page = read("src/app/deneme-sinavlari/[prepId]/sonuc/page.tsx");
     expect(page).toContain('uiV2("deneme", user.id)');
-    expect(page).toMatch(/deneme && attempt\?\.exam_id\s*\?\s*await supabase\.from\("practice_exam_questions"\)/);
+    expect(page).toContain('createServiceClient().from("practice_exam_questions")');
+    expect(page).toContain("isUsableExamQuestion(q)");
+    expect(page).toContain("included.has(row.question_id)");
+    expect(page).not.toContain("multiMcqScoringNote");
     // Girinti ve satır sonundan bağımsız (18 Aralık 2026: gövde UiScope ile sarıldı, girinti iki boşluk arttı).
     expect(page).toMatch(/\{deneme \? \(\s*<ExamResultV2/);
     expect(page).toContain('<UiScope keys={deneme ? ["deneme"] : []}>');

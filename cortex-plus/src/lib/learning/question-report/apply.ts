@@ -10,6 +10,7 @@ import {
 import { reviewPromptKey, type StoredReviewItem } from "@/lib/learning/review-items";
 import type { ReportDecision, ReportedQuestion } from "@/lib/learning/question-report/decision";
 import { lockedKeys } from "@/lib/learning/answer-lock";
+import { isUsableExamQuestion, singleExamKey } from "@/lib/learning/mock-exam/single-key";
 
 /**
  * Bildirilen sorunun kaynağı ve düzeltmesi (31 Ekim 2026, Paket J2 #10). Soru her zaman SUNUCUDAKİ kayıttan okunur;
@@ -43,8 +44,6 @@ export type AppliedFix = {
 };
 
 export type TargetError = "not_found" | "unsupported" | "building" | "not_graded";
-
-const CHOICE_TYPES = new Set(["mcq", "multi_mcq", "true_false"]);
 
 export async function loadReportTarget(
   service: SupabaseClient,
@@ -190,10 +189,12 @@ async function loadMockTarget(
     .eq("exam_id", input.targetId)
     .maybeSingle();
   if (!row) return { error: "not_found" };
+  // Geçersiz eski soruyu itiraz yolundan tek bir şık seçerek yeniden etkinleştirme.
+  if (!isUsableExamQuestion(row)) return { error: "unsupported" };
   // Bildirim inceleme ekranında: notlanmış deneme şart (puan ona yazılır).
   const { data: attempt } = await service
     .from("practice_exam_attempts")
-    .select("id")
+    .select("id, score")
     .eq("exam_id", input.targetId)
     .eq("user_id", input.userId)
     .not("completed_at", "is", null)
@@ -203,16 +204,16 @@ async function loadMockTarget(
   if (!attempt) return { error: "not_graded" };
   const { data: review } = await service
     .from("practice_exam_item_reviews")
-    .select("id, verdict, feedback")
+    .select("id, verdict, feedback, user_answer, points_max")
     .eq("attempt_id", attempt.id)
     .eq("question_id", row.id)
     .maybeSingle();
 
-  const type = String(row.question_type ?? "mcq");
-  const options = Array.isArray(row.options) ? (row.options as unknown[]).map(String) : [];
-  const correctList = Array.isArray(row.correct_answers) ? (row.correct_answers as unknown[]).map(String).filter(Boolean) : [];
-  const correct = correctList.length ? correctList : row.correct_answer ? [String(row.correct_answer)] : [];
-  const choice = CHOICE_TYPES.has(type) && options.length >= 2;
+  const options = Array.isArray(row.options) && row.options.length
+    ? (row.options as unknown[]).map(String)
+    : row.question_type === "true_false" ? ["Doğru", "Yanlış"] : [];
+  const key = singleExamKey(row);
+  const choice = key !== null;
   const rubric = Array.isArray(row.rubric)
     ? (row.rubric as Array<{ text?: string; criterion?: string } | string>)
         .map((item) => (typeof item === "string" ? item : item.text ?? item.criterion ?? ""))
@@ -229,60 +230,74 @@ async function loadMockTarget(
       type: choice ? "choice" : "open",
       text: String(row.question_text ?? ""),
       options: choice ? options : [],
-      correct: choice ? correct : [],
-      multi: type === "multi_mcq",
+      correct: choice ? [key] : [],
+      multi: false,
       explanation: (row.explanation as string | null) ?? null,
       modelAnswer: (row.model_answer as string | null) ?? null,
       rubric,
     },
     apply: async (decision) => {
       const note = decision.explanation || null;
-      if (decision.action === "fix" && decision.correctedKey?.length) {
-        await service
+      const fixedKey = decision.action === "fix" && choice && decision.correctedKey?.length === 1
+        ? singleExamKey({ options, correct_answers: decision.correctedKey })
+        : null;
+      if (decision.action === "fix" && !fixedKey) throw new Error("invalid_exam_correction");
+      if (!decision.valid || decision.action === "none") return {};
+      // Şüpheli şıkkı saklayıp sayfa yenilenince yeniden doğru göstermeyelim.
+      if (choice && (fixedKey || decision.action === "void")) {
+        const { error } = await service
           .from("practice_exam_questions")
           .update({
-            correct_answer: decision.correctedKey[0],
-            correct_answers: type === "multi_mcq" ? decision.correctedKey : null,
+            correct_answer: fixedKey,
+            correct_answers: null,
             ...(note ? { explanation: note } : {}),
           })
           .eq("id", row.id);
+        if (error) throw new Error(error.message);
       }
       if (review) {
-        const { data: full } = await service
-          .from("practice_exam_item_reviews")
-          .select("points_max")
-          .eq("id", review.id)
-          .maybeSingle();
-        await service
+        // İtirazın tam puanı öğrencinin yanlış seçeneğini doğruya dönüştürmez.
+        const picked = String(review.user_answer ?? "").trim();
+        const matched = !fixedKey || picked === fixedKey;
+        const { error } = await service
           .from("practice_exam_item_reviews")
           .update({
-            is_correct: true,
-            verdict: "dogru",
-            points_earned: Number(full?.points_max ?? 1),
+            is_correct: matched,
+            verdict: matched ? "dogru" : picked ? "yanlis" : "bos",
+            points_earned: Number(review.points_max ?? 1),
             ...(note ? { explanation: note } : {}),
-            feedback: { met: [], missed: [], note: note ?? undefined, voided: true },
+            feedback: { met: [], missed: [], note: note ?? undefined, voided: true, keyFixed: Boolean(fixedKey) },
           })
           .eq("id", review.id);
+        if (error) throw new Error(error.message);
       }
-      // Puan, notlandırmanın kuralıyla: kazanılan / en çok puan.
+      // Başka bir soruya itiraz eski çoklu anahtarı yeniden puana katmasın.
       const { data: rows } = await service
         .from("practice_exam_item_reviews")
-        .select("points_earned, points_max")
+        .select("points_earned, points_max, question:practice_exam_questions!inner(question_type, options, correct_answer, correct_answers)")
+        .eq("question.exam_id", input.targetId)
         .eq("attempt_id", attempt.id);
       let earned = 0;
       let max = 0;
       for (const item of rows ?? []) {
+        const question = Array.isArray(item.question) ? item.question[0] : item.question;
+        if (!question || !isUsableExamQuestion(question)) continue;
         earned += Number(item.points_earned ?? 0);
         max += Number(item.points_max ?? 0);
       }
-      const score = max > 0 ? Math.min(100, Math.round((earned / max) * 100)) : undefined;
-      if (score != null) await service.from("practice_exam_attempts").update({ score }).eq("id", attempt.id);
+      // Eski çoklu sorunun dışarıda kalması kazanılmış puanı düşürmesin.
+      const previous = Number(attempt.score ?? 0);
+      const score = max > 0 ? Math.max(previous, Math.min(100, Math.round((earned / max) * 100))) : undefined;
+      if (score != null && (attempt.score == null || score > previous)) {
+        await service.from("practice_exam_attempts").update({ score }).eq("id", attempt.id)
+          .or(`score.is.null,score.lt.${score}`);
+      }
       // Defter bozuk soruyu bir daha sormasın: düzeltmede doğru anahtar, geçersizde defterden çıkmış sayılır.
       await service
         .from("mistake_entries")
         .update(
-          decision.action === "fix" && decision.correctedKey?.length
-            ? { correct_answer: decision.correctedKey.join(" | "), ...(note ? { explanation: note } : {}) }
+          fixedKey
+            ? { correct_answer: fixedKey, ...(note ? { explanation: note } : {}) }
             : { mastered_at: new Date().toISOString() },
         )
         .eq("user_id", input.userId)
@@ -292,7 +307,7 @@ async function loadMockTarget(
           () => undefined,
         );
       return {
-        ...(decision.action === "fix" && decision.correctedKey?.length ? { correctedKey: decision.correctedKey } : {}),
+        ...(fixedKey ? { correctedKey: [fixedKey] } : {}),
         ...(score != null ? { score, total: 100 } : {}),
       };
     },

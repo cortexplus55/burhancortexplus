@@ -120,7 +120,7 @@ function matchInt(
 
 /**
  * Standart denemenin test kısmında her madde tek cevaplıdır. Açık uçlu
- * payı ve puan ağırlıkları değişmez. Eski çoklu anahtarlar notlamada korunur.
+ * payı ve puan ağırlıkları değişmez.
  */
 export function defaultSlots(
   questionCount: number,
@@ -130,6 +130,12 @@ export function defaultSlots(
   return Array.from({ length: questionCount }, (_, i): MockSlotPlan =>
     i < questionCount - openCount ? { type: "mcq", points: 4 } : { type: "open", points: 10 },
   );
+}
+
+// Önceden oluşturulmuş bir üretim planı da tek seçimli yeni soru ister.
+// Bu dönüşüm yalnız boş soru yerinedir, hiçbir sorunun anahtarını değiştirmez.
+export function singleChoiceSlots(slots: readonly MockSlotPlan[]): MockSlotPlan[] {
+  return slots.map(slot => slot.type === "multi_mcq" ? { ...slot, type: "mcq" } : slot);
 }
 
 export function presetPlan(
@@ -147,7 +153,7 @@ export function presetPlan(
     return {
       questionCount: syllabus.slots.length,
       durationMinutes: syllabus.durationMinutes,
-      slots: syllabus.slots,
+      slots: singleChoiceSlots(syllabus.slots),
       formatSummary: syllabus.summary,
       fromSyllabus: true,
     };

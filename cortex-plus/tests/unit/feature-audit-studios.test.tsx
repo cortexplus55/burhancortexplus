@@ -331,9 +331,9 @@ describe("genel sohbetin sesi", () => {
   });
 });
 
-describe("yazılı deneme aracı: açık uçlu ve çok cevaplı soru", () => {
+describe("yazılı deneme aracı: açık uçlu ve tek doğru cevaplı soru", () => {
   // Canlıda: Ekonomi yazılısının 7. sorusu açık uçluydu; ekran şık bekledi, "Sonraki soru" açılmadı.
-  it("açık uçluya yazı alanı, çok cevaplıya çoklu işaret; teslimde cevaplar doğru biçimde gider", async () => {
+  it("çok cevaplı eski soruyu çıkarır, tek şık ve yazılı cevabı teslim eder", async () => {
     const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
@@ -342,6 +342,7 @@ describe("yazılı deneme aracı: açık uçlu ve çok cevaplı soru", () => {
       return new Response(JSON.stringify({
         examId: "e1", title: "Ekonomi",
         questions: [
+          { id: "q3", text: "Hangisi bir para politikası aracıdır?", options: ["Vergi", "Açık piyasa işlemleri", "Kamu harcaması"], question_type: "mcq" },
           { id: "q1", text: "Hangileri para politikası aracıdır?", options: ["Reeskont", "Vergi", "Açık piyasa"], question_type: "multi_mcq" },
           { id: "q2", text: "Reel getiriyi hesaplayınız.", options: [], question_type: "open" },
         ],
@@ -352,9 +353,12 @@ describe("yazılı deneme aracı: açık uçlu ve çok cevaplı soru", () => {
     const { WrittenStudio } = await import("@/components/learning/studio/written-studio");
     render(<WrittenStudio creditCost={15} initialTopic="Ekonomi" />);
     fireEvent.click(screen.getByRole("button", { name: "Yazılıyı aç" }));
-    expect(await screen.findByText("Birden çok doğru şık olabilir; hepsini işaretle.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Reeskont/ }));
+    expect(await screen.findByText(/1 soru çıkarıldı/)).toBeTruthy();
+    expect(screen.queryByText(/Reeskont/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Vergi/ }));
     fireEvent.click(screen.getByRole("button", { name: /Açık piyasa/ }));
+    expect(screen.getByRole("button", { name: /Vergi/ }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: /Açık piyasa/ }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Sonraki soru" }));
     const box = screen.getByRole("textbox", { name: "Cevabın" });
     // Boş açık uçlu teslimi engellemez.
@@ -363,7 +367,7 @@ describe("yazılı deneme aracı: açık uçlu ve çok cevaplı soru", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kağıdı teslim et" }));
     await waitFor(() => expect(posts.some((post) => post.url.includes("/exam/grade"))).toBe(true));
     const grade = posts.find((post) => post.url.includes("/exam/grade"))!;
-    expect(grade.body.answers).toEqual({ q1: ["Reeskont", "Açık piyasa"], q2: "45 - 40 = yaklaşık %5" });
+    expect(grade.body.answers).toEqual({ q3: "Açık piyasa işlemleri", q2: "45 - 40 = yaklaşık %5" });
     // Puan yüzde; çıplak "70" ne olduğu belli olmayan bir sayıydı.
     expect(await screen.findByText("%70")).toBeTruthy();
     vi.unstubAllGlobals();

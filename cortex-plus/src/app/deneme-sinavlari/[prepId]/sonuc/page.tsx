@@ -1,3 +1,5 @@
+import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
+import { createServiceClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { readMockScore } from "@/lib/learning/prep-mock-results";
 import { mockElapsedLabel } from "@/lib/learning/mock-exam/time-limit";
@@ -15,7 +17,6 @@ import { examResultBar, EXAM_RESULT_COPY } from "@/lib/learning/mock-exam/result
 import "@/styles/ui-v2-deneme.css";
 import {
   buildNextSteps,
-  multiMcqScoringNote,
   scoreBandLabel,
   type MockTopicReportRow,
 } from "@/lib/learning/mock-exam";
@@ -114,21 +115,26 @@ export default async function ExamPrepSonucPage({
     }
   }
 
-  const { data: reviews, count: reviewCount } = await supabase
-    .from("practice_exam_item_reviews")
-    .select("question_id, is_correct, verdict", { count: "exact" })
-    .eq("attempt_id", attempt.id);
-  // Soru sırası yalnız yeni görünümde (soru başına çubuk); bayrak kapalıyken sorgu yok.
-  const { data: questionOrder } =
-    deneme && attempt?.exam_id
-      ? await supabase.from("practice_exam_questions").select("id").eq("exam_id", attempt.exam_id).order("sort_order")
-      : { data: null };
+  // Sadece kimliği ve tamamlanmış denemeye sahipliği doğrulandıktan sonra,
+  // anahtarı tarayıcıya taşımadan inceleme ile aynı geçerli soru grubunu say.
+  const [{ data: recordedReviews, count: reviewCount }, { data: keys }] = await Promise.all([
+    supabase.from("practice_exam_item_reviews")
+      .select("question_id, is_correct, verdict, user_answer", { count: "exact" }).eq("attempt_id", attempt.id),
+    createServiceClient().from("practice_exam_questions")
+      .select("id,question_type,options,correct_answer,correct_answers")
+      .eq("exam_id", attempt.exam_id).order("sort_order"),
+  ]);
+  if (!keys || !recordedReviews) throw new Error("exam_result_unavailable");
+  const questionOrder = keys.filter((q) => isUsableExamQuestion(q)).map(({ id }) => ({ id }));
+  const included = new Set(questionOrder.map(({ id }) => id));
+  const reviews = recordedReviews?.filter((row) => included.has(row.question_id));
+  const excluded = (keys ?? []).length - questionOrder.length;
+  if (excluded) topicReport = [];
 
   // Açık uçlu cevap kısmi puan alabilir (17 Ekim 2026); yanlış sayılmaz, ayrı gösterilir. Sayım notlandırma ve
   // inceleme ekranıyla aynı işlevden (30 Ekim 2026, Paket I #7).
   const { correct, blank, partial, wrong } = rowVerdictCounts(reviews ?? []);
 
-  const hasMulti = true;
   const nextSteps = buildNextSteps({
     prepId,
     report: topicReport,
@@ -217,6 +223,11 @@ export default async function ExamPrepSonucPage({
           </section>
           )}
 
+          {excluded > 0 && (
+            <p className="my-3 text-sm text-center text-[color:var(--cp-muted)]">
+              {excluded} soru iptal edildi. İptal nedeniyle puanın düşmez.
+            </p>
+          )}
           <div className={cn("mt-4 grid grid-cols-2 gap-3", partial ? "sm:grid-cols-5" : "sm:grid-cols-4")}>
             {[
               ["Doğru", correct],
@@ -329,12 +340,6 @@ export default async function ExamPrepSonucPage({
             </Link>
           </div>
           )}
-
-          {hasMulti ? (
-            <p className="mt-4 text-center text-xs text-[color:var(--cp-muted)]">
-              {multiMcqScoringNote()}
-            </p>
-          ) : null}
 
           {reviewCount === 0 ? (
             <p className="mt-4 text-center text-sm text-[color:var(--cp-muted)]" aria-live="polite">

@@ -1,4 +1,7 @@
+import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
+import { createServiceClient } from "@/lib/supabase/server";
 
 /**
  * Hazırlığın notlanmış denemeleri (10 Kasım 2026).
@@ -15,7 +18,7 @@ export type PrepMockResult = {
   pct: number;
   /** Notlandığı an (ISO). */
   date: string;
-  /** Kâğıttaki soru sayısı; okunamadıysa null. */
+  /** Geçerli soru sayısı; okunamadıysa null. */
   questions: number | null;
   /** Soru soru inceleme sayfası. */
   href: string;
@@ -60,6 +63,28 @@ export function mockResultsFromRows(input: {
     .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
+/** Yalnız sahipliği doğrulanmış ve notlanmış denemeleri sunucuda say. Anahtarlar istemciye çıkmaz. */
+async function countQuestions(userId: string, prepId: string, ids: string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (!ids.length) return counts;
+  const service = createServiceClient();
+  const size = 500;
+  for (let start = 0; ; start += size) {
+    const { data, error } = await service.from("practice_exam_questions")
+      .select("exam_id, question_type, options, correct_answer, correct_answers, practice_exams!inner(user_id, exam_prep_id)")
+      .eq("practice_exams.user_id", userId)
+      .eq("practice_exams.exam_prep_id", prepId)
+      .in("exam_id", ids)
+      .order("id")
+      .range(start, start + size - 1);
+    if (error || !data) return new Map(); // Kısmi sayıyı tam sayı olarak gösterme.
+    for (const row of data) {
+      counts.set(row.exam_id, (counts.get(row.exam_id) ?? 0) + Number(isUsableExamQuestion(row)));
+    }
+    if (data.length < size) return counts;
+  }
+}
+
 /**
  * Hazırlığın notlanmış denemelerini okur. Okuma düşerse boş liste döner: İlerleme sayfası deneme kaydı yüzünden
  * düşmez (yol adımının kayıtları yine gösterilir).
@@ -75,26 +100,22 @@ export async function loadPrepMockResults(db: SupabaseClient, userId: string, pr
       .limit(60);
     if (error || !exams?.length) return [];
     const ids = exams.map((exam) => String(exam.id));
-    const [{ data: attempts }, { data: questions }] = await Promise.all([
-      db
-        .from("practice_exam_attempts")
-        .select("exam_id, score, completed_at")
-        .eq("user_id", userId)
-        .in("exam_id", ids)
-        .not("completed_at", "is", null)
-        .not("score", "is", null)
-        .gte("score", 0)
-        .lte("score", 100)
-        .order("completed_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(200),
-      db.from("practice_exam_questions").select("exam_id").in("exam_id", ids).limit(4000),
-    ]);
-    const questionCounts = new Map<string, number>();
-    for (const row of questions ?? []) {
-      const id = String((row as { exam_id: string }).exam_id);
-      questionCounts.set(id, (questionCounts.get(id) ?? 0) + 1);
-    }
+    const { data: attempts, error: attemptError } = await db
+      .from("practice_exam_attempts")
+      .select("exam_id, score, completed_at")
+      .eq("user_id", userId)
+      .in("exam_id", ids)
+      .not("completed_at", "is", null)
+      .not("score", "is", null)
+      .gte("score", 0)
+      .lte("score", 100)
+      .order("completed_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(200);
+    if (attemptError || !attempts?.length) return [];
+    const completed = new Set(attempts.map((attempt) => attempt.exam_id));
+    const questionCounts = await countQuestions(userId, prepId, ids.filter((id) => completed.has(id)))
+      .catch(() => undefined);
     return mockResultsFromRows({
       prepId,
       exams: exams.map((exam) => ({ id: String(exam.id), title: (exam.title as string | null) ?? null })),

@@ -87,7 +87,8 @@ export function readReportDecision(raw: unknown, question: ReportedQuestion): Re
     const wanted = Array.isArray(data.correctOptions) ? data.correctOptions.map((item) => String(item)) : [];
     const resolved = resolveOptions(question.options, wanted);
     // Düzeltme ancak şıklardan birebir seçilmiş, mevcut anahtardan farklı ve soru türüne uygun bir anahtarsa.
-    const fits = resolved.length > 0 && (question.multi || resolved.length === 1);
+    // ["A", "mevcut olmayan şık"] içindeki ikinci değer eşleşmedi diye ilkini doğru seçme.
+    const fits = resolved.length > 0 && (question.multi || (wanted.length === 1 && resolved.length === 1));
     if (fits && !sameOptionSet(resolved, question.correct)) {
       return { valid: true, kind, action: "fix", correctedKey: resolved, explanation };
     }

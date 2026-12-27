@@ -5,6 +5,8 @@
  * biten konular kalır; sonraki istek aynı satırı sürdürür, sayaç sıfırdan başlamaz.
  */
 import "server-only";
+import { mockDraftHasAnswerKey } from "./publication-key";
+import { singleChoiceSlots } from "./blueprint";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { commitCredits, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
 import type { DeliveryItem } from "@/lib/learning/deliverable";
@@ -114,7 +116,7 @@ function readBuild(blueprint: unknown): StoredBuild | null {
     v: raw.v,
     prepKey: raw.prepKey,
     specKey: typeof raw.specKey === "string" ? raw.specKey : "",
-    items: Array.isArray(raw.items) ? (raw.items as MockExamQuestionDraft[]) : [],
+    items: Array.isArray(raw.items) ? (raw.items as MockExamQuestionDraft[]).filter(mockDraftHasAnswerKey) : [],
     topicsAttempted: Array.isArray(raw.topicsAttempted) ? raw.topicsAttempted.filter((item) => typeof item === "string") : [],
     topicTotal: typeof raw.topicTotal === "number" ? raw.topicTotal : 0,
     promised: typeof raw.promised === "number" ? raw.promised : 0,
@@ -140,7 +142,7 @@ function readBuild(blueprint: unknown): StoredBuild | null {
     prepTitle: typeof raw.prepTitle === "string" ? raw.prepTitle : "",
     documentId: typeof raw.documentId === "string" ? raw.documentId : raw.documentId === null ? null : null,
     topics: Array.isArray(raw.topics) ? (raw.topics as TopicRow[]) : [],
-    plan,
+    plan: plan && Array.isArray(plan.slots) ? { ...plan, slots: singleChoiceSlots(plan.slots) } : plan,
     blocks: (() => {
       const blocks = asRecord(raw.blocks);
       return blocks
@@ -493,7 +495,7 @@ async function publishExam(
   if (!stored || !stored.building) return { ok: false };
   if (stored.failed && !options?.allowFailed) return { ok: false };
   if (stored.examId) return { ok: true, examId: stored.examId };
-  const bag = record.items.length ? record.items : stored.items;
+  const bag = (record.items.length ? record.items : stored.items).filter(mockDraftHasAnswerKey);
   const paper = publishReady(slotsForBuild({ ...stored, promised: record.promised || stored.promised }), bag, draftView);
   if (!paper.ok) return { ok: false };
   const questions = paper.items.map((item, index) => ({
@@ -502,11 +504,23 @@ async function publishExam(
   }));
   if (record.promised < 1 || questions.length !== record.promised) return { ok: false };
   if (stored.plan && !topicCountsMatch(stored.plan.allocation, questions)) return { ok: false };
-  const { count, error } = await input.service
+  const { count, error, data: existing } = await input.service
     .from("practice_exam_questions")
-    .select("id", { count: "exact", head: true })
+    .select("question_type,question_text,correct_answer,correct_answers", { count: "exact" })
     .eq("exam_id", record.id);
   if (error) return { ok: false };
+  // Yazma ile yayımlama arasında kesilen eski işte yalnız sayı yetmez.
+  // Kayıtlı anahtarın elenmiş bir soruya ait olmasına izin verme.
+  if ((count ?? 0) >= record.promised) {
+    if (count !== record.promised || existing?.length !== count) return { ok: false };
+    const validated = new Map(questions.map(item => [item.text, item]));
+    for (const row of existing) {
+      const item = validated.get(row.question_text);
+      if (!item || item.type !== row.question_type) return { ok: false };
+      if (item.type === "mcq" && (!Array.isArray(row.correct_answers) || row.correct_answers.length !== 1 ||
+        row.correct_answer !== item.correctAnswers[0] || row.correct_answers[0] !== row.correct_answer)) return { ok: false };
+    }
+  }
   if ((count ?? 0) > 0 && (count ?? 0) < record.promised) {
     const { error: deleteError } = await input.service.from("practice_exam_questions").delete().eq("exam_id", record.id);
     if (deleteError) return { ok: false };

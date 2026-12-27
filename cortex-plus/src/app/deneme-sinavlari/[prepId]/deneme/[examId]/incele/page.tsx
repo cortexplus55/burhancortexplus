@@ -1,3 +1,4 @@
+import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
@@ -112,13 +113,16 @@ export default async function ExamQuestionReviewPage({
       : Promise.resolve({ data: [] as never[] }),
   ]);
 
-  const mappedQuestions = (questions ?? []).map((q) => ({
+  if (!questions || !reviews) throw new Error("exam_review_unavailable");
+  const reviewable = questions.filter((q) => isUsableExamQuestion(q));
+  const ids = new Set(reviewable.map((q) => q.id));
+  const excludedCount = (questions ?? []).length - reviewable.length;
+  const mappedQuestions = reviewable.map((q) => ({
     id: q.id as string,
     question_text: q.question_text as string,
     options: (q.options as string[]) ?? [],
     correct_answer: q.correct_answer as string | null,
     model_answer: q.model_answer as string | null,
-    // Çok cevaplı soruda bütün doğrular (Paket A): eski sütun yalnız ilk doğruyu tutuyor.
     correct_answers: Array.isArray(q.correct_answers)
       ? (q.correct_answers as unknown[]).filter((item): item is string => typeof item === "string")
       : null,
@@ -136,7 +140,7 @@ export default async function ExamQuestionReviewPage({
         }),
   }));
 
-  const mappedReviews = (reviews ?? []).map((r) => ({
+  const mappedReviews = (reviews ?? []).filter((r) => ids.has(r.question_id)).map((r) => ({
     id: r.id as string,
     question_id: r.question_id as string,
     user_answer: r.user_answer as string | null,
@@ -146,6 +150,7 @@ export default async function ExamQuestionReviewPage({
     verdict: (r.verdict as string | null) ?? null,
     points_earned: r.points_earned != null ? Number(r.points_earned) : null,
     points_max: r.points_max != null ? Number(r.points_max) : null,
+    keyFixed: (r.feedback as { keyFixed?: boolean } | null)?.keyFixed === true,
     feedback: reviewFeedback(r.feedback),
   }));
 
@@ -175,11 +180,12 @@ export default async function ExamQuestionReviewPage({
           examId={examId}
           examTitle={exam.title ?? "Deneme Sınavı"}
           score={attempt?.score != null ? Number(attempt.score) : null}
+          excludedCount={excludedCount}
           questions={mappedQuestions}
           reviews={mappedReviews}
           initialFilter={filtre === "yanlis" ? "wrong" : "all"}
         >
-          {analysis.summary ? (
+          {!excludedCount && analysis.summary ? (
             <section className="exam-review-analysis mb-6 rounded-2xl border border-white/10 p-5">
               <h2 className="text-base font-semibold text-[var(--cs-text)]">
                 Bu sınav sana ne söylüyor

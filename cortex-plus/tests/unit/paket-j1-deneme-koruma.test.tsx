@@ -316,14 +316,14 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     render(<ParityExamRunner examId={EXAM} prepId="prep-fizik" title="Fizik denemesi" questions={PHYSICS} />);
     await tick();
 
-    // Kaldığı soru: 3/4, yazılı cevap yerinde.
-    expect(screen.getByRole("button", { name: "Soru haritasını aç" }).textContent).toContain("3 / 4");
+    // Eski çok cevaplı soru çıkarılır. Öğrenci aynı yazılı soruda kalır.
+    expect(screen.getByRole("button", { name: "Soru haritasını aç" }).textContent).toContain("2 / 3");
     expect((screen.getByPlaceholderText("Cevabını yaz") as HTMLTextAreaElement).value).toBe(
       "Cismin batan hacmi kadar sıvının ağırlığına eşittir.",
     );
     // Süre sunucunun bitiş anından.
     expect(screen.getByLabelText("Kalan süre 12:34")).toBeTruthy();
-    expect(screen.getByText("3 / 4 yanıtlandı")).toBeTruthy();
+    expect(screen.getByText("2 / 3 yanıtlandı")).toBeTruthy();
 
     // Taslak sunucudan yeni: cevaplar ve soru hemen kaydedilir.
     await tick(0);
@@ -331,18 +331,19 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     expect(net.saves()[0]).toMatchObject({
       examId: EXAM,
       cursorIndex: 2,
-      flaggedIds: [Q[1]],
+      flaggedIds: [],
       answers: {
         [Q[0]]: "Pascal",
-        [Q[1]]: ["Derinlik", "Yoğunluk"],
         [Q[2]]: "Cismin batan hacmi kadar sıvının ağırlığına eşittir.",
       },
     });
 
+    expect(net.saves()[0].answers).not.toHaveProperty(Q[1]);
+
     // Önceki soruya dönüş taslağa hemen yazılır.
     fireEvent.click(screen.getByRole("button", { name: "Önceki" }));
-    expect(readExamDraft(window.localStorage, EXAM)?.cursor).toBe(1);
-    expect(screen.getByRole("button", { name: "Soru haritasını aç" }).textContent).toContain("2 / 4");
+    expect(readExamDraft(window.localStorage, EXAM)?.cursor).toBe(0);
+    expect(screen.getByRole("button", { name: "Soru haritasını aç" }).textContent).toContain("1 / 3");
   });
 
   it("başka cihazın kaydı yeniyse sunucu kazanır: o cihazın cevapları ve sorusu", async () => {
@@ -362,7 +363,7 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     );
     render(<ParityExamRunner examId={EXAM} prepId="prep-fizik" title="Fizik denemesi" questions={PHYSICS} />);
     await tick();
-    expect(screen.getByRole("button", { name: "Soru haritasını aç" }).textContent).toContain("4 / 4");
+    expect(screen.getByRole("button", { name: "Soru haritasını aç" }).textContent).toContain("3 / 3");
     expect(screen.getByRole("button", { name: "Yanlış" }).className).toContain("bg-action");
     await tick(1_000);
     // Sunucuyla aynı: yeniden gönderilecek bir şey yok.
@@ -379,10 +380,10 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     expect(readExamDraft(window.localStorage, EXAM)?.answers).toEqual({ [Q[0]]: "Pascal" });
     expect(net.saves()).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
-    expect(readExamDraft(window.localStorage, EXAM)?.cursor).toBe(1);
+    expect(readExamDraft(window.localStorage, EXAM)?.cursor).toBe(2);
     await tick(800);
     expect(net.saves()).toHaveLength(1);
-    expect(net.saves()[0]).toMatchObject({ answers: { [Q[0]]: "Pascal" }, cursorIndex: 1 });
+    expect(net.saves()[0]).toMatchObject({ answers: { [Q[0]]: "Pascal" }, cursorIndex: 2 });
   });
 
   it("açılış isteği düşerse taslakla devam: cevaplar ve süre taslaktaki bitiş anından", async () => {
@@ -396,7 +397,7 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     fakeFetch(() => ({ status: 400, data: { error: "invalid_input" } }));
     render(<ParityExamRunner examId={EXAM} prepId="prep-fizik" title="Fizik denemesi" questions={PHYSICS} />);
     await tick();
-    expect(screen.getByRole("button", { name: "Soru haritasını aç" }).textContent).toContain("2 / 4");
+    expect(screen.getByRole("button", { name: "Soru haritasını aç" }).textContent).toContain("2 / 3");
     expect(screen.getByLabelText("Kalan süre 5:00")).toBeTruthy();
   });
 });

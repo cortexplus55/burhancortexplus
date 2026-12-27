@@ -17,7 +17,8 @@ import {
   promisedAllocation,
   slotFromTopicRow,
 } from "@/lib/learning/mock-exam/allocate";
-import { ExamQuestionReviewClient, correctOptionSet } from "@/components/parity/exam-question-review-client";
+import { singleExamKey } from "@/lib/learning/mock-exam/single-key";
+import { ExamQuestionReviewClient } from "@/components/parity/exam-question-review-client";
 import { podcastLengthSpec } from "@/lib/learning/podcast-formats";
 import { podcastBelowFloor, podcastWordCount, type PodcastEpisode } from "@/lib/learning/podcast-episode";
 import { podcastStructureIssues } from "@/lib/learning/teacher-podcast";
@@ -94,7 +95,7 @@ describe("deneme: kurulumun sözü = teslim edilen dağılım", () => {
   });
 });
 
-describe("çok cevaplı soru: her doğru şık etiketli, eşdeğer şık yok", () => {
+describe("çok cevaplı eski soru: çelişkili anahtar ayrılır, eşdeğer şık yok", () => {
   const question = {
     id: "q1",
     question_text: "Aşağıdakilerden hangileri büyüme geriliğinde ilk istenen tetkiklerdendir?",
@@ -104,12 +105,12 @@ describe("çok cevaplı soru: her doğru şık etiketli, eşdeğer şık yok", (
     question_type: "multi_mcq",
   };
 
-  it("doğru kümesi correct_answers'tan; eski kayıtta correct_answer", () => {
-    expect([...correctOptionSet(question)]).toEqual(["Tam kan sayımı", "Tiroid fonksiyon testleri"]);
-    expect([...correctOptionSet({ correct_answer: "Tam kan sayımı", correct_answers: null })]).toEqual(["Tam kan sayımı"]);
+  it("iki anahtarı reddeder, eski tek anahtarı korur", () => {
+    expect(singleExamKey(question)).toBeNull();
+    expect(singleExamKey({ ...question, question_type: "mcq", correct_answers: null })).toBe("Tam kan sayımı");
   });
 
-  it("inceleme sayfasında iki doğrunun ikisi de 'Doğru Yanıt'; işaretlenen doğru kırmızı görünmez", () => {
+  it("geçmiş çoklu soruyu tek bir şıkkı seçerek yeniden notlamaz", () => {
     const { container } = render(
       createElement(ExamQuestionReviewClient, {
         prepId: "p1",
@@ -130,9 +131,9 @@ describe("çok cevaplı soru: her doğru şık etiketli, eşdeğer şık yok", (
         ],
       }),
     );
-    expect(screen.getAllByText("Doğru Yanıt")).toHaveLength(2);
-    expect(screen.getAllByText("İşaretledin")).toHaveLength(2);
-    expect(container.querySelectorAll(".bg-rose-500")).toHaveLength(0);
+    expect(screen.getByText(/Kayıtlı puanın 100/)).toBeTruthy();
+    expect(screen.queryByText("İşaretledin")).toBeNull();
+    expect(container.querySelectorAll(".er-answer")).toHaveLength(0);
   });
 
   it("eşdeğer şık çifti yakalanır; yazar ve denetçi aynı kuralı okur", () => {

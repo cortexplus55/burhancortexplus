@@ -2,11 +2,15 @@
 
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import "@/styles/exam-focus-review.css";
 import {
   CheckCircle2,
-  RotateCcw,
+  Check,
+  Lightbulb,
+  ListFilter,
+  MoreHorizontal,
+  Rows3,
   ChevronLeft,
   ChevronRight,
   Grid2X2,
@@ -17,7 +21,7 @@ import { ReviewTools } from "@/components/parity/review-tools";
 import { QuestionReportButton } from "@/components/learning/question-report-button";
 import { cn } from "@/lib/utils";
 import { rowVerdict, verdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
-import { hasChoiceAnswerKey } from "@/lib/learning/answer-key";
+import { isUsableExamQuestion, singleExamKey } from "@/lib/learning/mock-exam/single-key";
 import { answerOptionState } from "@/lib/learning/answer-option";
 import { KEY_TERMS_TITLE } from "@/lib/learning/mock-exam/key-terms";
 import { firstErrorSentence, isUnansweredStep, type WorkStepKind, type WorkStepVerdict } from "@/lib/learning/mock-exam/work-steps";
@@ -55,6 +59,7 @@ type ReviewItem = {
   is_correct: boolean;
   explanation: string | null;
   liked: boolean;
+  keyFixed?: boolean;
   /** Kayıtlı karar; eski kayıtta yok, o zaman is_correct. */
   verdict?: string | null;
   points_earned?: number | null;
@@ -128,61 +133,13 @@ type QuestionItem = {
   options: string[];
   correct_answer: string | null;
   model_answer?: string | null;
-  /** Çok cevaplı soruda bütün doğrular. Eski kayıtta yok; o zaman `correct_answer`. */
+  /** Eski denemelerde iki farklı sütunda saklanabilen anahtar. */
   correct_answers?: string[] | null;
   question_type?: string | null;
   sort_order?: number;
   /** Açık uçlu soruda puan getiren kilit terimler ve birimler (Paket J3 #11). */
   key_terms?: string[];
 };
-
-/**
- * Sorunun doğru şıkları (28 Ekim 2026, Paket A). İnceleme yalnız eski `correct_answer` sütununu
- * okuyordu: çok cevaplı soruda yalnız ilk doğru "Doğru yanıt" rozetini alıyor, öğrencinin işaretlediği
- * ikinci doğru şık "Senin yanıtın" diye kırmızı görünüyordu.
- */
-export function correctOptionSet(question: Pick<QuestionItem, "correct_answer" | "correct_answers" | "question_type">): Set<string> {
-  const list = (question.correct_answers ?? []).map((answer) => answer.trim()).filter(Boolean);
-  if (list.length) return new Set(list);
-  // Eski çoklu anahtarlar, notlandırmadaki gibi tek sütunda "a|b" biçiminde saklanmış olabilir.
-  return userAnswerSet(question.correct_answer, question.question_type === "multi_mcq");
-}
-
-/** Öğrencinin işaretledikleri: çok cevaplıda "a|b" olarak kayıtlı. */
-export function userAnswerSet(answer: string | null | undefined, multi: boolean): Set<string> {
-  const raw = (answer ?? "").trim();
-  if (!raw) return new Set();
-  if (!multi) return new Set([raw]);
-  return new Set(raw.split("|").map((part) => part.trim()).filter(Boolean));
-}
-
-
-/** Görünür bölümde yalnız seçimle doğru cevabı karşılaştır. Diğer seçenekler isteğe bağlı açılır. */
-function AnswerGroup({ title, answers, options, tone, keyAnswers }: {
-  title: string;
-  answers: Set<string>;
-  options: string[];
-  tone: Verdict;
-  keyAnswers?: Set<string>;
-}) {
-  return (
-    <section className="er-answer" data-result={tone}>
-      <h3>{title}</h3>
-      {!answers.size ? <p>Boş bıraktın.</p> : null}
-      {[...answers].map((answer) => {
-        const index = options.findIndex((option) => option.trim() === answer);
-        return (
-          <div className="er-answer-line" key={answer}
-            data-result={keyAnswers ? (keyAnswers.has(answer) ? "dogru" : "yanlis") : undefined}>
-            {keyAnswers && <strong className="sr-only">{keyAnswers.has(answer) ? "Doğru seçim" : "Yanlış seçim"}</strong>}
-            {index >= 0 && <span>{String.fromCharCode(65 + index)}</span>}
-            <p><RichBody text={answer} inline /></p>
-          </div>
-        );
-      })}
-    </section>
-  );
-}
 
 function OpenDetails({ review, question }: { review?: ReviewItem; question: QuestionItem }) {
   const feedback = review?.feedback;
@@ -244,21 +201,25 @@ type ReviewProps = {
   questions: QuestionItem[];
   reviews: ReviewItem[];
   /** Sonuçtaki "Yanlışlarımı çalış" doğru olmayanlarla açar. */
+  excludedCount?: number;
   initialFilter?: "all" | "correct" | "wrong";
   children?: ReactNode;
 };
 
 export function ExamQuestionReviewClient({
   prepId, examId, examTitle, score: initialScore, questions: initialQuestions,
-  reviews: initialReviews, initialFilter = "all", children,
+  reviews: initialReviews, initialFilter = "all", excludedCount = 0, children,
 }: ReviewProps) {
   const [score, setScore] = useState(initialScore);
-  const [questions, setQuestions] = useState(initialQuestions);
+  const [rows, setQuestions] = useState(initialQuestions);
+  const questions = useMemo(() => rows.filter(isUsableExamQuestion), [rows]);
+  const excluded = excludedCount + rows.length - questions.length;
   const [reviews, setReviews] = useState(initialReviews);
   const [filter, setFilter] = useState<"all" | "correct" | "wrong">(initialFilter);
   const [only, setOnly] = useState<Exclude<Verdict, "dogru"> | null>(null);
   const [position, setPosition] = useState(0);
   const [overview, setOverview] = useState(false);
+  const [preferredId, setPreferredId] = useState<string | null>(null);
   const reviewMap = useMemo(() => new Map(reviews.map((r) => [r.question_id, r])), [reviews]);
   const stats = useMemo(() =>
     verdictCounts(questions.map((q) => reviewVerdict(reviewMap.get(q.id)))), [questions, reviewMap]);
@@ -272,7 +233,8 @@ export function ExamQuestionReviewClient({
   }), [filter, only, questions, reviewMap]);
 
   // Bir itiraz onaylandığında soru filtre dışına çıkabilir. Aynı sıradaki soruya, yoksa önceki soruya geç.
-  const index = Math.max(0, Math.min(position, items.length - 1));
+  const match = preferredId ? items.findIndex(({ question }) => question.id === preferredId) : -1;
+  const index = match >= 0 ? match : Math.max(0, Math.min(position, items.length - 1));
   const item = items[index];
   const resultHref = `/deneme-sinavlari/${prepId}/sonuc?examId=${examId}${score != null ? `&score=${score}` : ""}`;
   const filterOptions = [
@@ -286,10 +248,12 @@ export function ExamQuestionReviewClient({
   function selectFilter(value: string) {
     setOnly(value === "yanlis" || value === "bos" || value === "kismen" ? value : null);
     setFilter(value === "all" || value === "correct" ? value : "wrong");
+    setPreferredId(null);
     setPosition(0);
   }
 
   function showQuestion(i: number) {
+    setPreferredId(items[i]?.question.id ?? null);
     setPosition(i);
     setOverview(false);
   }
@@ -298,41 +262,41 @@ export function ExamQuestionReviewClient({
     <div {...studioScreen(42)} className="er-focus">
       <div className="er-shell">
         <header className="er-header">
-          <Link className="cp-tap inline-flex items-center er-back" href={resultHref} aria-label="Sonuca dön">
+          <Link className="er-back" href={resultHref} aria-label="Sonuca dön">
             <ChevronLeft size={22} aria-hidden />
           </Link>
-          <div className="er-heading">
-            <h1>{overview ? "Soru haritası" : "Cevap inceleme"}</h1>
-            <div title={examTitle}>{examTitle}</div>
-          </div>
-          <div className="exam-review-tabs">
-            <button type="button" onClick={() => setOverview(!overview)} aria-expanded={overview} aria-controls="er-questions">
-              {overview ? <X size={17} aria-hidden /> : <Grid2X2 size={16} aria-hidden />}
-              {overview ? "Kapat" : "Sorular"}
-            </button>
-          </div>
+          <h1 title={examTitle}>{overview ? "Soru haritası" : examTitle}</h1>
+          <button className="er-grid-toggle" type="button" aria-label={overview ? "Kapat" : "Sorular"}
+            aria-expanded={overview} aria-controls="er-questions" onClick={() => setOverview(!overview)}>
+            {overview ? <X size={19} aria-hidden /> : <Grid2X2 size={18} aria-hidden />}
+          </button>
         </header>
-        <div className="er-strip">
-          <select aria-label="Soru filtresi" value={only ?? filter} onChange={(e) => selectFilter(e.target.value)}>
-            {filterOptions.map(({ value, label, count }) =>
-              <option key={value} value={value} disabled={!count}>{label} ({count})</option>)}
-          </select>
-          <div className="er-track" aria-hidden>
-            <div style={{ width: `${items.length ? (index + 1) * 100 / items.length : 0}%` }} />
-          </div>
-          <span aria-label="Seçilen gruptaki sıra">{items.length ? index + 1 : 0} / {items.length}</span>
+        <div className="er-progress" aria-hidden>
+          {items.length > 0 && items.length <= 20 ? items.map((entry, i) => (
+            <span key={entry.question.id} data-result={entry.verdict} data-current={i === index} />
+          )) : <span style={{ width: `${items.length ? (index + 1) * 100 / items.length : 0}%` }} data-current="true" />}
         </div>
-
         <div className="er-flow" id="er-questions" key={overview ? "overview" : item?.question.id ?? "empty"}>
           {overview ? (
             <section className="er-map">
-              <h2>{stats.total} soruda {stats.correct} doğru</h2>
-              <div className="er-counts">
-                <span data-result="yanlis">{stats.wrong} yanlış</span>
-                <span data-result="bos">{stats.blank} boş</span>
-                {stats.partial > 0 && <span data-result="kismen">{stats.partial} Kısmen</span>}
-                {score != null && <span>{score} puan</span>}
+              <div className="er-stats">
+                <div className="er-score"><strong>{score ?? "–"}</strong><span>puan</span></div>
+                <div>
+                  <h2>{stats.total} soruda {stats.correct} doğru</h2>
+                  <div className="er-counts">
+                    <span data-result="yanlis">{stats.wrong} yanlış</span>
+                    <span data-result="bos">{stats.blank} boş</span>
+                    {stats.partial > 0 && <span data-result="kismen">{stats.partial} Kısmen</span>}
+                  </div>
+                </div>
               </div>
+              <label className="er-filters">
+                <ListFilter size={18} aria-hidden />
+                <select aria-label="Soru filtresi" value={only ?? filter} onChange={(e) => selectFilter(e.target.value)}>
+                  {filterOptions.map(({ value, label, count }) =>
+                    <option key={value} value={value} disabled={!count}>{label} ({count})</option>)}
+                </select>
+              </label>
               <div className="er-numbers">
                 {items.map(({ question, displayNum, verdict }, i) => (
                   <button key={question.id} type="button" data-result={verdict}
@@ -343,21 +307,30 @@ export function ExamQuestionReviewClient({
                 ))}
               </div>
               {!items.length && <p>Bu grupta soru kalmadı.</p>}
-              <Link href={`/deneme-sinavlari/${prepId}/deneme/${examId}`} className="cp-tap inline-flex items-center er-retry">
-                <RotateCcw size={16} aria-hidden /> Tekrar Çöz
-              </Link>
+              {excluded > 0 && <p className="er-notice">{excluded} soru iptal edildi. İptal nedeniyle puanın düşmez.</p>}
+              <Link href={`/deneme-sinavlari/${prepId}/deneme/kurulum`} className="er-retry">Yeni deneme hazırla <ChevronRight size={17} aria-hidden /></Link>
               {children}
             </section>
           ) : item ? (
-            <ReviewCard {...item} examId={examId}
+            <ReviewCard {...item} examId={examId} total={stats.total}
               onLike={(liked) => setReviews((rows) => rows.map((row) => row.id === item.review?.id ? { ...row, liked } : row))}
               onCorrection={(key, message, updatedScore) => {
-                if (key?.length) {
+                const hasKey = singleExamKey(item.question) !== null;
+                if (key?.length === 1 && hasKey && singleExamKey({ ...item.question, correct_answer: key[0], correct_answers: key })) {
                   setQuestions((rows) => rows.map((row) => row.id === item.question.id
                     ? { ...row, correct_answer: key[0]!, correct_answers: key } : row));
+                } else if (!key?.length && hasKey) {
+                  // İptal edilen sorunun eski anahtarı bir daha gösterilmez.
+                  setQuestions((rows) => rows.map((row) => row.id === item.question.id
+                    ? { ...row, correct_answer: null, correct_answers: [] } : row));
+                } else if (key?.length) {
+                  return;
                 }
+                const picked = item.review?.user_answer?.trim();
+                const matched = !key?.length || key[0] === picked;
                 setReviews((rows) => rows.map((row) => row.question_id === item.question.id
-                  ? { ...row, is_correct: true, verdict: "dogru", points_earned: row.points_max ?? row.points_earned,
+                  ? { ...row, is_correct: matched, verdict: matched ? "dogru" : picked ? "yanlis" : "bos",
+                      keyFixed: Boolean(key?.length), points_earned: row.points_max ?? row.points_earned,
                       explanation: message || row.explanation, feedback: null }
                   : row));
                 if (typeof updatedScore === "number") setScore(updatedScore);
@@ -366,21 +339,22 @@ export function ExamQuestionReviewClient({
           ) : (
             <section className="er-empty">
               <h2>{stats.total ? "Bu grupta soru kalmadı." : "İncelenecek soru yok."}</h2>
-              {stats.total > 0 && <button type="button" onClick={() => selectFilter("all")}>Tüm soruları göster</button>}
+              {excluded > 0 && <p className="er-notice">{excluded} soru iptal edildi. Kayıtlı puanın {score ?? "–"}.</p>}
+              {stats.total > 0 ? <button type="button" onClick={() => selectFilter("all")}>Tüm soruları göster</button> :
+                <Link href={`/deneme-sinavlari/${prepId}/deneme/kurulum`} className="er-retry">Yeni deneme hazırla</Link>}
             </section>
           )}
         </div>
-
         <footer className="er-footer">
           {overview ? (
             <button type="button" className="er-primary" onClick={() => setOverview(false)}>İncelemeye dön</button>
           ) : (
             <>
-              {index > 0 && <button type="button" onClick={() => showQuestion(index - 1)}><ChevronLeft size={18} aria-hidden /> Önceki</button>}
+              {index > 0 && <button type="button" aria-label="Önceki soru" onClick={() => showQuestion(index - 1)}><ChevronLeft size={22} aria-hidden /></button>}
               {index + 1 < items.length ? (
-                <button type="button" className="er-primary" onClick={() => showQuestion(index + 1)}>Sonraki soru <ChevronRight size={18} aria-hidden /></button>
+                <button type="button" className="er-primary" onClick={() => showQuestion(index + 1)}>Sonraki soru <ChevronRight size={19} aria-hidden /></button>
               ) : (
-                <Link className="er-primary" href={resultHref}>Sonuca dön <ChevronRight size={18} aria-hidden /></Link>
+                <Link className="er-primary" href={resultHref}>Sonuca dön <ChevronRight size={19} aria-hidden /></Link>
               )}
             </>
           )}
@@ -390,108 +364,121 @@ export function ExamQuestionReviewClient({
   );
 }
 
-function ReviewCard({ question, review, verdict, displayNum, examId, onCorrection, onLike }: {
+function ReviewCard({ question, review, verdict, displayNum, total, examId, onCorrection, onLike }: {
   question: QuestionItem;
   review?: ReviewItem;
   verdict: Verdict;
   displayNum: number;
+  total: number;
   examId: string;
   onCorrection: (key?: string[], explanation?: string, score?: number) => void;
   onLike: (liked: boolean) => void;
 }) {
-  const options = question.options ?? [];
+  const [showAll, setShowAll] = useState(false);
+  const tools = useRef<HTMLDialogElement>(null);
+  const options = question.question_type === "true_false" && !question.options?.length ? ["Doğru", "Yanlış"] : question.options ?? [];
   const open = options.length === 0;
-  const correct = correctOptionSet(question);
-  const multi = question.question_type === "multi_mcq" || (!question.question_type && correct.size > 1);
-  // Eski tek seçimli bir kayıt iki anahtar taşıyorsa birini keyfî olarak doğru ilan etme.
-  const ambiguous = !open && (!hasChoiceAnswerKey(options, [...correct], { multi }) || (multi && correct.size < 2));
-  const picked = userAnswerSet(review?.user_answer, multi);
-  const exact = picked.size === correct.size && [...picked].every((answer) => correct.has(answer));
+  const key = singleExamKey(question);
+  const picked = review?.user_answer?.trim() ?? "";
+  const answer = open ? question.model_answer?.trim() || question.correct_answer?.trim() : key;
+  const exact = !open && key === picked;
   const points = review?.points_max != null && review.points_earned != null
     ? `${Number.isInteger(review.points_earned) ? review.points_earned : review.points_earned.toFixed(1)}/${review.points_max} puan` : null;
-  const example = open ? (question.model_answer?.trim() || question.correct_answer?.trim()) : null;
-  const explanation = review?.explanation?.trim() ?? "";
-  const showExplanation = !ambiguous && explanation && explanation !== example;
-  const answerText = ambiguous ? "" : example || [...correct].join(" · ");
-  const speakText = [question.question_text, answerText, showExplanation ? explanation : null].filter(Boolean).join(" ");
-
+  const detail = review?.explanation?.trim();
+  const explanation = detail !== answer ? detail : null;
+  const speakText = [question.question_text, answer, explanation].filter(Boolean).join(" ");
+  const letter = (text: string) => {
+    const at = options.findIndex(value => value.trim() === text);
+    return at < 0 ? null : String.fromCharCode(65 + at);
+  };
   return (
     <article className="er-card" aria-label={`Soru ${displayNum}`}>
       <div className="er-meta" role="status">
-        <span>Soru {displayNum}</span>
-        <strong data-result={verdict}>{VERDICT_LABEL[verdict]}{(open || verdict === "kismen") && points ? ` · ${points}` : ""}</strong>
+        <span>Soru {displayNum}<span> / {total}</span></span>
+        <strong data-result={verdict}>
+          {verdict === "dogru" ? <Check size={15} aria-hidden /> : verdict === "yanlis" ? <X size={15} aria-hidden /> : null}
+          {VERDICT_LABEL[verdict]}{(open || verdict === "kismen") && points ? ` · ${points}` : ""}
+        </strong>
       </div>
       <h2><RichBody text={question.question_text} inline /></h2>
-      {open ? (
-        <div className="er-pair cp-review-open">
-          <section className="er-answer" data-result={verdict}>
-            <h3>Senin cevabın</h3>
-            <p>{review?.user_answer?.trim() || "Boş bıraktın."}</p>
-          </section>
-          {example && <section className="er-answer" data-result="dogru">
-            <h3>Örnek cevap</h3>
-            <p><RichBody text={example} inline /></p>
-          </section>}
-        </div>
-      ) : (
-        <>
-          {multi && !ambiguous && <p className="er-type">Çoklu seçim · {correct.size} doğru seçenek</p>}
-          <div className="er-pair">
-            <AnswerGroup title={exact && !ambiguous ? "Doğru cevabın" : "Senin cevabın"}
-              answers={picked} options={options} tone={ambiguous ? "bos" : verdict}
-              keyAnswers={multi && !ambiguous && !exact ? correct : undefined} />
-            {ambiguous ? (
-              <p className="er-notice">Cevap anahtarında tutarsızlık var. Kayıtlı puanı inceletmek için soruyu bildirebilirsin.</p>
-            ) : !exact && (
-              <AnswerGroup title={multi ? "Doğru seçenekler" : "Doğru cevap"} answers={correct} options={options} tone="dogru" />
-            )}
-          </div>
-        </>
-      )}
-
-      {showExplanation ? (
-        <section className="er-reason">
-          <h3>{open ? "Çözüm açıklaması" : "Neden?"}</h3>
-          <p className="text-[0.9375rem] text-[var(--c-text-muted)] leading-relaxed">
-            <RichBody text={explanation} inline />
-          </p>
-        </section>
-      ) : null}
-
-      {open ? <OpenDetails review={review} question={question} /> : (
-        <details className="er-detail">
-          <summary>Tüm seçenekler</summary>
+      {showAll ? (
+        <div className="er-options" aria-label="Tüm seçenekler">
           {options.map((option, i) => {
-            const right = !ambiguous && correct.has(option.trim());
-            const chosen = picked.has(option.trim());
+            const right = key === option.trim();
+            const chosen = picked === option.trim();
             return (
-              <div className="er-option" key={i} data-cx-option={answerOptionState({
-                revealed: !ambiguous, selected: chosen, correct: right, multi,
-              })}>
-                <span data-cx-letter="">{String.fromCharCode(65 + i)}</span>
+              <div key={i} className="er-option" data-cx-option={answerOptionState({
+                revealed: true, selected: chosen, correct: right, multi: false,
+              })} data-result={right ? "dogru" : chosen ? "yanlis" : undefined}>
+                <span className="er-letter">{String.fromCharCode(65 + i)}</span>
                 <div>
+                  {(right || chosen) && <h3>{right ? (chosen ? "Doğru cevabın" : "Doğru cevap") : "Senin cevabın"}</h3>}
                   <RichBody text={option} inline />
-                  {(right || chosen) && <div className="er-annotations">
-                    {right && <span>Doğru Yanıt</span>}
-                    {chosen && <span>İşaretledin</span>}
-                  </div>}
                 </div>
               </div>
             );
           })}
-        </details>
+        </div>
+      ) : (
+        <div className={cn("er-answers",open && "cp-review-open")}>
+          {answer && (
+            <section className="er-answer er-solution" data-result="dogru">
+              <span className="er-orbit" aria-hidden>{open ? <Check size={23} /> : letter(answer)}</span>
+              <div>
+                <h3>{open ? "Örnek cevap" : exact ? "Doğru cevabın" : "Doğru cevap"}</h3>
+                <p><RichBody text={answer} inline /></p>
+              </div>
+            </section>
+          )}
+          {!exact && (
+            <section className="er-answer er-mine" data-result={verdict}>
+              <span className="er-letter" aria-hidden>{!open && picked ? letter(picked) || "–" : verdict === "yanlis" ? <X size={17} /> : "–"}</span>
+              <div>
+                <h3>Senin cevabın</h3>
+                <p>{picked ? <RichBody text={picked} inline /> : "Boş bıraktın."}</p>
+              </div>
+            </section>
+          )}
+        </div>
       )}
+      {review?.keyFixed && <p role="status" className="er-notice">Cevap düzeltildi. Bu sorudan tam puan aldın.</p>}
+      {!showAll && explanation && (
+        <section className="er-reason">
+          <h3><Lightbulb size={17} aria-hidden />{open ? "Çözüm açıklaması" : "Neden?"}</h3>
+          <p className="text-[0.9375rem] text-[var(--c-text-muted)] leading-relaxed">
+            <RichBody text={explanation} inline />
+          </p>
+        </section>
+      )}
+      {open && <OpenDetails review={review} question={question} />}
+      <div className="er-actions">
+        {!open && <button type="button" className="cp-tap inline-flex items-center" onClick={() => setShowAll(value => !value)} aria-pressed={showAll}>
+          <Rows3 size={17} aria-hidden /> {showAll ? "Özete dön" : "Tüm şıklar"}
+        </button>}
+        {review && <button type="button" className="cp-tap inline-flex items-center er-more" onClick={() => tools.current?.showModal()} aria-label="Soru araçları">
+          <MoreHorizontal size={20} aria-hidden />{open && "Soru araçları"}
+        </button>}
+      </div>
       {review && (
-        <details className="er-detail" open={ambiguous || undefined}>
-          <summary>Soru araçları</summary>
-          <ReviewTools text={speakText} initialLiked={Boolean(review.liked)} onLikedChange={onLike}
-            likeHref="/api/learning/exam/review-like" likeBody={{ reviewId: review.id }}
-            copyLabel="Açıklama kopyalandı." ariaLabel={`Soru ${displayNum} araçları`} />
-          <QuestionReportButton source="mock" targetId={examId} questionRef={question.id}
-            onResolved={(result) => {
-              if (result.verdict === "valid") onCorrection(result.correctedKey, result.explanation, result.score);
-            }} />
-        </details>
+        <dialog className="er-tools" ref={tools} aria-label="Soru araçları"
+          onCancel={event => { if (tools.current?.querySelector(".cp-qreport-backdrop")) event.preventDefault(); }}
+          onClick={event => { if (event.target === event.currentTarget) tools.current?.close(); }}>
+          <div>
+            <header><h3>Soru araçları</h3>
+              <button type="button" onClick={() => tools.current?.close()} aria-label="Araçları kapat"><X size={20} aria-hidden /></button>
+            </header>
+            <ReviewTools text={speakText} initialLiked={Boolean(review.liked)} onLikedChange={onLike}
+              likeHref="/api/learning/exam/review-like" likeBody={{ reviewId: review.id }}
+              copyLabel="Açıklama kopyalandı." ariaLabel={`Soru ${displayNum} araçları`} />
+            <QuestionReportButton source="mock" targetId={examId} questionRef={question.id}
+              onResolved={(result) => {
+                if (result.verdict === "valid") {
+                  tools.current?.close();
+                  onCorrection(result.correctedKey, result.explanation, result.score);
+                }
+              }} />
+          </div>
+        </dialog>
       )}
     </article>
   );

@@ -58,7 +58,9 @@ import { studentOptionCount, type OptionCount } from "@/lib/learning/student-ped
 import { topicWeightsFromText } from "@/lib/learning/mock-exam/weights-from-text";
 import { exclusionPhrases } from "@/lib/learning/cross-material-topics";
 import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
-import { hasChoiceAnswerKey, keepAnswerKeyed, mockDraftHasAnswerKey } from "@/lib/learning/answer-key";
+import { keepAnswerKeyed } from "@/lib/learning/answer-key";
+import { mockDraftHasAnswerKey } from "./publication-key";
+import { singleChoiceSlots } from "./blueprint";
 import { narrowPagesToTopic, otherTopics } from "@/lib/learning/topic-section";
 import { loadPreviousMockQuestions } from "@/lib/learning/regeneration-items";
 
@@ -463,7 +465,7 @@ function buildDeliverySlots(blueprint: MockExamBlueprint, blocks: Map<string, st
   const allocation = blueprint.allocation.filter((row) => row.count > 0);
   const typedByTopic = spreadSlotTypes(
     allocation.map((row) => row.count),
-    blueprint.slots,
+    singleChoiceSlots(blueprint.slots),
     { type: "mcq" as MockQuestionType, points: 4 },
   );
   const points = new Map<string, ReturnType<typeof topicCoveragePoints>>();
@@ -558,7 +560,10 @@ export async function assembleMockExamQuestions(input: {
     reported.add(label);
     tick(label);
   };
-  const bag = [...(input.prior ?? [])];
+  // Geçersiz eski taslaklar konunun kotasını doldurmasın. Eksik yerler
+  // aynı rezervasyonla normal tamamlama döngüsünden yeniden istenir.
+  const prior = (input.prior ?? []).filter(mockDraftHasAnswerKey);
+  const bag = [...prior];
   let liveWave = input.wave ?? 0;
   let chain = Promise.resolve();
   const exclusive = (task: () => Promise<void>) => {
@@ -571,7 +576,7 @@ export async function assembleMockExamQuestions(input: {
   };
   const filled = await fillUntilDelivered({
     slots,
-    prior: input.prior,
+    prior,
     maxWaves: input.maxWaves ?? 4,
     followUpWaves: input.maxWaves === 1 ? MOCK_EXAM_WAVE_CAP : undefined,
     waveCap: MOCK_EXAM_WAVE_CAP,
@@ -714,10 +719,7 @@ export async function persistMockExam(input: {
   const gate = assertDeliverable(input.slots, input.questions, readDraft);
   if (!gate.canPublish || gate.publishable.length !== input.blueprint.questionCount) return { ok: false };
   const questions = gate.publishable;
-  // Sonradan eklenen ya da kuyrukta beklemiş sorular da ilk plana uymalı.
-  const multiBudget = input.blueprint.slots.filter((slot) => slot.type === "multi_mcq").length;
-  if (questions.filter((q) => q.type === "multi_mcq").length > multiBudget ||
-      !questions.every(mockDraftHasAnswerKey)) return { ok: false };
+  if (!questions.every(mockDraftHasAnswerKey)) return { ok: false };
   // Kurulumun söylediği konu başı sayı (Paket A): toplam tutsa da konular kaydıysa kâğıt yazılmaz.
   if (!topicCountsMatch(input.blueprint.allocation, questions)) return { ok: false };
   const { data: exam, error: examError } = await input.service
@@ -727,7 +729,7 @@ export async function persistMockExam(input: {
       title: input.blueprint.pastStyle ? `${input.prepTitle} · ${TWIN_EXAM_SHORT_LABEL}` : `${input.prepTitle} · yazılı deneme`,
       duration_minutes: input.blueprint.durationMinutes,
       exam_prep_id: input.prepId,
-      blueprint: input.blueprint,
+      blueprint: { ...input.blueprint, slots: singleChoiceSlots(input.blueprint.slots) },
       scope: input.scope ?? "all",
       topic_ids: input.topicIds ?? null,
     })
@@ -774,7 +776,7 @@ export async function insertMockExamQuestions(
   questions: MockExamQuestionDraft[],
 ): Promise<boolean> {
   const rows = mockQuestionRows(examId, questions);
-  if (!rows.length) return false;
+  if (!rows.length || rows.length !== questions.length) return false;
   const { error } = await service.from("practice_exam_questions").insert(rows);
   return !error;
 }
@@ -815,7 +817,6 @@ async function choiceDrafts(
   slots: TopicGenInput["slots"],
   base: DraftBase,
 ): Promise<MockExamQuestionDraft[]> {
-  const multiBudget = slots.filter((slot) => slot.type === "multi_mcq").length;
   const outcome = await generateExamQuiz({
     service: input.service,
     userId: input.userId,
@@ -832,7 +833,7 @@ async function choiceDrafts(
     urgent: true,
     rephrase: true,
     model: modelForAttempt(input.modelIndex ?? 0),
-    multi: multiBudget > 0,
+    multi: false,
     topicLabel: input.topic.topicLabel,
     prepTitle: input.prepTitle,
     previousStems: input.avoid,
@@ -842,7 +843,8 @@ async function choiceDrafts(
       `Konu: ${input.topic.topicLabel}.`,
       `Tam ${slots.length} çoktan seçmeli soru yaz; yalnız bu konudan.`,
       "Sınav disiplini: ipucu yok, doğru cevabı soru metnine koyma.",
-      ...(multiBudget ? [] : ["Her sorunun yalnız bir doğru seçeneği olsun. Diğer seçeneklerin hepsi açıkça yanlış olsun."]),
+      "Her sorunun yalnız bir doğru seçeneği olsun (multi false). Kök tek seçim istesin. Örnekler çok cevaplı olsa bile bu kural değişmez.",
+      "Her çeldiriciyi kökün koşullarında ayrı ayrı sınayıp neden elendiğini optionWhy içinde açıkla. İki şık da savunulabiliyorsa soruyu yeniden yaz.",
       "Her soruda explanation ve optionWhy zorunlu.",
       "Soru doğru kalsın ve yalnız bu konudan olsun. Cümleyi aynen kopyalamak zorunda değilsin; aynı noktayı başka bağlamda, başka sayıyla ya da başka açıdan sorabilirsin. Yanlış olgu yazma.",
       "Aynı olguyu, aynı cevabı ya da aynı kökü ikinci kez sorma. Sıradaki soru farklı bir alt başlık ya da açı olsun.",
@@ -860,30 +862,20 @@ async function choiceDrafts(
   for (const q of outcome.questions) {
     if (drafts.length >= slots.length) break;
     const slot = slots[drafts.length] ?? slots[0];
-    // Öğretmen motorunun denetçisi soruyu kendisi çözüp onayladı; burada yalnız biçim bakılır.
-    // Eski kural süzgeci (verifyChoiceQuestion) onaylı soruyu düşürüyor, kaynakta geçen tek şıkkı
-    // görünce cevap anahtarını değiştirip çok cevaplıyı tek cevaplı yapıyordu (17 Ekim: bir konunun
-    // tek sorusu düştü, denemede o konu hiç yoktu). Konu testi de bu süzgeçten geçmiyor.
-    const options = q.options.map((option) => option.trim()).filter(Boolean);
-    // Geçersiz bir anahtarı ilk cevaba kırpmak yerine bu adayı reddet.
-    const correct = q.correct.map((answer) => answer.trim());
-    if (q.text.trim().length < 8 || options.length !== q.options.length ||
-        !hasChoiceAnswerKey(options, correct, { multi: q.multi }) ||
-        (q.multi && (new Set(correct).size !== correct.length || correct.length < 2 ||
-          drafts.filter((draft) => draft.type === "multi_mcq").length >= multiBudget))) continue;
-    const vq = { ...q, options, correct };
-    drafts.push({
+    if (q.multi || q.voided || q.text.trim().length < 8 || q.correct.length !== 1) continue;
+    const draft: MockExamQuestionDraft = {
       ...base,
-      text: polishMockCopy(vq.text),
-      type: vq.multi && vq.correct.length > 1 ? "multi_mcq" : "mcq",
-      options: vq.options,
-      correctAnswers: vq.correct,
+      text: polishMockCopy(q.text),
+      type: "mcq",
+      options: q.options.map((option) => option.trim()),
+      correctAnswers: q.correct.map((answer) => answer.trim()),
       points: slot.points,
-      explanation: polishMockCopy(vq.explanation ?? ""),
-      optionWhy: vq.optionWhy ?? [],
+      explanation: polishMockCopy(q.explanation ?? ""),
+      optionWhy: q.optionWhy ?? [],
       rubric: [],
       modelAnswer: "",
-    });
+    };
+    if (mockDraftHasAnswerKey(draft)) drafts.push(draft);
   }
   return drafts;
 }

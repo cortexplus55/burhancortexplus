@@ -5,6 +5,7 @@ import { prepSourceDocumentIds } from "@/lib/learning/prep-source";
 import { buildBlueprint } from "@/lib/learning/mock-exam/allocate";
 import { loadMockExamSetup } from "@/lib/learning/mock-exam/create";
 import { pickPoolExamItems, type PoolExamItem, type PoolExamRow } from "@/lib/learning/mock-exam/pool-pick";
+import { singleExamKey } from "@/lib/learning/mock-exam/single-key";
 import type { MockLengthPreset } from "@/lib/learning/mock-exam/types";
 import { applyOrder, poolChoiceOrders } from "@/lib/learning/option-balance";
 import { isValidChoiceIndex, keepAnswerKeyed } from "@/lib/learning/answer-key";
@@ -106,19 +107,24 @@ export async function tryPoolMockExam(input: {
   ]);
   timer?.mark("pool_items");
   if (error || !items?.length) return null;
-  const picked = pickPoolExamItems(
+  // Çözüm ve notlandırmayla aynı tek cevap denetimini seçimden önce yap.
+  // Böylece görünüşte aynı iki şıkkı olan sorunun yerini havuzdan bir başkası alabilir.
+  const candidates = keepAnswerKeyed(
     (items as Omit<PoolExamItem, "explanation">[]).map((i) => ({ ...i, explanation: null })),
+    (item) => isValidChoiceIndex(item.choices, item.answer) && singleExamKey({
+      question_type: "mcq",
+      options: item.choices,
+      correct_answer: item.choices[item.answer],
+    }) !== null,
+    "mock_exam_pool",
+  );
+  const picked = pickPoolExamItems(
+    candidates,
     rows,
     new Set((answered ?? []).map((r) => String(r.item_id))),
   );
   if (!picked) return null;
-  // Faz 2 (madde 7.2): havuz öğesinin anahtarı şıkların içinde değilse kâğıda girmez; sayı tutmazsa kâğıt havuzdan
-  // kurulmaz (çağıran üretime düşer).
-  const flat = keepAnswerKeyed(
-    picked.flatMap(({ row, items: list }) => list.map((item) => ({ row, item }))),
-    ({ item }) => isValidChoiceIndex(item.choices, item.answer),
-    "mock_exam_pool",
-  );
+  const flat = picked.flatMap(({ row, items: list }) => list.map((item) => ({ row, item })));
   if (flat.length !== blueprint.questionCount) return null;
 
   const [{ data: exam, error: examError }, { data: explained }] = await Promise.all([
