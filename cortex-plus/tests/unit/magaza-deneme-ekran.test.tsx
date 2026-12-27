@@ -118,6 +118,7 @@ describe("Yetersiz Kredi penceresinden teklif", async () => {
       store.setTrialOfferInfo({ productId: "plus_monthly", priceKurus: 59900, days: 3, credits: 60, apiKey: "k", userId: "u" });
     });
     render(<InsufficientCreditsDialog shortfall={{ required: 5, available: 1, deficit: 4 }} onClose={onClose} />);
+    fireEvent.click(screen.getByText("Kredi al"));
     fireEvent.click(screen.getByTestId("credit-trial-offer"));
     expect(onClose).toHaveBeenCalled();
     expect(store.getTrialOfferState()).toMatchObject({ open: true, source: "credits" });

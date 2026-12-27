@@ -118,8 +118,8 @@ export function InsufficientCreditsDialog({
           </>
         ) : null}
       </dl>
-      <details className="cx-usage-more">
-        <summary>Ücretsiz çalışmaya devam et</summary>
+      <details name={titleId} className="cx-credit-methods">
+        <summary className="cx-credit-btn cx-glass">Ücretsiz çalışmaya devam et</summary>
         <nav className="cx-credit-actions" aria-label="Kayıtlı çalışmalar">
           <Link href="/yanlislarim" className="cx-credit-btn cx-glass" onClick={onClose}>Kayıtlı sorular</Link>
           <Link href="/flashcardlar" className="cx-credit-btn cx-glass" onClick={onClose}>Bilgi kartlarım</Link>
@@ -130,7 +130,9 @@ export function InsufficientCreditsDialog({
       {available === 0 ? (
         <Link href={packagesHref(returnTo)} className="cx-credit-btn cx-brand" onClick={onClose}>Kredi al</Link>
       ) : (
-      <div className="cx-credit-actions">
+      <details name={titleId} className="cx-credit-methods">
+        <summary className="cx-credit-btn cx-brand">Kredi al</summary>
+        <div className="cx-credit-actions">
         {cheaper ? (
           <Link href={cheaper.href} className="cx-credit-btn cx-glass" data-testid="credit-cheaper" onClick={onClose}>
             {cheaper.label} · {creditLabel(cheaper.credits)}
@@ -171,13 +173,14 @@ export function InsufficientCreditsDialog({
         <button type="button" className="cx-credit-btn cx-credit-btn--quiet" onClick={onClose}>
           Vazgeç
         </button>
-      </div>
-      )}
-      <p className="cx-credit-note">Ek Kredi süresizdir. Ödemeden sonra kaldığın sayfaya dönebilirsin.</p>
+        </div>
+        <p className="cx-credit-note">Ek Kredi süresizdir. Ödemeden sonra kaldığın sayfaya dönebilirsin.</p>
       <Link href="/davet" className="cx-credit-invite" onClick={onClose}>
         <Gift aria-hidden />
         <span>{REFERRAL_EARN_LINE}</span>
       </Link>
+      </details>
+      )}
     </CreditSheet>
   );
 }

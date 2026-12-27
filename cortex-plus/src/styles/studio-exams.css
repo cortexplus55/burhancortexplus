@@ -2057,3 +2057,9 @@
   }
   [data-cp-screen="40"] .cp-answer-mode svg { width: 36px; height: 36px; padding: 6px; }
 }
+
+[data-cp-screen="41"] .mock-exam-card .mock-exam-flag {
+  min-width:44px;
+  min-height:44px;
+  justify-content:center;
+}

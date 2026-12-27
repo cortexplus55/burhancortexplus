@@ -345,7 +345,11 @@ describe("yapı denetimi", () => {
 
   it("ders yazılırken bağlantı koparsa sayfa önce hazır dersi arar", () => {
     const session = readSource("src/components/parity/exam-node-session.tsx");
-    expect(session).toContain("if (resumeEnabled && (await resumeAfterLostStart())) return;");
+    expect(session).toContain(`if (resumeEnabled && (await resumeAfterLostStart())) {
+        if (cardJob) settleRunningJob(cardJob, "done");
+        return;
+      }
+      setGenerationError("Hazırlanıyor. Yeniden dene.");`);
   });
 
   it("belgesiz ders: aynı akış, kaynak kuralı yerine doğruluk kuralı", () => {

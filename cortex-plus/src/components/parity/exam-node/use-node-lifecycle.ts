@@ -57,7 +57,7 @@ import type { PreviousSet } from "@/lib/learning/regenerate-copy";
 /** Önceki set yoksa her çizimde aynı dizi (bağımlılık listeleri yeniden koşmasın). */
 const EMPTY_PREVIOUS_SETS: PreviousSet[] = [];
 import { announceInsufficientCredits, insufficientCreditsDetail, isInsufficientCreditsCode, stepCreditCost, stepEstimateLabel } from "@/lib/learning/path-step-access";
-import { dropRunningJob, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
+import { dropRunningJob, readRunningJobs, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
 import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
 
 /** Kalıcı arka plan işiyle açılan uzun adımlar (3 Aralık 2026); yazılı deneme ve video kendi işlerinde. */
@@ -206,6 +206,7 @@ export type SaveJob = {
 
 /** `ExamNodeSession` özellikleri. */
 export type ExamNodeSessionProps = {
+  sampleOwner?: string;
   /** Yalnız kurulumda, ilk sorudan önce sunulan ücretsiz tekrar veya atlama. */
   reviewOffer?: React.ReactNode;
   /** Yalnız yerel E2E oynatıcısı. Kayıt ve bitiş gerçek uçlara gitmez. */
@@ -1453,6 +1454,11 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     setGenerationFailure(null);
     setLoading(true);
     setGenerationError(null);
+    const cardJob = kind === "flashcards" && !overrides?.review && !overrides?.replay ? `cards:${nodeId}` : null;
+    if (cardJob && clickedAt !== null) trackRunningJob({
+      id: cardJob, label: meta.setupLabel, href: examPrepNodeHref(prepId, nodeId),
+      estimate: stepEstimateLabel(kind), poll: { type: "cards" },
+    });
     try {
       const reqId = resumeEnabled ? getOrCreateClientRequestId() : undefined;
       if (reqId) setClientRequestId(reqId);
@@ -1513,6 +1519,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
         return;
       }
       if (res.status === 202 && data.pending === true && typeof data.attemptId === "string") {
+        if (cardJob) dropRunningJob(cardJob);
         beginBackgroundWait(data.attemptId);
         return;
       }
@@ -1571,6 +1578,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       }
       setQueueNote(false);
       applyStartPayload(data);
+      if (cardJob) settleRunningJob(cardJob, "done");
       if (typeof data.balance === "number") {
         window.dispatchEvent(new CustomEvent("cortex-balance", { detail: data.balance }));
       }
@@ -1581,9 +1589,13 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     } catch {
       // Bağlantı ders yazılırken koptuysa sunucu çoğu zaman yazmayı bitiriyor
       // (16 Ekim 2026: hata çıktı, sayfa yenilenince ders oradaydı). Önce bir kez bak.
-      if (resumeEnabled && (await resumeAfterLostStart())) return;
+      if (resumeEnabled && (await resumeAfterLostStart())) {
+        if (cardJob) settleRunningJob(cardJob, "done");
+        return;
+      }
       setGenerationError("Hazırlanıyor. Yeniden dene.");
     } finally {
+      if (cardJob && readRunningJobs().some(job => job.id === cardJob && job.state === "running")) dropRunningJob(cardJob);
       setLoading(false);
       startInFlight.current = false;
     }

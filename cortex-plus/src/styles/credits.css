@@ -463,3 +463,9 @@
   background: var(--v2-accent, currentColor);
   border-radius: 5px 5px 0 0;
 }
+
+.cx-credit-methods > summary { min-height:48px; cursor:pointer; list-style:none; }
+.cx-credit-methods > summary::-webkit-details-marker { display:none; }
+.cx-credit-methods[open] > summary { margin-bottom:10px; }
+.cx-credit-methods:not([open]) > :not(summary) { display:none; }
+.cx-credit-methods > .cx-credit-note { margin-block:12px; }

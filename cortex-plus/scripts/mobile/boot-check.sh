@@ -57,9 +57,16 @@ case "${1:?android veya ios gerekli}" in
     adb start-server
     log="$out/../emulator.log"
     trap 'adb emu kill >/dev/null 2>&1 || true; avdmanager delete avd -n "$avd" >/dev/null || true' EXIT
+    # GitHub Linux'taki 127.0.0.53 ana makinenin yerel çözücüsü. Varsa aynı
+    # makinenin gerçek üst DNS adreslerini emülatöre ilet. Harici bir servis seçme.
+    resolver=()
+    if [[ -r /run/systemd/resolve/resolv.conf ]]; then
+      dns=$(awk '$1 == "nameserver" && $2 ~ /^[0-9]+([.][0-9]+){3}$/ && $2 !~ /^127[.]/ {print $2; if (++n == 3) exit}' /run/systemd/resolve/resolv.conf | paste -sd, -)
+      if [[ -n "$dns" ]]; then resolver=(-dns-server "$dns"); fi
+    fi
     # Yeni SDK yazılım motorunu kendi seçer. Eski sürümler için ikinci sürücüyle tekrar dene.
     for gpu in software swiftshader_indirect; do
-      emulator -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu "$gpu" -cores 2 -memory 2048 -no-snapshot-save >"$log" 2>&1 &
+      emulator -avd "$avd" "${resolver[@]}" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu "$gpu" -cores 2 -memory 2048 -no-snapshot-save >"$log" 2>&1 &
       emulator_pid=$!
       for ((i=0; i<100; i++)); do
         kill -0 "$emulator_pid" 2>/dev/null || break
@@ -93,6 +100,13 @@ case "${1:?android veya ios gerekli}" in
     if ((attempt > 20)); then
       echo "::warning::Emülatör ağı zamanında doğrulanmadı"
     fi
+    # Yalnız çözümlemeyi kontrol et. ICMP yanıtı gerekli değil.
+    for ((attempt=1; attempt<=6; attempt++)); do
+      probe=$(timeout 6 adb shell ping -c 1 -W 1 cortexplus.app 2>&1 || true)
+      if [[ "$probe" == *"PING cortexplus.app"* ]]; then break; fi
+      sleep 2
+    done
+    if ((attempt > 6)); then echo "::warning::Emülatörde alan adı çözümlemesi doğrulanamadı"; fi
     started=$SECONDS
     adb shell am start -W -n "$app/.MainActivity"
     sleep 8

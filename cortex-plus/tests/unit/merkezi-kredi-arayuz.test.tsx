@@ -149,6 +149,10 @@ describe("Yetersiz Kredi: tek pencere", () => {
     expect(numbers).toContain("Bakiyen40 Kredi");
     expect(numbers).toContain("Gereken250 Kredi");
     expect(numbers).toContain("Eksik210 Kredi");
+    const showPackages = within(dialog).getByText("Kredi al");
+    expect(showPackages.closest("details")?.open).toBe(false);
+    fireEvent.click(showPackages);
+    expect(showPackages.closest("details")?.open).toBe(true);
     // 210 eksik → 600'lük paket önerilir (marka düğmesi); 200'lük zayıf.
     expect(within(dialog).getByRole("link", { name: "600 Ek Kredi Al (₺599)" }).className).toContain("cx-brand");
     expect(within(dialog).getByRole("link", { name: "200 Ek Kredi Al (₺199)" }).className).toContain("cx-weak");

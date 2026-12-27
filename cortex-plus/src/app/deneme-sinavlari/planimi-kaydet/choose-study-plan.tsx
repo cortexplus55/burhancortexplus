@@ -45,7 +45,7 @@ export function ChooseStudyPlan({ owner, plans, failed }: { owner: string; plans
       lock.current = false;
     }
   }
-  return <main className="cp-exam-page">
+  return <div className="cp-exam-page">
     <section className="cp-exam-active-card">
       <h1 className="cp-exam-active-title">{old ? "Hangi planla devam edelim?" : "İlk çalışma planın"}</h1>
       {failed ? <>
@@ -74,5 +74,5 @@ export function ChooseStudyPlan({ owner, plans, failed }: { owner: string; plans
         </div>
       </>}
     </section>
-  </main>;
+  </div>;
 }
