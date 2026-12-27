@@ -900,6 +900,7 @@ function progressLabel(
 
 /** Yol dersinin önsöz ve kapanış ayarı (`lesson.tsx` verir). */
 export type LessonBriefOptions = {
+  opener?: ReactNode;
   /** true: önsöz ilk ekran. false: ders daha önce başlanmış; önsöz yalnız "Ders özeti" ile açılır. */
   autoOpen: boolean;
   /** Etkin anlatım düzeyi ("Temel"); yoksa rozet çizilmez. */
@@ -2063,6 +2064,7 @@ export function ExamLessonSteps({
               <RichBody text={step.part.concept} topicHint={mathTopicHint} inline /> · {step.part.index}/{step.part.total}
             </p>
           ) : null}
+          {index === 0 && brief?.autoOpen ? brief.opener : null}
           {step.kind === "overview" && prefaceOn && briefData ? (
             <LessonPreface
               title={step.heading}

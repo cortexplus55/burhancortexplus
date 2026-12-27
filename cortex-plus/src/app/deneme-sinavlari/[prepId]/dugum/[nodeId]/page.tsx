@@ -459,6 +459,7 @@ export default async function ExamNodePage({
 
   const session = (
       <ExamNodeSession
+        sampleOwner={node.kind === "lesson" && !requestedTopic && farkli !== "1" ? user.id : undefined}
         reviewOffer={
           learnedSkip ? <LearnedSkipBar prepId={prep.id as string} nodeId={node.id as string} /> :
           targetedFirst ? <TargetedFirstBar prepId={prep.id as string} /> : null

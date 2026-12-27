@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { FirstRunAnswers } from "@/lib/platform/first-run";
 import { GUEST_SOUND_KEY, guestSubjects, rememberGuest, SAMPLES, type GuestDraft, type SampleId } from "@/lib/platform/guest-lesson";
+import { notePreview } from "@/lib/platform/sample-continuity";
 import { studioScreen } from "@/lib/studio-screen";
 import { FirstLessonPreview } from "./first-lesson-preview";
 
@@ -38,7 +39,8 @@ export function GuestLesson({ answers, closing, resume, onSave }: Props) {
     setStage("lesson");
   }
   if (stage === "lesson") return (
-    <FirstLessonPreview closing={closing} sample={lesson} startAudio={audio} onContinue={() => {
+    <FirstLessonPreview closing={closing} sample={lesson} startAudio={audio} onContinue={correct => {
+      notePreview({ goal, detail, sample }, correct);
       rememberGuest({ goal, detail, sample });
       setStage("plan");
     }} />

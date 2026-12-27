@@ -31,7 +31,7 @@ const FEEDBACK = {
 type Answer = keyof typeof FEEDBACK;
 
 export function FirstLessonPreview({ onContinue, closing, sample, startAudio = false }: {
-  onContinue: () => void; closing: boolean; sample?: Sample; startAudio?: boolean;
+  onContinue: (correct: boolean) => void; closing: boolean; sample?: Sample; startAudio?: boolean;
 }) {
   const [step, setStep] = useState(0);
   const [answer, setAnswer] = useState<number | null>(null);
@@ -139,7 +139,7 @@ export function FirstLessonPreview({ onContinue, closing, sample, startAudio = f
         {silent ? <span role="status">Türkçe ses açılamadı. Yazıyla ilerleyebilirsin.</span> : null}
       </div>
       <button type="button" className="cta mo" disabled={closing} onClick={() => {
-        if (question) onContinue();
+        if (question) onContinue(correct);
         else move(step + 1);
       }}>
         {question ? sample ? "Planımı gör" : "Tanışmaya geç" : step === 0 ? sample ? "Örneği göster" : "Hesabı göster" : "Şimdi ben deneyeyim"}

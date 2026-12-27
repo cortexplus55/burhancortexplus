@@ -90,6 +90,8 @@ import {
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { CheckDot, DIAL_TICKS_MAJOR, DIAL_TICKS_MINOR, Icon, type IconName } from "@/components/native/first-run/first-run-icons";
 import { GuestLesson } from "./guest-lesson";
+import { notePreview } from "@/lib/platform/sample-continuity";
+import { approvePlanTransfer, finishPlanTransfer, planDestination, PLAN_TRANSFER_PATH } from "@/lib/platform/guest-plan-transfer";
 import { rememberGuest, resumeGuest, SAMPLES, type GuestDraft } from "@/lib/platform/guest-lesson";
 import { FirstLessonPreview } from "@/components/native/first-run/first-lesson-preview";
 import { CharacterRibbon, FirstRunRibbon } from "@/components/native/first-run/ribbon";
@@ -239,6 +241,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [guided, setGuided] = useState(false);
   const [draft, setDraft] = useState<GuestDraft | null>(null);
   const [resume, setResume] = useState(false);
+  const [saveApproved, setSaveApproved] = useState(false);
   const [shortFlow, setShortFlow] = useState(false);
   const shortFlowRef = useRef(false);
   shortFlowRef.current = shortFlow;
@@ -462,6 +465,9 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       if (step === STEP.welcome) {
         setResume(false);
         setDraft(null);
+        setSaveApproved(false);
+        notePreview(null, false);
+        finishPlanTransfer();
         setAnswers(EMPTY_ANSWERS);
         rememberGuest(null);
         go(STEP.goal, "f");
@@ -648,6 +654,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     else clearFirstRunStart();
     const payload = firstRunSignupPayload(saved, { age: ageDeclarationOf(age), kvkk, terms }, { referralCode: readReferralCode() });
     createdEmail.current = null;
+    if (!saveApproved || invite) finishPlanTransfer();
     stashSignupPayload(payload, invite);
     return payload;
   };
@@ -691,13 +698,13 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     }
     const done = await completeSignupWithRetry(payload);
     void triggerHaptic("success");
-    rememberGuest(null);
+    if (saveApproved && invite) finishPlanTransfer();
     markFirstRunSeen();
     announceFirstRunDone();
     onClose();
     if (done.ok) {
       clearSignupPayload();
-      router.replace(guestHandoffTarget(invite ?? done.redirectTo, { explicitNext: Boolean(invite) }));
+      router.replace(planDestination(guestHandoffTarget(invite ?? done.redirectTo, { explicitNext: Boolean(invite) })));
       router.refresh();
       return;
     }
@@ -706,6 +713,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   };
 
   const prepareLogin = () => {
+    if (!saveApproved || invite) finishPlanTransfer();
     createdEmail.current = null;
     clearSignupPayload();
     if (invite) clearFirstRunStart();
@@ -723,7 +731,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       return;
     }
     void triggerHaptic("success");
-    rememberGuest(null);
+    if (saveApproved && invite) finishPlanTransfer();
     markFirstRunSeen();
     announceFirstRunDone();
     onClose();
@@ -733,7 +741,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       return;
     }
     prepareLogin();
-    router.push(guestHandoffTarget(invite ?? "/ogretmen", { explicitNext: Boolean(invite) }));
+    router.push(planDestination(guestHandoffTarget(invite ?? "/ogretmen", { explicitNext: Boolean(invite) })));
     router.refresh();
   };
 
@@ -916,7 +924,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
           </div>
           <div>
             <Headline source={guided ? draft ? "~Tekrar/*hoş geldin.*" : "~Hedefini seç./Bilge ile *dene.*" : headlineFor(step, answers)} size={36} id="cpfr-title" />
-            <p className="sub e" style={delay(280)}>{guided ? draft ? "Ayrıntılarını görmek için planını aç." : "İlk örnek dersini hesap açmadan dene." : "Bilge, defterinden bir sayfayı adım adım anlatsın."}</p>
+            <p className="sub e" style={delay(280)}>{guided ? draft ? "Ayrıntılarını görmek için planını aç." : "Hedefini seç, Bilge ile 30 saniyelik örneğe başla." : "Bilge, defterinden bir sayfayı adım adım anlatsın."}</p>
           </div>
           <button
             type="button"
@@ -1699,7 +1707,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
               <Icon name="arrow" size={18} width={2.2} />
             </button>
           </div>
-          {step === STEP.welcome ? (
+          {step === STEP.welcome || (guided && step === STEP.name && saveApproved) ? (
             <button type="button" className="lk" onClick={(event) => openSheet("login", event.currentTarget)}>
               {COPY.haveAccount} <b>{COPY.login}</b>
             </button>
@@ -1751,6 +1759,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 {guided ? <GuestLesson answers={answers} closing={ui.sheetOut || ui.leaving} resume={resume ? draft : null}
                   onSave={next => {
                     setDraft(next);
+                    setSaveApproved(approvePlanTransfer(next));
                     answer({ goal: next.goal, detail: next.detail, subjects: [SAMPLES[next.sample].subject] });
                     patch({ sheet: "" });
                     go(STEP.name, "f");
@@ -2020,7 +2029,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                     variant="first-run"
                     providers={oauthProviders}
                     appleNative={appleNative}
-                    next={ui.sheet === "login" ? invite ?? "/ogretmen" : "/kayit/tamamla"}
+                    next={ui.sheet === "login" ? invite ?? (saveApproved ? PLAN_TRANSFER_PATH : "/ogretmen") : "/kayit/tamamla"}
                     prepare={ui.sheet === "login" ? prepareLogin : () => prepareSignup() !== null}
                     onBusyChange={setAuthBusy}
                     onStart={() => void triggerHaptic("light")}

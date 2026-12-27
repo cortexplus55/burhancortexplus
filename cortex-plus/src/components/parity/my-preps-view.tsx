@@ -2,7 +2,7 @@
 
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { Children, type ReactNode, useMemo, useState } from "react";
 import { PrepCard, type ExamPrepCard } from "@/components/parity/exam-prep";
 import { ListFilterChips, ListFilterEmpty, ListSearchBox } from "@/components/ui/list-filter";
 import {
@@ -21,7 +21,7 @@ const ALL_SUBJECTS = "__all__";
  * hazırlıklar, Yaklaşan / Geçmiş. Ana liste yalnız son birkaçını gösteriyor. 20 Kasım 2026 (Faz 3): hazırlık
  * adında ve sınav türünde anlık arama, sınav/ders süzgeci; sekme sayıları süzülmüş listeden.
  */
-export function MyPrepsView({ cards, userInitial }: { cards: ExamPrepCard[]; userInitial: string }) {
+export function MyPrepsView({ cards, userInitial, children }: { cards: ExamPrepCard[]; userInitial: string; children?: ReactNode }) {
   const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
   const [filter, setFilter] = useState<PrepFilter>(EMPTY_PREP_FILTER);
   const subjects = useMemo(() => prepSubjects(cards), [cards]);
@@ -87,6 +87,7 @@ export function MyPrepsView({ cards, userInitial }: { cards: ExamPrepCard[]; use
         </button>
       </div>
 
+      {tab === "upcoming" && !filterActive ? children : null}
       {shown.length ? (
         <div className="cp-my-preps-grid">
           {shown.map((card, index) => (
@@ -95,7 +96,7 @@ export function MyPrepsView({ cards, userInitial }: { cards: ExamPrepCard[]; use
         </div>
       ) : filterActive ? (
         <ListFilterEmpty title="Aramana uyan hazırlık yok" onClear={() => setFilter(EMPTY_PREP_FILTER)} />
-      ) : (
+      ) : tab === "upcoming" && Children.count(children) ? null : (
         <p className="cp-upload-hint">
           {tab === "upcoming"
             ? "Yaklaşan sınavın yok. Yeni bir hazırlık kurabilirsin."

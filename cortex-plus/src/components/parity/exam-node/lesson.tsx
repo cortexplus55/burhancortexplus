@@ -2,6 +2,7 @@
 
 /** Ders: adım adım ders (LessonV3) ya da eski düz metin. */
 import dynamic from "next/dynamic";
+import { SampleExample } from "@/components/parity/sample-example";
 import { ExamLessonBodyLazy } from "@/components/parity/exam-lesson-body-lazy";
 import { ExamLessonSteps } from "@/components/parity/exam-lesson-steps";
 import type { LessonCheckAnswer } from "@/lib/learning/lesson-play";
@@ -18,8 +19,10 @@ const PracticeSteps = dynamic(() => import("../practice-steps"), {
   loading: () => <p role="status">Ders açılıyor…</p>,
 });
 
-export function LessonPlay({ life, listenFirst }: { life: NodeLifecycle; listenFirst?: boolean }) {
+export function LessonPlay({ life, listenFirst, sampleOwner, subject }: { life: NodeLifecycle; listenFirst?: boolean; sampleOwner?: string; subject?: string | null }) {
   const { prepId, language, sources, activityMinutes, router, stage, loading, payload, attemptId, finish, structuredLesson, lessonBuilding, gradeLessonCheck, reexplainBadge, familiarity, startedBefore } = life;
+  const opener = sampleOwner && !startedBefore && !life.reviewSaved && !life.preview && language === "tr"
+    ? <SampleExample key={sampleOwner + ":" + life.topicLabel} owner={sampleOwner} topic={life.topicLabel} subject={subject} /> : null;
   const reexplainStep = life.preview ? undefined : life.reexplainStep;
   if (stage === "play" && payload.type === "lesson" && !life.preview && life.practice &&
       structuredLesson && attemptId && life.generationId) {
@@ -79,6 +82,7 @@ export function LessonPlay({ life, listenFirst }: { life: NodeLifecycle; listenF
             // Konu başı ve sonu (28 Kasım 2026): önsöz yalnız ilk açılışta kendiliğinden; başlanmış derste "Ders özeti".
             brief={life.preview ? undefined : {
               autoOpen: !startedBefore,
+              opener,
               levelLabel: lessonLevelLabel(familiarity),
               cramHref: examPrepCramSheetHref(prepId),
               // Merkezi kredi (3 Aralık 2026): paket kilidi yok; kâğıdın ilk açılışı Kredi, sonrası 0.
@@ -95,6 +99,7 @@ export function LessonPlay({ life, listenFirst }: { life: NodeLifecycle; listenF
           <section>
             <SessionTools life={life} />
             <h1>{payload.title}</h1>
+            {opener}
             <ExamLessonBodyLazy content={payload.contentMd ?? ""} />
             <button type="button" className="cp-exam-continue cp-exam-continue--primary" disabled={loading} aria-busy={loading} onClick={() => void finish()}>
               {loading ? "Kaydediliyor…" : "Bitir"}
