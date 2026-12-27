@@ -143,7 +143,7 @@
 @media (max-height:645px) {
   .er-focus .er-card h2 {font-size:1.085rem;}
   .er-focus .er-meta>span {font-size:.925rem;}
-  .er-focus .er-answer p,.er-focus .er-reason p {font-size:.925rem;line-height:1.39;}
+  .er-focus .er-answer p,.er-focus .er-reason p {font-size:.9375rem;line-height:1.39;}
   .er-focus .er-solution p {font-size:1.025rem;}
   .er-focus .er-header {padding-block:3px;}
   .er-focus .er-card {gap:8px;}

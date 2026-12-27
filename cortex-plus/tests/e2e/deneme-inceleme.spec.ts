@@ -27,6 +27,15 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844], [411, 803], [
     await expect(card.locator(".er-mine")).toBeInViewport({ratio:1});
     await expect(card.getByText("Çoklu seçim", { exact:false })).toHaveCount(0);
     expect(await page.locator(".er-flow").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    const targets = card.locator(".er-actions button");
+    await expect(targets).toHaveCount(2);
+    for (const button of await targets.all()) {
+      const bounds = await button.boundingBox();
+      expect(bounds?.width).toBeGreaterThanOrEqual(44);
+      expect(bounds?.height).toBeGreaterThanOrEqual(44);
+    }
+    const font = await card.locator(".er-reason p").evaluate(p => parseFloat(getComputedStyle(p).fontSize));
+    expect(font).toBeGreaterThanOrEqual(15);
     await card.getByRole("button", { name:"Tüm şıklar" }).click();
     await expect(card.locator(".er-option")).toHaveCount(5);
     await expect(card.locator('.er-option[data-result="dogru"]')).toHaveCount(1);

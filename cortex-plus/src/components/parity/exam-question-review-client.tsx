@@ -384,9 +384,9 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
   const exact = !open && key === picked;
   const points = review?.points_max != null && review.points_earned != null
     ? `${Number.isInteger(review.points_earned) ? review.points_earned : review.points_earned.toFixed(1)}/${review.points_max} puan` : null;
-  const explanation = review?.explanation?.trim();
-  const reason = explanation !== answer ? explanation : null;
-  const speakText = [question.question_text, answer, reason].filter(Boolean).join(" ");
+  const detail = review?.explanation?.trim();
+  const explanation = detail !== answer ? detail : null;
+  const speakText = [question.question_text, answer, explanation].filter(Boolean).join(" ");
   const letter = (text: string) => {
     const at = options.findIndex(value => value.trim() === text);
     return at < 0 ? null : String.fromCharCode(65 + at);
@@ -442,18 +442,20 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
         </div>
       )}
       {review?.keyFixed && <p role="status" className="er-notice">Cevap düzeltildi. Bu sorudan tam puan aldın.</p>}
-      {!showAll && reason && (
+      {!showAll && explanation && (
         <section className="er-reason">
           <h3><Lightbulb size={17} aria-hidden />{open ? "Çözüm açıklaması" : "Neden?"}</h3>
-          <p><RichBody text={reason} inline /></p>
+          <p className="text-[0.9375rem] text-[var(--c-text-muted)] leading-relaxed">
+            <RichBody text={explanation} inline />
+          </p>
         </section>
       )}
       {open && <OpenDetails review={review} question={question} />}
       <div className="er-actions">
-        {!open && <button type="button" onClick={() => setShowAll(value => !value)} aria-pressed={showAll}>
+        {!open && <button type="button" className="cp-tap inline-flex items-center" onClick={() => setShowAll(value => !value)} aria-pressed={showAll}>
           <Rows3 size={17} aria-hidden /> {showAll ? "Özete dön" : "Tüm şıklar"}
         </button>}
-        {review && <button type="button" className="er-more" onClick={() => tools.current?.showModal()} aria-label="Soru araçları">
+        {review && <button type="button" className="cp-tap inline-flex items-center er-more" onClick={() => tools.current?.showModal()} aria-label="Soru araçları">
           <MoreHorizontal size={20} aria-hidden />{open && "Soru araçları"}
         </button>}
       </div>
