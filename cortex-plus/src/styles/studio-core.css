@@ -512,12 +512,12 @@
   }
   .gw-card[data-cp-screen="13"] .gw-node-ring:has(.v2-gem) {
     background:none; box-shadow:none; animation:none; display:grid;place-items:center;
-    width:clamp(74px,24vw,112px);height:auto;aspect-ratio:1;
+    width:92px;height:92px;aspect-ratio:1;
   }
   .gw-card[data-cp-screen="13"] .gw-node-ring:has(.v2-gem)::after {display:none;}
   .gw-card[data-cp-screen="13"] .gw-node-ring .v2-gem {--v2-size:100%;}
   .gw-card[data-cp-screen="13"] .gw-node-title {font:700 clamp(24px,7.6vw,36px)/1.17 var(--v2-head);letter-spacing:-.045em;}
-  .gw-card[data-cp-screen="13"] .gw-node-title em {font:inherit;color:var(--v2-accent);}
+  .gw-card[data-cp-screen="13"] .gw-node-title em {font:italic 500 1.04em/1.15 var(--v2-serif);color:var(--v2-accent);}
   .gw-card[data-cp-screen="13"] .gw-node-progress {gap:12px;}
   .cx-lesson-book[data-cp-screen="145"][open] {
     background:var(--v2-wash) var(--v2-bg);padding:clamp(12px,4vw,22px);
