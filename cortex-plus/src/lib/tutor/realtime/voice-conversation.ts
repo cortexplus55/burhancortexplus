@@ -1010,6 +1010,7 @@ export class VoiceConversation {
         this.options.callbacks.timing?.(this.lastTiming);
         break;
       case "done":
+        if (event.backup) this.options.callbacks.notice("Yanıt için yedek modele geçildi. Öğretmenin ve dersin aynı kaldı.");
         this.finishAudio(active);
         active.done = true;
         active.reply.done = true;

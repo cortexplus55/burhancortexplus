@@ -95,6 +95,7 @@ export type VoiceTurnInput = {
 export type UsageRow = { kind: "stt" | "llm" | "tts" | "search" | "search_call"; model: string; tokensIn: number; tokensOut: number; costUsd?: number };
 
 export type VoiceTurnDeps = {
+  usedBackup?: () => boolean;
   prepareVoice?: (signal: AbortSignal) => void;
   verifiedOpenAI?: boolean;
   now: () => number;
@@ -254,7 +255,7 @@ export async function runVoiceTurn(
     await Promise.all(ttsJobs);
     timing.totalMs = since();
     send({ t: "timing", timing });
-    send({ t: "done", text });
+    send({ t: "done", text, ...(deps.usedBackup?.() ? { backup:true } : {}) });
     deps.log("voice_turn_timing", { kind: input.kind, ...timing, sentences: sentenceCount, ttsFailed });
   };
 

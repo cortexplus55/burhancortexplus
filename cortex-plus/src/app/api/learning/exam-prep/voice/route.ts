@@ -7,7 +7,8 @@ import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
 import { characterShortLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { contentModel } from "@/lib/ai/model-router";
 import { runTeacherTutor } from "@/lib/ai/teacher-tutor-run";
-import { commitCredits, recordUsage, refundCredits, reserveCredits } from "@/lib/credits/service";
+import { releaseVerifiedCredits } from "@/lib/credits/settlement";
+import { commitCredits, recordUsage, reserveCredits } from "@/lib/credits/service";
 import { documentRunningHeaders, ensureCleanPages } from "@/lib/documents/clean-pages";
 import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { env } from "@/lib/env";
@@ -23,6 +24,7 @@ import { citationMarker } from "@/lib/learning/tutor-reply";
 import { citationHref } from "@/lib/ai/chat-citations";
 
 const bodySchema = z.object({
+  operationId: z.string().uuid().optional(),
   prepId: z.string().uuid(),
   nodeId: z.string().uuid(),
   kind: z.enum(["qa", "oral"]),
@@ -158,7 +160,7 @@ export async function POST(request: Request) {
     service,
     userId,
     "VOICE_TURN",
-    `voice:${userId}:${parsed.data.nodeId}:${parsed.data.messages.length}:${crypto.randomUUID()}`,
+    `voice:${userId}:${parsed.data.nodeId}:${parsed.data.kind}:${parsed.data.operationId ?? crypto.randomUUID()}`,
   );
   if (!reservation.ok) {
     // Merkezi Kredi (3 Aralık 2026): sesli tur sohbet mesajı gibi 1 Kredi (`VOICE_TURN` → `chat_message`); paket
@@ -192,9 +194,9 @@ export async function POST(request: Request) {
         }).then(() => undefined, () => undefined),
     });
     if (!outcome.ok) {
-      await refundCredits(service, reservation.reservationId).catch(() => undefined);
+      const settlement = await releaseVerifiedCredits(service, userId, reservation.reservationId);
       console.error("voice_tutor_rejected", { reasons: outcome.reasons.slice(0, 4) });
-      return errorResponse(503, "generation_failed", { refunded: true });
+      return errorResponse(503, "generation_failed", { settlement, refunded: settlement === "refunded" });
     }
     const teacherTurns = parsed.data.messages.filter((m) => m.role === "assistant").length + 1;
     const reply = (oral
@@ -224,8 +226,8 @@ export async function POST(request: Request) {
       done: oral && teacherTurns >= ORAL_TURNS,
     });
   } catch (error) {
-    await refundCredits(service, reservation.reservationId).catch(() => undefined);
+    const settlement = await releaseVerifiedCredits(service, userId, reservation.reservationId);
     console.error("voice_tutor_failed", { cause: error instanceof Error ? error.message.slice(0, 160) : "unknown" });
-    return errorResponse(502, "generation_failed", { refunded: true });
+    return errorResponse(502, "generation_failed", { settlement, refunded: settlement === "refunded" });
   }
 }

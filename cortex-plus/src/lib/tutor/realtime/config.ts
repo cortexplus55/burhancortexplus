@@ -201,7 +201,7 @@ export type VoiceTurnEvent =
   | { t: "opus"; index: number; packets: string[] }
   | { t: "card"; card: Omit<BoardCard, "id"> }
   | { t: "timing"; timing: VoiceTurnTiming }
-  | { t: "done"; text: string }
+  | { t: "done"; text: string; backup?: boolean }
   | { t: "error"; code: VoiceTurnErrorCode; message: string; stage: "stt" | "llm" | "search" | "tts" | "session" };
 
 export type VoiceTurnErrorCode =

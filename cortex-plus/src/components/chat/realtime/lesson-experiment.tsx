@@ -1,0 +1,54 @@
+"use client";
+
+import { useState } from "react";
+import { experiments, observe, type Experiment } from "@/lib/lab/lesson-experiment";
+
+export function LessonExperiment({ kind, onPoint }: { kind: Experiment; onPoint: (text: string) => void }) {
+  const spec = experiments[kind];
+  const [value, setValue] = useState<number>(spec.base);
+  const [prediction, setPrediction] = useState("");
+  const [started, setStarted] = useState(false);
+  const output = observe(kind, value);
+  const previous = observe(kind, spec.base);
+  const changed = value !== spec.base;
+  const feedback = !prediction ? "" : (prediction === (output.result > previous.result ? "up" : "down")
+    ? "Tahminin tuttu. " : "Sonuç tahmininden farklı. ");
+  return <div className="cx-lab-experiment">
+    <p>{spec.constant} · {spec.formula}</p>
+    {!started && <label>İki katına çıkarsa {spec.result.toLocaleLowerCase("tr")} ne olur?
+      <select aria-label="İsteğe bağlı tahmin" value={prediction} onChange={event => {
+        setPrediction(event.target.value);
+        if (event.target.value) {
+          const next = 2 * spec.base;
+          setValue(next);
+          setStarted(true);
+          onPoint(observe(kind, next).summary);
+        }
+      }}>
+        <option value="">Tahmin et veya sürükle</option>
+        <option value="up">Artar</option><option value="same">Aynı kalır</option><option value="down">Azalır</option>
+      </select>
+    </label>}
+    <div className="cx-experiment-bars" role="img" aria-label={output.summary}>
+      {[previous,output].map((row,index) => <div key={index}>
+        <span>{index === 0 ? "Başlangıç" : "Şimdi"}</span>
+        <i style={{width: (row.ratio * 100) + "%"}} />
+        <b>{row.label}</b>
+      </div>)}
+    </div>
+    <label>{spec.variable} · {value} {spec.unit}
+      <input type="range" aria-label={spec.variable} min={1} max={spec.max} step="1" value={value}
+        onChange={event => {
+          const next = Number(event.target.value);
+          setPrediction("");
+          setStarted(true);
+          setValue(next);
+          onPoint(observe(kind, next).summary);
+        }} />
+    </label>
+    <output aria-live="polite">{changed ? feedback + spec.reason : "Tek değişkeni sürükle ve sonucu karşılaştır."}</output>
+    {started && <button type="button" className="cx-call-chip" onClick={() => {
+      setValue(spec.base); setPrediction(""); setStarted(false); onPoint(previous.summary);
+    }}>Tekrar dene</button>}
+  </div>;
+}

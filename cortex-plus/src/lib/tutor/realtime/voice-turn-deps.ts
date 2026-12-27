@@ -38,6 +38,7 @@ export function voiceTurnDeps(
   } = {},
 ): { deps: VoiceTurnDeps; flushUsage: () => Promise<void> } {
   const apiKey = process.env.OPENAI_API_KEY;
+  let switched = false;
   const client = openaiClient({ apiKey, maxRetries: 0 });
   const rows: UsageRow[] = [];
   let prepared: ReturnType<typeof prepareSpeech>;
@@ -47,9 +48,17 @@ export function voiceTurnDeps(
     verifiedOpenAI: /^https:\/\/api\.openai\.com\/v1\/?$/.test(client.baseURL),
     now: () => Date.now(),
     stt: (file, signal) => transcribeVoice(client, file, { signal, log }),
+    usedBackup: () => switched,
     llm: (input) => {
+      let backup = "";
+      const answerClient = openaiClient({ apiKey, maxRetries: 0 }, model => {
+        backup = model;
+        switched = true;
+      });
       prepared ??= prepareSpeech(input.signal);
-      return streamVoiceAnswer(client, { ...input, messages: input.messages as never });
+      return streamVoiceAnswer(answerClient, { ...input, messages: input.messages as never,
+        onEvent: event => input.onEvent(event.type === "usage" && backup ? { ...event, model:backup } : event),
+      });
     },
     tts: (input) => synthesizeVoiceSentence(client, input, prepared),
     ...(options.screen === false

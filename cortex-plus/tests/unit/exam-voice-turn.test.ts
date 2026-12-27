@@ -16,7 +16,7 @@ vi.mock("@/lib/api/guards", () => ({
       },
     }),
   } } }),
-  errorResponse: (status: number, error: string) => Response.json({ error }, { status }),
+  errorResponse: (status: number, error: string, extras = {}) => Response.json({ error, code: error, ...extras }, { status }),
   creditRefusalResponse: () => Response.json({}, { status: 402 }),
 }));
 vi.mock("@/lib/env", () => ({ env: { OPENAI_API_KEY: "local-test-only" } }));
@@ -54,9 +54,9 @@ beforeEach(() => {
 });
 const student = { role: "user", content: "Soru istemiyorum, sadece anlat." };
 const teacher = { role: "assistant", content: "Kesirlerden başlayalım." };
-function submit(messages: unknown[], kind = "qa") {
+function submit(messages: unknown[], kind = "qa", operationId?: string) {
   return POST(new Request("https://example.invalid/api/learning/exam-prep/voice", {
-    method: "POST", body: JSON.stringify({ prepId: h.prep, nodeId: h.node, topicLabel: "Kesirler", messages, kind }),
+    method: "POST", body: JSON.stringify({ prepId: h.prep, nodeId: h.node, topicLabel: "Kesirler", messages, kind, operationId }),
   }));
 }
 
@@ -155,4 +155,17 @@ it("gerçek bir yanıtta kısa geri bildirimi ve tek yeni soruyu tutar", async (
   const next = await (await submit([prompt, { role: "user", content: "İki çeyrek." }])).json();
   expect(next.reply).toBe("İki çeyrek bir yarım eder. Peki dört çeyrek?");
   expect(h.commit).toHaveBeenCalledTimes(1);
+});
+
+it("tekrar isteğinde aynı rezervasyon anahtarını kullanır, teyit edilemeyen iadeyi bildirmez", async () => {
+  h.model.mockResolvedValueOnce({ ok: false, reasons: ["unavailable"] });
+  h.refund.mockRejectedValueOnce(new Error("timeout"));
+  const op = "33333333-3333-4333-8333-333333333333";
+  const result = await submit([teacher,student],"qa",op);
+  expect(await result.json()).toMatchObject({ settlement: "pending", refunded: false });
+  await submit([teacher,student],"qa",op);
+  const keys = h.reserve.mock.calls.map(args => args[3]);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
+  expect(keys[0]).toContain(op);
 });

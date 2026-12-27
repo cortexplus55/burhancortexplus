@@ -74,6 +74,7 @@ function VoiceSession({
     "Bitir"e basabiliyordu. Yazılan metin sesle aynı yoldan eğitmene gider.
   */
   const [check, setCheck] = useState<SpeechCheck | null>(null);
+  const replay = useRef<{ key: string; operationId: string } | null>(null);
   const [typed, setTyped] = useState("");
   const [pendingAnswer, setPendingAnswer] = useState("");
   const [interim, setInterim] = useState("");
@@ -189,6 +190,11 @@ function VoiceSession({
     followLog.current = true;
     setPendingAnswer(userLine ?? "");
     setInterim("");
+    const requestMessages = nextHistory.slice(-20).map(({ role, content }) => ({ role, content }));
+    const requestKey = JSON.stringify(requestMessages);
+    if (replay.current?.key !== requestKey && typeof globalThis.crypto?.randomUUID === "function") {
+      replay.current = { key: requestKey, operationId: globalThis.crypto.randomUUID() };
+    }
     const current = () => turnAbort.current === controller && !stopped.current;
     const restore = (message: string) => {
       setPendingAnswer("");
@@ -215,7 +221,8 @@ function VoiceSession({
           prepId, nodeId, kind, topicLabel, difficulty,
           ...(kind === "oral" && teacherStyle ? { teacherStyle } : {}),
           // Sunucu en fazla 20 mesaj alır. Tam transkript yalnız bu oturumda kalır.
-          messages: nextHistory.slice(-20).map(({ role, content }) => ({ role, content })),
+          operationId: replay.current?.operationId,
+          messages: requestMessages,
         }),
       });
       if (!current()) return;
@@ -236,13 +243,19 @@ function VoiceSession({
       }
       const reply = typeof payload?.reply === "string" ? spokenReply(payload.reply) : "";
       if (!res.ok || !reply) {
-        const notice = payload?.error === "source_unavailable"
+        const notice = payload?.code === "operation_completed"
+          ? "Bu yanıt daha önce işlenmiş. İkinci kez ücret alınmadı."
+          : payload?.code === "operation_in_progress" ? "Yanıtın hâlâ hazırlanıyor."
+          : payload?.settlement === "pending" ? "Yanıt alınamadı. Kredi işlemi kontrol ediliyor."
+          : payload?.settlement === "refunded" ? "Yanıt alınamadı. Kredin iade edildi."
+          : (payload?.code ?? payload?.error) === "source_unavailable"
           ? "Ders kaynağını şu anda açamıyorum. Biraz sonra tekrar dene."
           : "Eğitmen yanıt veremedi. Tekrar deneyebilirsin.";
         toast.error(notice);
         restore(notice);
         return;
       }
+      replay.current = null;
       const source = typeof payload.source === "string" ? payload.source : undefined;
       const previous = history.at(-1);
       const didSkip = kind === "qa" && payload.skipped === true &&
