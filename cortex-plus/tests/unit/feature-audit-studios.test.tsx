@@ -245,7 +245,8 @@ describe("yazılı deneme aracı belgeden", () => {
     fireEvent.click(screen.getByRole("button", { name: "15 soru" }));
     fireEvent.click(screen.getByRole("button", { name: "Belgenin tamamı" }));
     fireEvent.click(screen.getByRole("button", { name: "Belgeden yazılıyı aç" }));
-    await waitFor(() => expect(calls.length).toBe(1));
+    await waitFor(() => expect(calls.length).toBe(2));
+    expect(calls[1]).toMatchObject({ examId: "e1", runnerId: expect.any(String) });
     expect(calls[0]).toMatchObject({ topic: "Belgenin tamamı", questionCount: 15, documentId: "d1" });
     expect(await screen.findByText("Belgenin tamamından hazırlandı.")).toBeTruthy();
     vi.unstubAllGlobals();

@@ -25,8 +25,6 @@ import { recordedElapsedSeconds } from "@/lib/learning/mock-exam/time-limit";
 import { rowVerdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
 import {
   buildTopicReport,
-  DEADLINE_GRACE_SEC,
-  deadlinePassed,
   adjustScoredAnswer,
   SHORT_SOLUTION_FULL_CREDIT,
   gradeDeterministicItem,
@@ -58,6 +56,8 @@ export type GradeMockExamInput = {
   uncertainIds?: string[];
   /** İstemcinin ölçtüğü çözüm süresi; yalnız sunucuda başlangıç kaydı yoksa kullanılır. */
   elapsedSeconds?: number | null;
+  /** Tek kullanımlık sunucu kilidi. Yoksa yalnız mevcut sonuç okunabilir. */
+  submission?: { token: string; submittedAt: number };
 };
 
 export type GradeMockExamResult =
@@ -82,7 +82,7 @@ export type GradeMockExamResult =
 export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMockExamResult> {
   const { service, userId, examId } = input;
   // Gönderim anı: açık uçlu notlandırma uzun sürebilir, süre ona eklenmez.
-  const submittedAt = Date.now();
+  const submittedAt = input.submission?.submittedAt ?? Date.now();
 
   const { data: exam } = await service
     .from("practice_exams")
@@ -96,7 +96,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   // Aynı deneme ikinci kez notlanmaz (22 Ekim 2026 inceleme): sonuç sayfasından "geri" ile dönüp "Bitir"e
   // basmak ya da zaman aşımından sonraki ikinci gönderim yeni kayıt açıyor, yol düğümü iki kez bitiyor, kanıt ve
   // hâkimiyet iki kez yazılıyordu. Notlanmış kayıt varsa onun sonucu döner; hiçbir şey yeniden yazılmaz.
-  const { data: graded } = await service
+  const { data: graded, error: gradedError } = await service
     .from("practice_exam_attempts")
     .select("id, score, topic_report")
     .eq("exam_id", examId)
@@ -136,8 +136,8 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     };
   }
 
-  if (deadlinePassed(exam.deadline_at as string | null, Date.now(), DEADLINE_GRACE_SEC)) {
-    // Geç gönderim: kayıtlı son cevaplarla notlandır (answers body yok sayılmaz — zaten geldiyse kullan)
+  if (gradedError || !input.submission?.token || !Number.isFinite(submittedAt)) {
+    return { ok: false, status: 503, error: "Deneme oturumu doğrulanamadı." };
   }
 
   const { data: rows, error: loadError } = await service
@@ -362,14 +362,14 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     topicReport,
   });
 
-  const { data: attempt, error: attemptError } = await service
-    .from("practice_exam_attempts")
-    .insert({
+  const { data: attemptId, error: attemptError } = await service.rpc("commit_exam_submission", {
+    p_user: userId, p_exam: examId, p_token: input.submission.token,
+    p_attempt: {
       exam_id: examId,
       user_id: userId,
       score: scored.scorePct,
       analysis,
-      completed_at: new Date().toISOString(),
+      completed_at: new Date(submittedAt).toISOString(),
       // Gerçek çözüm süresi (28 Ekim 2026): sonuç ekranı dakikaya yuvarlanmış farkı gösteriyordu.
       duration_seconds: recordedElapsedSeconds({
         startedAt: exam.started_at as string | null,
@@ -379,17 +379,8 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
       answers,
       topic_report: topicReport,
       flagged_ids: input.flaggedIds?.filter((id) => validIds.has(id)) ?? null,
-    })
-    .select("id")
-    .single();
-
-  if (attemptError || !attempt) {
-    return { ok: false, status: 500, error: "grade_failed" };
-  }
-
-  await service.from("practice_exam_item_reviews").insert(
-    items.map((item) => ({
-      attempt_id: attempt.id,
+    },
+    p_reviews: items.map((item) => ({
       question_id: item.questionId,
       user_answer: Array.isArray(item.userAnswer)
         ? item.userAnswer.join("|")
@@ -401,7 +392,11 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
       verdict: item.verdict,
       feedback: item.feedback,
     })),
-  );
+  });
+  if (attemptError || !attemptId) {
+    return { ok: false, status: 503, error: "grade_failed" };
+  }
+  const attempt = { id: String(attemptId) };
 
   // Havuz sorusu (3 Kasım 2026): cevap kazanım üzerinden Hakimiyet Haritası'na. Düşerse not yine döner.
   await recordExamPoolAnswers(service, {

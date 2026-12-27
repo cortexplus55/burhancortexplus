@@ -196,37 +196,14 @@ describe("exam-draft: hangisi yeniyse o", () => {
 /* Oturum rotası: kayıt `__meta` yazar, açılış soruyu ve kayıt anını döndürür. */
 function fakeService(state: { exam: Body; draft: Body | null; updates: Body[]; inserts: Body[] }) {
   return {
-    from(table: string) {
-      let op: "select" | "update" = "select";
-      let payload: Body | null = null;
-      const resolve = () => {
-        if (op === "update") {
-          state.updates.push({ table, ...(payload ?? {}) });
-          return { data: null, error: null };
-        }
-        if (table === "practice_exams") return { data: state.exam, error: null };
-        return { data: state.draft, error: null };
-      };
-      const chain: Record<string, unknown> = {
-        select: () => chain,
-        eq: () => chain,
-        is: () => chain,
-        order: () => chain,
-        limit: () => chain,
-        maybeSingle: async () => resolve(),
-        update: (next: Body) => {
-          op = "update";
-          payload = next;
-          return chain;
-        },
-        insert: async (row: Body) => {
-          state.inserts.push({ table, ...row });
-          return { data: null, error: null };
-        },
-        then: (onFulfilled: (value: unknown) => unknown, onRejected?: (reason: unknown) => unknown) =>
-          Promise.resolve(resolve()).then(onFulfilled, onRejected),
-      };
-      return chain;
+    async rpc(name: string, input: { p_action: string; p_data: Body }) {
+      expect(name).toBe("exam_session_transition");
+      if (input.p_action === "save") state.updates.push(input.p_data);
+      return { error: null, data: {
+        code: "ok", lease: Q[3], startedAt: state.exam.started_at, deadlineAt: state.exam.deadline_at,
+        duration_minutes: state.exam.duration_minutes, answers: state.draft?.answers,
+        flaggedIds: state.draft?.flagged_ids,
+      } };
     },
   };
 }
@@ -245,7 +222,7 @@ describe("oturum rotası: kaldığı soru sunucuda", () => {
     const save = await sessionPOST(
       new Request("http://localhost/api/learning/exam/session?action=save", {
         method: "POST",
-        body: JSON.stringify({ examId: EXAM, answers: { [Q[0]]: "Pascal" }, flaggedIds: [Q[1]], cursorIndex: 2 }),
+        body: JSON.stringify({ examId: EXAM, runnerId: Q[2], lease: Q[3], sequence: 1, answers: { [Q[0]]: "Pascal" }, flaggedIds: [Q[1]], cursorIndex: 2 }),
       }),
     );
     const saved = (await save.json()) as Body;
@@ -259,7 +236,7 @@ describe("oturum rotası: kaldığı soru sunucuda", () => {
     const start = await sessionPOST(
       new Request("http://localhost/api/learning/exam/session?action=start", {
         method: "POST",
-        body: JSON.stringify({ examId: EXAM }),
+        body: JSON.stringify({ examId: EXAM, runnerId: Q[2] }),
       }),
     );
     const opened = (await start.json()) as Body;
@@ -289,6 +266,31 @@ function startReply(extra: Body = {}) {
 }
 
 describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, aynı süre", () => {
+  it("devralmadan yazmaz, devraldığında eski cihazın taslağını tekrar göndermez", async () => {
+    useFakeClock();
+    window.localStorage.setItem(examDraftKey(EXAM), JSON.stringify(localDraft({
+      answers: { [Q[0]]: "Newton", [Q[2]]: "Eski" }, updatedAt: Date.now(),
+    })));
+    const net = fakeFetch((url, body) => {
+      if (!url.includes("action=start")) return { data: { ok: true } };
+      if (!body.challenge) return { status: 409, data: { code: "conflict", challenge: Q[1] } };
+      return startReply({ answers: { [Q[0]]: "Pascal" }, cursorIndex: 2, lease: Q[3], adoptServer: true });
+    });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    expect(screen.getByRole("button", { name: "Diğer cihazda kal" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "a" });
+    await tick(1500);
+    expect(net.saves()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Bu cihazda devam et" }));
+    await tick();
+    expect((screen.getByPlaceholderText("Cevabını yaz") as HTMLTextAreaElement).value).toBe("");
+    expect(net.saves()).toHaveLength(0);
+    fireEvent.change(screen.getByPlaceholderText("Cevabını yaz"), { target: { value: "Yeni" } });
+    await tick(1000);
+    expect(net.saves()[0]).toMatchObject({ lease: Q[3], sequence: 1, answers: { [Q[0]]: "Pascal", [Q[2]]: "Yeni" } });
+  });
+
   it("bu cihazın taslağı sunucudan yeniyse cevaplar ve soru taslaktan, süre sunucudan; fark hemen kaydedilir", async () => {
     useFakeClock();
     window.localStorage.setItem(

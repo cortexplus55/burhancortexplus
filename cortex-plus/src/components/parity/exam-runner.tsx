@@ -1,5 +1,7 @@
 "use client";
 
+import { MAX_SKETCHES, readSketches, type Sketches } from "@/lib/learning/mock-exam/sketch";
+import { useExamDevice } from "./exam-device";
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sendMockTiming } from "@/lib/learning/mock-exam/client-timing";
@@ -84,6 +86,7 @@ export function ParityExamRunner({
   const positions = sourcePositions ?? source.flatMap((q, i) => q.question_type === "multi_mcq" ? [] : [i]);
   const excluded = excludedCount + source.length - questions.length;
   const [index, setIndex] = useState(0);
+  const [drawings, setDrawings] = useState<Sketches>({});
   const [answers, setAnswers] = useState<ExamAnswers>({});
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
   const [uncertain, setUncertain] = useState<Set<string>>(new Set());
@@ -106,12 +109,14 @@ export function ParityExamRunner({
   const [finished, setFinished] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submitting = useRef(false);
+  const device = useExamDevice();
   /** Çözümün başladığı an: sayfanın açılışı ya da sunucunun kayıtlı başlangıcı (hangisi önceyse). */
   const startedAtRef = useRef<number>(Date.now());
   /**
    * Güncel durum senkron okunur (31 Ekim 2026): kayıt zamanlayıcısı ve gönderim eski bir çizimin
    * kapanışına takılıp bir önceki cevabı ya da soruyu göndermesin.
    */
+  const drawingsRef = useRef<Sketches>({});
   const answersRef = useRef<ExamAnswers>({});
   const flaggedRef = useRef<Set<string>>(new Set());
   const uncertainRef = useRef<Set<string>>(new Set());
@@ -139,7 +144,7 @@ export function ParityExamRunner({
     return Math.min(Math.max(0, Math.floor(value)), Math.max(0, questions.length - 1));
   }
 
-  function applyDraftState(nextAnswers: ExamAnswers, nextFlagged: string[], nextIndex: number, unsure: string[] = []) {
+  function applyDraftState(nextAnswers: ExamAnswers, nextFlagged: string[], nextIndex: number, unsure: string[] = [], sketches: Sketches = {}) {
     // Eski denemede birden çok seçim veya artık gösterilmeyen bir soru olabilir.
     const active = new Set(questions.map((q) => q.id));
     const flags = new Set(nextFlagged.filter((id) => active.has(id)));
@@ -153,6 +158,8 @@ export function ParityExamRunner({
       if (q.options.length && !q.options.includes(value)) continue;
       restored[q.id] = value;
     }
+    drawingsRef.current = Object.fromEntries(Object.entries(sketches).filter(([id]) => active.has(id)));
+    setDrawings(drawingsRef.current);
     answersRef.current = restored;
     flaggedRef.current = flags;
     uncertainRef.current = new Set(unsure.filter(id => flags.has(id)));
@@ -165,9 +172,15 @@ export function ParityExamRunner({
 
   /** Kayıt isteği: tek uçuş; uçarken gelen düzenleme bitince en son kümeyle bir kez daha gider. */
   async function sendSave() {
+    if (device.blocked.current || submitting.current || finished) return;
     const flight = saveFlightRef.current;
     if (flight.running) {
       flight.queued = true;
+      return;
+    }
+    const credentials = device.next(examId);
+    if (!credentials) {
+      setSaveError(true);
       return;
     }
     flight.running = true;
@@ -182,8 +195,8 @@ export function ParityExamRunner({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            examId,
-            answers: answersRef.current,
+            examId, ...credentials,
+            answers: answersRef.current, drawings: drawingsRef.current,
             flaggedIds: [...flaggedRef.current],
             uncertainIds: [...uncertainRef.current],
             cursorIndex: positions[indexRef.current] ?? indexRef.current,
@@ -192,7 +205,11 @@ export function ParityExamRunner({
         { timeoutMs: SAVE_TIMEOUT_MS, retryDelaysMs: SAVE_RETRY_DELAYS_MS },
       );
       if (res.ok) markExamDraftSaved(examDraftStorage(), examId, sentAt);
-      else setSaveError(true);
+      else if (!submitting.current) {
+        const notice = await res.json().catch(() => ({}));
+        if (notice.code === "expired") setTimeLeft(0);
+        else if (!device.interrupt(notice, examId, prepId)) setSaveError(true);
+      }
     } catch {
       // Ağ ya da zaman aşımı: cevaplar tarayıcı taslağında, açılışta yeniden gönderilir.
       setSaveError(true);
@@ -217,7 +234,7 @@ export function ParityExamRunner({
    */
   function remember() {
     writeExamDraft(examDraftStorage(), examId, {
-      answers: answersRef.current,
+      answers: answersRef.current, drawings: drawingsRef.current,
       flaggedIds: [...flaggedRef.current],
       uncertainIds: [...uncertainRef.current],
       cursor: positions[indexRef.current] ?? indexRef.current,
@@ -235,22 +252,16 @@ export function ParityExamRunner({
     remember();
   }
 
-  async function startSession() {
-    let payload: Record<string, unknown> = {};
+  async function startSession(challenge?: string) {
+    let payload: Record<string, unknown>;
     try {
-      const res = await fetchWithRetry(
-        "/api/learning/exam/session?action=start",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ examId }),
-        },
-        { timeoutMs: SAVE_TIMEOUT_MS, retryDelaysMs: SAVE_RETRY_DELAYS_MS },
-      );
-      payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      // Açılış düştü: tarayıcı taslağıyla (cevaplar, soru, bitiş anı) devam edilir.
-      if (!res.ok) return;
+      const data = await device.open(examId, prepId, challenge);
+      if (!data) return;
+      payload = data;
+      setSaveError(false);
+      setTimeUp(false);
     } catch {
+      setSaveError(true);
       return;
     }
     const serverStart = Date.parse(String(payload.startedAt ?? ""));
@@ -269,19 +280,32 @@ export function ParityExamRunner({
     const server: ServerExamDraft = {
       answers:
         payload.answers && typeof payload.answers === "object" ? (payload.answers as ExamAnswers) : {},
+      drawings: readSketches(payload.drawings),
       flaggedIds: Array.isArray(payload.flaggedIds) ? (payload.flaggedIds as string[]) : [],
       uncertainIds: Array.isArray(payload.uncertainIds) ? (payload.uncertainIds as string[]) : [],
       cursor: typeof payload.cursorIndex === "number" ? payload.cursorIndex : null,
       updatedAt: typeof payload.updatedAt === "string" ? payload.updatedAt : null,
     };
-    const resume = resolveExamResume(readExamDraft(examDraftStorage(), examId), server);
+    const adopt = Boolean(challenge || payload.adoptServer || payload.frozen || remaining === 0);
+    if (adopt) {
+      clearExamDraft(examDraftStorage(), examId);
+      applyDraftState(server.answers, server.flaggedIds, server.cursor ?? 0, server.uncertainIds, server.drawings);
+      setShowFinish(false);
+      setShowExit(false);
+      setShowMap(false);
+      if (payload.frozen || remaining === 0) {
+        void submit();
+        return;
+      }
+    }
+    const resume = resolveExamResume(adopt ? null : readExamDraft(examDraftStorage(), examId), server);
     if (!resume.from) return;
-    applyDraftState(resume.answers, resume.flaggedIds, resume.cursor, resume.uncertainIds);
-    if (resume.from === "server" && (Object.keys(resume.answers).length || resume.cursor > 0 || resume.flaggedIds.length)) {
+    applyDraftState(resume.answers, resume.flaggedIds, resume.cursor, resume.uncertainIds, resume.drawings);
+    if (resume.from === "server" && (Object.keys(resume.answers).length || Object.keys(resume.drawings ?? {}).length || resume.cursor > 0 || resume.flaggedIds.length)) {
       // Sunucunun kaydı bu cihaza da: taslak "kaydedilmiş" durur, sonraki düzenleme onu ilerletir.
       const now = Date.now();
       writeExamDraft(examDraftStorage(), examId, {
-        answers: answersRef.current,
+        answers: answersRef.current, drawings: drawingsRef.current,
         flaggedIds: [...flaggedRef.current],
         uncertainIds: [...uncertainRef.current],
         cursor: positions[indexRef.current] ?? indexRef.current,
@@ -299,7 +323,7 @@ export function ParityExamRunner({
     if (!questions.length) return;
     const local = readExamDraft(examDraftStorage(), examId);
     if (local) {
-      applyDraftState(local.answers, local.flaggedIds, local.cursor, local.uncertainIds);
+      applyDraftState(local.answers, local.flaggedIds, local.cursor, local.uncertainIds, local.drawings);
       deadlineRef.current = local.deadlineAt;
       // Geçici saat: bitiş anı geçmişse sunucuyu bekler (taslağa bakarak sınav gönderilmez).
       const left = secondsUntil(local.deadlineAt);
@@ -324,7 +348,7 @@ export function ParityExamRunner({
 
   // Geri tuşu / yenileme uyarısı (31 Ekim 2026): en az bir cevap verilmiş ve sınav bitmemişken.
   // Uygulama içi geçişler (Çık, sonuç sayfası) engellenmez; cevaplar taslakta, dönünce yerinde.
-  const inProgress = answeredCount > 0 && !finished;
+  const inProgress = answeredCount > 0 && !finished && !device.prompt;
   useEffect(() => {
     if (!inProgress) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -336,7 +360,7 @@ export function ParityExamRunner({
   }, [inProgress]);
 
   useEffect(() => {
-    if (timeLeft == null) return;
+    if (timeLeft == null || device.blocked.current) return;
     if (timeLeft <= 0) {
       setTimeUp(true);
       void submit();
@@ -393,7 +417,12 @@ export function ParityExamRunner({
   }
 
   async function submit() {
-    if (submitting.current || finished) return;
+    if (submitting.current || finished || device.blocked.current) return;
+    const credentials = device.next(examId);
+    if (!credentials) {
+      await startSession();
+      return;
+    }
     submitting.current = true;
     setLoading(true);
     setShowFinish(false);
@@ -402,8 +431,8 @@ export function ParityExamRunner({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          examId,
-          answers: answersRef.current,
+          examId, ...credentials, cursorIndex: positions[indexRef.current] ?? indexRef.current,
+          answers: answersRef.current, drawings: drawingsRef.current,
           flaggedIds: [...flaggedRef.current],
           uncertainIds: [...uncertainRef.current],
           elapsedSeconds: Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000)),
@@ -416,7 +445,7 @@ export function ParityExamRunner({
       }
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(payload.error ?? "Değerlendirme yapılamadı.");
+        if (!device.interrupt(payload, examId, prepId)) toast.error(payload.error ?? "Değerlendirme yapılamadı.");
         return;
       }
       // Notlandı: taslak silinir, bekleyen kayıt gitmez, çıkış uyarısı kalkar.
@@ -451,7 +480,7 @@ export function ParityExamRunner({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (loading || finished || timeUp || showExit || showFinish) return;
+      if (device.blocked.current || loading || finished || timeUp || showExit || showFinish) return;
       if (e.key === "Escape") {
         setFlagChoices(false);
         setShowMap(false);
@@ -477,6 +506,8 @@ export function ParityExamRunner({
   }, [index, current, type, answers, flagged, showMap, timeUp, showFinish, showExit, finished, loading]);
 
   if (!questions.length) return <p role="status">Bu denemede geçerli soru kalmadı.</p>;
+
+  if (device.prompt) return device.panel(prepId, startSession);
 
   const selected = answers[current.id];
   const blanks = questions.length - answeredCount;
@@ -553,7 +584,7 @@ export function ParityExamRunner({
           <button
             type="button"
             className="mock-exam-save-error text-[color:var(--pm-danger,#ef4444)]"
-            onClick={() => persist(0)}
+            onClick={() => void startSession()}
           >
             Cevap kaydedilemedi · Yeniden dene
           </button>
@@ -576,7 +607,7 @@ export function ParityExamRunner({
           <button
             type="button"
             className={cn(
-              "mock-exam-tool mock-exam-flag inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm",
+              "mock-exam-tool mock-exam-flag inline-flex h-11 min-w-11 justify-center items-center gap-1.5 rounded-xl px-2 text-sm",
               flagged.has(current.id)
                 ? "text-[color:#f59e0b]"
                 : "text-[color:var(--cp-muted)] hover:bg-white/5",
@@ -599,7 +630,16 @@ export function ParityExamRunner({
             {speaking ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             Dinle
           </button>
-          <ScratchPad />
+          <ScratchPad key={current.id} value={drawings[current.id] ?? ""} onDrawing={value => {
+            const updated = { ...drawingsRef.current };
+            if (value) updated[current.id] = value;
+            else delete updated[current.id];
+            if (Object.values(updated).reduce((n, line) => n + line.length, 0) > MAX_SKETCHES) return false;
+            drawingsRef.current = updated;
+            setDrawings(updated);
+            remember();
+            return true;
+          }} />
         </div>
         {flagChoices && (
           <div role="group" aria-label="İşaretleme nedeni" className="mb-4 grid grid-cols-2 gap-2">

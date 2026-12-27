@@ -160,6 +160,12 @@ function fakeService(extra: Record<string, unknown> = {}) {
   };
   return {
     inserted,
+    async rpc(name: string, body: { p_attempt: unknown; p_reviews: unknown }) {
+      if (name !== "commit_exam_submission") return { data: null, error: null };
+      (inserted.practice_exam_attempts ??= []).push(body.p_attempt);
+      (inserted.practice_exam_item_reviews ??= []).push(body.p_reviews);
+      return { data: "a1", error: null };
+    },
     from(table: string) {
       const result = { data: tables[table] ?? null, error: null };
       // "Notlanmış kayıt var mı" sorgusu (`.not("completed_at", "is", null)`, 22 Ekim 2026): bu denemede yok.
@@ -412,7 +418,7 @@ describe("yazılı deneme: kıyas ürünü gibi çoktan seçmeli + açık uçlu"
       practice_exam_questions: questions,
       practice_exam_attempts: { id: "a1" },
     });
-    const result = await gradeMockExam({ service: service as never, userId: "u1", examId: "e1", answers });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() }, service: service as never, userId: "u1", examId: "e1", answers });
     const reviews = service.inserted.practice_exam_item_reviews?.[0] as Array<{ question_id: string; verdict: string; points_earned: number }>;
     return { result, reviews: Object.fromEntries(reviews.map((row) => [row.question_id, row])) };
   };
@@ -514,7 +520,7 @@ describe("etkin denemede tek doğru şık", () => {
       practice_exam_questions: [invalid[0], valid, ...invalid.slice(1)],
       practice_exam_attempts: { id: "a1" },
     });
-    const result = await gradeMockExam({
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() },
       service: service as never, userId: "u1", examId: "e1",
       answers: { multiple: ["x", "|x|"], conflict: "x", two: "x", missing: "x", ok: "|x|" },
       flaggedIds: ["multiple", "ok"],
@@ -529,14 +535,14 @@ describe("etkin denemede tek doğru şık", () => {
 
   it("geçerli tek şıklı soruya iki işaret verilirse birini seçmez", async () => {
     const service = fakeService({ practice_exams: exam, practice_exam_questions: [valid], practice_exam_attempts: { id: "a1" } });
-    const result = await gradeMockExam({ service: service as never, userId: "u1", examId: "e1", answers: { ok: ["x", "|x|"] } });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() }, service: service as never, userId: "u1", examId: "e1", answers: { ok: ["x", "|x|"] } });
     expect(result).toMatchObject({ ok: true, score: 0, correct: 0, blank: 1 });
     expect(service.inserted.practice_exam_attempts[0]).toMatchObject({ answers: { ok: "" } });
   });
 
   it("geçerli soru yoksa hiçbir not, kullanım veya kredi işlemi yazmaz", async () => {
     const service = fakeService({ practice_exams: exam, practice_exam_questions: invalid });
-    const result = await gradeMockExam({ service: service as never, userId: "u1", examId: "e1", answers: { conflict: "|x|" } });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() }, service: service as never, userId: "u1", examId: "e1", answers: { conflict: "|x|" } });
     expect(result).toMatchObject({ ok: false, status: 422 });
     expect(service.inserted).toEqual({});
     expect(ai.calls).toBe(0);

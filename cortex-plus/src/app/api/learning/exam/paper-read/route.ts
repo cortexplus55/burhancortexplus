@@ -1,3 +1,4 @@
+import { examTransitionFailure, leaseSchema, transitionExam } from "@/lib/learning/mock-exam/handoff";
 import { NextResponse } from "next/server";
 import { openaiClient } from "@/lib/ai/openai-client";
 import { z } from "zod";
@@ -25,8 +26,7 @@ const photo = z
   .max(900_000)
   .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/);
 
-const bodySchema = z.object({
-  examId: z.string().uuid(),
+const bodySchema = leaseSchema.extend({
   questionIds: z.array(z.string()).optional(),
   photos: z.array(photo).min(1).max(PAPER_MAX_PHOTOS),
 });
@@ -70,6 +70,9 @@ export async function POST(request: Request) {
     return errorResponse(409, "exam_sheet_changed");
   }
 
+  const session = leaseSchema.parse(parsed.data);
+  const control = await transitionExam(service, userId, "paper_check", session);
+  if (control.code !== "ok") return examTransitionFailure(control);
   const model = contentModel();
   try {
     const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: 100_000, maxRetries: 0 });
@@ -96,6 +99,8 @@ export async function POST(request: Request) {
     }).catch(() => undefined);
     const read = parsePaperRead(parseModelJson(response.choices[0]?.message?.content ?? ""));
     const { answers, unread } = paperAnswers(questions, read);
+    const stored = await transitionExam(service, userId, "paper", { ...session, answers });
+    if (stored.code !== "ok") return examTransitionFailure(stored);
     return NextResponse.json({ answers, unread, total: questions.length });
   } catch (error) {
     console.error("paper_read_failed", {

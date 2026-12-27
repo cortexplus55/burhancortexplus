@@ -1,3 +1,5 @@
+import { readSketches, type Sketches } from "./sketch";
+
 /**
  * Yazılı denemenin taslağı: tarayıcıda ve sunucuda (31 Ekim 2026, ürün sahibinin kararı).
  *
@@ -10,7 +12,7 @@
  *
  * Sunucu taslağı göçsüz: kaldığı soru ve son kayıt anı açık denemenin `answers` jsonb'sinde
  * `__meta` anahtarında durur (düğüm kayıtlarındaki `__meta` gibi). Açık denemenin cevaplarını yalnız
- * oturum rotası okur; notlandırma cevapları istekten alır ve yeni satır yazar.
+ * oturum rotası okur; notlandırma aynı kaydı kilitleyerek tamamlar ve geçici çizimleri siler.
  *
  * Açılışta hangisi yeniyse o alınır (`exam-wizard-draft.ts` `pickNewerDraft` gibi); kazananın
  * değerleri üstün, öbürünün yalnız kazananda olmayan cevapları eklenir — iki sekmede çözülen
@@ -33,6 +35,7 @@ export type ExamDraft = {
   answers: ExamAnswers;
   flaggedIds: string[];
   uncertainIds?: string[];
+  drawings?: Sketches;
   /** Ekrandaki soru (0'dan). */
   cursor: number;
   /** Sunucunun bitiş anı; süresizde ya da henüz bilinmiyorsa null. */
@@ -47,6 +50,7 @@ export type ServerExamDraft = {
   answers: ExamAnswers;
   flaggedIds: string[];
   uncertainIds?: string[];
+  drawings?: Sketches;
   /** Sunucuda kayıtlı soru; eski kayıtta yok. */
   cursor: number | null;
   /** Sunucunun son kayıt anı (ISO); eski kayıtta yok. */
@@ -98,6 +102,7 @@ export function readExamDraft(
       answers: cleanAnswers(parsed.answers),
       flaggedIds: cleanIds(parsed.flaggedIds),
       uncertainIds: cleanIds(parsed.uncertainIds),
+      drawings: readSketches(parsed.drawings),
       cursor: cleanCursor(parsed.cursor),
       deadlineAt: typeof parsed.deadlineAt === "string" ? parsed.deadlineAt : null,
       updatedAt: parsed.updatedAt,
@@ -128,6 +133,7 @@ export function writeExamDraft(
     answers: ExamAnswers;
     flaggedIds: string[];
     uncertainIds?: string[];
+    drawings?: Sketches;
     cursor: number;
     deadlineAt?: string | null;
     now?: number;
@@ -142,6 +148,7 @@ export function writeExamDraft(
     answers: cleanAnswers(input.answers),
     flaggedIds: cleanIds(input.flaggedIds),
     uncertainIds: cleanIds(input.uncertainIds),
+    drawings: readSketches(input.drawings),
     cursor: cleanCursor(input.cursor),
     deadlineAt: input.deadlineAt === undefined ? (previous?.deadlineAt ?? null) : input.deadlineAt,
     updatedAt: now,
@@ -233,7 +240,7 @@ export function resolveExamResume(
   local: ExamDraft | null | undefined,
   server: ServerExamDraft | null | undefined,
   skewMs = EXAM_DRAFT_SKEW_MS,
-): { answers: ExamAnswers; flaggedIds: string[]; uncertainIds?: string[]; cursor: number; from: "local" | "server" | null; push: boolean } {
+): { answers: ExamAnswers; flaggedIds: string[]; uncertainIds?: string[]; drawings?: Sketches; cursor: number; from: "local" | "server" | null; push: boolean } {
   const from = pickNewerExamDraft(local, server, skewMs);
   if (!from) return { answers: {}, flaggedIds: [], cursor: 0, from, push: false };
   const winner = from === "local" ? local! : server!;
@@ -255,26 +262,27 @@ export function resolveExamResume(
     Object.keys(answers).some((key) => !sameValue(answers[key], serverAnswers[key]));
   const push = Boolean(server) ? answersDiffer || (from === "local" && examDraftDirty(local)) : Object.keys(answers).length > 0;
   const uncertainIds = cleanIds(winner.uncertainIds).filter((id) => flaggedIds.includes(id));
-  return { answers, flaggedIds, uncertainIds, cursor: Math.max(0, cursor), from, push };
+  return { answers, flaggedIds, uncertainIds, drawings: winner.drawings, cursor: Math.max(0, cursor), from, push };
 }
 
 /** Sunucuya yazılacak cevap kümesi: kaldığı soru ve kayıt anı `__meta`'da. */
 export function withExamDraftMeta(
   answers: ExamAnswers,
-  meta: { cursor: number | null | undefined; savedAt: string; uncertainIds?: string[] },
+  meta: { cursor: number | null | undefined; savedAt: string; uncertainIds?: string[]; drawings?: Sketches },
 ): Record<string, unknown> {
   return {
     ...cleanAnswers(answers),
     [EXAM_DRAFT_META_KEY]: {
       cursor: typeof meta.cursor === "number" && meta.cursor >= 0 ? Math.floor(meta.cursor) : null,
       savedAt: meta.savedAt,
+      ...(meta.drawings && Object.keys(meta.drawings).length ? { drawings: readSketches(meta.drawings) } : {}),
       ...(meta.uncertainIds?.length ? { uncertainIds: cleanIds(meta.uncertainIds) } : {}),
     },
   };
 }
 
 /** Sunucudaki cevap kümesini ayırır: cevaplar, kaldığı soru, son kayıt anı (eski kayıtta ikisi null). */
-export function splitExamDraftMeta(raw: unknown): { answers: ExamAnswers; cursor: number | null; updatedAt: string | null; uncertainIds?: string[] } {
+export function splitExamDraftMeta(raw: unknown): { answers: ExamAnswers; cursor: number | null; updatedAt: string | null; uncertainIds?: string[]; drawings?: Sketches } {
   const answers = cleanAnswers(raw);
   const meta =
     raw && typeof raw === "object" && !Array.isArray(raw)
@@ -286,7 +294,8 @@ export function splitExamDraftMeta(raw: unknown): { answers: ExamAnswers; cursor
       : null;
   const updatedAt = meta && typeof meta.savedAt === "string" ? meta.savedAt : null;
   const uncertainIds = cleanIds(meta?.uncertainIds);
-  return { answers, cursor, updatedAt, ...(uncertainIds.length ? { uncertainIds } : {}) };
+  const drawings = readSketches(meta?.drawings);
+  return { answers, cursor, updatedAt, ...(Object.keys(drawings).length ? { drawings } : {}), ...(uncertainIds.length ? { uncertainIds } : {}) };
 }
 
 /** Bitiş anından kalan saniye (taslaktaki bitiş; açılış isteği düşünce saat buradan sürer). */

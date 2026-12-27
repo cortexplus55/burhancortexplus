@@ -1,5 +1,6 @@
 "use client";
 
+import { useExamDevice } from "./exam-device";
 import { studioScreen } from "@/lib/studio-screen";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -72,6 +73,9 @@ export function PaperExamRunner({
   startAtUpload?: boolean;
 }) {
   const router = useRouter();
+  const device = useExamDevice();
+  const finishAt = useRef<number | null>(null);
+  const posting = useRef(false);
   const questions = paperQuestions(source);
   const excluded = excludedCount + source.length - questions.length;
   const [stage, setStage] = useState<Stage>(startAtUpload ? "upload" : "sheet");
@@ -99,17 +103,18 @@ export function PaperExamRunner({
     window.setTimeout(() => setPrinted(true), 1500);
   }
 
-  async function begin() {
+  async function begin(challenge?: string) {
     try {
-      const res = await fetch("/api/learning/exam/session?action=start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId }),
-      });
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error();
+      const payload = await device.open(examId, prepId, challenge);
+      if (!payload) return;
+      if (payload.frozen || stage === "upload" || stage === "reading") {
+        setStage("upload");
+        await submit(Boolean(payload.frozen));
+        return;
+      }
       setUntimed(payload.untimed === true);
       const left = typeof payload.timeLeftSec === "number" ? payload.timeLeftSec : null;
+      finishAt.current = left == null ? null : Date.now() + left * 1000;
       setTimeLeft(left);
       setTotalTime(left);
       setStage("solve");
@@ -125,8 +130,15 @@ export function PaperExamRunner({
       setStage("upload");
       return;
     }
-    const id = window.setTimeout(() => setTimeLeft((value) => (value == null ? value : value - 1)), 1000);
-    return () => window.clearTimeout(id);
+    const sync = () => {
+      if (finishAt.current !== null) setTimeLeft(Math.max(0, Math.ceil((finishAt.current - Date.now()) / 1000)));
+    };
+    const id = window.setTimeout(sync, 1000);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, [stage, timeLeft, untimed]);
 
   const addFiles = useCallback(async (files: FileList | File[]) => {
@@ -158,38 +170,55 @@ export function PaperExamRunner({
     }
   }
 
-  async function submit() {
+  async function submit(frozen = false) {
+    if (posting.current) return;
+    const credentials = device.next(examId);
+    if (!credentials) return void await begin();
+    posting.current = true;
     setStage("reading");
     try {
-      const read = await fetch("/api/learning/exam/paper-read", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId, questionIds: questions.map((q) => q.id), photos: photos.map((item) => item.url) }),
-      });
-      const body = (await read.json().catch(() => ({}))) as { answers?: Record<string, string | string[]>; unread?: number[] };
-      if (read.status === 409 || read.status === 422) {
-        toast.error("Soru listesi değişti. Sayfayı yenileyip güncel çalışma kâğıdını kullan.");
-        setStage("sheet");
-        return;
-      }
-      if (!read.ok || !body.answers) throw new Error("read");
-      if (body.unread?.length) {
-        toast.message(`${body.unread.length} sorunun cevabı okunamadı; boş sayıldı (${body.unread.slice(0, 6).join(", ")}).`);
+      if (!frozen) {
+        const read = await fetch("/api/learning/exam/paper-read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ examId, ...credentials, questionIds: questions.map((q) => q.id), photos: photos.map((item) => item.url) }),
+        });
+        const body = (await read.json().catch(() => ({}))) as { answers?: Record<string, string | string[]>; unread?: number[] };
+        if (read.status === 409 && device.interrupt(body, examId, prepId)) {
+          setStage("upload");
+          return;
+        }
+        if (read.status === 409 || read.status === 422) {
+          toast.error("Soru listesi değişti. Sayfayı yenileyip güncel çalışma kâğıdını kullan.");
+          setStage("sheet");
+          return;
+        }
+        if (!read.ok || !body.answers) throw new Error("read");
+        if (body.unread?.length) {
+          toast.message(`${body.unread.length} sorunun cevabı okunamadı; boş sayıldı (${body.unread.slice(0, 6).join(", ")}).`);
+        }
       }
       const graded = await fetch("/api/learning/exam/grade", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId, answers: body.answers }),
+        body: JSON.stringify({ examId, ...device.next(examId), answers: {} }),
       });
-      if (!graded.ok) throw new Error("grade");
+      if (!graded.ok) {
+        const failure = await graded.json().catch(() => ({}));
+        if (!device.interrupt(failure, examId, prepId)) device.interrupt({ code: "restart" }, examId, prepId);
+        return;
+      }
       markProgressStale(prepId);
       router.push(`/deneme-sinavlari/${prepId}/sonuc?examId=${examId}`);
     } catch {
       toast.error("Fotoğraflar okunamadı. Daha net, tam sayfa fotoğraflarla yeniden dene.");
       setStage("upload");
+    } finally {
+      posting.current = false;
     }
   }
 
+  if (device.prompt) return device.panel(prepId, begin);
   if (!questions.length) return <p role="status">Bu denemede geçerli soru kalmadı.</p>;
   const notice = excluded > 0 ? (
     <p className="cp-paper-hint" role="status">
