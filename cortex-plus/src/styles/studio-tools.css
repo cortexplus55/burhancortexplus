@@ -380,6 +380,16 @@
   }
   .cp-video-page[data-cp-design] .cp-video-top { border-radius: inherit; padding-inline: 12px; }
   .cp-video-page[data-cp-design] :is(.cp-video-reel,.cp-video-board) { border-radius: inherit; }
+  /* Yatay videoda başlık ve alt yazı, çizimin 16:9 alanından yer çalmasın. */
+  .cp-video-page[data-cp-design] .cp-video-frame.is-landscape.is-reel:not(:fullscreen) {
+    aspect-ratio: auto; padding-block: var(--cp-top-h, 6rem) 10px;
+  }
+  .cp-video-page[data-cp-design] .cp-video-frame.is-landscape.is-reel:not(:fullscreen) .cp-video-reel {
+    position: relative; inset: auto; aspect-ratio: 16 / 9; border-radius: 0;
+  }
+  .cp-video-page[data-cp-design] .cp-video-frame.is-landscape.is-reel:not(:fullscreen) .cp-video-caption {
+    position: relative; inset: auto; margin-inline: auto;
+  }
   .cp-video-page[data-cp-design] .cp-video-frame:is(.is-reel,.is-sketch):not(:fullscreen) .cp-video-center {
     inset: calc(100% + 8px) 0 auto; height: 56px; opacity: 1;
   }

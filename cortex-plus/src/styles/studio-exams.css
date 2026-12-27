@@ -1047,3 +1047,35 @@
   }
   .cp-exam-chat[data-cp-screen="62"] .cp-sor-tool { scroll-snap-align: start; }
 }
+
+/* Sıradaki adım kısayolu, alt menünün üstüne binmeden Araçlar satırının boş tarafını kullanır. */
+@media screen and (max-width: 767px) {
+  .cp-prep-layout[data-cp-screen="31"]:has(> .cp-prep-actions) {
+    position: relative;
+  }
+  .cp-prep-layout[data-cp-screen="31"]:has(> .cp-prep-actions) .cp-zpath:has(.cp-path-jump) {
+    position: static;
+  }
+  .cp-prep-layout[data-cp-screen="31"]:has(> .cp-prep-actions) .cp-path-jump {
+    position: absolute;
+    top: 0;
+    bottom: auto;
+    inset-inline-start: 16px;
+    margin: 0;
+    width: auto;
+    min-width: 44px;
+    max-width: calc(50% - 8px);
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding-inline: 12px;
+    color: var(--v2-ink);
+    background: var(--v2-surface);
+    border: 1px solid var(--v2-line);
+  }
+  .cp-prep-layout[data-cp-screen="31"]:has(> .cp-prep-actions) .cp-path-jump::after {
+    content: "Sıradaki adım";
+    font: 600 .8125rem/1.2 var(--v2-font);
+  }
+}

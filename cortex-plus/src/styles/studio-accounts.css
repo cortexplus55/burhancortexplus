@@ -655,6 +655,23 @@
     color: var(--v2-ink); font: 700 clamp(22px,6vw,28px)/1.2 var(--v2-head);
     letter-spacing: -.03em;
   }
+  /* Give the control its own hit area, independent of the document link.
+     The visible 20px square stays aligned with the first line of text. */
+  [data-cp-screen="133"] [data-payment-consent] .cp-legal-row { gap: 4px; }
+  [data-cp-screen="133"] [data-payment-consent] .cp-legal-hint[data-read="false"] { color: var(--v2-muted); }
+  [data-cp-screen="133"] [data-payment-consent] [role="checkbox"] {
+    width: 44px; height: 44px; flex: none; margin: -8px 0 0 -8px;
+    border: 0; background: transparent; color: var(--v2-on-primary);
+  }
+  [data-cp-screen="133"] [data-payment-consent] [role="checkbox"]::after { content: none; }
+  [data-cp-screen="133"] [data-payment-consent] [role="checkbox"]::before {
+    content: ""; position: absolute; inset: 12px;
+    border: 1px solid var(--v2-muted); border-radius: 4px;
+  }
+  [data-cp-screen="133"] [data-payment-consent] [role="checkbox"][aria-checked="true"]::before {
+    background: var(--v2-primary); border-color: var(--v2-primary);
+  }
+  [data-cp-screen="133"] [data-payment-consent] [data-slot="checkbox-indicator"] { position: relative; }
   [data-cp-screen="149"] .cp-veli-wa-choices {
     grid-template-columns: minmax(0,1fr);
   }

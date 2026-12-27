@@ -101,11 +101,15 @@
     .cxm-first[data-cp-design] .cxm-first-actions > button {font-size:14px;gap:5px;}
   }
   /* Leave room for the primary action above the fixed question composer. */
-  @media (max-height:790px) {
+  @media (max-height:810px) {
     .cxm-home[data-cp-screen="3"] {--cxm-ring:clamp(76px,calc(62svh - 300px),184px);gap:10px;}
     .cxm-home[data-cp-screen="3"] .cxm-ring {margin-block:0;}
     .cxm-home[data-cp-screen="3"] .cxm-ring-pct {font-size:clamp(22px,calc(var(--cxm-ring) * .26),38px);}
     .cxm-home[data-cp-design] .cxm-focus-title {font-size:clamp(20px,6vw,25px);}
+  }
+  @media (max-height:700px) {
+    /* Keep the compact 132px ring until the lower controls need that space. */
+    .cxm-home[data-cp-screen="3"] {--cxm-ring:clamp(76px,calc(60svh - 268px),132px);}
   }
   @media (max-height:600px) {
     .cxm-home[data-cp-screen="3"] {gap:6px;}
