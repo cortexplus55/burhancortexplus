@@ -235,7 +235,7 @@ export function PaperExamRunner({
           </div>
           {totalTime != null && timeLeft != null && !untimed ? (
             <div className="exam-paper-elapsed">
-              <span>Geçen</span>
+              <span>Bu oturumda geçen</span>
               <span>{clock(totalTime - timeLeft)} / {clock(totalTime)}</span>
             </div>
           ) : null}
@@ -247,10 +247,9 @@ export function PaperExamRunner({
 
       {stage === "upload" || stage === "reading" ? (
         <section className="cp-paper-step" aria-labelledby="paper-upload-title">
-          <h1 id="paper-upload-title">Çözdüğün çalışma kâğıdını yükle</h1>
+          <h1 id="paper-upload-title">{photos.length ? "Çözümünü kontrol et" : "Çözdüğün çalışma kâğıdını yükle"}</h1>
           <p className="cp-paper-lead">
-            Çözdüğün kâğıdın her sayfasının fotoğrafını çek. El yazını okuyup çözümlerini değerlendirir ve not veririz.
-            En fazla {PAPER_MAX_PHOTOS} fotoğraf.
+            {photos.length ? "Fotoğraflarda sayfanın tamamı görünsün." : "Çözdüğün kâğıdın her sayfasının fotoğrafını çek. El yazını okuyup çözümlerini değerlendirir ve not veririz."}
           </p>
           <div
             className={`cp-paper-drop${dragging ? " is-over" : ""}`}
@@ -325,6 +324,12 @@ export function PaperExamRunner({
                 </li>
               ))}
             </ul>
+          ) : null}
+          {photos.length ? (
+            <label className="exam-paper-count">
+              Eklenen sayfa <span>{photos.length} / {PAPER_MAX_PHOTOS}</span>
+              <progress value={photos.length} max={PAPER_MAX_PHOTOS} />
+            </label>
           ) : null}
           {adding ? <p className="cp-paper-hint">Fotoğraflar hazırlanıyor…</p> : null}
           <button

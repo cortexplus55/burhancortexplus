@@ -121,23 +121,6 @@ export function NotificationPreferencesPanel({
         <strong>{STUDY_SLOTS.find(slot => slot.hour === prefs.preferredStudyHour)?.label ?? "Saat seç"}</strong>
         <span>{prefs.studyRemindersEmail ? "E-posta hatırlatması açık" : "E-posta hatırlatması kapalı"}</span>
       </div>
-      <ul className="cx-np-rows">
-        {PREFERENCE_KEYS.map((key) => (
-          <li key={key} className="cx-np-row">
-            <span className="cx-np-row-text">
-              <span className="cx-np-row-title">{PREFERENCE_LABELS[key].title}</span>
-              <span className="cx-np-row-hint">{PREFERENCE_LABELS[key].hint}</span>
-            </span>
-            <Switch
-              aria-label={PREFERENCE_LABELS[key].title}
-              checked={prefs[key]}
-              disabled={saving.has(key)}
-              onCheckedChange={(value) => void save({ [key]: value })}
-            />
-          </li>
-        ))}
-      </ul>
-
       <div className="cx-np-time">
         <span className="cx-np-row-text">
           <span className="cx-np-row-title" id={timeTitleId}>
@@ -170,6 +153,23 @@ export function NotificationPreferencesPanel({
           })}
         </div>
       </div>
+
+      <ul className="cx-np-rows">
+        {PREFERENCE_KEYS.map((key) => (
+          <li key={key} className="cx-np-row">
+            <span className="cx-np-row-text">
+              <span className="cx-np-row-title">{PREFERENCE_LABELS[key].title}</span>
+              <span className="cx-np-row-hint">{PREFERENCE_LABELS[key].hint}</span>
+            </span>
+            <Switch
+              aria-label={PREFERENCE_LABELS[key].title}
+              checked={prefs[key]}
+              disabled={saving.has(key)}
+              onCheckedChange={(value) => void save({ [key]: value })}
+            />
+          </li>
+        ))}
+      </ul>
 
       <p className="cx-np-note">{QUIET_HOURS_NOTE}</p>
 

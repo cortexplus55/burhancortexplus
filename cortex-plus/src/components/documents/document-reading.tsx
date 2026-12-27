@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { BookOpen, Bookmark, ChevronDown, ScanLine } from "lucide-react";
+import { PhotoGuide } from "@/components/learning/photo-guide";
 import { DocumentRetryButton } from "@/components/documents/document-retry-button";
 import { studioScreen } from "@/lib/studio-screen";
 
@@ -60,17 +61,19 @@ function ReadingIndex({ topics, initialPage, pageCount }: {
 }
 
 export function DocumentReading({ documentId, back, filename, statusLine, status, failedLabel,
-  initialPage, pageCount, topics, tools, children }: {
+  failedPhoto = false, initialPage, pageCount, topics, tools, management, children }: {
   documentId: string;
   back: ReactNode;
   filename: string;
   statusLine: ReactNode;
   status: string;
   failedLabel: string;
+  failedPhoto?: boolean;
   initialPage: number;
   pageCount: number;
   topics: Section[];
   tools?: ReactNode;
+  management?: ReactNode;
   children?: ReactNode;
 }) {
   const completed = status === "completed";
@@ -78,7 +81,10 @@ export function DocumentReading({ documentId, back, filename, statusLine, status
   return (
     <div {...studioScreen(failed ? 76 : 75)} className="st-document mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 pb-24">
       <header className="space-y-1">
-        {back}
+        <div className="st-document-nav">
+          {back}
+          {completed ? null : management}
+        </div>
         <h1 className="text-xl font-semibold text-[var(--cs-text)]">{filename}</h1>
         <p className="text-sm text-[var(--cs-muted)]">{statusLine}</p>
       </header>
@@ -89,12 +95,26 @@ export function DocumentReading({ documentId, back, filename, statusLine, status
           <details open={topics.length === 0}>
             <summary>Belge araçları <ChevronDown size={18} aria-hidden /></summary>
             {tools}
+            {management}
           </details>
         </div>
       ) : failed ? (
         <section className="cs-pay-card st-failed space-y-3 p-5">
-          <div className="st-failed-icon" aria-hidden><ScanLine size={54} /></div>
-          <p role="alert">{failedLabel}</p>
+          {failedPhoto ? (
+            <>
+              <p role="alert">{failedLabel}</p>
+              <PhotoGuide blurry />
+              <p className="st-photo-tip">
+                <ScanLine aria-hidden size={22} />
+                <span><strong>Çekim ipucu</strong>Telefonu sayfaya paralel tut.</span>
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="st-failed-icon" aria-hidden><ScanLine size={54} /></div>
+              <p role="alert">{failedLabel}</p>
+            </>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <DocumentRetryButton documentId={documentId} />
             <Link href="/dokumanlar" className="text-sm underline underline-offset-2">Yeni belge yükle</Link>

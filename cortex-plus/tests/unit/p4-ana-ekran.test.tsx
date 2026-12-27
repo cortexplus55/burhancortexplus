@@ -55,7 +55,7 @@ describe("P4 sabit satırlar", () => {
     expect(screen.getByRole("img", { name: "Hazırlık yüzde 0" })).toBeTruthy();
     expect(screen.getByText(EMPTY_RING_LINE)).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Hızlı eylemler" })).toBeNull();
-    expect(screen.getAllByRole("link", { name: /Devam et/ })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "Derse devam et" })).toHaveLength(1);
     expect(screen.getByText("%80")).toBeTruthy();
   });
 

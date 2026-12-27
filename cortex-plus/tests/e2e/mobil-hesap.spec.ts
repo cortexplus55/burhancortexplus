@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { studioChoices } from "../../src/lib/studio-screen";
 
-type AccountScreen = 122 | 127 | 128 | 139 | 140 | 148;
+type AccountScreen = 122 | 125 | 127 | 128 | 136 | 139 | 140 | 148;
 
 test.use({
   userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0 Mobile Safari/537.36 CortexPlusApp/1 (android)",
@@ -54,6 +54,21 @@ for (const [width, height] of [[320, 640], [390, 844]]) {
       await checkWidth(page);
     });
 
+    test("125 · Gizlilik belgeleri ve veri talebi aynı bölümden erişilir", async ({ page }) => {
+      const root = await openScreen(page, 125);
+      await root.scrollIntoViewIfNeeded();
+      await expect(root.getByRole("heading", { name: "Metinler ve verilerin" })).toBeVisible();
+      const links = root.locator(".cp-set-row");
+      await expect(links).toHaveCount(6);
+      for (const href of ["/gizlilik", "/kvkk", "/kullanim-kosullari", "/cerez-politikasi", "/destek?konu=kvkk", "#hesabi-sil"]) {
+        await expect(root.locator(`a[href="${href}"]`)).toBeVisible();
+      }
+      await checkWidth(page);
+      await root.locator('a[href="#hesabi-sil"]').click();
+      await expect(page).toHaveURL(/#hesabi-sil$/);
+      await expect(page.locator("#hesabi-sil")).toBeInViewport();
+    });
+
     test("127 · Geri dönüş ve kalıcı silme ayrı eylemlerdir", async ({ page }) => {
       const root = await openScreen(page, 127);
       const back = root.getByRole("link", { name: "Vazgeç" });
@@ -70,12 +85,33 @@ for (const [width, height] of [[320, 640], [390, 844]]) {
       await root.getByRole("button", { name: "Ses", exact: true }).click();
       await expect(root.locator("#support-category")).toHaveValue("teknik");
       await expect(root.locator("#support-subject")).toHaveValue("Sesli öğretmen");
+      await expect(root.locator("#support-subject")).toBeHidden();
+      await root.getByRole("button", { name: /Konuyu düzenle/ }).click();
+      await expect(root.locator("#support-subject")).toBeVisible();
       await root.locator("#support-subject").fill("Kendi konum");
       await root.locator("#support-message").fill("Bilge’nin sesi gelmiyor.");
       await root.getByRole("button", { name: "Ders", exact: true }).click();
       await expect(root.locator("#support-subject")).toHaveValue("Kendi konum");
       await expect(root.locator("#support-message")).toHaveValue("Bilge’nin sesi gelmiyor.");
       await expect(root.getByRole("button", { name: "Gönder" })).toBeEnabled();
+      await checkWidth(page);
+    });
+
+    test("136 · Ödeme sayfası bekleyen banka yanıtını gösterir", async ({ page }) => {
+      const orderId = "cp" + "a".repeat(28);
+      await page.route("**/api/payments/status**", (route) => {
+        expect(new URL(route.request().url()).searchParams.get("siparis")).toBe(orderId);
+        return route.fulfill({
+          json: {
+            plus: false, plan: null, badge: null,
+            payment: { orderId, status: "pending", forChild: false },
+            purchase: { kind: "subscription", label: "Plus", credits: 600 },
+          },
+        });
+      });
+      const root = await openScreen(page, 136);
+      await expect(root).toHaveAttribute("data-phase", "waiting");
+      await expect(root.getByRole("heading", { name: "Banka onayı bekleniyor" })).toBeVisible();
       await checkWidth(page);
     });
 
@@ -99,6 +135,31 @@ for (const [width, height] of [[320, 640], [390, 844]]) {
       await root.locator("summary").click();
       await expect(root.locator("#class-name")).toBeHidden();
       await expect(root.locator("#join-code")).toHaveValue("A1B2C3");
+      await expect(root.locator(".v2-code-cells > span")).toHaveCount(6);
+      await expect(root.locator(".v2-code-cells")).toBeVisible();
+      await root.locator("#join-code").fill("abcdef012345");
+      await expect(root.locator("#join-code")).toHaveValue("ABCDEF012345");
+      await expect(root.locator(".v2-code-cells")).toBeHidden();
+      await checkWidth(page);
+    });
+
+    test("144 · Kütüphane dört bölüme ve mevcut kayıtlara açılır", async ({ page }) => {
+      await openScreen(page, 122);
+      await expect(page.locator("#ses input")).toBeEnabled();
+      await page.locator("[data-bottom-nav]").getByRole("button", { name: "Kütüphane" }).click();
+      const dialog = page.getByRole("dialog", { name: "Kütüphane" });
+      await expect(dialog.locator(".cx-lib-panel")).toHaveAttribute("data-cp-design", studioChoices[144]);
+      const sections = dialog.getByRole("navigation", { name: "Bölümler" });
+      await expect(sections).toBeVisible();
+      await expect(sections.getByRole("link")).toHaveCount(4);
+      for (const [label, href] of [["Dersler", "/ogretmen"], ["Takvim", "/takvimim"], ["Stüdyo", "/araclar"], ["Profil", "/profil"]]) {
+        const link = sections.getByRole("link", { name: new RegExp(label) });
+        await expect(link).toHaveAttribute("href", href);
+        expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      await expect(dialog.getByRole("link", { name: "Belgelerim" })).toBeVisible();
+      await dialog.getByRole("button", { name: "Kapat" }).click();
+      await expect(dialog).toBeHidden();
     });
 
     test("148 · QR koduna ve davet adresine paylaşmadan erişilir", async ({ page }) => {

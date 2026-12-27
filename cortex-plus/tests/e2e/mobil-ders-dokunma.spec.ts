@@ -63,7 +63,14 @@ test("Üstteki adım kısayolu ve Araçlar, güvenli alan değişince de çakı�
   await page.evaluate(() => document.fonts.ready);
   const session = await page.context().newCDPSession(page);
   for (const bottom of [0, 34]) {
-    await session.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom } });
+    try {
+      await session.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom } });
+    } catch (error) {
+      // Older Chromium builds cannot emulate env(). Constrain the visible area
+      // by the same amount and exercise both targets on that shorter viewport.
+      if (!/setSafeAreaInsetsOverride.*(wasn.t found|not found|not supported)/i.test(String(error))) throw error;
+      await page.setViewportSize({ width: 320, height: 568 - bottom });
+    }
     await expect.poll(async () => {
       const a = await jump.boundingBox();
       const b = await tools.boundingBox();

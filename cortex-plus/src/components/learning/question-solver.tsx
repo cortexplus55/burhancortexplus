@@ -37,6 +37,7 @@ import {
 import { TUTOR_STYLE_NAMES, parseTutorStyle, type TutorStyle } from "@/lib/learning/tutor-style";
 import { studentCheckDiscussPrompt, type StudentCheck } from "@/lib/solve/student-work";
 import { StudentWorkCheckCard } from "@/components/learning/student-work-check";
+import { PhotoGuide } from "@/components/learning/photo-guide";
 import { PhotoCropper } from "@/components/learning/photo-cropper";
 import { isNativeApp } from "@/lib/platform/native";
 import { splitLiveWords } from "@/lib/learning/live-writing";
@@ -334,6 +335,36 @@ export function QuestionSolver({
       ) : null}
       {phase.kind !== "done" ? (
         <div className="cp-solver-input">
+          {!previewUrl && !text && !busy ? (
+            <div className="st-capture">
+              <strong>Soruyu ortala</strong>
+              <span>Şıklar da çerçevede kalsın.</span>
+              <PhotoGuide />
+            </div>
+          ) : null}
+          {offer ? (
+            <div className="st-offer-heading">
+              <strong>{offer.length} soru bulundu</strong>
+              <span>Soru başına {creditLabel(questionSolveCredits())}</span>
+            </div>
+          ) : null}
+          <div className="cp-solver-pickers">
+            <button type="button" className="cp-solver-pick" onClick={() => cameraRef.current?.click()}>
+              <Camera aria-hidden /> Fotoğraf çek
+            </button>
+            <button type="button" className="cp-solver-pick" onClick={() => galleryRef.current?.click()}>
+              <ImageUp aria-hidden /> Galeriden seç
+            </button>
+            <input
+              ref={cameraRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              onChange={(e) => pick(e.target.files?.[0])}
+            />
+            <input ref={galleryRef} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+          </div>
           {/* Görünüm göndermeden önce seçilir (30 Kasım 2026): önceden yalnız çözüm geldikten sonra değişiyordu. */}
           <div className="cp-solver-modes cp-solver-modes--form" role="radiogroup" aria-label="Çözüm nasıl gelsin?">
             <button
@@ -355,35 +386,21 @@ export function QuestionSolver({
               <EmojiLabel text={`💡 ${TUTOR_STYLE_NAMES.hints_first}`} />
             </button>
           </div>
-          {!previewUrl && !text && !busy ? (
-            <div className="st-capture">
-              <Camera aria-hidden />
-              <strong>Soruyu ortala</strong>
-              <span>Şıklar da çerçevede kalsın.</span>
-            </div>
-          ) : null}
-          <div className="cp-solver-pickers">
-            <button type="button" className="cp-solver-pick" onClick={() => cameraRef.current?.click()}>
-              <Camera aria-hidden /> Fotoğraf çek
-            </button>
-            <button type="button" className="cp-solver-pick" onClick={() => galleryRef.current?.click()}>
-              <ImageUp aria-hidden /> Galeriden seç
-            </button>
-            <input
-              ref={cameraRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              hidden
-              onChange={(e) => pick(e.target.files?.[0])}
-            />
-            <input ref={galleryRef} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
-          </div>
           {previewUrl ? (
             <div className="cp-solver-preview">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={previewUrl} alt="Seçilen soru fotoğrafı" />
-              <button type="button" className="cp-solver-link" onClick={() => setFile(null)}>
+              <button
+                type="button"
+                className="cp-solver-link"
+                disabled={busy}
+                onClick={() => {
+                  setOffer(null);
+                  setFile(null);
+                  if (cameraRef.current) cameraRef.current.value = "";
+                  if (galleryRef.current) galleryRef.current.value = "";
+                }}
+              >
                 Kaldır
               </button>
             </div>
@@ -402,7 +419,10 @@ export function QuestionSolver({
           />
           {offer ? (
             <div className="cp-solver-offer" role="group" aria-label="Kaç soru çözülsün?">
-              <strong className="st-count">Soru başına {creditLabel(questionSolveCredits())}</strong>
+              <div className="st-offer-stats">
+                <span><strong>{offer.length}</strong>Soru</span>
+                <span><strong>{questionSolveCredits(offer.length)}</strong>Toplam kredi</span>
+              </div>
               <p className="cp-solver-offer-line">{sequenceOfferLine(offer.length, offer.length, false)}</p>
               <button type="button" className="cp-solver-go" disabled={busy} onClick={() => void solveAll(offer)}>
                 {solveAllLabel(offer.length)}

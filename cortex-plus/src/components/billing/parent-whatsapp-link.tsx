@@ -116,6 +116,13 @@ export function ParentWhatsAppLink({
 
   return (
     <section {...studioScreen(149)} className="cp-veli-wa" aria-label="Velime ödeme linki" data-testid="veli-wa" ref={rootRef}>
+      {!guestMode && !link ? (
+        <div className="v2-parent-intro">
+          <span className="v2-gem v2-gem-9" aria-hidden />
+          <h3>Önce <em>velin incelesin.</em></h3>
+          <p>Bağlantıyı paylaşınca ödeme alınmaz.</p>
+        </div>
+      ) : null}
       {guestMode ? null : (
         <div className="cp-veli-wa-choices" role="radiogroup" aria-label="Velinin ödeyeceği paket">
           {choices.map((item) => (

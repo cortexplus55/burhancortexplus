@@ -390,9 +390,9 @@ function FixtureLiveTalk({ onClose }: { onClose: () => void }) {
 
 const NOTEBOOK_MESSAGES = [
   { role: "user" as const, content: "√72 kök dışına nasıl çıkar?" },
-  { role: "assistant" as const, content: "72 = 36 × 2 olduğu için √72 = √36 × √2 = 6√2. Tam kareyi kökün dışına çıkarırken karekökünü alırız." },
+  { role: "assistant" as const, content: "72 = ==36 × 2== olduğu için √72 = √36 × √2 = 6√2. Tam kareyi kökün dışına çıkarırken karekökünü alırız." },
   { role: "user" as const, content: "Peki 2 neden içeride kaldı?" },
-  { role: "assistant" as const, content: "2 tam kare olmadığı için kökün içinde kalır. √72 işlemini 6√2 olarak yazabiliriz." },
+  { role: "assistant" as const, content: "2 tam kare olmadığı için kökün içinde kalır. √72 işlemini ==6√2== olarak yazabiliriz." },
 ];
 
 export function AnaEkranFixture({

@@ -171,7 +171,9 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
         documentId={documentId}
         filename={doc.file_name}
         status={doc.status}
+        management={<DocumentDeleteButton documentId={documentId} />}
         failedLabel={failedLabel}
+        failedPhoto={doc.mime_type?.startsWith("image/") && ["no_text", "unreadable_document"].includes(doc.error_message ?? "")}
         initialPage={initialPage}
         pageCount={doc.page_count ?? 0}
         topics={snapshot?.topics.map(({ id, title, pageNumbers }) => ({ id, title, pageNumbers })) ?? []}
@@ -317,10 +319,6 @@ export default async function DocumentDetailPage({ params, searchParams }: PageP
             </ul>
           </section>
         ) : null}
-
-        <div className="flex items-center gap-3">
-          <DocumentDeleteButton documentId={documentId} />
-        </div>
 
         {pdfLearningV2 && snapshot ? (
           <section className="space-y-3 border-t border-white/10 pt-6">

@@ -41,7 +41,12 @@ export function SupportForm({
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [editingTopic, setEditingTopic] = useState(false);
   const parity = tone === "parity";
+  const quickTopics = !parity && defaultCategory === "genel";
+  const compact = quickTopics && !editingTopic && QUICK_TOPICS.some(
+    (topic) => topic.category === category && topic.subject === subject,
+  );
   const hint = CATEGORY_HINTS[category];
 
   async function submit(event: React.FormEvent) {
@@ -71,7 +76,7 @@ export function SupportForm({
 
   return (
     <form onSubmit={submit} {...studioScreen(128)} className="max-w-xl space-y-4">
-      {!parity && defaultCategory === "genel" ? (
+      {quickTopics ? (
         <div role="group" aria-label="Hızlı konu seçimi" className="v2-support-topics">
           {QUICK_TOPICS.map((item) => (
             <button
@@ -82,6 +87,7 @@ export function SupportForm({
                 setCategory(item.category);
                 if (!subject.trim() || QUICK_TOPICS.some((topic) => topic.subject === subject)) {
                   setSubject(item.subject);
+                  setEditingTopic(false);
                 }
               }}
             >
@@ -90,7 +96,13 @@ export function SupportForm({
           ))}
         </div>
       ) : null}
-      <div className="space-y-2">
+      {compact ? (
+        <button type="button" className="v2-edit-topic" onClick={() => setEditingTopic(true)}>
+          <span>{subject}</span>
+          <span>Konuyu düzenle</span>
+        </button>
+      ) : null}
+      <div className="space-y-2" hidden={compact}>
         <Label htmlFor="support-category">Konu türü</Label>
         <select
           id="support-category"
@@ -106,7 +118,7 @@ export function SupportForm({
         </select>
         {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
       </div>
-      <div className="space-y-2">
+      <div className="space-y-2" hidden={compact}>
         <Label htmlFor="support-subject">Konu</Label>
         {parity ? (
           <input

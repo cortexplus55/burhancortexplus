@@ -59,15 +59,26 @@ export function JoinClassForm({ initialCode = "" }: { initialCode?: string }) {
     <form onSubmit={submit} className="cs-pay-card space-y-3 p-4">
       <div className="space-y-2">
         <Label htmlFor="join-code">Katılım kodu</Label>
-        <Input
-          id="join-code"
-          value={code}
-          onChange={(e) => setCode(e.target.value.toUpperCase())}
-          placeholder="Örn. A1B2C3"
-          required
-          minLength={4}
-          className="h-10 uppercase placeholder:normal-case"
-        />
+        <div className="v2-join-code" data-cells={/^[A-Z0-9]{0,6}$/.test(code) || undefined}>
+          {/* One input keeps paste, keyboard navigation and screen readers intact. */}
+          <span className="v2-code-cells" aria-hidden>
+            {Array.from({ length: 6 }, (_, i) => (
+              <span key={i} data-next={i === code.length || undefined} />
+            ))}
+          </span>
+          <Input
+            id="join-code"
+            value={code}
+            onChange={(event) => setCode(event.target.value.toUpperCase())}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="Örn. A1B2C3"
+            required
+            minLength={4}
+            className="h-10 uppercase placeholder:normal-case"
+          />
+        </div>
       </div>
       <Button type="submit" disabled={loading || code.trim().length < 4}>
         Gruba katıl

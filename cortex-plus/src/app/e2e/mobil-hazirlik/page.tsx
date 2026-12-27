@@ -72,7 +72,7 @@ export default async function E2eMobilHazirlikPage({ searchParams }: { searchPar
   const { ekran } = await searchParams;
   switch (ekran) {
     case "konu":
-      return <PrepFixtureShell><ExamTopicPick prepId={prepId} topics={topics} /></PrepFixtureShell>;
+      return <PrepFixtureShell><ExamTopicPick prepId={prepId} topics={[{id:"t0", label:"Mayoz"}, {id:"t1", label:"Mitoz"}]} /></PrepFixtureShell>;
     case "oturum":
       return (
         <PrepFixtureShell>

@@ -99,7 +99,7 @@ export function ParityExamPrep({
           <Link href="/deneme-sinavlari/hazirliklarim" className="cp-prep-title-link">
             <span className="exam-standard-title">Sınav hazırlıklarım</span>
             <span className="exam-next-title">
-              {tab === "upcoming" && upcoming.length ? <>Sıradaki <em>sınavın</em></> : <>Önceki <em>çalışmaların</em></>}
+              {tab !== "upcoming" ? <>Önceki <em>çalışmaların</em></> : upcoming.length ? <>Sıradaki <em>sınavın</em></> : "Sınav hazırlıklarım"}
             </span>
             <ChevronRight aria-hidden />
           </Link>

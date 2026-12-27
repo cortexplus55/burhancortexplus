@@ -188,7 +188,7 @@ export function GenerationWaitCard({
         </Heading>
         {stageView.subline ? <p className="gw-node-sub">{stageView.subline}</p> : null}
         <div className="gw-node-progress">
-          <span className="gw-node-ring" aria-hidden />
+          <span className="gw-node-ring" aria-hidden><span className="v2-gem v2-gem-8" /></span>
           {stepsSlot ?? (
             <ol className="gw-node-stages" aria-label="Hazırlık aşamaları">
               {stageView.labels.map((label, index) => {

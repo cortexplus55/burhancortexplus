@@ -20,6 +20,7 @@ export function LessonNotebook({ messages, onResume }: {
         <span><strong>Ders defterim</strong><small>{notes.length} adım · Kaldığın yer</small><span className="cx-book-latest">{latest.question}</span></span>
         <ChevronDown size={20} aria-hidden="true" />
       </summary>
+      <p className="cx-book-intro" aria-hidden="true">Bir <em>ara soru.</em></p>
       <ol>
         {notes.map((note, index) => (
           <li key={index}>

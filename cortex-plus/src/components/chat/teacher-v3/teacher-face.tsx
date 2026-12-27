@@ -23,7 +23,7 @@ export function TeacherIdentity({ character }: { character: TeacherCharacter }) 
     <div className="cx-v3-identity" data-teacher={character.id}>
       <TeacherFace character={character} size="lg" />
       <div className="cx-v3-identity-text">
-        <p className="cx-v3-identity-name">{character.name}</p>
+        <p className="cx-v3-identity-name"><span className="cx-v3-hello">Merhaba, ben </span><strong>{character.name}</strong></p>
         <p className="cx-v3-identity-tag">{character.tag}</p>
       </div>
     </div>

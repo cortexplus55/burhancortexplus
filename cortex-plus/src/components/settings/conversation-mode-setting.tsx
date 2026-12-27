@@ -43,8 +43,7 @@ export function ConversationModeSetting() {
         />
       </label>
       <p id={hint}>
-        Bu cihazdaki sonraki sesli ders için geçerli. Açarsan mikrofon görüşme boyunca dinler.
-        Arka plan sesleri anlatımı kesebilir.
+        Açarsan bu cihazdaki bir sonraki derste mikrofon hep açık kalır. Ortam sesleri dersi bölebilir.
       </p>
       {failed ? <p role="alert">Tercih kaydedilemedi. Görüşme sırasında ses ayarlarından değiştirebilirsin.</p> : null}
     </section>

@@ -37,19 +37,23 @@ export function SchoolPrepsPage({
   const [schoolName, setSchoolName] = useState(initialSchoolName);
   const [schoolQuery, setSchoolQuery] = useState("");
   const [schoolOptions, setSchoolOptions] = useState<{ id: string; name: string; city: string | null }[]>([]);
+  const [selectedSchool, setSelectedSchool] = useState<{id: string; name: string} | null>(null);
   const [picking, setPicking] = useState(!initialSchoolName);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!picking) return;
     const q = schoolQuery.trim();
+    setSchoolOptions([]);
+    if (q.length < 2) return;
+    const controller = new AbortController();
     const t = window.setTimeout(() => {
-      void fetch(`/api/schools/search?q=${encodeURIComponent(q)}`)
+      void fetch(`/api/schools/search?q=${encodeURIComponent(q)}`, { signal: controller.signal })
         .then((r) => r.json())
-        .then((data) => setSchoolOptions(data.results ?? []))
-        .catch(() => setSchoolOptions([]));
+        .then((data) => { if (!controller.signal.aborted) setSchoolOptions(data.results ?? []); })
+        .catch(() => { if (!controller.signal.aborted) setSchoolOptions([]); });
     }, 200);
-    return () => window.clearTimeout(t);
+    return () => { window.clearTimeout(t); controller.abort(); };
   }, [picking, schoolQuery]);
 
   // Ad yalnız gösterim için; ağın dayandığı şey school_id.
@@ -80,15 +84,14 @@ export function SchoolPrepsPage({
 
   return (
     <div {...studioScreen(picking || !schoolName ? 59 : 60)} className="cp-exam-page cp-exam-page--list cp-exam-subpage">
-      <h1 className="cp-exam-subpage-title">Okulum</h1>
-      {schoolName && !picking ? <SchoolPodium rows={podium} /> : null}
+      <h1 className="cp-exam-subpage-title">{picking ? "Okulunu bul" : "Okulundaki hazırlıklar"}</h1>
       {picking || !schoolName ? (
         <div className="cp-exam-school-picker">
           <label className="cp-field">
             <span>Hangi okula gidiyorsun?</span>
             <input
               value={schoolQuery}
-              onChange={(e) => setSchoolQuery(e.target.value)}
+              onChange={(e) => { setSchoolQuery(e.target.value); setSelectedSchool(null); }}
               placeholder="Okul adı ara"
               autoComplete="off"
             />
@@ -97,8 +100,8 @@ export function SchoolPrepsPage({
             <ul className="cp-school-suggest">
               {schoolOptions.map((option) => (
                 <li key={option.id}>
-                  <button type="button" disabled={saving} onClick={() => void saveSchool(option)}>
-                    + {option.name}
+                  <button type="button" disabled={saving} aria-pressed={selectedSchool?.id === option.id} onClick={() => setSelectedSchool(option)}>
+                    {option.name}
                     {option.city ? <span className="cp-school-suggest-city">{option.city}</span> : null}
                   </button>
                 </li>
@@ -107,6 +110,11 @@ export function SchoolPrepsPage({
           ) : (
             <p className="mt-2 text-sm text-[var(--cp-muted)]">En az 2 harf yaz; önerilerden okulunu seç.</p>
           )}
+          {selectedSchool ? (
+            <button type="button" className="cp-exam-discover-cta" disabled={saving} onClick={() => void saveSchool(selectedSchool)}>
+              {saving ? "Kaydediliyor…" : "Okulu kaydet"}
+            </button>
+          ) : null}
           {schoolName ? (
             <button type="button" className="cp-chip mt-3" onClick={() => setPicking(false)}>
               Vazgeç
@@ -119,6 +127,7 @@ export function SchoolPrepsPage({
             summary={summary}
             rows={rows}
             onPickSchool={() => {
+              setSelectedSchool(null);
               setSchoolQuery(schoolName);
               setPicking(true);
             }}
@@ -126,6 +135,7 @@ export function SchoolPrepsPage({
           <Link href="/deneme-sinavlari/olustur" className="cp-exam-discover-cta mt-4 inline-flex">
             Okul yazılısı oluştur
           </Link>
+          <SchoolPodium rows={podium} />
         </div>
       )}
     </div>

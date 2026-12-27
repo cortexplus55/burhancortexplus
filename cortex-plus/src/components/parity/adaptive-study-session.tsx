@@ -78,6 +78,7 @@ export function AdaptiveStudySession({
   const [session, setSession] = useState<SessionPayload | null>(null);
   const [action, setAction] = useState<GovernorAction | null>(null);
   const [content, setContent] = useState<ActionContent | null>(null);
+  const [lessonOpen, setLessonOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
   const [done, setDone] = useState(false);
   const [summary, setSummary] = useState<CompletionSummary | null>(null);
@@ -351,7 +352,8 @@ export function AdaptiveStudySession({
   }
 
   return (
-    <div {...studioScreen(32)} className="mx-auto flex min-h-[70vh] w-full max-w-lg flex-col gap-6 px-4 py-8">
+    <div {...studioScreen(32)} data-overview={action && !lessonOpen ? "" : undefined}
+      className="exam-study-session mx-auto flex min-h-[70vh] w-full max-w-lg flex-col gap-6 px-4 py-8">
       <header className="space-y-1">
         <span aria-hidden="true" className="v2-gem v2-gem-1 exam-orbit" />
         <p className="text-xs text-[var(--cs-muted)]">
@@ -363,6 +365,18 @@ export function AdaptiveStudySession({
         </h1>
       </header>
 
+      {action && !lessonOpen ? (
+        <div className="exam-study-plan">
+          <p>{session?.plannedDurationMinutes ? `${session.plannedDurationMinutes} dakikalık çalışma · ` : ""}{content?.title || action.topicKey}</p>
+          <ol className="exam-stage-track" aria-label="Oturum akışı">
+            <li>Hedef</li><li>{actionLabel(action.action)}</li><li>Özet</li>
+          </ol>
+          <button type="button" className="cp-exam-continue cp-exam-continue--primary"
+            onClick={() => setLessonOpen(true)}>
+            {session?.completionPct ? "Derse devam et" : "Derse başla"}
+          </button>
+        </div>
+      ) : null}
       {action ? (
         <section className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
           <p className="text-xs uppercase tracking-wide text-[var(--cs-muted)]">

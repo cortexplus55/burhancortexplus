@@ -51,6 +51,8 @@ describe("yazılı deneme süresi", () => {
     );
     // 17 Ekim 2026: önce çözüm yolu soruluyor (kıyas ürünü: "Nasıl çözmek istiyorsun?").
     fireEvent.click(screen.getByRole("button", { name: /Uygulamada/ }));
+    expect(screen.getByRole("button", { name: /Uygulamada/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Ayarlarını incele" }));
     return bodies;
   }
 

@@ -294,7 +294,8 @@ describe("ayarlar penceresi anında açılır ve kapanır", () => {
     const host = read("src/components/parity/parity-dialog-host.tsx");
     expect(host).toContain("window.history.replaceState(");
     expect(host).toContain('if (dialog === "profile") router.refresh();');
-    expect(read("src/app/ayarlar/page.tsx")).toContain('href.includes("dialog=") ? DialogLink : Link');
+    expect(read("src/app/ayarlar/page.tsx")).toContain("<SettingsRows");
+    expect(read("src/components/settings/settings-sections.tsx")).toContain('href.includes("dialog=") ? DialogLink : Link');
   });
 });
 

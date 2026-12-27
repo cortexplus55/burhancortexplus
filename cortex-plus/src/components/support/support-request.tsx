@@ -4,10 +4,19 @@ import { supportSlaLine } from "@/lib/support/sla";
 import type { SupportCategoryId } from "@/lib/support/categories";
 
 export function SupportRequest({ defaultCategory }: { defaultCategory: SupportCategoryId }) {
+  const reply = `Ekibimiz e-posta ile dönüş yapar. ${supportSlaLine()}`;
+  if (defaultCategory === "genel") {
+    return (
+      <section className="v2-support-request" aria-label="Yeni destek talebi">
+        <SupportForm defaultCategory={defaultCategory} />
+        <p className="cp-section-desc">{reply}</p>
+      </section>
+    );
+  }
   return (
     <SectionCard
       title="Yeni destek talebi"
-      description={`Ekibimiz e-posta ile dönüş yapar. ${supportSlaLine()}`}
+      description={reply}
     >
       <SupportForm defaultCategory={defaultCategory} />
     </SectionCard>

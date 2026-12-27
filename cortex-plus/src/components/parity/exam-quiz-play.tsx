@@ -237,7 +237,9 @@ export function ExamQuizPlay({
         </p>
       ) : null}
 
-      <div ref={optionsRef} className="space-y-3" role={question.multi ? "group" : "radiogroup"}>
+      <div ref={optionsRef} className="space-y-3"
+        data-short-options={challenge && !revealed && question.options.length <= 4 && question.options.every((option) => option.length <= 5) ? "" : undefined}
+        role={question.multi ? "group" : "radiogroup"}>
         {question.options.map((option, optionIndex) => {
           const selectedThis = isOn(option);
           const isThisCorrect = hasCorrect && shownCorrect.includes(option);

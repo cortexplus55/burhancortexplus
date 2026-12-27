@@ -128,6 +128,7 @@ export function MockExamSetup({
   );
   const [untimed, setUntimed] = useState(false);
   /** kıyas ürünü: "Nasıl çözmek istiyorsun?" — uygulamada ya da kâğıtta (17 Ekim 2026). */
+  const [selectedMode, setSelectedMode] = useState<"app" | "paper">("app");
   const [answerMode, setAnswerMode] = useState<"app" | "paper" | null>(null);
   const answerModeRef = useRef<"app" | "paper" | null>(null);
   answerModeRef.current = answerMode;
@@ -484,13 +485,13 @@ export function MockExamSetup({
           Yöntemini seç, sonra ayarlarını incele.
         </p>
         <div className="cp-answer-modes">
-          <button type="button" className="cp-answer-mode" onClick={() => setAnswerMode("app")}>
+          <button type="button" className="cp-answer-mode" aria-pressed={selectedMode === "app"} onClick={() => setSelectedMode("app")}>
             <Smartphone className="h-6 w-6" aria-hidden />
             <strong>Uygulamada</strong>
             <span>Yanıtlarını burada işaretle.</span>
             <em>Uygulamayı seç</em>
           </button>
-          <button type="button" className="cp-answer-mode" onClick={() => setAnswerMode("paper")}>
+          <button type="button" className="cp-answer-mode" aria-pressed={selectedMode === "paper"} onClick={() => setSelectedMode("paper")}>
             <Printer className="h-6 w-6" aria-hidden />
             <strong>Kâğıtta</strong>
             <span>Yazdır, süre tut ve çözümlerinin fotoğrafını yükle.</span>
@@ -501,6 +502,10 @@ export function MockExamSetup({
           <div><dt>Soru</dt><dd>{countFor(preset)}</dd></div>
           <div><dt>Süre</dt><dd>{untimed ? "Süresiz" : `${presetMinutes(preset)} dk`}</dd></div>
         </dl>
+        <button type="button" className="cp-exam-continue cp-exam-continue--primary exam-settings-next"
+          onClick={() => setAnswerMode(selectedMode)}>
+          Ayarlarını incele
+        </button>
         {twinCard}
       </div>
     );

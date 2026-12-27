@@ -598,7 +598,8 @@ export function ExamPrepHome({
   /** "⋮" — kıyas ürününün hazırlık menüsü: paylaş, ders oluştur, kaynaklar, ayarlar. */
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [radioOpen, setRadioOpen] = useState(false);
-  const [optionsPane, setOptionsPane] = useState<"menu" | "kaynaklar" | "ayarlar">("menu");
+  const [optionsPane, setOptionsPane] = useState<"menu" | "kaynaklar" | "ayarlar" | "tekrar">("menu");
+  const [restudyOrder, setRestudyOrder] = useState<"path" | "mixed">("path");
   const [hubTopic, setHubTopic] = useState<string | null | undefined>(undefined);
   /** Pencerenin açılacağı sekme ("Deneme sınavı oluştur" 30 Ekim'den beri doğrudan kuruluma gider). */
   const [hubGroup, setHubGroupState] = useState<StudyToolGroup | undefined>(undefined);
@@ -1241,7 +1242,7 @@ export function ExamPrepHome({
                   ? PREP_HOME_COPY.materials
                   : optionsPane === "ayarlar"
                     ? "Ayarlar"
-                    : PREP_TOOLS_LABEL}
+                    : optionsPane === "tekrar" ? "Ücretsiz tekrar" : PREP_TOOLS_LABEL}
               </h2>
               <button
                 type="button"
@@ -1342,24 +1343,12 @@ export function ExamPrepHome({
                     </li>
                   ) : null}
                   {restudyCount > 0 ? (
-                    <>
-                      <li {...studioScreen(147)}>
-                        <div className="exam-restudy-title">
-                          <span aria-hidden="true" className="v2-gem v2-gem-1" />
-                          Nasıl tekrarlayalım?
-                        </div>
-                        <Link href={examPrepRestudyHref(prepId, "path")}>
-                          <RotateCcw className="h-4 w-4" aria-hidden />
-                          {restudyCount} bitmiş adımı yeniden çöz (ücretsiz)
-                        </Link>
-                      </li>
-                      <li {...studioScreen(147)}>
-                        <Link href={examPrepRestudyHref(prepId, "mixed")}>
-                          <RefreshCw className="h-4 w-4" aria-hidden />
-                          Karışık sırayla çöz (ücretsiz)
-                        </Link>
-                      </li>
-                    </>
+                    <li>
+                      <button type="button" onClick={() => setOptionsPane("tekrar")}>
+                        <RotateCcw className="h-4 w-4" aria-hidden />
+                        {restudyCount} bitmiş adımı yeniden çöz (ücretsiz)
+                      </button>
+                    </li>
                   ) : null}
                   <li>
                     {/* Faz 7 (20 Kasım 2026): sınıfla paylaşımın tek girişi. */}
@@ -1436,6 +1425,19 @@ export function ExamPrepHome({
                   </li>
                 </ul>
               </>
+            ) : null}
+
+            {optionsPane === "tekrar" ? (
+              <section {...studioScreen(147)} className="exam-restudy-panel" aria-labelledby="restudy-title">
+                <span aria-hidden="true" className="v2-gem v2-gem-3" />
+                <h3 id="restudy-title">Nasıl <em>tekrarlayalım?</em></h3>
+                <p>Tamamladığın {restudyCount} adımı tekrar açmak ücretsiz.</p>
+                <div role="group" aria-label="Tekrar sırası">
+                  <button type="button" aria-pressed={restudyOrder === "path"} onClick={() => setRestudyOrder("path")}>Aynı sırayla</button>
+                  <button type="button" aria-pressed={restudyOrder === "mixed"} onClick={() => setRestudyOrder("mixed")}>Karışık</button>
+                </div>
+                <Link href={examPrepRestudyHref(prepId, restudyOrder)}>Tekrara başla <CtaArrow /></Link>
+              </section>
             ) : null}
 
             {optionsPane === "kaynaklar" ? (

@@ -62,6 +62,7 @@ const restored = {
 const steps: Record<number, (page: Page) => Promise<void>> = {
   70: async (page) => {
     await expect(page.locator(".cp-solver-input")).toBeVisible();
+    await expect(page.locator(".st-capture .st-photo-guide figcaption")).toContainText("Örnek kadraj");
     await expect(page.locator(".cp-solver-go")).toBeDisabled();
     await expect(page.locator(".cp-solver-pickers input[capture=environment]")).toHaveCount(1);
   },
@@ -72,6 +73,7 @@ const steps: Record<number, (page: Page) => Promise<void>> = {
       canvas.width = 1000;
       canvas.height = 460;
       const pen = canvas.getContext("2d");
+      if (!pen) throw new Error("Örnek soru görseli hazırlanamadı.");
       pen.fillStyle = "#fffcf4";
       pen.fillRect(0, 0, 1000, 460);
       pen.fillStyle = "#2f2855";
@@ -94,6 +96,10 @@ const steps: Record<number, (page: Page) => Promise<void>> = {
     await page.locator(".cp-solver-offer").waitFor();
     await expect(page.locator(".cp-solver-offer-one button")).toHaveCount(2);
     await expect(page.locator(".cp-solver-offer .cp-solver-go")).toBeEnabled();
+    await expect(page.locator(".st-photo-guide")).toHaveCount(0);
+    await expect(page.locator(".st-offer-stats strong").first()).toHaveText("2");
+    const credit = await page.locator(".st-offer-stats strong").last().innerText();
+    await expect(page.locator(".cp-solver-offer .cp-solver-go")).toContainText(credit);
   },
   72: async (page) => {
     const hints = page.locator(".cp-solver-modes [role=tab]").last();
@@ -101,6 +107,9 @@ const steps: Record<number, (page: Page) => Promise<void>> = {
     if ((await hints.getAttribute("aria-selected")) !== "true") await hints.click();
     await page.locator(".cp-solver-next").click();
     await page.locator(".cp-solver-step").first().waitFor();
+    await expect(page.locator(".cp-solver-step .cp-solver-math")).toBeVisible();
+    await expect(page.locator(".st-track")).toContainText("Adım 1 / 2");
+    await expect(page.locator(".cp-solver-answer--locked")).toBeHidden();
   },
   75: async (page) => {
     await page.locator(".st-index button").filter({ hasText: "Mitoz" }).click();
@@ -109,10 +118,13 @@ const steps: Record<number, (page: Page) => Promise<void>> = {
     await expect(page.locator(".st-document-ask")).toHaveAttribute("href", /ogretmen\?belge=/);
     await page.locator(".st-document-actions summary").click();
     await expect(page.getByRole("link", { name: "Konu testi" })).toBeVisible();
+    await expect(page.locator(".st-document-actions .cp-docs-delete")).toBeVisible();
     await page.locator(".st-document-actions summary").click();
   },
   76: async (page) => {
     await expect(page.locator(".st-failed [role=alert]")).toContainText("okunamadı");
+    await expect(page.locator(".st-photo-guide.is-blurry")).toBeVisible();
+    await expect(page.locator(".st-document-nav .cp-docs-delete")).toBeVisible();
     await expect(page.getByRole("button", { name: "Yeniden Dene" })).toBeEnabled();
     await expect(page.locator(".st-document-ask")).toHaveCount(0);
   },
@@ -131,6 +143,8 @@ const steps: Record<number, (page: Page) => Promise<void>> = {
     await page.locator(".ls-actions .ls-cta").click();
     await page.locator(".ls-question").filter({ hasText: "yaraların" }).waitFor();
     await answer.fill("Yeni hücreler oluşur ve hasarlı doku onarılır.");
+    await expect(page.locator(".ls-mic-orb")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator(".ls-mic-orb .v2-gem-11")).toBeVisible();
     await answer.blur();
   },
   96: async (page) => {
@@ -198,6 +212,12 @@ for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }
         });
         expect(dimensions.overflow).toBeLessThanOrEqual(1);
         expect(dimensions.undersized).toEqual([]);
+        if (id === 71) {
+          await page.locator(".cp-solver-preview button").click();
+          await expect(page.locator(".cp-solver-offer")).toHaveCount(0);
+          await expect(page.locator(".cp-solver-pickers")).toBeVisible();
+          await expect(page.locator(".cp-solver-go")).toBeDisabled();
+        }
         expect(extra).toEqual([]);
       });
     }

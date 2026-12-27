@@ -5,9 +5,16 @@ import { MarketingPage } from "@/components/layout/marketing-page";
 import { EmailPreferencesCard } from "@/components/profile/email-preferences-card";
 import { EmailChangeCard } from "@/components/profile/email-change-card";
 import { AppearanceRow } from "@/components/parity/appearance-row";
+import { Trash2 } from "lucide-react";
+import { CookiePreferencesButton } from "@/components/legal/cookie-banner";
+import { Group, PrivacyGroup } from "@/components/settings/settings-sections";
+import { AccountDeletionPanel } from "@/components/profile/account-deletion-panel";
+import { ACCOUNT_DELETION_COPY } from "@/lib/privacy/account-deletion-copy";
 import { SettingsOverview } from "@/components/settings/settings-overview";
 import { DeletionConfirmation } from "@/components/privacy/deletion-confirmation";
 import { SupportRequest } from "@/components/support/support-request";
+import { ParityMarketingPage } from "@/components/parity/marketing";
+import { PaymentActivation } from "@/components/billing/payment-activation";
 import { PaymentEntry } from "@/components/billing/payment-entry";
 import { GroupEntry } from "@/components/student/group-entry";
 import { InviteShare } from "@/components/parity/invite-share";
@@ -21,6 +28,14 @@ export const dynamic = "force-dynamic";
 export default async function MobileAccountPage({ searchParams }: { searchParams: Promise<{ ekran?: string }> }) {
   if (!e2eFixturesEnabled()) notFound();
   const { ekran } = await searchParams;
+  if (ekran === "136" || ekran === "137") {
+    const orderId = "cp" + "a".repeat(28);
+    return (
+      <ParityMarketingPage variant="auth">
+        <PaymentActivation signedIn orderId={orderId} homeHref="/ogretmen" returnPath={`/odeme/basarili?siparis=${orderId}`} />
+      </ParityMarketingPage>
+    );
+  }
   if (ekran === "127") {
     return (
       <MarketingPage title="Hesap silme onayı" variant="legal">
@@ -28,11 +43,11 @@ export default async function MobileAccountPage({ searchParams }: { searchParams
       </MarketingPage>
     );
   }
-  if (!ekran || !["122", "128", "139", "140", "148"].includes(ekran)) notFound();
+  if (!ekran || !["122", "125", "128", "139", "140", "148"].includes(ekran)) notFound();
   const url = "https://example.invalid/davet/A1B2C3";
   return (
     <AccountFixtureShell>
-      {ekran === "122" ? (
+      {ekran === "122" || ekran === "125" ? (
         <PageShell studioId={122} title="Ayarların" width="read">
           <div className="cp-set-page">
             <SettingsOverview avatar="D" name="Deniz" subtitle="12. sınıf" admin={false} premium={false} planLabel="Ücretsiz" />
@@ -50,6 +65,16 @@ export default async function MobileAccountPage({ searchParams }: { searchParams
                 <EmailChangeCard email="deniz@example.invalid" pendingEmail={null} hasPasswordLogin />
               </div>
             </section>
+            <PrivacyGroup
+              deletionRow={{ href: "#hesabi-sil", icon: Trash2, title: "Hesabımı kalıcı olarak sil", hint: "Hesabını ve verilerini sil" }}
+            >
+              <CookiePreferencesButton className="cp-set-inline-btn" />
+            </PrivacyGroup>
+            <div id="hesabi-sil">
+              <Group title={ACCOUNT_DELETION_COPY.groupTitle} description={ACCOUNT_DELETION_COPY.groupDescription} tone="danger">
+                <AccountDeletionPanel request={null} requestedAtLabel={null} />
+              </Group>
+            </div>
           </div>
         </PageShell>
       ) : null}

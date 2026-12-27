@@ -61,6 +61,7 @@ export default async function MobileToolsPage({ searchParams }: { searchParams: 
           filename={failed ? "Tahta.jpg" : "Biyoloji.pdf"}
           statusLine={failed ? "Başarısız" : "Hazır · 12 sayfa"}
           status={failed ? "failed" : "completed"}
+          failedPhoto={failed}
           failedLabel="Yazılar okunamadı. Fotoğrafı daha net çekip yeniden yükle."
           initialPage={1}
           pageCount={failed ? 1 : 12}
@@ -72,9 +73,8 @@ export default async function MobileToolsPage({ searchParams }: { searchParams: 
               <Link href={`/studio/quiz?documentId=${documentId}`}>Konu testi</Link>
             </section>
           }
-        >
-          <DocumentDeleteButton documentId={documentId} />
-        </DocumentReading>
+          management={<DocumentDeleteButton documentId={documentId} />}
+        />
       </StudentShell>
     );
   }
