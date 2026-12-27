@@ -89,6 +89,8 @@ import {
 } from "@/lib/platform/first-run-storage";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { CheckDot, DIAL_TICKS_MAJOR, DIAL_TICKS_MINOR, Icon, type IconName } from "@/components/native/first-run/first-run-icons";
+import { GuestLesson } from "./guest-lesson";
+import { rememberGuest, resumeGuest, SAMPLES, type GuestDraft } from "@/lib/platform/guest-lesson";
 import { FirstLessonPreview } from "@/components/native/first-run/first-lesson-preview";
 import { CharacterRibbon, FirstRunRibbon } from "@/components/native/first-run/ribbon";
 import { useCharacterSample } from "@/components/teacher/use-character-sample";
@@ -234,6 +236,9 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [oauthProviders, setOauthProviders] = useState<SocialProvider[]>([]);
   const [appleNative, setAppleNative] = useState(false);
   // U1 (bayrak ui.v2.ilkdeneyim, genel): beş adım; sonra doğrudan "Planını kaydet". Yapılandırma gelmeden 12 adım.
+  const [guided, setGuided] = useState(false);
+  const [draft, setDraft] = useState<GuestDraft | null>(null);
+  const [resume, setResume] = useState(false);
   const [shortFlow, setShortFlow] = useState(false);
   const shortFlowRef = useRef(false);
   shortFlowRef.current = shortFlow;
@@ -298,6 +303,10 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       setAppleNative(Boolean(config?.appleNative));
       // Geç gelen ayar, uzun akışta sınav adımını geçmiş öğrenciyi birden kayda atmasın.
       const current = latest.current.ui.step;
+      if (current === STEP.welcome && !busy.current && !latest.current.ui.sheet && config?.guestLesson) {
+        setGuided(true);
+        setDraft(resumeGuest());
+      }
       if (current < STEP.focus || (current === STEP.focus && !busy.current)) {
         setShortFlow(Boolean(config?.firstRunShort));
       }
@@ -449,13 +458,30 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
 
   const forward = useCallback((event?: { currentTarget: EventTarget | null }) => {
     const { step } = latest.current.ui;
+    if (guided) {
+      if (step === STEP.welcome) {
+        setResume(false);
+        setDraft(null);
+        setAnswers(EMPTY_ANSWERS);
+        rememberGuest(null);
+        go(STEP.goal, "f");
+      } else if (step === STEP.goal && latest.current.answers.goal !== "genel") {
+        go(STEP.detail, "f");
+      } else if (step === STEP.name) {
+        openSheet("save");
+      } else {
+        setResume(false);
+        openSheet("preview");
+      }
+      return;
+    }
     const following = nextStep(step, latest.current.answers.goal, shortFlowRef.current);
     if (following === null) {
       openSheet("save", event?.currentTarget instanceof HTMLElement ? event.currentTarget : null);
       return;
     }
     go(following, "f", WIPE_INTO.includes(following));
-  }, [go, openSheet]);
+  }, [go, guided, openSheet]);
 
   const back = useCallback((): boolean => {
     const { step, sheet, phase } = latest.current.ui;
@@ -477,11 +503,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       if (phase === "plan") openSheet("exit");
       return true;
     }
-    const previous = previousStep(step, latest.current.answers.goal);
+    if (guided && step === STEP.name && draft) {
+      setResume(true);
+      openSheet("preview");
+      return true;
+    }
+    const previous = guided && step === STEP.goal ? STEP.welcome : previousStep(step, latest.current.answers.goal);
     if (previous === null) return false;
     go(previous, "b");
     return true;
-  }, [closeSheet, go, login.loading, openSheet, patch, signupBusy]);
+  }, [closeSheet, go, guided, draft, login.loading, openSheet, patch, signupBusy]);
 
   useEffect(() => {
     setNativeBackHandler(back);
@@ -660,6 +691,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     }
     const done = await completeSignupWithRetry(payload);
     void triggerHaptic("success");
+    rememberGuest(null);
     markFirstRunSeen();
     announceFirstRunDone();
     onClose();
@@ -691,6 +723,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       return;
     }
     void triggerHaptic("success");
+    rememberGuest(null);
     markFirstRunSeen();
     announceFirstRunDone();
     onClose();
@@ -827,9 +860,14 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const building = step === STEP.ready && ui.phase === "build";
   const scene = step === STEP.welcome ? "a-hero" : building ? "a-ring" : step === STEP.ready ? "a-low" : "a-q";
   const general = answers.goal === "genel";
-  const steps = firstRunSteps(shortFlow, answers.goal);
+  const steps = guided
+    ? [STEP.welcome, STEP.goal, ...(general ? [] : [STEP.detail]), STEP.name]
+    : firstRunSteps(shortFlow, answers.goal);
   const stepIndex = Math.max(0, steps.indexOf(step));
-  const segments = shortFlow ? shortSegmentFill(step, answers.goal) : segmentFill(step, answers.goal);
+  const segments = guided ? {
+    name: step === STEP.name ? "Kaydet" : "Hedef",
+    fills: steps.map((_, i) => i <= stepIndex ? 100 : 0),
+  } : shortFlow ? shortSegmentFill(step, answers.goal) : segmentFill(step, answers.goal);
   const progressLabel = `adım ${stepIndex + 1} / ${steps.length}`;
   const progress = Math.round(segments.fills.reduce((sum, fill) => sum + fill, 0) / segments.fills.length);
   const showTop = step >= STEP.name && !building;
@@ -845,7 +883,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const liveGap = gap ? signupGapFor(answers) : null;
   const ctaLabel =
     step === STEP.welcome
-      ? COPY.start
+      ? guided && draft ? "Yeni hedef seç" : COPY.start
       : step === STEP.focus
         ? focusCtaLabel(answers)
         : step === STEP.source
@@ -884,11 +922,15 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             type="button"
             className="fr-preview-link fr2-sample"
             aria-haspopup="dialog"
-            aria-label="Örnek ders · 30 saniye"
-            onClick={event => openSheet("preview", event.currentTarget)}
+            aria-label={guided && draft ? "Kaldığım yerden devam et" : "Örnek ders · 30 saniye"}
+            onClick={event => {
+              if (guided && !draft) return forward(event);
+              setResume(guided && Boolean(draft));
+              openSheet("preview", event.currentTarget);
+            }}
           >
             <span className="fr2-sample-label">
-              <strong>Örnek ders</strong><span className="mono">30 sn</span>
+              {guided && draft ? <strong>Kaldığım yerden devam et</strong> : <><strong>Örnek ders</strong><span className="mono">30 sn</span></>}
             </span>
             <span className="fr2-sound" aria-hidden>
               <Icon name="play" size={18} />
@@ -898,7 +940,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 )}
               </svg>
             </span>
-            <span>Kütleyi yer çekimi ivmesiyle çarpalım.</span>
+            <span>{guided ? draft ? "Planın bu cihazda saklı." : "Hedefini seç, Bilge ile dene." : "Kütleyi yer çekimi ivmesiyle çarpalım."}</span>
           </button>
         </div>
       </div>
@@ -1706,10 +1748,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
                   <Icon name="cross" size={16} width={2.4} />
                 </button>
-                <FirstLessonPreview closing={ui.sheetOut || ui.leaving} onContinue={() => {
+                {guided ? <GuestLesson answers={answers} closing={ui.sheetOut || ui.leaving} resume={resume ? draft : null}
+                  onSave={next => {
+                    setDraft(next);
+                    answer({ goal: next.goal, detail: next.detail, subjects: [SAMPLES[next.sample].subject] });
+                    patch({ sheet: "" });
+                    go(STEP.name, "f");
+                  }} /> : <FirstLessonPreview closing={ui.sheetOut || ui.leaving} onContinue={() => {
                   patch({ sheet: "" });
                   forward();
-                }} />
+                }} />}
               </>
             ) : ui.sheet === "exit" ? (
               <>

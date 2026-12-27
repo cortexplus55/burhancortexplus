@@ -7,9 +7,10 @@ import { readFirstRunAnswers } from "@/lib/platform/first-run-storage";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/kayit", useRouter: () => ({}) }));
 vi.mock("@/components/native/first-run/first-run-fonts", () => ({ FIRST_RUN_FONT_CLASS: "" }));
-vi.mock("@/lib/platform/native", () => ({ getNativePlatform: () => "android", isNativeApp: () => true }));
+vi.mock("@/lib/platform/native", () => ({ getNativePlatform: () => "android", isNativeApp: () => true, triggerHaptic: vi.fn() }));
 vi.mock("@/lib/platform/first-run-metric", () => ({ reportFirstRunStep: vi.fn() }));
-vi.mock("@/lib/platform/mobile-config-client", () => ({ loadMobileConfig: async () => ({ firstRunShort: true }) }));
+let guided = false;
+vi.mock("@/lib/platform/mobile-config-client", () => ({ loadMobileConfig: async () => ({ firstRunShort: true, guestLesson: guided }) }));
 vi.mock("@/lib/auth/use-password-sign-in", () => ({ usePasswordSignIn: () => ({}) }));
 vi.mock("@/lib/auth/finish-signup", () => ({ completeSignupWithRetry: vi.fn() }));
 
@@ -45,6 +46,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  guided = false;
   cleanup();
   vi.unstubAllGlobals();
   window.localStorage.clear();
@@ -99,5 +101,58 @@ describe("kayıttan önceki kısa örnek ders", () => {
     tap("Önceki adım");
     expect(screen.getByText("50 N")).toBeTruthy();
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("hedefe göre kayıt öncesi ders", () => {
+  async function begin() {
+    guided = true;
+    await act(async () => { render(<NativeFirstRun onClose={vi.fn()} />); });
+    tap(/Hemen Başla/);
+    expect(screen.queryByLabelText("Adın")).toBeNull();
+    tap(/YKS & LGS/);
+    tap("Devam");
+    tap("TYT");
+    tap("Devam");
+    expect(screen.getByText(/En çok hangi derste/)).toBeTruthy();
+  }
+
+  it("hedefi örneğe taşır, tek ekranda plan sonra isim, dönüşte gizli taslak", async () => {
+    await begin();
+    tap("Matematik");
+    tap("Sessiz başla");
+    expect(spoken).toHaveLength(0);
+    tap("Örneği göster");
+    tap("Şimdi ben deneyeyim");
+    tap("24");
+    expect(screen.getByText(/Doğru!/)).toBeTruthy();
+    tap("Planımı gör");
+    expect(screen.getByText(/Yaklaşık 6 dk/)).toBeTruthy();
+    expect(screen.getByText(/İki indirimi karşılaştır/)).toBeTruthy();
+    tap("Ücretsiz planımı oluştur");
+    fireEvent.change(screen.getByLabelText("Adın"), { target: { value: "Ekin" } });
+    expect(localStorage.getItem("cp.guest.plan.1")).not.toContain("Ekin");
+    cleanup();
+    await act(async () => { render(<NativeFirstRun onClose={vi.fn()} />); });
+    expect(screen.queryByText("Yüzde hesabı")).toBeNull();
+    tap("Kaldığım yerden devam et");
+    expect(screen.getByText("Yüzde hesabı")).toBeTruthy();
+    tap("Kapat");
+    tap("Yeni hedef seç");
+    expect(localStorage.getItem("cp.guest.plan.1")).toBeNull();
+    expect(screen.getByRole("button", { name: /YKS & LGS/ }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("Bilge seçimi ses başlatmak için bekler ve tercihi korur", async () => {
+    await begin();
+    tap("Bilge seçsin");
+    expect(spoken).toHaveLength(0);
+    tap("Sesli başla");
+    await waitFor(() => expect(spoken[0].text).toMatch(/Yüzde/));
+    tap("Kapat");
+    tap("Devam");
+    tap("Fizik");
+    expect(screen.getByRole("button", { name: "Sesli başla" }).className).toContain("cta");
+    expect(spoken).toHaveLength(1);
   });
 });
