@@ -4,7 +4,8 @@
 .st-disc, .st-story, .st-gauge, .st-duet, .st-twin, .st-capture, .st-focus,
 .st-station-number, .st-face, .st-photo-guide, .st-offer-heading, .st-offer-stats, .st-track, .st-camera { display: none; }
 
-@media (max-width: 900px) {
+@media (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   /* 68, 69, 131. Nadir işlemler de aynı sayfadan ulaşılabilir. */
   .tools[data-cp-screen="68"] .cx-page-head-text { text-align: center; width: 100%; }
   .tools[data-cp-screen="68"] .cx-page-eyebrow {
@@ -501,7 +502,8 @@
   .cxm-flow[data-cp-design] .cxm-flow-status { max-width: 46%; font-family: inherit; padding-inline: 5px; }
 }
 
-@media (max-width: 900px) and (max-height: 500px) {
+@media (max-width: 900px) and (max-height: 500px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .st-disc, .st-curve, .st-duet, .st-twin, .st-story, .cxm-sheet .st-send, .st-capture, [data-cp-screen="97"] .st-claim { display: none; }
   .st-gauge { width: 92px; }
 }
@@ -570,7 +572,8 @@
 .st-document .st-photo-tip { display: flex; align-items: center; justify-content: center; gap: 10px; }
 .st-document .st-photo-tip strong { display: block; }
 
-@media (max-width: 900px) {
+@media (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .st-document[data-cp-design] { gap: var(--v2-gap); }
   .st-document[data-cp-design] > header h1 { color: var(--v2-ink); letter-spacing: -.035em; }
   .st-document[data-cp-design] > header p { color: var(--v2-muted); }
@@ -623,7 +626,8 @@
 }
 
 .st-source-title { display: none; }
-@media (max-width: 900px) {
+@media (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .tools[data-cp-screen="68"] .st-shelf .st-trio { gap: clamp(7px, 2vw, 15px); }
   .tools[data-cp-screen="68"] .st-shelf .st-trio > span:nth-child(2) {
     border: 1px solid var(--v2-line); background: #24203c64; padding: 6px 0 12px; border-radius: 22px;
@@ -678,7 +682,8 @@
   .tf-focus[data-cp-screen="97"] .tf-focus-choice { flex: 1 1 0; min-width: 0; }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cx-page.cx-page--read:has(.cp-solver[data-cp-design]) { padding-top: 0; }
   .cp-solver-page:has(.cp-solver[data-cp-design]) { gap: 8px; }
   .cp-solver-page:has(.cp-solver[data-cp-design]) .cp-solver-hero { margin: 0; }
@@ -711,7 +716,8 @@
 }
 
 /* Kadraj yalnızca örnek ve seçilen dosya eklendiğinde tamamen kalkar. */
-@media (max-width: 900px) {
+@media (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cp-solver[data-cp-screen="70"] .st-capture,
   .cp-solver[data-cp-screen="71"] .st-offer-heading {
     display: flex; align-items: center; flex-direction: column; gap: 5px;
@@ -828,18 +834,21 @@
   }
   .ls-studio[data-cp-screen="95"] .ls-player :is(.ls-listen-clock, .ls-script) { grid-column: 1/-1; }
 }
-@media (max-width: 900px) and (max-height: 640px) {
+@media (max-width: 900px) and (max-height: 640px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cp-solver[data-cp-screen="70"] .st-capture { gap: 3px; }
   .st-photo-guide .st-photo-paper { min-height: 0; }
   .st-photo-guide .st-photo-paper > div { gap: 5px; }
   .st-photo-frame { padding: 17px; }
 }
-@media (max-width: 900px) and (max-height: 500px) {
+@media (max-width: 900px) and (max-height: 500px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .st-photo-guide { display: none; }
 }
 
 /* Uzun ve kısa telefonda bir sonraki etkileşim oynatıcı veya gezinti altında kalmasın. */
-@media (max-width: 900px) {
+@media (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .tools[data-cp-screen="68"]:not(:has(.tools-cram)) .st-shelf {
     min-height: max(0px, calc(100svh - 295px)); grid-template-rows: minmax(min-content, 1fr) auto auto auto;
   }
@@ -874,7 +883,8 @@
     scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
 }
-@media (max-width: 900px) and (max-height: 685px) {
+@media (max-width: 900px) and (max-height: 685px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cxm-flow[data-cp-design] .cxm-flow-dock { position: static; padding-top: 0; }
   .cxm-flow[data-cp-screen="86"] .cxm-flow-body { gap: 9px; padding-top: 4px; }
   .cxm-flow[data-cp-screen="86"] .st-gauge { width: 92px; }
@@ -889,7 +899,8 @@
 }
 
 /* KaTeX satır içi bir span üretir. Defter zemini ve dikey dolgusu kendi satırında kalsın. */
-@media (max-width: 900px) {
+@media (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   :root .cp-solver[data-cp-screen="72"] .cp-solver-step .cp-solver-math {
     display: block; box-sizing: border-box; width: 100%; min-width: 0;
     padding: 10px 12px; margin-block: 8px; line-height: 1.6;
@@ -899,7 +910,8 @@
     display: inline-block; max-width: none; line-height: 1.45; vertical-align: middle;
   }
 }
-@media (max-width: 900px) and (max-height: 790px) {
+@media (max-width: 900px) and (max-height: 790px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cp-solver-page:has(.cp-solver[data-cp-design]) { gap: 4px; }
   .cp-solver[data-cp-design] { padding-block: 10px; }
   .cp-solver[data-cp-screen="70"] .st-photo-paper { min-height: 124px; }
@@ -914,7 +926,8 @@
 }
 
 /* Kısa ekranda çözümü menüden önce kaydır. Araçlar ve geri bağlantısı da içerikle hareket eder. */
-@media (max-width: 900px) and (max-height: 720px) {
+@media (max-width: 900px) and (max-height: 720px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cp-sor-root:has(.cp-sor-bottomnav) .cx-page--read:has(.cp-solver-page .cp-solver[data-cp-design]) {
     max-height: calc(100dvh - 160px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     overflow-y: auto; padding-bottom: 8px;
@@ -937,7 +950,8 @@
     padding-block: 6px; margin-block: 6px;
   }
 }
-@media (max-width: 900px) and (max-height: 630px) {
+@media (max-width: 900px) and (max-height: 630px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cp-solver[data-cp-screen="70"] .st-photo-paper { min-height: 0; padding-block: 8px; }
   .cp-solver[data-cp-screen="70"] .st-photo-paper small { display: none; }
   .cp-solver[data-cp-screen="70"] .st-photo-guide { margin-top: 4px; gap: 6px; }
@@ -946,4 +960,109 @@
   .cp-solver[data-cp-screen="71"] .st-offer-stats { display: none; }
   .cp-solver[data-cp-screen="71"] .cp-solver-preview img { max-height: 13svh; }
   .cp-solver[data-cp-screen="71"] .cp-solver-offer-one button { padding-block: 5px; }
+}
+
+/* Başlangıç seçenekleri ve işlem onayı kısa telefonlarda da tek bakışta.
+   İçerik uzarsa normal akışta büyür. Alt menü payını ana sayfa zaten ayırır. */
+@media (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
+  .tools[data-cp-screen="68"] .tools-shortcut,
+  .cp-video-page[data-cp-screen="93"] .cp-video-script summary,
+  .cx-list-filter[data-cp-screen="73"] input { min-height: 44px; }
+  .cxm-sheet[data-cp-screen="69"] .cxm-row-text span {
+    white-space: normal; overflow-wrap: anywhere;
+  }
+  .cx-radio-page[data-cp-screen="92"] .st-program-line { grid-template-columns: 2.25em minmax(0, 1fr); overflow-wrap: anywhere; }
+  .cxm-flow[data-cp-design] {
+    padding-inline: max(var(--v2-space), calc((100% - 600px) / 2), env(safe-area-inset-left, 0px))
+                    max(var(--v2-space), calc((100% - 600px) / 2), env(safe-area-inset-right, 0px));
+  }
+  .cxm-flow[data-cp-design] :is(.cxm-flow-job,.cxm-flow-title,.cxm-flow-note,.cxm-flow-primary) {
+    min-width: 0; overflow-wrap: anywhere;
+  }
+  .cp-sor-root:has(.cp-sor-bottomnav) .ls-studio:is([data-cp-screen="94"],[data-cp-screen="95"],[data-cp-screen="96"]) .ls-studio-body {
+    padding-bottom: 16px;
+  }
+}
+@media (max-width: 900px) and (max-height: 685px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
+  .cx-radio-page[data-cp-screen="92"] .cx-radio-station { padding: 8px 10px; gap: 6px; }
+  .cx-radio-page[data-cp-screen="92"] .st-program-line { padding-block: 3px; }
+  .tools[data-cp-screen="68"] .st-shelf .st-trio { padding-block: 6px; }
+  .tools[data-cp-screen="68"] .st-shelf > p { margin: 0; }
+  .tools[data-cp-screen="68"] .st-shelf .st-trio .v2-gem { --v2-size: min(19vw, 10svh); }
+  .tools[data-cp-screen="68"] .st-shelf .st-trio .v2-gem-7 { --v2-size: min(28vw, 14svh); }
+  .tools[data-cp-screen="68"] .st-shelf .st-trio > span { gap: 4px; }
+  .cxm-flow[data-cp-design] { padding-bottom: max(8px,env(safe-area-inset-bottom,0px)); }
+  .cxm-flow[data-cp-design] .cxm-flow-body { gap: 8px; padding-block: 5px; }
+  .cxm-flow[data-cp-design] .cxm-flow-body:has(.st-source-title) { padding-bottom: 6px; }
+  .cxm-flow[data-cp-design] .cxm-flow-subtitle { margin: 2px 0 0; }
+  .cxm-flow[data-cp-design] .cxm-flow-row { min-height: 52px; padding-block: 7px; }
+  .cxm-flow[data-cp-design] :is(.st-stack,.st-leaf,.st-ticket,.st-quote) { padding: 12px; gap: 8px; }
+  .cxm-flow:is([data-step="summary"],[data-step="topics"])[data-cp-design] .cxm-flow-dock {
+    margin-top: 4px; padding-bottom: max(6px, env(safe-area-inset-bottom,0px)); background: transparent;
+  }
+  .ls-studio:is([data-cp-screen="94"],[data-cp-screen="95"],[data-cp-screen="96"]) .ls-studio-bar {
+    padding-block: 2px;
+  }
+  .ls-studio:is([data-cp-screen="94"],[data-cp-screen="95"],[data-cp-screen="96"]) .ls-studio-body {
+    padding-top: 2px; padding-inline: clamp(12px, 3.6vw, 18px);
+  }
+  .ls-studio[data-cp-screen="94"] .st-explain-prompt ~ :is(#explain-text, #explain-text + div) { margin-top: 6px; }
+  .ls-studio[data-cp-screen="94"] #explain-text { display: block; }
+  .ls-studio:is([data-cp-screen="95"],[data-cp-screen="96"]) .ls-play-head { margin-bottom: 6px; }
+  .ls-studio:is([data-cp-screen="95"],[data-cp-screen="96"]) .ls-actions { padding-top: 8px; }
+  :root .ls-studio[data-cp-screen="96"] .ls-open-answer { min-height: 100px; height: clamp(100px, calc(100dvh - 466px), 204px); padding: 8px; }
+  :root .ls-studio[data-cp-screen="95"] .ls-question { margin-bottom: 8px; }
+  :root .ls-studio[data-cp-screen="95"] .ls-player { gap: 6px 10px; }
+  :root .ls-studio[data-cp-screen="95"] .ls-player .ls-timer-ring { width: 60px; height: 60px; }
+  :root .ls-studio[data-cp-screen="95"] .ls-timer-ring .ls-mic-orb { width: 52px; height: 52px; }
+  .ls-studio[data-cp-screen="95"] .ls-mic-orb .v2-gem { --v2-size: 48px; }
+  :root .ls-studio[data-cp-screen="95"] .ls-script { min-height: 76px; padding-block: 7px; }
+}
+@media (orientation: landscape) and (min-width: 550px) and (max-width: 900px) and (max-height: 500px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
+  .tools[data-cp-screen="68"]:not(:has(.tools-cram)) .st-shelf {
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+    grid-template-rows: auto auto auto;
+    align-items: center;
+  }
+  .tools[data-cp-screen="68"]:not(:has(.tools-cram)) .st-shelf .st-trio { grid-row: 1 / 4; }
+
+  .tools[data-cp-screen="68"] { padding-top: 6px; gap: 8px; }
+  .tools[data-cp-screen="68"] .cx-page-title { font-size: 26px; }
+  .tools[data-cp-screen="68"] .cx-page-eyebrow { margin-bottom: 2px; }
+  .tools[data-cp-screen="68"] .st-shelf { row-gap: 4px; }
+
+  /* Yatayda örnek ve kaynak listesini yan yana tut. Yazma ve yükleme
+     sırasında örnek kaldırılır, giriş alanı yine tam genişlikte kalır. */
+  .cxm-flow[data-cp-design] .cxm-flow-head { min-height: 44px; }
+  .cxm-flow[data-step="source"] .cxm-flow-body:has(.st-source-title) {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-content: safe center; column-gap: 18px;
+  }
+  .cxm-flow[data-step="source"] .cxm-flow-body:has(.st-source-title) > * { grid-column: 2; min-width: 0; }
+  .cxm-flow[data-step="source"] .cxm-flow-body:has(.st-source-title) > .cxm-flow-title { grid-area: 1 / 1; }
+  .cxm-flow[data-step="source"] .cxm-flow-body > .st-source-title { grid-area: 2 / 1; font-size: 25px; }
+  .cxm-flow[data-step="source"] .cxm-flow-body > .st-source-title + * { grid-area: 3 / 1 / 5; align-self: start; }
+  .cxm-flow[data-step="source"] .cxm-flow-body:has(.st-source-title) > .cxm-flow-quick,
+  .cxm-flow[data-cp-screen="85"] .cxm-flow-body:has(.st-source-title) > .st-story + .cxm-flow-note { grid-row: 1 / 3; }
+  .cxm-flow[data-step="source"] .cxm-flow-quick-btn { font-size: 12px; padding-block: 6px; overflow-wrap: anywhere; }
+  .cxm-flow[data-step="source"] .st-stack strong { font-size: 18px; }
+  .cxm-flow[data-step="source"] :is(.st-curve, .st-story, .st-disc) { display: grid; }
+  .cxm-flow[data-step="source"] .st-twin { display: flex; }
+
+  .cxm-flow[data-step="topics"][data-cp-screen="86"] .cxm-flow-body:has(.cxm-flow-list) {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(min(100%, 275px), 1.5fr);
+    align-content: safe center; gap: 6px 16px;
+  }
+  .cxm-flow[data-step="topics"] .cxm-flow-body:has(.cxm-flow-list) > * { grid-column: 2; min-width: 0; }
+  .cxm-flow[data-step="topics"] .cxm-flow-body:has(.cxm-flow-list) > .cxm-flow-title { grid-area: 1 / 1; align-self: end; font-size: 25px; }
+  .cxm-flow[data-step="topics"] .cxm-flow-body:has(.cxm-flow-list) > .st-gauge { grid-area: 2 / 1; align-self: center; }
+  .cxm-flow[data-step="topics"] .cxm-flow-body:has(.cxm-flow-list) > .st-gauge + p { grid-area: 3 / 1; }
+  .cxm-flow[data-step="topics"] .cxm-flow-body:has(.cxm-flow-list) > .cxm-flow-filters { grid-area: 1 / 2; }
+  .cxm-flow[data-step="topics"] .cxm-flow-body > .cxm-flow-list { grid-area: 2 / 2; }
+  .cxm-flow[data-step="topics"] .cxm-flow-dock .cxm-flow-primary { padding-inline: 8px; }
+  .cxm-flow[data-step="summary"] .cxm-flow-title { font-size: 25px; }
+  .cxm-flow[data-step="summary"] .cxm-flow-material { min-height: 54px; padding-block: 5px; }
 }

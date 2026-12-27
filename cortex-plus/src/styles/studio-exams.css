@@ -2,7 +2,8 @@
    Yalnız mobil görünüm değişir. Kâğıt denemenin baskı CSS'i bundan bağımsızdır. */
 .exam-month-toggle, .exam-week-total, .exam-goal-ring, .exam-level-meter, .exam-mastery-value { display: none; }
 
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .exam-orbit.v2-gem {
     --v2-size: clamp(80px, 16svh, 146px);
     display: block;
@@ -336,7 +337,8 @@
   :is(.exam-level-meter, .exam-paper-count progress)::-moz-progress-bar { background: var(--v2-shine); border-radius: 20px; }
 }
 
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   /* 37–42 · Tek soru, defter alanı, yazılı deneme. Doğru, yanlış ve ipucu
      durumları mevcut soru bileşenleri tarafından belirlenir. */
   [data-cp-screen="37"].space-y-6, [data-cp-screen="48"].space-y-6, [data-cp-screen="41"].space-y-6 {
@@ -650,7 +652,8 @@
   [data-cp-screen="56"] .cp-cram-item--trap { border-inline-start: 4px solid #c77846; background: var(--c-surface-1); }
 }
 
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   /* 57–60 · Arşiv, hazırlık arama ve okul listeleri */
   [data-cp-screen="57"] .cp-my-preps-grid, [data-cp-screen="58"] .cp-school-list {
     gap: var(--v2-gap);
@@ -825,7 +828,8 @@
   .apw[data-cp-screen="27"] .apw-tracks { gap: 6px; }
 }
 
-@media screen and (max-width: 360px), screen and (max-height: 450px) and (max-width: 900px) {
+@media screen and (max-width: 360px), screen and (max-height: 450px) and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 450px) {
   [data-cp-design] .exam-orbit.v2-gem { --v2-size: 64px; }
   [data-cp-screen="34"] .cx-ws-head { flex-wrap: wrap; gap: 7px; }
   [data-cp-screen="34"] .cx-ws-head .exam-orbit { display: none; }
@@ -835,7 +839,8 @@
   [data-cp-screen="44"] [role="listitem"] > .whitespace-nowrap { white-space: normal; text-align: center; }
 }
 
-@media screen and (orientation: landscape) and (min-width: 550px) and (max-width: 900px) and (max-height: 500px) {
+@media screen and (orientation: landscape) and (min-width: 550px) and (max-width: 900px) and (max-height: 500px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   [data-cp-screen="66"] .cp-paper-step {
     display: grid;
     grid-template-columns: minmax(0,1fr) minmax(0,1.3fr);
@@ -873,7 +878,8 @@
 .cp-setup-review strong { display: block; font-size: 1rem; }
 .cp-setup-review > span > span { display: block; color: var(--cp-muted); }
 
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cp-sor-root--session .cp-sor-main:has(.cp-exam-node[data-cp-design]) { padding-block: 0; }
   .cp-exam-page.cp-exam-node[data-cp-design] {
     min-block-size: 100svh;
@@ -962,13 +968,15 @@
     color: var(--v2-on-primary);
   }
 }
-@media screen and (max-height: 705px) and (max-width: 900px) {
+@media screen and (max-height: 705px) and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cp-exam-page.cp-exam-node[data-cp-design],
   .cp-exam-node[data-cp-design] > .cp-exam-setup-card { gap: .75rem; }
   .cp-diff[data-cp-screen="116"] .v2-difficulty-note { margin-block-start: 0; padding: .75rem; gap: .25rem; }
 }
 
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   /* Kısa içerik bitince, sabit deneme çubuğunun arkasında koyu bir şerit kalmasın. */
   .mock-exam-root[data-cp-screen="41"] { min-block-size: 100svh; }
   .cp-exam-page:is([data-cp-screen="30"], [data-cp-screen="48"], [data-cp-screen="57"],
@@ -981,7 +989,9 @@
   .cp-sor-main:has(> .cp-exam-page[data-cp-screen]) > .cp-exam-page[data-cp-screen] { flex: 1 0 auto; }
   :is([data-cp-screen="24"], [data-cp-screen="25"], [data-cp-screen="27"], [data-cp-screen="31"],
     [data-cp-screen="57"], [data-cp-screen="58"]) :is(button, a[href]) {
-    scroll-margin-block: 72px calc(104px + env(safe-area-inset-bottom));
+    /* Tarayıcı kaydırırken sayfanın scroll-padding ve düğmenin scroll-margin
+       değerlerini toplar. Alt menü ve Bilge için ayrılmış alanı iki kez ekleme. */
+    scroll-margin-block: 72px max(0px, calc(104px + env(safe-area-inset-bottom, 0px) - var(--v2-scroll-reserve, 0px)));
   }
   [data-cp-screen="24"] .cp-prep-card-title,
   [data-cp-screen="31"] .cp-path-next-title,
@@ -994,7 +1004,8 @@
   .cp-exam-node:has(.cp-quiz-action-bar) > .cp-exam-study-bar { padding-block: 0 .5rem; }
 }
 
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   [data-cp-screen="32"] :is(a[href],button),
   [data-cp-screen="58"] .cp-exam-create,
   :is([data-cp-screen="58"],[data-cp-screen="60"]) .cp-filter-chip,
@@ -1114,7 +1125,8 @@
   font-weight: 650;
 }
 .exam-saved-quiz > summary span { margin-inline-start: .75rem; font-weight: 500; }
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   [data-cp-screen="24"] .exam-standard-title { display: none; }
   [data-cp-screen="24"] .exam-next-title { display: inline; }
   [data-cp-screen="24"] .exam-next-title em {
@@ -1297,7 +1309,8 @@
   }
 }
 
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   /* Öğrenci kabuğunda uzun metin aşağı kayar, kısa sayfanın arka planı menüye kadar devam eder. */
   .cp-sor-main > :is([data-cp-screen="32"],[data-cp-screen="40"],[data-cp-screen="42"],[data-cp-screen="48"]),
   .cp-sor-main > .cx-ui-scope > :is([data-cp-screen="42"],[data-cp-screen="63"]) {
@@ -1531,7 +1544,8 @@
 }
 .exam-paper-count progress { grid-column: 1/-1; width: 100%; height: 6px; accent-color: var(--v2-accent); }
 
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cp-prep-sheet:has(.exam-restudy-panel) {
     max-height: calc(100dvh - max(18px,env(safe-area-inset-top)));
     padding: 0;
@@ -1699,7 +1713,8 @@
   margin-top: 18px;
 }
 .cp-answer-mode[aria-pressed="true"] { border-color: var(--v2-accent); }
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   :is([data-cp-screen="25"],[data-cp-screen="27"],[data-cp-screen="32"]) :is(a[href],input,button) {
     scroll-margin-block: 84px calc(114px + env(safe-area-inset-bottom,0px));
   }
@@ -1759,7 +1774,8 @@
   }
 }
 
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .cp-readiness[data-cp-screen="54"] .cp-report-hero {
     background: var(--v2-wash), var(--v2-bg);
     border-color: var(--v2-line);
@@ -1774,7 +1790,8 @@
 
 /* Başlık ve sabit alt menü aynı ekranı paylaşır. Karar düğmesi normal akışta
    kalır, ayrıntılar açıldığında uzun metin ve düğme birlikte kayar. */
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   [data-cp-screen="61"].cp-exam-page.cp-exam-node:has(.cp-exam-node-result) {
     min-block-size: calc(100svh - 76px - var(--safe-top,0px));
     padding-block: .75rem calc(98px + env(safe-area-inset-bottom,0px));
@@ -1792,7 +1809,8 @@
   [data-cp-screen="42"].exam-review-root .exam-review-counts:not(:has(.bg-amber-400)) { display: none; }
   .cp-topic-pick-page .exam-topic-submit { position: static; }
 }
-@media screen and (max-width: 900px) and (max-height: 710px) {
+@media screen and (max-width: 900px) and (max-height: 710px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   [data-cp-screen="61"].cp-exam-page.cp-exam-node:has(.cp-exam-node-result) {
     gap: 6px;
     padding-top: 6px;
@@ -1835,7 +1853,8 @@
   [data-cp-screen="55"].camp-card .exam-orbit.v2-gem { --v2-size: 16svh; margin-bottom: 2px; }
   [data-cp-screen="55"].camp-card .exam-stage-track { margin-block: .375rem; }
 }
-@media screen and (max-width: 900px) and (max-height: 640px) {
+@media screen and (max-width: 900px) and (max-height: 640px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   /* Kısa telefonda şıklarla sabit kontrol düğmesi arasında boşluk bırak. */
   [data-cp-screen="48"].space-y-6:has(> [data-short-options]) > :is([role="progressbar"], h2, [data-short-options]) {
     margin-block-start: 14px;
@@ -1867,7 +1886,8 @@
 }
 
 /* Kısa telefonlarda okul adı ve ilk hazırlık, katılım düğmesine alan bırakır. */
-@media screen and (max-width: 900px) and (max-height: 720px) {
+@media screen and (max-width: 900px) and (max-height: 720px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   [data-cp-screen="60"].cp-exam-page { padding-block-start: .75rem; }
   [data-cp-screen="60"] .cp-exam-subpage-title {
     max-width: none;
@@ -1908,3 +1928,132 @@
 }
 .cp-save-notice p {flex:1 1 190px;margin:0;}
 .cp-save-notice button {min-height:44px;font-weight:650;text-decoration:underline;}
+
+/* Sınav listesinde uzun adları saklamadan sayaç ve menüyü ayrı tut.
+   Kaydırarak silme, satırın tamamıyla birlikte hareket etmeye devam eder. */
+@media screen and (max-width: 900px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
+  [data-cp-screen="24"] .cx-prep-row-main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px 16px;
+  }
+  [data-cp-screen="24"] .cx-prep-row-text {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-cp-screen="24"] .cx-prep-row-text > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-cp-screen="24"] .cx-prep-row-text > :is(.cx-prep-row-subject, .cx-prep-row-title) {
+    padding-inline-end: 40px;
+  }
+  [data-cp-screen="24"] .cx-prep-row-score {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  [data-cp-screen="24"] .cx-prep-row-score strong { font-size: 1.125rem; }
+  [data-cp-screen="24"].cx-page:not(.cxm-prep-page),
+  [data-cp-screen="25"].cx-page {
+    gap: clamp(10px, 1.8dvh, 18px);
+    padding-block: clamp(8px, 1.5dvh, 16px);
+  }
+  :is([data-cp-screen="24"], [data-cp-screen="25"]) > :is(.cp-catalog-tiles, .cx-catalog-seg, .cp-prep-row-section) {
+    margin-block: 0;
+  }
+  [data-cp-screen="24"] .cp-prep-card-body { gap: 10px; padding: 10px 14px 12px; }
+  /* Devam et bağlantısının karta yayılan ::after alanı silme düğmesini kapatmasın. */
+  :is([data-cp-screen="24"], [data-cp-screen="57"]) .cp-prep-card .cp-prep-card-delete {
+    position: relative;
+    z-index: 1;
+  }
+  [data-cp-screen="24"] .cp-prep-meter:has(.cp-exam-target-label) { margin-block-start: 10px; }
+  [data-cp-screen="24"] .cp-prep-card-next { margin-block-start: 0; }
+  [data-cp-screen="24"] .cp-prep-card .cp-prep-card-foot { padding-block: 8px; flex-wrap: wrap; }
+  [data-cp-screen="25"] .cp-exam-discover { padding-block-start: 0; }
+  [data-cp-screen="25"] .cp-exam-discover .exam-orbit.v2-gem {
+    --v2-size: clamp(72px, calc(24dvh - 56px), 166px);
+    margin-bottom: 8px;
+  }
+  [data-cp-screen="25"] .cp-exam-discover-steps { margin-block: clamp(8px, 1.75dvh, 16px); }
+  [data-cp-screen="25"] .cp-exam-active-footer { margin-top: 10px; }
+  :is([data-cp-screen="35"],[data-cp-screen="36"]) .lc-skip {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+  [data-cp-screen="58"] .cp-psearch-input { padding-block: 4px; }
+  [data-cp-screen="58"] .cp-psearch-input input,
+  [data-cp-screen="38"] .cp-exam-coach-form textarea { min-height: 44px; }
+}
+
+@media screen and (max-width: 500px) {
+  [data-cp-screen="24"]:not(.cxm-prep-page) > .cx-page-head { gap: 6px; }
+  [data-cp-screen="24"] .cp-prep-card-next-text { min-width: 0; overflow-wrap: anywhere; }
+  [data-cp-screen="24"] .cp-prep-card-next-text strong { display: block; overflow: visible; }
+  [data-cp-screen="24"] .cp-prep-card-next-text small {
+    text-transform: none;
+    letter-spacing: normal;
+    text-wrap: pretty;
+  }
+}
+
+/* Kısa ekranda bildirim satırını koru. Zamanlayıcı, soru ve şıklar
+   arasındaki boşluğu daralt, uzun sorunun son şıkkı menünün üstüne gelebilsin. */
+@media screen and (max-width: 900px) and (max-height: 720px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
+  .mock-exam-root[data-cp-screen="41"] {
+    padding-top: max(4px, env(safe-area-inset-top, 0px));
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+  [data-cp-screen="41"] .mock-exam-topbar { height: 48px; }
+  [data-cp-screen="41"] .mock-exam-progress + p { margin-block-start: 2px; }
+  [data-cp-screen="41"] .mock-exam-card { margin-block-start: 4px; }
+  [data-cp-screen="41"] .mock-exam-card > div:has(.mock-exam-flag) {
+    row-gap: 4px;
+    margin-block-end: 8px;
+  }
+  [data-cp-screen="41"] .mock-exam-card .cp-scratch { margin-block-end: 0; }
+  [data-cp-screen="41"] .mock-exam-card > p { padding: 10px 12px; line-height: 1.4; }
+  [data-cp-screen="41"] .mock-exam-card > p + div { margin-block-start: 10px; }
+  [data-cp-screen="41"] .mock-exam-card button[data-cx-option] { padding-block: 5px; min-block-size: 44px; }
+  [data-cp-screen="41"] .mock-exam-card button[data-cx-option] + button[data-cx-option] { margin-top: 6px; }
+}
+
+/* Kısa pencerede sabit bir ikinci alt çubuk, soruyu ya da seçenekleri kapatmasın. */
+@media screen and (max-width: 900px) and (max-height: 640px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
+  :is([data-cp-screen="37"], [data-cp-screen="48"], [data-cp-screen="61"]) .cp-quiz-action-bar {
+    position: static;
+  }
+}
+
+/* Yatayda kısa cevabın yanında açıklama için yer var. Yazılı cevaplar,
+   düzeltilmiş anahtar ve tüm şıklar tek sütunlu akışı korur. */
+@media screen and (min-width: 640px) and (max-width: 900px) and (max-height: 460px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 460px) {
+  .er-focus .er-card:has(> .er-answers:not(.cp-review-open) + .er-reason) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 18px;
+  }
+  .er-focus .er-card > :is(.er-meta, h2, .er-actions) { grid-column: 1 / -1; }
+  .er-focus .er-card > .er-reason { align-content: start; }
+  .er-focus .er-card .er-solution { padding: 8px 12px; }
+  .er-focus .er-card .er-orbit { --er-diameter: 40px; }
+  .er-focus .er-card .er-answer { gap: 10px; }
+}
+
+@media screen and (min-width: 540px) and (max-width: 900px) and (max-height: 460px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 460px) {
+  [data-cp-screen="40"]:has(.cp-answer-modes) > h1 { font-size: clamp(1.375rem, 4.2vw, 1.8125rem); }
+  [data-cp-screen="40"] .cp-answer-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-cp-screen="40"] .cp-answer-mode {
+    min-width: 0;
+    grid-template-columns: 36px minmax(0, 1fr) 10px;
+    padding-inline: 12px;
+    overflow-wrap: anywhere;
+  }
+  [data-cp-screen="40"] .cp-answer-mode svg { width: 36px; height: 36px; padding: 6px; }
+}

@@ -9,8 +9,8 @@ import { expect, test, type Page } from "@playwright/test";
   sekmelerinde aynı parça. iPhone güvenli alanı (ana ekran çizgisi) CSS'teki `env(safe-area-inset-bottom)` 34 px'e
   çevrilerek denenir: Chromium o boşluğu kendisi veremiyor.
 
-  Eşik kaydırılabilir yükseklikle ölçeklenir: min(80, kaydırılabilir × 0,5). Ana ekran bugün 390×844'te 39 px kayar;
-  bu kısa sayfa da gerçek içerikle denenir. Uzun sayfayı taklit eden testler ana ekranın sonuna stil kuralıyla boş bir
+  Eşik kaydırılabilir yükseklikle ölçeklenir: min(80, kaydırılabilir × 0,5). Ana ekran 390×844'te tek sayfaya sığar.
+  Kısa pencere de aynı gerçek içerikle denenir. Uzun sayfayı taklit eden testler ana ekranın sonuna stil kuralıyla boş bir
   blok ekler (metin yok).
 */
 
@@ -199,12 +199,22 @@ test.describe("açık tema", () => {
 test.describe("kısa sayfa (gerçek içerik)", () => {
   test.use({ userAgent: APP_ANDROID, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
 
-  test("ana ekran 390×844'te kısa kayar; eşik onunla ölçeklenir: en alta inince yuvarlak, başa dönünce açık", async ({ page }) => {
+  test("ana ekran 390×844'te kaydırmadan sığar ve Sor çubuğu açık kalır", async ({ page }) => {
+    await open(page, { longContent: false });
+    await expect.poll(() => page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)).toBe(0);
+    await wheel(page, 400);
+    await page.waitForTimeout(SETTLE_MS);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expectOpen(await geometry(page));
+  });
+
+  test("kısa pencerede eşik içeriğe göre ölçeklenir, en altta yuvarlak ve başta açık", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 490 });
     await open(page, { longContent: false });
     const range = await page.evaluate(() => document.scrollingElement!.scrollHeight - window.innerHeight);
-    // Bugünkü ana ekran ~39 px kayar (eski 80 px'lik sabit eşiğin altında). Kaydırılabilir yükseklik 24 px'in altına
-    // inerse çubuk bilerek hiç küçülmez (titreme olmasın) ve bu test anlamını yitirir.
+    // Titreme önleme alt sınırı ile eski sabit 80 px eşiği arasında kalmalı.
     expect(range).toBeGreaterThanOrEqual(24);
+    expect(range).toBeLessThan(80);
     await wheel(page, 400);
     await expect(collapsedBar(page)).toHaveCount(1);
     await page.waitForTimeout(SETTLE_MS);
