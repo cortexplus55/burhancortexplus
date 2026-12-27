@@ -44,7 +44,7 @@ export const RUNNING_JOBS_POLL_MS = 4_000;
 export const RUNNING_JOB_COPY = {
   running: "hazırlanıyor",
   ready: "Hazır · Aç (0 Kredi)",
-  failed: "Hazırlanamadı · Kredin iade edildi",
+  failed: "Hazırlanamadı · İşlem geçmişini kontrol et",
   leaveOk: "Sayfadan ayrılabilirsin; hazırlanmaya devam eder, bitince haber veririz.",
 } as const;
 

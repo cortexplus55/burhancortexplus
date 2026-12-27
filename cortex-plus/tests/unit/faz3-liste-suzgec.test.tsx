@@ -24,6 +24,7 @@ import {
 } from "@/lib/documents/document-filter";
 import { photoSetName } from "@/lib/documents/photo-set-pdf";
 import { DocumentsBrowser } from "@/components/documents/documents-browser";
+import { DocumentTrash } from "@/components/documents/document-trash";
 import { DocumentDeleteButton } from "@/components/documents/document-delete-button";
 import { filterPrepCards, prepSubjects, EMPTY_PREP_FILTER } from "@/lib/learning/prep-card-filter";
 import { toPrepCard } from "@/lib/learning/prep-cards";
@@ -164,12 +165,19 @@ describe("Belgelerim listesi", () => {
 });
 
 describe("belge silme penceresi", () => {
+  const impact = () => Response.json({ plans: [
+    { id: "personal", title: "Fizik", selectable: true },
+    { id: "shared", title: "Okul", selectable: false },
+  ] });
+
   beforeEach(() => {
     refresh.mockReset();
   });
 
   it("odak tuzaklı pencere açılır; Escape kapatır ve odak Sil düğmesine döner", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(impact());
     render(<DocumentDeleteButton documentId="doc-1" />);
+    expect(fetchSpy).not.toHaveBeenCalled();
     const trigger = screen.getByRole("button", { name: "Sil" });
     trigger.focus();
     fireEvent.click(trigger);
@@ -184,39 +192,81 @@ describe("belge silme penceresi", () => {
   });
 
   it("Vazgeç kapatır, silme isteği gitmez", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(impact());
     render(<DocumentDeleteButton documentId="doc-1" />);
     fireEvent.click(screen.getByRole("button", { name: "Sil" }));
     fireEvent.click(await screen.findByRole("button", { name: "Vazgeç" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][1]?.method).toBeUndefined();
   });
 
   it("onay aynı sunucu yolunu çağırır, sayfayı yeniler", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(JSON.stringify({ status: "deleted" }), { status: 200 }));
+      .mockResolvedValueOnce(impact()).mockResolvedValueOnce(Response.json({ status: "trashed" }));
     render(<DocumentDeleteButton documentId="doc-9" />);
     fireEvent.click(screen.getByRole("button", { name: "Sil" }));
+    await screen.findByText("Fizik");
     await act(async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "Evet, sil" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Yalnız belgeyi sil" }));
     });
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(fetchSpy).toHaveBeenCalledWith("/api/documents/doc-9", { method: "DELETE" });
-    expect(toastSuccess).toHaveBeenCalledWith("Belge ve bağlı çalışma içerikleri silindi.");
+    expect(toastSuccess).toHaveBeenCalledWith("Çöp kutusuna taşındı. 30 gün içinde geri alabilirsin.");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
   it("sunucu reddederse hata söylenir, pencere kapanır", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: "Bu belge kullanılıyor." }), { status: 409 }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(impact()).mockResolvedValueOnce(new Response(JSON.stringify({ error: "Bu belge kullanılıyor." }), { status: 409 }));
     render(<DocumentDeleteButton documentId="doc-2" />);
     fireEvent.click(screen.getByRole("button", { name: "Sil" }));
+    await screen.findByText("Fizik");
     await act(async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "Evet, sil" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Yalnız belgeyi sil" }));
     });
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Bu belge kullanılıyor."));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+
+  it("kişisel hazırlığı yalnız açık seçimde iletir ve ortak hazırlığı kilitler", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(impact())
+      .mockResolvedValueOnce(Response.json({ status: "trashed" }));
+    render(<DocumentDeleteButton documentId="doc-9" />);
+    fireEvent.click(screen.getByRole("button", { name: "Sil" }));
+    const plan = await screen.findByRole("checkbox", { name: "Fizik" }) as HTMLInputElement;
+    expect(plan.checked).toBe(false);
+    expect((screen.getByRole("checkbox", { name: /Okul/ }) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(plan);
+    fireEvent.click(screen.getByRole("button", { name: "Belge ve 1 hazırlığı sil" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(fetchSpy.mock.calls[1][1]?.body).toBe(JSON.stringify({ prepIds: ["personal"] }));
+  });
+
+  it("bağlı hazırlıklar doğrulanamıyorsa silmeyi engeller", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("offline"));
+    render(<DocumentDeleteButton documentId="doc-9" />);
+    fireEvent.click(screen.getByRole("button", { name: "Sil" }));
+    await screen.findByText(/Bağlı çalışmalar okunamadı/);
+    const confirm = screen.getByRole("button", { name: "Yalnız belgeyi sil" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("kalıcı silme ayrıca onay ister ve geri yükleme aynı biletle gönderilir", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ ok: true, status: "restored" }));
+    render(<DocumentTrash entries={[{ file_name: "Bir.pdf", ticket: "token", prep_ids: [], document_id: "doc-9", expires_at: "2027-03-01T16:00:00Z" }]} />);
+    fireEvent.click(screen.getByText("Çöp kutusu (1)"));
+    fireEvent.click(screen.getByText("Kalıcı sil"));
+    fireEvent.click(await screen.findByRole("button", { name: "Vazgeç" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Geri yükle"));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(fetchSpy.mock.calls[0][1]?.body).toBe(JSON.stringify({ action: "restore", ticket: "token" }));
   });
 
   it("satır içi onay yok; pencere uyarı penceresi (dışarıya dokunmak kapatmaz)", () => {

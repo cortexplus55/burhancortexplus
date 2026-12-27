@@ -66,7 +66,7 @@ export function PrepPodcastSession({
     setStatusId(id);
     setJobId(null);
     setAudioReady(false);
-    // Üretim düşerse bir kez kendiliğinden, yeni istek kimliğiyle yeniden istenir (19 Ekim 2026):
+    // Üretim düşerse bir kez kendiliğinden, aynı istek kimliğiyle yeniden istenir (19 Ekim 2026):
     // öğrenci "üretilemedi" görmeden önce iki tam deneme yapılır.
     // Uygulamada: podcast arka planda hazırlanırken bildirim izni (bir kez, yalnız sorulmadıysa).
     void askPushInContext();
@@ -81,7 +81,7 @@ export function PrepPodcastSession({
       required?: number;
       available?: number;
       deficit?: number;
-    }>("/api/learning/exam-prep/podcast", () => ({ prepId, topicId, length, clientRequestId: crypto.randomUUID(), statusId: id, background: true }), {
+    }>("/api/learning/exam-prep/podcast", () => ({ prepId, topicId, length, clientRequestId: id, statusId: id, background: true }), {
       onBusy: () => {
         if (alive) setQueued(true);
       },
@@ -137,21 +137,31 @@ export function PrepPodcastSession({
     };
   }, [attempt, prepId, topicId, topicLabel, length, isAdmin, router]);
 
-  // Kalıcı işin yoklaması: bitince aynı istek önbellekten 0 Kredi ile bölümü getirir; düşerse kredi iade edilmiştir.
+  // Kalıcı işin yoklaması: bitince aynı istek önbellekten 0 Kredi ile bölümü getirir; iade ancak cüzdanda doğrulanınca gösterilir.
   useEffect(() => {
     if (!jobId || status !== "loading") return;
     let alive = true;
+    let checking = false;
+    const started = Date.now();
     const tick = async () => {
+      if (!alive || checking) return;
+      if (Date.now() - started > 360_000) {
+        settleRunningJob(runningJobId, "failed");
+        setMessage("Podcast durumu doğrulanamadı. Kredi hareketlerini işlem geçmişinden kontrol edebilirsin.");
+        setStatus("error");
+        return;
+      }
+      checking = true;
       try {
         const res = await fetch(`/api/learning/exam-prep/podcast?job=${encodeURIComponent(jobId)}`, { cache: "no-store" });
-        const body = (await res.json().catch(() => null)) as { job?: { status?: string; error?: string; refunded?: boolean } | null } | null;
+        const body = (await res.json().catch(() => null)) as { job?: { status?: string; error?: string; settlement?: string } | null } | null;
         if (!alive || !res.ok) return;
         const state = body?.job?.status;
         if (state === "done") {
           const ready = await fetch("/api/learning/exam-prep/podcast", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ prepId, topicId, length, clientRequestId: crypto.randomUUID() }),
+            body: JSON.stringify({ prepId, topicId, length, cacheOnly: true }),
           });
           const data = (await ready.json().catch(() => ({}))) as { title?: string; chapters?: unknown[] };
           if (!alive) return;
@@ -169,14 +179,18 @@ export function PrepPodcastSession({
         if (state === "failed") {
           settleRunningJob(runningJobId, "failed");
           setMessage(
-            body?.job?.refunded === false
-              ? "Podcast bu sefer hazırlanamadı. Yeniden dene."
-              : "Podcast bu sefer hazırlanamadı. Kredin iade edildi; yeniden deneyebilirsin.",
+            body?.job?.settlement === "refunded"
+              ? "Podcast hazırlanamadı. Kredin iade edildi. Yeniden deneyebilirsin."
+              : body?.job?.settlement === "not_charged"
+                ? "Podcast hazırlanamadı. Kredi harcanmadı."
+                : "Podcast hazırlanamadı. Kredi durumu henüz doğrulanmadı. İşlem geçmişini kontrol edebilirsin.",
           );
           setStatus("error");
         }
       } catch {
         // ağ koptu: bir sonraki turda yeniden sorulur
+      } finally {
+        checking = false;
       }
     };
     const timer = window.setInterval(() => void tick(), 2_500);

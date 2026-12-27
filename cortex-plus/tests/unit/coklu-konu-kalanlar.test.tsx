@@ -258,7 +258,7 @@ describe("sohbette birden çok konulu podcast kartı", () => {
     vi.unstubAllGlobals();
   });
 
-  it("kredi yetmezse tek 'Yetersiz Kredi' penceresi; düşerse iade satırı ve yeniden dene", async () => {
+  it("kredi yetmezse tek 'Yetersiz Kredi' penceresi; belirsiz hatada iade varsayılmadan yeniden dene", async () => {
     const { ChatStudioProductionCard } = await import("@/components/mobile/chat-studio-production-card");
     const seen: unknown[] = [];
     const listener = (event: Event) => seen.push((event as CustomEvent).detail);
@@ -280,7 +280,8 @@ describe("sohbette birden çok konulu podcast kartı", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
     render(<ChatStudioProductionCard target={studioProductionTarget(href)!} context="Biyoloji · 2 konu" />);
     fireEvent.click(screen.getByRole("button", { name: "Oluştur · 15 Kredi" }));
-    expect(await screen.findByText(/Kredin iade edildi/)).toBeTruthy();
+    expect(await screen.findByText(/Kredi durumunu işlem geçmişinden/)).toBeTruthy();
+    expect(screen.queryByText(/Kredin iade edildi/)).toBeNull();
     expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeTruthy();
     vi.unstubAllGlobals();
   });

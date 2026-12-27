@@ -490,6 +490,7 @@ export async function readPodcastCache(
   topicLabel: string,
   length: PodcastLength,
   variant: PodcastCacheVariant = "checked",
+  strict = false,
 ): Promise<(PodcastEpisode & { check: QuizQuestion[] }) | null> {
   let data: { title?: string; chapters?: unknown; length?: string; listening_check?: unknown } | null = null;
   let error: { code?: string; message?: string } | null = null;
@@ -507,12 +508,14 @@ export async function readPodcastCache(
     console.error("podcast_cache_skipped", {
       code: caught instanceof Error ? caught.name : "throw",
     });
+    if (strict) throw new Error("podcast_cache_unavailable");
     return null;
   }
   if (error) {
     console.error(cacheRelationMissing(error) ? "podcast_cache_skipped" : "podcast_cache_read_failed", {
       code: error.code ?? "unknown",
     });
+    if (strict) throw new Error("podcast_cache_unavailable");
     return null;
   }
   if (!data) return null;
@@ -537,6 +540,7 @@ export async function writePodcastCache(
     check?: QuizQuestion[];
     /** Kontrolsüz ders sonu bölümü ayrı anahtarla (Faz 1-A §4.2). */
     variant?: PodcastCacheVariant;
+    required?: boolean;
   },
 ): Promise<void> {
   try {
@@ -555,11 +559,13 @@ export async function writePodcastCache(
     // Göç (20261020150000) uygulanmadıysa sütun yok: podcast kontrolsüz de olsa önbelleğe girsin.
     if (cacheColumnMissing(error)) ({ error } = await upsert(row));
     if (error) {
+      if (input.required) throw new Error("podcast_cache_write_failed");
       console.error(cacheRelationMissing(error) ? "podcast_cache_skipped" : "podcast_cache_write_failed", {
         code: error.code ?? "unknown",
       });
     }
   } catch (caught) {
+    if (input.required) throw caught;
     console.error("podcast_cache_skipped", {
       code: caught instanceof Error ? caught.name : "throw",
     });

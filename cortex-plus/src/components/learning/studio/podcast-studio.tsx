@@ -142,6 +142,7 @@ export function PodcastStudio({
   const cursorRef = useRef(0);
   const speedRef = useRef<number>(1);
   const openedSavedRef = useRef(false);
+  const pendingScript = useRef<{ spec: string; id: string } | null>(null);
   /*
     Ses akışla gelir (19 Ekim 2026): önce bütün sesi bekliyordu, 5 dakikalık diyalogda senaryo 37 sn
     sürerken oynatıcı ~3,5 dk sonra açıldı. Şimdi ilk satırın sesi gelince açılır; çalarken sıradaki
@@ -345,18 +346,22 @@ export function PodcastStudio({
     setTracks(null);
     setElapsedMs(0);
 
+    const request = {
+      topic: nextTopic,
+      length,
+      ...withTopics(nextTopic),
+      ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
+    };
+    const spec = JSON.stringify(request);
+    if (pendingScript.current?.spec !== spec) pendingScript.current = { spec, id: crypto.randomUUID() };
+    const clientRequestId = pendingScript.current.id;
     const script = await postStudio<{
       title?: string;
       tagline?: string;
       chapters?: unknown[];
       podcastId?: string | null;
       source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
-    }>("/api/learning/podcast/generate", {
-      topic: nextTopic,
-      length,
-      ...withTopics(nextTopic),
-      ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
-    });
+    }>("/api/learning/podcast/generate", { ...request, clientRequestId });
 
     if ("paywall" in script) {
       openPaywall();
@@ -365,13 +370,16 @@ export function PodcastStudio({
     }
     if (!script.ok || !script.data.chapters?.length) {
       toast.error(
-        !script.ok && script.error === "document_not_ready"
+        !script.ok && script.code === "document_not_ready"
           ? "Belge henüz hazır değil ya da içi boş. Kredin düşmedi."
-          : "Podcast bu sefer gelmedi. İki kez denedik. Kredin düşmedi, yeniden dene.",
+          : !script.ok && script.refunded
+            ? "Podcast hazırlanamadı. Kredin iade edildi."
+            : "Podcast açılamadı. Kredi durumunu işlem geçmişinden kontrol edebilirsin.",
       );
       setPhase("entry");
       return;
     }
+    if (pendingScript.current?.id === clientRequestId) pendingScript.current = null;
 
     setNotice(sourceNotice(script.data.source));
     const normalized = normalizeChapters(script.data.chapters);

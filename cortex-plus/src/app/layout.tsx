@@ -18,6 +18,7 @@ import "@/styles/studio-tools.css";
 import "@/styles/studio-accounts.css";
 import "@/styles/studio-viewport.css";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
+import { PodcastContinuity } from "@/components/parity/podcast-continuity";
 import { Providers } from "@/components/providers";
 import { InAppBrowserBanner } from "@/components/layout/in-app-browser-banner";
 import { SkipLink } from "@/components/layout/skip-link";
@@ -147,7 +148,7 @@ export default function RootLayout({
           <InAppBrowserBanner />
           {/* Mobil uygulamanın açılışı, geri tuşu, bildirim dinleyicileri ve "Bağlantı koptu" çubuğu; web'de boş. */}
           <NativeBootstrap />
-          {children}
+          <PodcastContinuity>{children}</PodcastContinuity>
         </Providers>
       </body>
     </html>

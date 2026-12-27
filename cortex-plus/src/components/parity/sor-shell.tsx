@@ -12,6 +12,7 @@ import { AskBar } from "@/components/mobile/ask-bar";
 import { askBarOnPath } from "@/lib/mobile/ask-bar-routes";
 import { teacherCharacter } from "@/lib/teacher/characters";
 import { SectionLinks } from "@/components/parity/section-links";
+import { PodcastMini } from "@/components/parity/podcast-continuity";
 import { StudentBottomNav } from "@/components/parity/student-bottom-nav";
 import { cn } from "@/lib/utils";
 import { readStreakFromStorage } from "@/components/parity/gamification";
@@ -618,6 +619,7 @@ export function ParitySorShell({
 
       {/* Soru çubuğu sekmelerde (11 Aralık 2026): alt çubuğun üstünde; boşluk sayfanın sonunu çubuğun üstünde bitirir.
           Yalnız uygulamada ve telefon genişliğinde görünür (CSS); ana ekranda ana ekranın kendisi çizer. */}
+      {showTopBar && libraryActive ? <PodcastMini /> : null}
       {showAskBar ? (
         <>
           <div className="cxm-askbar-spacer" aria-hidden="true" />

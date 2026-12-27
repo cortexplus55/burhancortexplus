@@ -30,11 +30,11 @@ describe("hazırlık podcast'inin iş kaydı", () => {
     expect((await lib.readPodcastJob(key, now + 51_000))?.status).toBe("done");
   });
 
-  it("ölü 'çalışıyor' kaydı düşmüş sayılır ve kredinin iade edildiği söylenir", () => {
+  it("ölü 'çalışıyor' kaydı düşmüş sayılır ve kredi iadesi varsayılmaz", () => {
     const startedAt = 0;
     expect(lib.podcastJobView({ status: "running", startedAt }, lib.PODCAST_JOB_STALE_MS - 1)?.status).toBe("running");
     const stale = lib.podcastJobView({ status: "running", startedAt }, lib.PODCAST_JOB_STALE_MS);
-    expect(stale).toMatchObject({ status: "failed", refunded: true });
+    expect(stale).toMatchObject({ status: "failed", refunded: false, settlement: "pending" });
   });
 
   it("kayıt ömrü dolunca okunmaz", async () => {

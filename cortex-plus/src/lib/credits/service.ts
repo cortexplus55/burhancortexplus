@@ -424,6 +424,8 @@ export const STALE_REFUND_ACTION_CODES: readonly ActionCode[] = [
   "STUDY_PLAN_GENERATE",
   "EXPORT_PDF",
   "AUDIO_SYNTHESIZE",
+  // A podcast reservation covers one generation request (at most 300 seconds).
+  "PODCAST_GENERATE",
   /**
    * Canlı sesli öğretmenin dakikası (21 Kasım 2026): her dakika en geç bir sonraki dakikada, bitişte ya da bekçide
    * kesinleşir. 10 dakikadan eski "bekliyor" satırı yalnız işlev çökünce kalır; öğrenci lehine iade edilir.

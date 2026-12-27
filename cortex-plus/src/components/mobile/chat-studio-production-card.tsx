@@ -29,16 +29,17 @@ type State =
   | { kind: "idle" }
   | { kind: "running" }
   | { kind: "ready"; href: string }
-  | { kind: "failed" };
+  | { kind: "failed"; refunded?: boolean };
 
 /**
  * Sohbette birden çok konulu podcast isteği (10 Aralık 2026; yalnız uygulamada): Çalışma Stüdyosu'nun podcast ucu
  * konu listesiyle, bugünkü kredi yolundan (15 Kredi, ses dahil). Uç eşzamanlı ve iş kaydı tutmadığı için kart aşama
- * uydurmaz: "Hazırlanıyor" ve ortalama süre. Bitince kayıtlı podcast 0 Kredi ile açılır; düşerse kredi iade edilmiştir.
+ * uydurmaz: "Hazırlanıyor" ve ortalama süre. Bitince kayıtlı podcast 0 Kredi ile açılır; iade yalnızca doğrulandığında gösterilir.
  */
 export function ChatStudioProductionCard({ target, context }: { target: StudioPodcastTarget; context: string }) {
   const [state, setState] = useState<State>({ kind: "idle" });
   const alive = useRef(true);
+  const requestId = useRef<string | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -49,10 +50,11 @@ export function ChatStudioProductionCard({ target, context }: { target: StudioPo
   async function start() {
     setState({ kind: "running" });
     try {
+      requestId.current ??= crypto.randomUUID();
       const res = await fetch("/api/learning/podcast/generate", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(studioPodcastBody(target, DEFAULT_PODCAST_LENGTH)),
+        body: JSON.stringify({ ...studioPodcastBody(target, DEFAULT_PODCAST_LENGTH), clientRequestId: requestId.current }),
       });
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!alive.current) return;
@@ -66,7 +68,7 @@ export function ChatStudioProductionCard({ target, context }: { target: StudioPo
         const podcastId = typeof body.podcastId === "string" ? body.podcastId : null;
         return setState({ kind: "ready", href: studioPodcastReadyHref(podcastId) });
       }
-      setState({ kind: "failed" });
+      setState({ kind: "failed", refunded: body.refunded === true });
     } catch {
       if (alive.current) setState({ kind: "failed" });
     }
@@ -107,7 +109,7 @@ export function ChatStudioProductionCard({ target, context }: { target: StudioPo
       {state.kind === "failed" ? (
         <>
           <p className="cxm-prod-stage" role="status">
-            {PRODUCTION_FAILED}
+            {state.refunded ? PRODUCTION_FAILED : "Podcast açılamadı. Kredi durumunu işlem geçmişinden kontrol edebilirsin."}
           </p>
           <button type="button" className="cxm-flow-more" onClick={() => void start()}>
             Yeniden dene

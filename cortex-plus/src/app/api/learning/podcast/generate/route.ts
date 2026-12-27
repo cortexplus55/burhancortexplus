@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { v5 as uuidv5 } from "uuid";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { parsePodcastLength } from "@/lib/learning/podcast-formats";
@@ -8,6 +9,7 @@ import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
 import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
 
 const bodySchema = z.object({
+  clientRequestId: z.string().uuid().optional(),
   topic: z.string().min(3).max(300),
   /** "Belgem" kaynağı: senaryo yalnızca bu belgeden. */
   documentId: z.string().uuid().optional(),
@@ -43,6 +45,22 @@ export async function POST(request: Request) {
   const topic = studioTopicLabel(parsedBody.data.topic, topics);
   const length = parsePodcastLength(parsedBody.data.length);
 
+  // İstemci aynı üretimi tekrar istediğinde (yanıt kaybı dahil) aynı kaydı aç.
+  // Kimlik kullanıcıya özel, yazma tekil ve asla mevcut bir satırı güncellemez.
+  const { clientRequestId } = parsedBody.data;
+  const podcastId = clientRequestId
+    ? uuidv5(JSON.stringify(["studio-podcast", userId, clientRequestId, documentId, topic, topics, length]), uuidv5.URL)
+    : crypto.randomUUID();
+  if (clientRequestId) {
+    const { data: saved, error } = await service.from("podcasts")
+      .select("title,tagline,chapters").eq("id", podcastId).eq("user_id", userId).maybeSingle();
+    if (error) return errorResponse(503, "podcast_cache_unavailable");
+    if (saved) return NextResponse.json({
+      ...saved, podcastId, length, cached: true, creditsSpent: 0,
+      source: documentId ? { kind: "document", documentId } : { kind: "topic" },
+    });
+  }
+
   // Kredi ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
   const source = await studioTeacherSource(service, { userId, topic, documentId, ...(topics ? { topics } : {}) });
   if (!source) return errorResponse(409, "document_not_ready");
@@ -50,7 +68,14 @@ export async function POST(request: Request) {
   const outcome = await runTeacherPodcast(service, {
     userId,
     actionCode: "PODCAST_GENERATE",
-    idempotencyKey: `studio-podcast:${userId}:${crypto.randomUUID()}`,
+    idempotencyKey: `studio-podcast:${userId}:${podcastId}`,
+    saveEpisode: async (episode) => {
+      const { error } = await service.from("podcasts").insert({
+        id: podcastId, user_id: userId, document_id: documentId ?? null, topic,
+        title: episode.title, tagline: episode.chapters[0]?.title ?? topic, chapters: episode.chapters,
+      });
+      if (error) throw new Error("podcast_save_failed");
+    },
     topicLabel: topic,
     prepTitle: source.fileName ?? topic,
     pages: source.pages,
@@ -60,34 +85,14 @@ export async function POST(request: Request) {
     // Seçilen konu dışındaki sayfa içeriği bölüm olmasın (30 Ekim 2026, `topicScopeLine`).
     ...(source.scopeLine ? { syllabusLine: source.scopeLine } : {}),
   });
-  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
+  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, {
+    settlement: outcome.settlement ?? "not_charged", refunded: outcome.settlement === "refunded", ...outcome.credit,
+  });
   const episode = {
     title: outcome.episode.title,
     tagline: outcome.episode.chapters[0]?.title ?? topic,
     chapters: outcome.episode.chapters,
   };
-
-  // Senaryo kütüphaneye yazılıyor: ses satırları içerik adresli önbellekte
-  // durduğu için aynı bölümü yeniden dinlemek bedava; saklanan tek şey metin.
-  // Yazma başarısız olsa bile bölüm bu istekte çalınır — best-effort.
-  let podcastId: string | null = null;
-  try {
-    const { data: saved } = await service
-      .from("podcasts")
-      .insert({
-        user_id: userId,
-        document_id: documentId ?? null,
-        topic,
-        title: episode.title,
-        tagline: episode.tagline,
-        chapters: episode.chapters,
-      })
-      .select("id")
-      .single();
-    podcastId = (saved?.id as string | undefined) ?? null;
-  } catch {
-    podcastId = null;
-  }
 
   return NextResponse.json({
     ...episode,

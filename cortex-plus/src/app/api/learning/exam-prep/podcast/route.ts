@@ -1,4 +1,4 @@
-import { deterministicCreditKey } from "@/lib/credits/slot-key";
+import { slotKey } from "@/lib/credits/slot-key";
 import { NextResponse, after } from "next/server";
 import { notifyPodcastReady } from "@/lib/notifications/events";
 import { notifyAfterResponse } from "@/lib/notifications/defer";
@@ -36,7 +36,7 @@ import { excludedSiblingBoundaryBlock, loadExcludedSiblingTopics, siblingsOutsid
 import { sourceCorrectionPromptBlock } from "@/lib/learning/source-correction";
 import { loadTopicSourceCorrection } from "@/lib/learning/node/lesson-store";
 import { writePodcastStatus, type PodcastStatus } from "@/lib/learning/podcast-status";
-import { podcastJobKey, podcastJobView, readPodcastJob, writePodcastJob } from "@/lib/learning/podcast-job";
+import { podcastFailureJob, podcastJobKey, podcastJobView, readPodcastJob, writePodcastJob } from "@/lib/learning/podcast-job";
 
 /**
  * Yoldan bağımsız podcast. Düğüm durumuna dokunmaz; kilitli adım kilitli kalır.
@@ -66,6 +66,8 @@ const bodySchema = z.object({
    * bitince aynı isteği yineler ve bölüm önbellekten 0 Kredi ile gelir. Göndermeyen eski sekme yanıtı bekler.
    */
   background: z.boolean().optional(),
+  // Opening a completed job must never start a new paid generation.
+  cacheOnly: z.boolean().optional(),
 });
 
 /** Kalıcı işin durumu (salt okur; model ve kredi yok). Yalnız öğrencinin kendi işi. */
@@ -113,6 +115,9 @@ export async function POST(request: Request) {
   const statusId = parsed.data.statusId ?? null;
   const markStatus = (status: PodcastStatus, errorCode?: string) =>
     writePodcastStatus(service, { id: statusId, userId, prepId, topicId: topic.id, status, errorCode });
+  if (parsed.data.background && statusId && await readPodcastJob(podcastJobKey({ userId, jobId: statusId }))) {
+    return NextResponse.json({ ok: true, pending: true, job: statusId }, { status: 202 });
+  }
   await markStatus("queued");
 
   // Çift sekme (31 Ekim 2026, Paket J2 #9): aynı konu ve süre için aynı anda tek üretim. İkinci sekme birincinin
@@ -120,7 +125,9 @@ export async function POST(request: Request) {
   // ders sonu "Şimdi dinle" o durumda kendisi yazar).
   const background = parsed.data.background === true && Boolean(statusId);
   const continueRequest = async (): Promise<NextResponse> => {
-    const cached = await readPodcastCache(service, prepId, topic.label, length);
+    // Distinguish a miss from a failed read. Never mint credits on a read error.
+    const cached = await readPodcastCache(service, prepId, topic.label, length, "checked", true).catch(() => undefined);
+    if (cached === undefined) return errorResponse(503, "podcast_cache_unavailable", { settlement: "not_charged" });
     if (cached) {
       await markStatus("synthesizing_audio");
       return NextResponse.json({
@@ -137,7 +144,8 @@ export async function POST(request: Request) {
     // saklanır; aynı konuda ikinci dinleme senaryoyu yeniden yazmaz, kredi yazmaz. Satır sesleri zaten `lesson_audio`
     // önbelleğinde: ikinci açılışta ses de anında gelir.
     if (!withCheck) {
-      const plain = await readPodcastCache(service, prepId, topic.label, length, "plain");
+      const plain = await readPodcastCache(service, prepId, topic.label, length, "plain", true).catch(() => undefined);
+      if (plain === undefined) return errorResponse(503, "podcast_cache_unavailable", { settlement: "not_charged" });
       if (plain) {
         await markStatus("synthesizing_audio");
         return NextResponse.json({
@@ -169,12 +177,14 @@ export async function POST(request: Request) {
           check: (shared.check ?? []).map(publicQuizQuestion),
         });
       }
+      if (parsed.data.cacheOnly) return errorResponse(409, "podcast_cache_unavailable");
       if (!(await sharedBudgetAllows(service, "podcast"))) {
         await markStatus("failed", "shared_budget");
         return errorResponse(503, "shared_budget", { message: SHARED_BUDGET_MESSAGE });
       }
     }
 
+    if (parsed.data.cacheOnly) return errorResponse(409, "podcast_cache_unavailable");
     await markStatus("generating_script");
 
     const teachingV2 = await isFeatureEnabled(service, PDF_LEARNING_V2_FLAG);
@@ -270,13 +280,13 @@ export async function POST(request: Request) {
       userId,
       actionCode: "PODCAST_GENERATE",
       ...(poolUnit ? { sharedUsageCode: SHARED_MEDIA_CODE } : {}),
-      // Belirlenimli anahtar (Paket J denetimi #9): iki sekme aynı podcast'i isteyince tek kesinti.
-      idempotencyKey: await deterministicCreditKey(
-        service,
-        userId,
-        `podcast:${userId}:${prepId}:${topicId}:${length}:${withCheck ? "check" : "plain"}`,
-        () => requestId ?? crypto.randomUUID(),
-      ),
+      // One immutable preparation/topic/length/variant. Keep the historical
+      // first key, including on retries and aliases for the same topic.
+      idempotencyKey: slotKey(`podcast:${userId}:${prepId}:${topic.id}:${length}:${withCheck ? "check" : "plain"}`, 0),
+      saveEpisode: (episode) => writePodcastCache(service, {
+        prepId, userId, topicLabel: topic.label, episode, required: true,
+        variant: withCheck ? "checked" : "plain",
+      }),
       topicLabel: topic.label,
       prepTitle: prep.title ?? "Hazırlık",
       pages: clean.map((item) => ({ page: item.page, text: item.text })),
@@ -334,7 +344,10 @@ export async function POST(request: Request) {
         reasons: outcome.reasons,
       });
       await markStatus("failed", outcome.error);
-      return errorResponse(outcome.status, outcome.error, { refunded: true, ...(outcome.credit ?? {}) });
+      const settlement = outcome.settlement ?? "not_charged";
+      return errorResponse(outcome.status, outcome.error, {
+        settlement, refunded: settlement === "refunded", ...(outcome.credit ?? {}),
+      });
     }
 
     // Senaryo hazır: ses istemcide bölüm bölüm üretilir (`/api/learning/podcast/audio`, satır önbelleği `lesson_audio`).
@@ -344,21 +357,12 @@ export async function POST(request: Request) {
       const { episode, checkLater } = outcome;
       const cache = async (check: typeof outcome.check) => {
         await writePodcastCache(service, { prepId, userId, topicLabel: topic.label, episode, check });
-        if (poolUnit) await writeSharedMedia(service, poolUnit, sharedKind, { episode, check }, userId);
+        if (poolUnit) await writeSharedMedia(service, poolUnit, sharedKind, { episode, check }, userId).catch(() => undefined);
       };
-      // Kontrolsüz bölüm önbelleğe yazılmaz: kontrol bitince (yazılamadıysa boş) bölümle birlikte girer. Kalıcı işte
+      // Dinlenebilir bölüm kesinleşmeden önce yazıldı. Kontrol soruları sonradan zenginleştirir. Kalıcı işte
       // zaten yanıttan sonrayız: kontrol beklenir, iş "bitti" olduğunda bölüm önbellekte hazırdır.
       if (checkLater && !background) after(async () => cache(await checkLater()));
       else await cache(checkLater ? await checkLater() : outcome.check);
-    } else {
-      // Kontrolsüz bölüm kendi anahtarıyla (Faz 1-A §4.2); kontrollü önbelleğe girmez.
-      await writePodcastCache(service, {
-        prepId,
-        userId,
-        topicLabel: topic.label,
-        episode: outcome.episode,
-        variant: "plain",
-      });
     }
 
     // Faz 6: yeni yazılan podcast için çanda "podcast hazır" (0 maliyet; yanıtı bekletmez). Kalıcı işte doğrudan.
@@ -381,19 +385,13 @@ export async function POST(request: Request) {
     await writePodcastJob(jobKey, { status: "running", startedAt });
     after(async () => {
       const settled = await shareInFlight(flightKey, continueRequest, continueRequest).catch(() => null);
-      const body = settled ? ((await settled.clone().json().catch(() => null)) as { code?: unknown; refunded?: unknown } | null) : null;
+      const body = settled ? ((await settled.clone().json().catch(() => null)) as { code?: unknown; settlement?: unknown } | null) : null;
       const finishedAt = Date.now();
       await writePodcastJob(
         jobKey,
         settled?.ok
           ? { status: "done", startedAt, finishedAt }
-          : {
-              status: "failed",
-              error: typeof body?.code === "string" ? body.code : "generation_failed",
-              refunded: body?.refunded !== false,
-              startedAt,
-              finishedAt,
-            },
+          : podcastFailureJob(body, startedAt, finishedAt),
       );
     });
     return NextResponse.json({ ok: true, pending: true, job: statusId }, { status: 202 });
