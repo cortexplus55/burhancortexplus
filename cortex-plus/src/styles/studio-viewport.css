@@ -261,3 +261,41 @@
   .cx-call[data-cp-screen="7"] .cx-call-confirm { align-self: center; }
   .cx-call[data-cp-screen="7"] .cx-call-confirm > small { margin-block: 3px; }
 }
+
+/* The web dock only contains icons. Its empty backdrop must not request
+   the native font while the rest of the site uses the web family. */
+html:not(.cx-native) .cp-sor-root > .cp-sor-bottomnav[data-cp-design] { font-family: inherit; }
+
+@media screen and (min-width: 560px) and (max-width: 900px) and (max-height: 500px),
+       screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
+  /* Keep the response field in the frame with its conversation. */
+  .cp-exam-coach[data-cp-screen="38"] { padding-block: 8px; gap: 7px; }
+  .cp-exam-coach[data-cp-screen="38"]:not(.cp-exam-coach--embedded) .cp-exam-coach-log {
+    max-height: clamp(110px, calc(100dvh - 208px), 18rem);
+  }
+  .cp-exam-coach[data-cp-screen="38"] .cp-exam-coach-chip { padding-inline: 10px; }
+  /* Keep answer order and let long options expand their own row. */
+  [data-cp-screen="41"] .mock-exam-card > p { padding-block: 6px; }
+  [data-cp-screen="41"] .mock-exam-card > p + div { margin-block-start: 6px; }
+  [data-cp-screen="41"] .mock-exam-card > div:has(> button[data-cx-option]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+  [data-cp-screen="41"] .mock-exam-card > div > button[data-cx-option] + button[data-cx-option] {
+    margin-top: 0;
+  }
+}
+
+@media screen and (max-width: 767px) {
+  /* The empty notebook has its own full-height surface and bottom padding.
+     Extend that surface behind the dock without a second row of empty space. */
+  .cp-sor-root:has(> .cp-sor-bottomnav) > .cp-sor-main > .cx-page[data-cp-screen="45"] {
+    margin-block-end: calc(-1 * var(--v2-dock));
+  }
+}
+@media screen and (max-width: 767px) and (max-height: 760px) {
+  .cp-prep-layout[data-cp-screen="31"] { row-gap: 8px; }
+  .cp-prep-layout[data-cp-screen="31"] .cp-prep-aside { padding-block: 10px; }
+  .cp-prep-layout[data-cp-screen="31"] .cp-prep-aside .cp-prep-tabbar { margin-top: 8px; }
+}

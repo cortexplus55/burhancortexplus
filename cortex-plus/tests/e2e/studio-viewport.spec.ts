@@ -5,11 +5,11 @@ test.use({
   userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 Chrome/141.0 Mobile Safari/537.36 CortexPlusApp/1 (android)",
   hasTouch: true,
   isMobile: true,
-  reducedMotion: "reduce",
   viewport: { width: 360, height: 800 },
 });
 
 test.beforeEach(async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
     localStorage.setItem("CapacitorStorage.cp.native.onboarding.v1", "1");
     localStorage.setItem("cp.native.onboarding.done", "1");
@@ -89,4 +89,31 @@ test("Studio II • büyük metinde uzun başlık ve devam düğmesi kaybolmaz @
     el.scrollHeight <= el.clientHeight + 2 && document.documentElement.scrollWidth <= innerWidth,
   )).toBe(true);
   await page.locator(".cxm-continue").click({ trial: true });
+});
+
+test("Studio II • yatay denemede dört kısa şık da alt çubuğun üstünde @public", async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto("/e2e/deneme");
+  const options = page.locator('[data-cp-screen="41"] .mock-exam-card button[data-cx-option]');
+  await expect(options).toHaveCount(4);
+  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(() => options.evaluateAll(nodes => {
+    const footer = document.querySelector(".mock-exam-footer")!.getBoundingClientRect();
+    return nodes.every(el => {
+      const r = el.getBoundingClientRect();
+      return r.height >= 44 && r.bottom <= footer.top &&
+        el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    });
+  })).toBe(true);
+});
+
+test("Studio II • yatay ekranda eğitmene yanıt alanı konuşmayla birlikte sığar @public", async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto("/e2e/kurulum");
+  const coach = page.locator('[data-cp-screen="38"]').first();
+  await expect(coach).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await coach.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await expect(coach.locator(".cp-coach-head")).toBeInViewport({ ratio: 1 });
+  await expect(coach.locator(".cp-exam-coach-form")).toBeInViewport({ ratio: 1 });
 });
