@@ -137,6 +137,8 @@ test.describe("PR-5 davranış (390 px, uygulama)", () => {
     await open(page, "/e2e/mobil/sinavlar-liste");
     const tabs = page.getByRole("tab");
     await expect(tabs).toHaveText(["Yaklaşanlar 4", "Taslaklar 0", "Geçmiş 1"]);
+    await expect(page.locator(".cxm-exam-row")).toHaveCount(1);
+    await page.getByRole("button", { name: "Diğer hazırlıklar (3)" }).click();
     await expect(page.locator(".cxm-exams .cxm-exams-group-title")).toHaveText(["Bu hafta", "Gelecek hafta", "Daha sonra", "Tarih belli değil"]);
     const rows = page.locator(".cxm-exams-panel .cxm-exam-row");
     await expect(rows.locator(".cxm-exam-title")).toHaveText([
@@ -164,6 +166,9 @@ test.describe("PR-5 davranış (390 px, uygulama)", () => {
     await expect(past.locator(".cxm-exam-go")).toHaveText("Aç");
 
     // "Yeni hazırlık başlat": bugünkü üç yol.
+    await expect(page.getByRole("region", { name: "Yeni hazırlık başlat" })).toBeHidden();
+    await page.getByRole("button", { name: "Yeni hazırlık" }).click();
+    await expect(page.getByRole("dialog").getByRole("link", { name: "Okulum" })).toHaveAttribute("href", "/deneme-sinavlari/okulum");
     const newPrep = page.getByRole("region", { name: "Yeni hazırlık başlat" });
     await expect(newPrep.getByRole("link")).toHaveCount(3);
     await expect(newPrep.getByRole("link", { name: /Notunu yükle/ })).toHaveAttribute("href", "/deneme-sinavlari/olustur");
@@ -173,6 +178,7 @@ test.describe("PR-5 davranış (390 px, uygulama)", () => {
 
   test("Sınavlar: hazırlığı silme onay penceresi açar, vazgeçince liste aynı", async ({ page }) => {
     await open(page, "/e2e/mobil/sinavlar-liste");
+    await page.getByRole("button", { name: "Diğer hazırlıklar (3)" }).click();
     const first = page.locator(".cxm-exams-panel .cxm-exam-row").first();
     await first.locator(".cxm-exam-card-top button").click();
     const dialog = page.getByRole("alertdialog");

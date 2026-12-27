@@ -94,7 +94,7 @@ export default async function E2eMobilHazirlikPage({ searchParams }: { searchPar
       );
     case "incele":
       return (
-        <PrepFixtureShell>
+        <PrepFixtureShell chrome="session">
           <UiScope keys={["deneme"]}>
             <ExamQuestionReviewClient prepId={prepId} examId={examId} examTitle={title} score={75}
               questions={reviewQuestions} reviews={reviews} initialFilter="wrong" />

@@ -26,10 +26,12 @@ export function SaveStatus({ life }: { life: NodeLifecycle }) {
       {draftRestored > 0 && stage === "play" ? (
         <p role="status" className="text-sm">Kaydedilmemiş cevapların geri yüklendi.</p>
       ) : null}
-      {saveError && stage === "play" ? <div role="alert" className="text-sm text-red-400">
+      {saveError && stage === "play" ? <div role="alert" className="cp-save-notice">
         <p>{saveError}</p>
-        <button type="button" className="underline"
-          onClick={() => { void persistAnswers(answersRef.current, saveCursorRef.current).catch(() => undefined); }}>Kaydı yeniden dene</button>
+        {life.saveConflict ? (
+          <button type="button" onClick={() => window.location.reload()}>Güncel kaydı aç</button>
+        ) : <button type="button" className="underline"
+          onClick={() => { void persistAnswers(answersRef.current, saveCursorRef.current).catch(() => undefined); }}>Kaydı yeniden dene</button>}
       </div> : null}
     </>
   );

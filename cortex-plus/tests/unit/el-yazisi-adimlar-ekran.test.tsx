@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("@/components/parity/review-tools", () => ({ ReviewTools: () => null }));
 vi.mock("@/components/learning/question-report-button", () => ({ QuestionReportButton: () => null }));
@@ -59,6 +59,7 @@ const reviews = [
 describe("inceleme ekranında satır satır çözüm", () => {
   it("satırlar numaralı ve işaretli; ilk hatalı satır vurgulu, cümle bir kez; eski kayıtta liste yok", () => {
     render(<ExamQuestionReviewClient prepId="p1" examId="e1" examTitle="Deneme" score={55} questions={questions} reviews={reviews} />);
+    fireEvent.click(screen.getByText("Puanlama ayrıntıları"));
     const list = screen.getByRole("list", { name: "Çözümünün satırları" });
     const rows = list.querySelectorAll("li");
     expect(rows).toHaveLength(3);
@@ -74,6 +75,9 @@ describe("inceleme ekranında satır satır çözüm", () => {
     expect(rows[1]?.textContent).toContain(sentence);
     // Eski biçim: adım yok, puan notu altta.
     expect(screen.getAllByRole("list", { name: "Çözümünün satırları" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki soru" }));
+    fireEvent.click(screen.getByText("Puanlama ayrıntıları"));
+    expect(screen.queryByRole("list", { name: "Çözümünün satırları" })).toBeNull();
     expect(screen.getByText("Sonuç ve bağıntı doğru; çözümün kısa olması puan düşürmez.")).toBeTruthy();
   });
 

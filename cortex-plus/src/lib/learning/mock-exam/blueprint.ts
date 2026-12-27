@@ -119,28 +119,17 @@ function matchInt(
 }
 
 /**
- * Varsayılan karışım (17 Ekim 2026, ürün sahibinin kararı: kıyas ürünü gibi): %80 çoktan seçmeli
- * (biri çok cevaplı), %20 açık uçlu. kıyas ürününün kâğıdında yalnız A–D kutucuk ve yazma yeri
- * var. Doğru/yanlış ve sayısal yer yok: öğretmen motoru çoktan seçmeli yazıyordu, kod şıkları
- * silip türe çeviriyordu ("hangi grupta sınıflanır?" sorusuna Doğru/Yanlış şıkkı).
- * `allowNumeric` hesap sorusunun çoktan seçmeli yazılmasına engel değil; imza çağıranlar için.
+ * Standart denemenin test kısmında her madde tek cevaplıdır. Açık uçlu
+ * payı ve puan ağırlıkları değişmez. Eski çoklu anahtarlar notlamada korunur.
  */
 export function defaultSlots(
   questionCount: number,
   _allowNumeric: boolean,
 ): MockSlotPlan[] {
-  const slots: MockSlotPlan[] = [];
-  const multiTarget = Math.max(1, Math.round(questionCount * 0.1));
-  const openCount = Math.max(1, Math.round(questionCount * 0.2));
-  const mcqCount = Math.max(0, questionCount - multiTarget - openCount);
-
-  for (let i = 0; i < mcqCount; i += 1) slots.push({ type: "mcq", points: 4 });
-  for (let i = 0; i < multiTarget; i += 1) slots.push({ type: "multi_mcq", points: 4 });
-  for (let i = 0; i < openCount; i += 1) slots.push({ type: "open", points: 10 });
-
-  // Tam sayı sapması: fazla/eksik mcq ile kapat
-  while (slots.length < questionCount) slots.push({ type: "mcq", points: 4 });
-  return slots.slice(0, questionCount);
+  const openCount = Math.min(Math.max(0, questionCount - 1), Math.max(1, Math.round(questionCount * 0.2)));
+  return Array.from({ length: questionCount }, (_, i): MockSlotPlan =>
+    i < questionCount - openCount ? { type: "mcq", points: 4 } : { type: "open", points: 10 },
+  );
 }
 
 export function presetPlan(

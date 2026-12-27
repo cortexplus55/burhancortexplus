@@ -17,7 +17,7 @@ function json(data: unknown, status = 200) {
 }
 
 /** Sahte ağ: eğitmen kısa bir gecikmeyle cevap verir (yazıyor göstergesi görünsün); oturum eylemleri başarı döner. */
-function installFetch() {
+function installFetch(voice: boolean) {
   if (typeof window === "undefined") return;
   const real = window.fetch.bind(window);
   window.__coachCalls = [];
@@ -35,7 +35,7 @@ function installFetch() {
     }
     if (!url.includes("/api/learning/exam-prep/node")) return real(input, init);
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-    if (body.action === "complete") return json({ ok: true, score: 0, total: 2 });
+    if (body.action === "complete") return json({ ok: true, score: 0, total: voice ? 0 : 2 });
     return json({ ok: true, contentVersion: 2, generationId: "fixture-gen" });
   };
 }
@@ -71,9 +71,9 @@ const TRUE_FALSE = {
 };
 
 /** Yalnız test fikstürü (E2E_FIXTURE=1). Veritabanı ve model yok. */
-export function EgitmeneSorFixture({ kind }: { kind: "quiz" | "true_false" }) {
+export function EgitmeneSorFixture({ kind }: { kind: "quiz" | "true_false" | "qa" }) {
   useState(() => {
-    installFetch();
+    installFetch(kind === "qa");
     return true;
   });
   return (
@@ -83,7 +83,7 @@ export function EgitmeneSorFixture({ kind }: { kind: "quiz" | "true_false" }) {
         nodeId="fixture-node"
         kind={kind}
         prepTitle="9. sınıf Tarih"
-        topicLabel="İlk çağ uygarlıkları"
+        topicLabel={kind === "qa" ? "Döviz kurları ve açık ekonomi" : "İlk çağ uygarlıkları"}
         todayMood={null}
         initialFamiliarity="basics"
         resumeEnabled
@@ -93,7 +93,8 @@ export function EgitmeneSorFixture({ kind }: { kind: "quiz" | "true_false" }) {
           attemptId: "fixture-attempt",
           generationId: "fixture-gen",
           contentVersion: 1,
-          payload: kind === "quiz" ? QUIZ : TRUE_FALSE,
+          payload: kind === "qa" ? { type: "voice" } : kind === "quiz" ? QUIZ : TRUE_FALSE,
+          voiceMode: kind === "qa",
         }}
       />
     </ParitySorShell>

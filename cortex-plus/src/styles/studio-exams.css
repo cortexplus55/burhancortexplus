@@ -1900,3 +1900,11 @@
     margin-top: 0;
   }
 }
+
+.cp-save-notice {
+  display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; padding:10px 14px;
+  margin-bottom:12px; color:#762448; background:#fff3f6; border:1px solid #ebc4d0;
+  border-radius:16px; font-size:14px;line-height:1.45;
+}
+.cp-save-notice p {flex:1 1 190px;margin:0;}
+.cp-save-notice button {min-height:44px;font-weight:650;text-decoration:underline;}

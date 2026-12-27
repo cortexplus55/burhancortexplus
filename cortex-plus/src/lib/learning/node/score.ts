@@ -18,6 +18,8 @@ export function scoreAttempt(
   teachingV2: boolean,
 ) {
   const data = (payload ?? {}) as Record<string, unknown>;
+  // Sesli konuşmada cevap anahtarı yok. Oturumu bitirmek 1/1 doğruluk değildir.
+  if (data.type === "voice") return { score: 0, total: 0, retried: 0 };
   if (kind === "final_check" && (data.freshFinal !== true || data.reviewed === true)) return { score: 0, total: 0, retried: 0 };
   if (data.type === "quiz") {
     const questions = ((data.questions as Parameters<typeof normalizeQuizQuestion>[0][]) ?? [])

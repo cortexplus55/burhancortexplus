@@ -1,0 +1,32 @@
+import { expect, it } from "vitest";
+import { qaAnswerCount, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
+import { measuredAttemptScore } from "@/lib/learning/measured-score";
+import { lessonScoreForClient, scoreAttempt } from "@/lib/learning/node/score";
+
+const teacher = { role: "assistant", content: "Sabit fiyatta talep artarsa ne olur?" } as const;
+const user = (content: string) => ({ role: "user" as const, content });
+
+it("yönlendirme, ipucu ve anlatım istekleri yanıt sayısını artırmaz", () => {
+  const history = [" ", "...", "Bana soru sor.", "Tamam, devam et.", "İpucu", "Bir ipucu ver.", "Bilmiyorum.", "Bilmiyorum, sen anlat.", "Pas geç.", "Yeni soru."].flatMap(line => [teacher, user(line)]);
+  expect(qaAnswerCount(history)).toBe(0);
+  expect(qaAnswerCount([...history, teacher, user("Talep fazlası oluşur.")])).toBe(1);
+  expect(qaAnswerCount([{ ...teacher, content: "Şimdi düşün." }, user("Devam et.")])).toBe(0);
+});
+
+it("sesli etkinliğe otomatik tam puan vermez, eski 1/1 kayıtları da ilerlemeye katmaz", () => {
+  const payload = { type: "voice" };
+  for (const answer of ["", "sesli yanıt", "Devam et.", "Talep fazlası oluşur."]) {
+    expect(scoreAttempt("qa", payload, { 0: answer }, true)).toEqual({ score: 0, total: 0, retried: 0 });
+  }
+  expect(measuredAttemptScore({ payload, score: 1, total: 1 })).toBeNull();
+  expect(lessonScoreForClient(payload, {}, 1, 1)).toEqual({ score: 0, total: 0, retried: 0 });
+  expect(measuredAttemptScore({ payload: { type: "quiz" }, score: 1, total: 1 })).toEqual({ score: 1, total: 1 });
+});
+
+it("açılışta konu dışı uzun anlatımı keser, biçim işaretlerini temizler", () => {
+  expect(qaReply("Bir örnekle başlayalım. Enflasyon nasıl ölçülür? Şöyle.", "ask", "Enflasyon", false))
+    .toBe("Enflasyon nasıl ölçülür?");
+  expect(qaReply("1.25 kaç çeyrek eder?", "ask", "Kesir", false)).toBe("1.25 kaç çeyrek eder?");
+  expect(qaReply("This is a lesson.", "ask", "Inflation", true)).toMatch(/Inflation.*\?$/);
+  expect(spokenReply("Bu ilişki **J-eğrisi** olarak adlandırılır.")).toBe("Bu ilişki J-eğrisi olarak adlandırılır.");
+});

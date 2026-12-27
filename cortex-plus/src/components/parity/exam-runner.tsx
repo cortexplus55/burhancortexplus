@@ -546,6 +546,12 @@ export function ParityExamRunner({
           <RichBody text={current.text} inline />
         </p>
 
+        {isMulti ? (
+          <p role="status" className="mt-3 rounded-xl border border-current/20 px-3 py-2 text-sm leading-5">
+            <strong>Birden fazla doğru var.</strong> Doğru olan tüm şıkları işaretle.
+            {selectedList.length ? ` Seçimin: ${current.options.flatMap((opt, i) => selectedList.includes(opt) ? [String.fromCharCode(65 + i)] : []).join(", ")}.` : ""}
+          </p>
+        ) : null}
         <div className="mt-5 space-y-2">
           {(type === "mcq" || type === "multi_mcq") &&
             current.options.map((opt, oi) => {
@@ -583,7 +589,7 @@ export function ParityExamRunner({
                       on ? "bg-action text-white" : "bg-white/10 text-[color:var(--cp-muted)]",
                     )}
                   >
-                    {isMulti && !sik ? (on ? "✓" : "") : letter}
+                    {isMulti && !sik && on ? "✓" : letter}
                   </span>
                   <span>
                     <RichBody text={opt} inline />

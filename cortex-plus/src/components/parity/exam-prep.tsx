@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { BookOpen, CalendarClock, ChevronRight, Landmark, Pencil, Plus, School, Search, Trash2, X } from "lucide-react";
 import { Icon3D, type Icon3DName } from "@/components/ui/icon-3d";
@@ -15,6 +15,7 @@ import { setExamWizardDraftOwner } from "@/lib/learning/exam-wizard-draft";
 import { useWizardDraft } from "@/components/parity/use-wizard-draft";
 import { MobileExamList, NewPrepOptions } from "@/components/mobile/mobile-exam-list";
 import { PrepRowCard } from "@/components/parity/prep-row-card";
+import "@/styles/prep-focus.css";
 
 export type ExamPrepCard = {
   id: string;
@@ -79,6 +80,9 @@ export function ParityExamPrep({
 }) {
   setExamWizardDraftOwner(userId);
   const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
+  const optionsRef = useRef<HTMLDialogElement>(null);
+  const singlePrep = Boolean(native && cards.length && today);
+  const [mobileTab, setMobileTab] = useState<"upcoming" | "drafts" | "past">("upcoming");
   const [howOpen, setHowOpen] = useState(false);
   useDismiss(howOpen, () => setHowOpen(false));
   const upcoming = cards.filter((card) => !card.past);
@@ -92,6 +96,7 @@ export function ParityExamPrep({
     */
     <PageShell
       studioId={cards.length ? 24 : 25}
+      className={singlePrep ? "cxm-prep-page" : undefined}
       titleId={cards.length ? "my-preps-title" : undefined}
       title={
         cards.length ? (
@@ -99,7 +104,7 @@ export function ParityExamPrep({
           <Link href="/deneme-sinavlari/hazirliklarim" className="cp-prep-title-link">
             <span className="exam-standard-title">Sınav hazırlıklarım</span>
             <span className="exam-next-title">
-              {tab !== "upcoming" ? <>Önceki <em>çalışmaların</em></> : upcoming.length ? <>Sıradaki <em>sınavın</em></> : "Sınav hazırlıklarım"}
+              {singlePrep && mobileTab === "drafts" ? "Taslakların" : (singlePrep ? mobileTab : tab) !== "upcoming" ? <>Önceki <em>çalışmaların</em></> : upcoming.length ? <>Sıradaki <em>sınavın</em></> : "Sınav hazırlıklarım"}
             </span>
             <ChevronRight aria-hidden />
           </Link>
@@ -109,17 +114,38 @@ export function ParityExamPrep({
         <>
           <Link href="/deneme-sinavlari/ara" className="cx-page-btn cx-glass">
             <Search aria-hidden />
-            Ara
+            <span>Ara</span>
           </Link>
+          {singlePrep ? (
+            <button className="cx-page-btn cx-glass" type="button" aria-haspopup="dialog"
+              aria-label="Yeni hazırlık" onClick={() => optionsRef.current?.showModal()}>
+              <Plus aria-hidden /><span>Yeni hazırlık</span>
+            </button>
+          ) : (
           <Link href="/deneme-sinavlari/olustur" className="cx-page-btn cx-glass">
             <Plus aria-hidden />
             Yeni hazırlık
           </Link>
+          )}
         </>
       }
     >
 
-      {rowCards ? (
+      {singlePrep ? (
+        <dialog ref={optionsRef} className="cxm-prep-dialog" aria-labelledby="cxm-newprep-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) optionsRef.current?.close();
+          }}>
+          <div>
+            <button type="button" className="cxm-prep-dismiss" aria-label="Hazırlık menüsünü kapat"
+              onClick={() => optionsRef.current?.close()}><X aria-hidden /></button>
+            <NewPrepOptions />
+            <Link href="/deneme-sinavlari/okulum" className="cxm-school-link">
+              <School aria-hidden /> Okulum <ChevronRight aria-hidden />
+            </Link>
+          </div>
+        </dialog>
+      ) : rowCards ? (
         <nav className="cx-catalog-seg" aria-label="Hazır hazırlıklar">
           {CATALOG_SEGMENTS.map(({ href, label, Icon }) => (
             <Link key={href} href={href} className="cx-catalog-seg-item">
@@ -147,7 +173,7 @@ export function ParityExamPrep({
       <TestimonialPromptCard />
 
       {native && cards.length && today ? (
-        <MobileExamList cards={cards} today={today} />
+        <MobileExamList cards={cards} today={today} onTabChange={setMobileTab} />
       ) : cards.length ? (
         <section className="cp-prep-row-section" aria-labelledby="my-preps-title">
           <div className="cp-prep-list-head">
@@ -219,7 +245,7 @@ export function ParityExamPrep({
 
       {native && cards.length && today ? null : <WizardDrafts />}
 
-      {native ? <NewPrepOptions /> : null}
+      {native && !singlePrep && cards.length > 0 ? <NewPrepOptions /> : null}
 
       {howOpen ? (
         <div

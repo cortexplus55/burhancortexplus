@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { BookOpenCheck, ChevronRight, FilePlus2, Landmark, ListChecks, Trash2 } from "lucide-react";
+import { BookOpenCheck, ChevronDown, ChevronRight, FilePlus2, Landmark, ListChecks, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PrepDeleteButton } from "@/components/parity/prep-delete-button";
 import type { ExamPrepCard } from "@/components/parity/exam-prep";
@@ -20,11 +20,14 @@ import { cn } from "@/lib/utils";
 import "@/styles/mobile.css";
 
 /**
- * Uygulamadaki Sınavlar listesi (10 Aralık 2026, mobil kalite paketi PR-5): sayılı sekmeler, solda tarih sütunu,
+ * Uygulamadaki Sınavlar listesi (10 Aralık 2026, mobil kalite paketi PR-5): sayılı sekmeler, tarih satırı,
  * haftalık gruplar, taslak kartı. Web bugünkü listeyi çizer. Ekranda tek birincil düğme: yalnız ilk kartın
  * "Devam et"i. Durum rozeti ("Yolunda"/"Geride") yok: liste gerçek bir tahmin taşımıyor.
  */
-export function MobileExamList({ cards, today }: { cards: readonly ExamPrepCard[]; today: string }) {
+export function MobileExamList({ cards, today, onTabChange }: {
+  cards: readonly ExamPrepCard[]; today: string; onTabChange?: (value: ExamListTab) => void;
+}) {
+  const [all, setAll] = useState(false);
   const [tab, setTab] = useState<ExamListTab>("upcoming");
   const { draft, drop } = useWizardDraft();
   const upcoming = cards.filter((card) => !card.past);
@@ -45,7 +48,7 @@ export function MobileExamList({ cards, today }: { cards: readonly ExamPrepCard[
             aria-selected={tab === key}
             aria-controls={`cxm-exams-panel-${key}`}
             className={cn("cxm-exams-tab", tab === key && "is-on")}
-            onClick={() => setTab(key)}
+            onClick={() => { setTab(key); setAll(false); onTabChange?.(key); }}
           >
             {examTabLabel(key, counts[key])}
           </button>
@@ -55,20 +58,20 @@ export function MobileExamList({ cards, today }: { cards: readonly ExamPrepCard[
       <div id={`cxm-exams-panel-${tab}`} role="tabpanel" aria-labelledby={`cxm-exams-tab-${tab}`} className="cxm-exams-panel">
         {tab === "upcoming" ? (
           groups.length ? (
-            groups.map((group) => (
+            (all ? groups : groups.slice(0, 1)).map((group) => (
               <section key={group.key} className="cxm-exams-group" aria-labelledby={`cxm-exams-group-${group.key}`}>
                 <h2 id={`cxm-exams-group-${group.key}`} className="cxm-exams-group-title">
                   {group.label}
                 </h2>
                 <ul className="cxm-exams-rows">
-                  {group.cards.map((card) => (
+                  {(all ? group.cards : group.cards.slice(0, 1)).map((card) => (
                     <ExamRow key={card.id} card={card} today={today} primary={card.id === firstId} />
                   ))}
                 </ul>
               </section>
             ))
           ) : (
-            <p className="cxm-exams-empty">Yaklaşan sınavın yok. Aşağıdan yeni bir hazırlık başlatabilirsin.</p>
+            <p className="cxm-exams-empty">Yaklaşan sınavın yok. Yeni hazırlık ile başlayabilirsin.</p>
           )
         ) : null}
 
@@ -83,7 +86,7 @@ export function MobileExamList({ cards, today }: { cards: readonly ExamPrepCard[
         {tab === "past" ? (
           past.length ? (
             <ul className="cxm-exams-rows">
-              {past.map((card) => (
+              {(all ? past : past.slice(0, 1)).map((card) => (
                 <ExamRow key={card.id} card={card} today={today} primary={false} />
               ))}
             </ul>
@@ -92,6 +95,13 @@ export function MobileExamList({ cards, today }: { cards: readonly ExamPrepCard[
           )
         ) : null}
       </div>
+      {counts[tab] > 1 && (
+        <button type="button" className="cxm-exams-more" aria-expanded={all}
+          aria-controls={`cxm-exams-panel-${tab}`} onClick={() => setAll((value) => !value)}>
+          {all ? "Listeyi daralt" : `Diğer hazırlıklar (${counts[tab] - 1})`}
+          <ChevronDown size={18} aria-hidden />
+        </button>
+      )}
     </section>
   );
 }
@@ -104,20 +114,20 @@ function ExamRow({ card, today, primary }: { card: ExamPrepCard; today: string; 
   const pct = Math.max(0, Math.min(100, Math.round(card.progressPct)));
   return (
     <li className="cxm-exam-row">
-      <div className={cn("cxm-exam-date", !date && "is-undated")}>
-        {date ? (
-          <>
-            <strong>{date.day}</strong>
-            <span className="cxm-exam-date-month">{date.month}</span>
-            <span className="cxm-exam-date-rel">{date.relative}</span>
-          </>
-        ) : (
-          <span className="cxm-exam-date-rel">Tarih yok</span>
-        )}
-      </div>
       <article className="cxm-exam-card">
         <div className="cxm-exam-card-top">
-          {card.examType ? <span className="cxm-exam-subject">{card.examType}</span> : <span />}
+          <div className={cn("cxm-exam-date", !date && "is-undated")}>
+            {date ? (
+              <>
+                <strong>{date.day}</strong>
+                <span className="cxm-exam-date-month">{date.month}</span>
+                <span className="cxm-exam-date-rel">{date.relative}</span>
+              </>
+            ) : (
+              <span className="cxm-exam-date-rel">Tarih yok</span>
+            )}
+          </div>
+          {card.examType ? <span className="cxm-exam-subject">{card.examType}</span> : null}
           <PrepDeleteButton prepId={card.id} title={card.title} variant="icon" />
         </div>
         <h3 className="cxm-exam-title">{card.title}</h3>
@@ -128,10 +138,10 @@ function ExamRow({ card, today, primary }: { card: ExamPrepCard; today: string; 
         {next ? (
           <p className="cxm-exam-next" data-kind={next.kind}>
             <span className="cxm-exam-next-text">
-              <small>Sıradaki · {next.kindLabel}</small>
+              <small>{next.kindLabel}</small>
               <strong>{next.heading}</strong>
             </span>
-            <span className="cxm-exam-next-min">~{next.minutes} dk</span>
+            <span className="cxm-exam-next-min">{next.minutes} dk</span>
           </p>
         ) : null}
         <Link href={href} className={cn("cxm-exam-go", primary ? "is-primary" : "is-quiet")}>

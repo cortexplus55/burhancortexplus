@@ -574,6 +574,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   const savedAnswersRef = useRef<Record<string, unknown>>({});
   const [pendingSaves, setPendingSaves] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveConflict, setSaveConflict] = useState(false);
   /** Sunucuda olmayan cevap sayısı; yalnız bu varken sayfadan çıkış uyarılır. */
   const [unsavedCount, setUnsavedCount] = useState(0);
   /** Açılışta taslaktan geri yüklenen cevap sayısı (bilgi satırı). */
@@ -1211,6 +1212,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       job.settlers.forEach((settler) => settler.resolve());
       if (job.attempt === attemptIdRef.current && !saveRef.current.queued) {
         setSaveError(null);
+        setSaveConflict(false);
         refreshUnsaved();
       }
     } catch (error) {
@@ -1232,6 +1234,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
             void persistAnswers(answersRef.current, saveCursorRef.current).catch(() => undefined);
           }, SAVE_RATE_LIMIT_RETRY_MS);
         } else {
+          setSaveConflict(code === "stale_version" || code === "stale_generation");
           setSaveError(error instanceof Error ? error.message : "Cevapların kaydedilemedi.");
         }
         job.settlers.forEach((settler) => settler.reject(error));
@@ -1246,7 +1249,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
 
   function saveFailureMessage(code: string | null, status: number) {
     if (code === "stale_version" || code === "stale_generation") {
-      return "Bu ders başka bir sekmede değişti. Devam etmeden sayfayı yenile.";
+      return "Dersin kaydı değişti. Devam etmeden güncel kaydı aç.";
     }
     if (status === 429) return "Kayıt şu an yoğun. Cevapların bu cihazda saklı, birazdan yeniden gönderilir.";
     const draft = readAttemptDraft(browserStorage(), attemptIdRef.current ?? "");
@@ -1272,7 +1275,18 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       if (!data.answers || typeof data.answers !== "object") return null;
       const remote = data.answers as Record<string, unknown>;
       const changed = new Set(diffAnswerKeys(remote, savedAnswersRef.current));
-      if (diffAnswerKeys(remote, job.answers).some((key) => changed.has(key))) return null;
+      if (diffAnswerKeys(remote, job.answers).some((key) => {
+        if (!changed.has(key)) return false;
+        // Kontrol et, normal kayıtla aynı anda tamamlanabilir. Aynı şıkkın
+        // sunucudaki yazımı ve bizde de kilitli olan önceki sorular çelişki değildir.
+        if (payload.type !== "quiz") return true;
+        if (key === ANSWER_LOCK_KEY) {
+          const locks = new Set(lockedKeys(job.answers));
+          return !Array.isArray(remote[key]) || lockedKeys(remote).length !== remote[key].length ||
+            lockedKeys(remote).some((id) => !locks.has(id) || !(id in job.answers) || !sameChoice(remote[id], job.answers[id]));
+        }
+        return !/^\d+$/.test(key) || !(key in job.answers) || !sameChoice(remote[key], job.answers[key]);
+      })) return null;
       if (diffAnswerKeys(savedAnswersRef.current, remote).some((key) => !(key in remote))) return null;
       if (typeof data.cursorIndex === "number" && data.cursorIndex > job.cursor) return null;
       return typeof data.contentVersion === "number" ? data.contentVersion : null;
@@ -1337,7 +1351,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       if (code === "attempt_not_active" && completeInFlight.current) return;
       // Düşen kendi isteğimiz sunucuya ulaşmışsa sürüm ilerlemiştir: güncel sürümle bir kez daha.
       // Soru kilidi de sürümü ilerletir. Çelişen başka sekmenin cevabı üzerine yazılmaz.
-      if (code === "stale_version" && round === 0 && (saveUncertainRef.current || kind === "quiz" || kind === "qa" || kind === "true_false")) {
+      if (code === "stale_version" && round === 0 && (saveUncertainRef.current || payload.type === "quiz" || payload.type === "true_false" || kind === "qa")) {
         const fresh = await readAttemptVersion(signal, job);
         if (!current() || signal.aborted) throw new Error("stale_generation");
         if (fresh === "closed") return;
@@ -2599,6 +2613,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     unsavedCount,
     pendingSaves,
     saveError,
+    saveConflict,
     draftRestored,
     setExitPrompt,
     gradingLate,

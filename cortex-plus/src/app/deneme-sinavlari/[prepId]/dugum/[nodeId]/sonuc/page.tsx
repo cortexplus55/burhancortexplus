@@ -224,7 +224,7 @@ export default async function NodeResultPage({ params }: { params: Promise<{ pre
           ) : view.unmeasured ? (
             <div>
               <dt>Doğruluk</dt>
-              <dd>{view.unmeasured}</dd>
+              <dd>{(attempt.payload as { type?: string } | null)?.type === "voice" ? "Puansız sesli alıştırma" : view.unmeasured}</dd>
             </div>
           ) : null}
           {view.minutes != null ? (

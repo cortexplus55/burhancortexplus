@@ -79,9 +79,9 @@ it("öğrencinin son sözünü kredi ve modelden önce denetler", async () => {
   expect(h.model).not.toHaveBeenCalled();
 });
 
-it("ilk karşılamayı korur, öğrenci soru istemediğinde anlatımı seçer", async () => {
+it("tek soruyla açar, öğrenci soru istemediğinde anlatımı seçer", async () => {
   expect((await submit([])).status).toBe(200);
-  expect(h.model.mock.calls[0][0].message).toContain("merhaba");
+  expect(h.model.mock.calls[0][0].message).toContain("tek kısa soru sor ve yanıtımı bekle");
   expect(h.screen).not.toHaveBeenCalled();
   expect((await submit([teacher, student])).status).toBe(200);
   const args = h.model.mock.calls[1][0];
@@ -99,4 +99,43 @@ it("İngilizce ders ile sözlü sınavı ayırır ve duraklama isteğini ekrana 
   expect(h.model.mock.calls[0][0].context.learnerLines[0]).toContain("VOICE LESSON");
   await submit([], "oral");
   expect(h.model.mock.calls[1][0].context.learnerLines[0]).toContain("VOICE ORAL EXAM");
+});
+
+const prompt = { role: "assistant", content: "Bir yarım kaç çeyrek eder?" };
+
+it("sesli soru-cevap bir soruyla başlar, öğretmenin aynı turda verdiği yanıtı göstermez", async () => {
+  h.model.mockResolvedValueOnce({ ok: true, content: "**Bir yarım** kaç çeyrek eder? İki çeyrek eder." });
+  expect(await (await submit([])).json()).toMatchObject({ reply: prompt.content, done: false });
+  expect(h.model.mock.calls[0][0].turnLines.join(" ")).toContain("konudan tek bir kısa");
+  const fallback = await (await submit([])).json();
+  expect(fallback.reply).toMatch(/Kesirler.*\?$/);
+  expect(fallback.reply).not.toContain("Bir örnek üzerinden");
+});
+
+it.each(["Tamam, devam et.", "DEVAM", "Peki, devam edelim!", "Anladım.", "Continue"])(
+  "yanıt olmayan %s için aynı soruyu döndürür, kredi veya model kullanmaz", async content => {
+    const res = await submit([prompt, { role: "user", content }]);
+    expect(await res.json()).toMatchObject({ reply: prompt.content, repeated: true, creditsUsed: 0 });
+    expect(h.screen).toHaveBeenCalled();
+    expect(h.reserve).not.toHaveBeenCalled();
+    expect(h.model).not.toHaveBeenCalled();
+    expect(h.commit).not.toHaveBeenCalled();
+  },
+);
+
+it("ipucu isteğini öğretmen yanlışlıkla övse bile doğru saymaz, açık istek üzerine çözümü anlatır", async () => {
+  h.model.mockResolvedValueOnce({ ok: true, content: "Doğru, iki çeyrek. Başka bir örnek?" });
+  const hint = await (await submit([prompt, { role: "user", content: "İpucu ver." }])).json();
+  expect(hint.reply).toBe(prompt.content);
+  expect(h.model.mock.calls[0][0].turnLines.join(" ")).toContain("tek somut ipucu");
+  h.model.mockResolvedValueOnce({ ok: true, content: "İki çeyrek bir yarım eder." });
+  const explanation = await (await submit([prompt, { role: "user", content: "Bilmiyorum, sen anlat." }])).json();
+  expect(explanation.reply).toBe("İki çeyrek bir yarım eder.");
+});
+
+it("gerçek bir yanıtta kısa geri bildirimi ve tek yeni soruyu tutar", async () => {
+  h.model.mockResolvedValueOnce({ ok: true, content: "İki çeyrek bir yarım eder. Peki dört çeyrek? Yarım mı?" });
+  const next = await (await submit([prompt, { role: "user", content: "İki çeyrek." }])).json();
+  expect(next.reply).toBe("İki çeyrek bir yarım eder. Peki dört çeyrek?");
+  expect(h.commit).toHaveBeenCalledTimes(1);
 });

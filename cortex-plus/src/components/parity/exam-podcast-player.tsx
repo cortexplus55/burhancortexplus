@@ -5,7 +5,7 @@ import { joinAudio } from "@/lib/audio/concat-audio";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AlignLeft, ChevronLeft, Download, Pause, Play, SkipBack, X } from "lucide-react";
+import { AlignLeft, ChevronLeft, ChevronRight, Download, Ellipsis, ListMusic, Pause, Play, SkipBack, X } from "lucide-react";
 import {
   SPEAKER_LABEL,
   buildTimeline,
@@ -32,6 +32,7 @@ import {
   SinavRadyosuLink,
   prepIdFromPath,
 } from "@/components/parity/podcast-transport";
+import { useDismiss } from "@/lib/ui/use-dismiss";
 import "@/styles/podcast-player.css";
 
 type AudioLine = {
@@ -183,7 +184,18 @@ export function ExamPodcastPlayer({
   const [positionMs, setPositionMs] = useState(0);
   const [heard, setHeard] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
-  const [transcript, setTranscript] = useState(false);
+  const [panel, setPanel] = useState<"chapters" | "transcript" | "tools" | null>(null);
+  const transcript = panel === "transcript";
+  const panelBack = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const captionRef = useRef<HTMLSpanElement>(null);
+  const followLine = useRef(true);
+  useDismiss(panel !== null, () => setPanel(null), { initialFocus: panelBack });
+
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    followLine.current = true;
+  }, [panel]);
   // Sınav Radyosu bağlantısı hazırlığın adresinden: oynatıcı hazırlık sayfalarında çizilir, kimlik oradan okunur.
   const radioPrepId = prepIdFromPath(usePathname());
   /*
@@ -458,13 +470,33 @@ export function ExamPodcastPlayer({
     };
   }, []);
 
+  // Tam metin sadece kendi alanında hareket eder. Öğrenci başka bir satırı okurken onu geri çekme.
   useEffect(() => {
-    if (!transcript) return;
-    const node = scriptRef.current?.querySelector(".is-now");
-    if (node && "scrollIntoView" in node) {
-      node.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (!transcript || !followLine.current) return;
+    const box = bodyRef.current;
+    const line = scriptRef.current?.querySelector(".cp-pod-line-jump.is-now");
+    if (!line || !box) return;
+    const bounds = box.getBoundingClientRect();
+    const rect = line.getBoundingClientRect();
+    if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
+      box.scrollTop += rect.top - bounds.top - 8;
     }
-  }, [transcript, activeWordIndex, activeIndex]);
+  }, [transcript, activeIndex, status]);
+
+  // Uzun cümleler için ikinci bir kaydırma alanı açmadan o an okunan kelimeyi göster.
+  useEffect(() => {
+    const box = captionRef.current;
+    if (!box) return;
+    const word = box.querySelector<HTMLElement>(".is-current-word");
+    if (!word || activeWordIndex <= 0) {
+      box.scrollTop = 0;
+      return;
+    }
+    if (word.offsetTop < box.scrollTop || word.offsetTop + word.offsetHeight > box.scrollTop + box.clientHeight) {
+      const line = parseFloat(getComputedStyle(box).lineHeight);
+      box.scrollTop = Math.floor(word.offsetTop / line) * line;
+    }
+  }, [activeIndex, activeWordIndex, panel, status]);
 
   const playFromLine = useCallback(
     (index: number, offsetMs = 0) => {
@@ -765,6 +797,7 @@ export function ExamPodcastPlayer({
   const chapterTitle =
     normalized[timeline[activeIndex]?.chapterIndex ?? 0]?.title ?? "";
   const heading = scriptHeading(title, chapterTitle);
+  const currentChapter = activeLine?.chapterIndex ?? 0;
   const excerpt = activeLine?.text || normalized[0]?.lines[0]?.text || "";
   const progressPct = totalMs > 0 ? (positionMs / totalMs) * 100 : 0;
   const ready = status === "ready";
@@ -779,33 +812,57 @@ export function ExamPodcastPlayer({
   return (
     <section {...studioScreen(transcript ? 91 : 90)} ref={sectionRef} className={cn("cp-pod cx-pod", transcript && "cp-pod--script", embed && "cp-pod--embed")}>
       <header className="cp-pod-top">
-        {transcript ? (
-          <button
-            type="button"
-            className="cp-pod-back"
-            onClick={() => setTranscript(false)}
-            aria-label="Oynatıcıya dön"
-          >
-            <ChevronLeft className="h-4 w-4" aria-hidden />
+        {panel ? (
+          <button type="button" ref={panelBack} className="cp-pod-back" onClick={() => setPanel(null)} aria-label="Oynatıcıya dön">
+            <ChevronLeft size={20} aria-hidden />
           </button>
         ) : (
-          <span aria-hidden />
+          <button type="button" className="cp-pod-back" aria-label="Podcast seçenekleri" onClick={() => setPanel("tools")}>
+            <Ellipsis size={20} aria-hidden />
+          </button>
         )}
-        {transcript ? <span aria-hidden /> : <p className="cp-pod-kicker">Podcast</p>}
-        {onClose && !transcript ? (
+        {panel ? (
+          <p className="cp-pod-kicker">{transcript ? "Transkript" : panel === "chapters" ? "Bölümler" : "Seçenekler"}</p>
+        ) : <p className="cp-pod-kicker">Podcast</p>}
+        {onClose ? (
           <button type="button" className="cp-pod-x" onClick={onClose} aria-label="Kapat">
-            <X className="h-4 w-4" />
+            <X size={19} aria-hidden />
           </button>
-        ) : (
-          <span aria-hidden />
-        )}
+        ) : <span aria-hidden />}
       </header>
-      {scriptNote ? (
-        <p className="text-sm text-[var(--cp-muted)]">{scriptNote}</p>
-      ) : null}
-
-      <div className="cp-pod-body">
-        {transcript ? (
+      <div className="cp-pod-body" ref={bodyRef} data-view={panel ?? "player"}
+        onWheel={() => { followLine.current = false; }}
+        onTouchMove={() => { followLine.current = false; }}
+        onKeyDown={(event) => {
+          if (["PageDown", "PageUp", "ArrowUp", "ArrowDown", "End", "Home", "Tab"].includes(event.key)) followLine.current = false;
+        }}
+      >
+        <div className="cp-pod-tools" hidden={panel !== "tools"}>
+          <h2>{studentSafeText(heading)}</h2>
+          {scriptNote && <p>{scriptNote}</p>}
+          <button type="button" className="cp-pod-script-btn" onClick={() => void downloadEpisode()}>
+            <Download size={18} aria-hidden />
+            {ready && !audioGap && progress.ready === progress.total ? "İndir" : "Transkripti indir"}
+          </button>
+          <SinavRadyosuLink prepId={radioPrepId} />
+        </div>
+        {panel === "chapters" ? (
+          <nav className="cp-pod-chapters" aria-label="Bölümler">
+            {chaptersInOrder.map(({ chapter, lines }, chapterIndex) => {
+              const start = lines[0]?.line.startMs ?? 0;
+              const current = chapterIndex === currentChapter;
+              return (
+                <button key={chapterIndex} type="button" className={cn("cp-pod-chapter", current && "is-on")}
+                  aria-current={current ? "step" : undefined} disabled={!ready}
+                  onClick={() => { seekTo(start); setPanel(null); }}>
+                  <span>{String(chapterIndex + 1).padStart(2, "0")}</span>
+                  <strong>{studentSafeText(chapter.title)}</strong>
+                  <time>{padClock(start)}</time>
+                </button>
+              );
+            })}
+          </nav>
+        ) : transcript ? (
           <article className="cp-pod-script-col">
             <h1 className="cp-pod-script-title">{heading}</h1>
             <div className="cp-pod-script" ref={(node) => { scriptRef.current = node; }}>
@@ -865,97 +922,54 @@ export function ExamPodcastPlayer({
               })()}
             </div>
           </article>
-        ) : (
+        ) : panel === null ? (
           <>
-            <div
-              className={cn("cp-pod-orbs", `is-${activeLine?.speaker ?? "ada"}`, playing && "is-on")}
-              aria-hidden
-            >
-              {/* Tek sesli özet: konuşmayan sesin görseli çizilmez (`visibleSpeakers`). */}
-              {visibleSpeakers(timeline).map((speaker) => {
-                const live = (activeLine?.speaker ?? "ada") === speaker;
-                return (
-                  <div
-                    key={speaker}
-                    className={cn("cp-pod-orb", `is-${speaker}`, live && "is-live", live && playing && "is-on", !live && "is-dim")}
-                  >
-                    <span className="cp-pod-orb-ring" />
-                    <span className="cp-pod-orb-core" />
-                    <span className="cp-pod-orb-name">{SPEAKER_LABEL[speaker]}</span>
-                  </div>
-                );
-              })}
-            </div>
-            {activeLine ? (
-              <p className={cn("cp-pod-who", `is-${activeLine.speaker}`)} aria-live="polite">
-                {speakerLiveBadge(activeLine.speaker, activeLine.beat, activeLine.text)}
-              </p>
-            ) : null}
-            {activeLine?.beat === "ask" ? <p className="cp-pod-beat">Dur ve düşün</p> : null}
-            <p className="cp-pod-excerpt">{excerpt}</p>
-            <p className="cp-pod-line-meter" aria-hidden={!ready}>
-              Satır {timeline.length ? activeIndex + 1 : 0}/{timeline.length || "—"}
-              {chapterTitle ? ` · ${chapterTitle}` : ""}
-            </p>
-            <nav className="cp-pod-chapters" aria-label="Bölümler">
-              {normalized.map((chapter, chapterIndex) => {
-                const start =
-                  timeline.find((line) => line.chapterIndex === chapterIndex)?.startMs ?? 0;
-                const current = (timeline[activeIndex]?.chapterIndex ?? 0) === chapterIndex;
-                return (
-                  <button
-                    key={chapter.title + chapterIndex}
-                    type="button"
-                    className={cn("cp-pod-chapter", current && "is-on")}
-                    disabled={!ready}
-                    onClick={() => seekTo(start)}
-                  >
-                    {studentSafeText(chapter.title)}
-                  </button>
-                );
-              })}
-            </nav>
-            <ol className="cp-pod-live-script" ref={(node) => { scriptRef.current = node; }} aria-label="Transkript">
-              {timeline.map((line, index) => (
-                <li key={index}>
-                  <button
-                    type="button"
-                    className={cn(
-                      "cp-pod-line-jump",
-                      `is-${line.speaker}`,
-                      ready && index === activeIndex && "is-now",
-                    )}
-                    disabled={!ready}
-                    onClick={() => seekTo(line.startMs)}
-                  >
-                    <span className="cp-pod-line-who">{SPEAKER_LABEL[line.speaker]}</span>
-                    {ready && index === activeIndex ? (
-                      <PodcastKaraokeLine text={studentSafeText(line.text)} currentTime={lineOffsetMs} duration={lineDurationMs} />
-                    ) : (
-                      studentSafeText(line.text)
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ol>
-            <div className="cp-pod-tools">
-              <button
-                type="button"
-                className="cp-pod-script-btn"
-                onClick={() => setTranscript(true)}
+            <button type="button" className="cp-pod-current" aria-label={`Bölümler, ${currentChapter + 1} / ${normalized.length}, ${studentSafeText(chapterTitle)}`}
+              onClick={() => setPanel("chapters")}>
+              <span><ListMusic size={16} aria-hidden /> Bölüm {currentChapter + 1} / {normalized.length}</span>
+              <strong>{studentSafeText(chapterTitle || heading)}</strong>
+              <ChevronRight size={20} aria-hidden />
+            </button>
+            <div className="cp-pod-speakers">
+              <div
+                className={cn("cp-pod-orbs", `is-${activeLine?.speaker ?? "ada"}`, playing && "is-on")}
+                aria-hidden
               >
-                <AlignLeft className="h-3.5 w-3.5" aria-hidden />
-                Tam transkript
-              </button>
-              <button type="button" className="cp-pod-script-btn" onClick={() => void downloadEpisode()}>
-                <Download className="h-3.5 w-3.5" aria-hidden />
-                İndir
-              </button>
-              {/* Hazırlığın sesi hazır bölümleri sırayla, 0 kredi (30 Kasım 2026: radyo yalnız "Araçlar"daydı). */}
-              <SinavRadyosuLink prepId={radioPrepId} />
+                {/* Tek sesli özet: konuşmayan sesin görseli çizilmez (`visibleSpeakers`). */}
+                {visibleSpeakers(timeline).map((speaker) => {
+                  const live = (activeLine?.speaker ?? "ada") === speaker;
+                  return (
+                    <div
+                      key={speaker}
+                      className={cn("cp-pod-orb", `is-${speaker}`, live && "is-live", live && playing && "is-on", !live && "is-dim")}
+                    >
+                      <span className="cp-pod-orb-ring" />
+                      <span className="cp-pod-orb-core" />
+                      <span className="cp-pod-orb-name">{SPEAKER_LABEL[speaker]}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              {activeLine ? (
+                <p className={cn("cp-pod-who", `is-${activeLine.speaker}`)} aria-live="polite">
+                  {speakerLiveBadge(activeLine.speaker, activeLine.beat, activeLine.text)}
+                </p>
+              ) : null}
             </div>
+            <div className="cp-pod-excerpt">
+              {activeLine?.beat === "ask" ? <p className="cp-pod-beat">Dur ve düşün</p> : null}
+              <span className="cp-pod-live-script" ref={captionRef}>
+                {ready ? (
+                  <PodcastKaraokeLine text={studentSafeText(excerpt)} currentTime={lineOffsetMs} duration={lineDurationMs} />
+                ) : studentSafeText(excerpt)}
+              </span>
+            </div>
+            <button type="button" className="cp-pod-script-btn cp-pod-show-script" onClick={() => setPanel("transcript")}>
+              <AlignLeft size={17} aria-hidden /> Tam transkript
+              <span className="cp-pod-line-meter" aria-hidden>{activeIndex + 1} / {timeline.length}</span>
+            </button>
           </>
-        )}
+        ) : null}
       </div>
 
       <footer className="cp-pod-dock">
@@ -1077,6 +1091,7 @@ export function ExamPodcastPlayer({
           onClick={onFinish}
         >
           {finishing ? "Kaydediliyor…" : heard ? "Dinledim, devam" : "Devam et"}
+          {!finishing && <ChevronRight size={17} aria-hidden />}
         </button>
       </footer>
     </section>

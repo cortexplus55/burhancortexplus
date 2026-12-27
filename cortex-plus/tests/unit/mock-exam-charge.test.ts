@@ -218,19 +218,18 @@ describe("yazılı deneme: tek ücret, bütün konular", () => {
 
     // Çoktan seçmeli + açık uçlu; açık uçlu sözlü motorundan, beklenen noktalar rubrik olur.
     const saved = service.inserted.practice_exam_questions?.[0] as Array<{ question_type: string; options: unknown; rubric: Array<{ criterion: string; points: number }> | null; model_answer: string | null; points: number }>;
-    // Öğretmenin çok cevaplı sorusu eski kural süzgecine takılmadan çok cevaplı kalır.
-    expect(new Set(saved.map((row) => row.question_type))).toEqual(new Set(["mcq", "multi_mcq", "open"]));
-    // Paket A (28 Ekim 2026): 16 konu kısa denemeyi 16 soruya büyütür (her konudan 1); çok cevaplı payı %10.
-    const multiPlanned = Math.max(1, Math.round(result.planned * 0.1));
-    expect(saved.filter((row) => row.question_type === "multi_mcq")).toHaveLength(multiPlanned);
+    expect(new Set(saved.map((row) => row.question_type))).toEqual(new Set(["mcq", "open"]));
+    expect(saved.filter((row) => row.question_type === "mcq")).toHaveLength(result.planned - Math.max(1, Math.round(result.planned * 0.2)));
+    for (const row of saved.filter((question) => question.question_type === "mcq")) {
+      expect((row as { correct_answers?: string[] }).correct_answers).toHaveLength(1);
+    }
     const open = saved.filter((row) => row.question_type === "open");
     expect(open.length).toBe(quiz.oral.reduce((sum, call) => sum + call.count, 0));
     expect(open[0]?.options).toBeNull();
     expect(open[0]?.rubric?.map((row) => row.criterion)).toEqual(["Yaş ve genel görünüm belirleyicidir", "Ateş derecesi tek başına yetmez", "Alarm bulguları acildir"]);
     expect(open[0]?.rubric?.reduce((sum, row) => sum + row.points, 0)).toBe(open[0]?.points);
     expect(open[0]?.model_answer).toContain("alarm bulguları");
-    // Çok cevaplı yer hangi konudaysa test motoruna "tam bir çok cevaplı" diye gider.
-    expect(quiz.calls.filter((call) => call.multi).length).toBe(multiPlanned);
+    expect(quiz.calls.every((call) => !call.multi)).toBe(true);
 
     expect(credits.reserveCredits).toHaveBeenCalledTimes(1);
     const reservationId = `res:${String(credits.reserveCredits.mock.calls[0]?.[3])}`;
@@ -314,7 +313,7 @@ describe("yazılı deneme: eksik kalan konu", () => {
     const allocated = result.blueprint.allocation.filter((row) => row.count > 0).map((row) => row.topicLabel);
     expect(allocated).toContain("Nefroloji");
     expect(quiz.calls.filter((call) => call.topicLabel === "Nefroloji")).toHaveLength(2);
-    expect(quiz.calls.filter((call) => call.topicLabel === allocated[0])).toHaveLength(1);
+    expect([...quiz.calls, ...quiz.oral].filter((call) => call.topicLabel === allocated[0])).toHaveLength(1);
     const saved = service.inserted.practice_exam_questions?.[0] as Array<{ topic_label: string }>;
     expect(saved.some((row) => row.topic_label === "Nefroloji")).toBe(true);
     expect(result.ready).toBe(result.planned);
@@ -323,14 +322,14 @@ describe("yazılı deneme: eksik kalan konu", () => {
 });
 
 describe("yazılı deneme: kıyas ürünü gibi çoktan seçmeli + açık uçlu", () => {
-  it("varsayılan plan doğru/yanlış ve sayısal yer açmaz; 10 soruda 7 + 1 çok cevaplı + 2 açık uçlu", () => {
+  it("varsayılan plan doğru/yanlış ve sayısal yer açmaz; 10 soruda 8 tek cevaplı + 2 açık uçlu", () => {
     const count = (slots: { type: string }[], type: string) => slots.filter((slot) => slot.type === type).length;
     const ten = defaultSlots(10, true);
-    expect([count(ten, "mcq"), count(ten, "multi_mcq"), count(ten, "open")]).toEqual([7, 1, 2]);
+    expect([count(ten, "mcq"), count(ten, "multi_mcq"), count(ten, "open")]).toEqual([8, 0, 2]);
     for (const n of [5, 10, 20, 40]) {
       const slots = defaultSlots(n, true);
       expect(slots).toHaveLength(n);
-      expect(slots.every((slot) => ["mcq", "multi_mcq", "open"].includes(slot.type))).toBe(true);
+      expect(slots.every((slot) => ["mcq", "open"].includes(slot.type))).toBe(true);
     }
   });
 

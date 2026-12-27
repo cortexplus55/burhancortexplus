@@ -34,7 +34,7 @@ const STOP = new Set(
 
 /** Fiil, ortaç ve ek-fiil sonları: "belirleyen", "ayrılır", "yeridir", "edebildiğinden", "bulunmaz". */
 const VERBISH =
-  /(?:[dt][ıiuü]r|[dt][ıiuü]rl[ae]r|yor|m[ae]z|m[ıi]ş|[ae]bil[ıi]r|l[ae]y[ae]n|y[ae]n|[dt][ıiuü]ğ[ıiuü]n?[dt]?[ae]n?|[ıiuü]l[ıiuü]r|[ıiuü]n[ıiuü]r|[ae]r|[ıiuü]r)$/;
+  /(?:[dt][ıiuü]k[çc][ae]|[dt][ıiuü]r|[dt][ıiuü]rl[ae]r|yor|m[ae]z|m[ıi]ş|[ae]bil[ıi]r|l[ae]y[ae]n|y[ae]n|[dt][ıiuü]ğ[ıiuü]n?[dt]?[ae]n?|[ıiuü]l[ıiuü]r|[ıiuü]n[ıiuü]r|[ae]r|[ıiuü]r)$/;
 
 const UNITS =
   "m\\/s²|m\\/s2|m\\/s|km\\/sa|km\\/h|kg|mg|g|mol\\/L|mol|mL|L|kN|N|kJ|J|kW|W|kPa|Pa|atm|°C|K|mV|V|mA|A|Ω|Hz|cm³|cm²|cm|mm|km|m²|m³|m|sn|s|dk|saat|gün|hafta|ay|yaş|yıl|TL|%";

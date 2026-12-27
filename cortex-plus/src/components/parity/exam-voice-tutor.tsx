@@ -21,7 +21,9 @@ import {
   oralLiveStatus,
   type OralTeacherMoodId,
 } from "@/lib/learning/oral-exam-chrome";
-import { X } from "lucide-react";
+import { ArrowUp, Mic, Square, X } from "lucide-react";
+import { qaAnswerCount, spokenReply } from "@/lib/learning/exam-voice-qa";
+import { readVoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
 import { splitTutorChrome } from "@/lib/learning/tutor-reply";
 import { CortexMark } from "@/components/brand/cortex-mark";
 import "@/styles/exam-voice-session.css";
@@ -175,6 +177,7 @@ function VoiceSession({
     const controller = new AbortController();
     turnAbort.current = controller;
     draftInFlight.current = userLine ?? "";
+    followLog.current = true;
     setPendingAnswer(userLine ?? "");
     setInterim("");
     const current = () => turnAbort.current === controller && !stopped.current;
@@ -222,7 +225,7 @@ function VoiceSession({
         setPhase("idle");
         return;
       }
-      const reply = typeof payload?.reply === "string" ? payload.reply.trim() : "";
+      const reply = typeof payload?.reply === "string" ? spokenReply(payload.reply) : "";
       if (!res.ok || !reply) {
         const notice = payload?.error === "source_unavailable"
           ? "Ders kaynağını şu anda açamıyorum. Biraz sonra tekrar dene."
@@ -241,6 +244,16 @@ function VoiceSession({
         if (payload.done || payload.pause) {
           setPhase("idle");
           setCaption(payload.done ? "Oturum bitti." : "Durduruldu.");
+          return;
+        }
+        if (kind === "qa" && readVoicePrefs().pushToTalk) {
+          // Eller serbest seçili değilse kullanıcı düşünürken kayıt başlatma.
+          setPhase("idle");
+          setCaption(payload.repeated
+            ? "Aynı sorudayız. Henüz yanıt vermedin."
+            : serverVoice.current !== false && !isRecordingSupported()
+              ? "Mikrofon bu tarayıcıda yok. Yanıtını yazabilirsin."
+              : "Sıra sende. Konuş veya yaz.");
           return;
         }
         void listen(withReply);
@@ -441,7 +454,7 @@ function VoiceSession({
     if (speechEnded() || gen !== speakGen.current) return;
     if (!text) {
       setPhase("idle");
-      setCaption("Söylediğini çözemedim. Tekrar dene veya yazarak sür.");
+      setCaption("Sesini çözemedim. Tekrar konuş veya yaz.");
       return;
     }
 
@@ -477,6 +490,9 @@ function VoiceSession({
     void turn(messages, text);
   }
 
+  const recordingNow = phase === "listening";
+  const busy = phase === "speaking" || phase === "thinking";
+  const micAction = recordingNow ? "Kaydı gönder" : busy ? "Durdur" : "Konuş";
   const typedForm = (
     <form
       className="cp-tutor-typed"
@@ -488,14 +504,25 @@ function VoiceSession({
       <input
         type="text"
         value={typed}
-        onChange={(event) => setTyped(event.target.value)}
+        onChange={(event) => {
+          if (kind === "qa" && recordingNow) cutSpeech();
+          setTyped(event.target.value);
+        }}
         placeholder="Cevabını yaz…"
         aria-label="Cevabını yaz"
         autoComplete="off"
         maxLength={1200}
       />
-      <button type="submit" className="cp-exam-continue" disabled={!typed.trim() || typed.trim().length > 2000 || phase === "thinking" || complete}>
-        Gönder
+      {kind === "qa" && (!typed.trim() || phase === "thinking") ? (
+        <button type="button" className="cp-qa-mic" aria-label={micAction} title={micAction}
+          data-active={recordingNow}
+          onClick={recordingNow ? () => void finishListening(messages) : busy ? stopAll : resumeListening}>
+          {recordingNow || busy ? <Square size={16} fill="currentColor" aria-hidden /> : <Mic size={20} aria-hidden />}
+          <span>{micAction}</span>
+        </button>
+      ) : null}
+      <button type="submit" aria-label="Gönder" className="cp-exam-continue" disabled={!typed.trim() || typed.trim().length > 2000 || phase === "thinking" || complete}>
+        {kind === "qa" ? <ArrowUp size={22} aria-hidden /> : "Gönder"}
       </button>
     </form>
   );
@@ -511,7 +538,7 @@ function VoiceSession({
   }
 
   const status = (
-    <div className="cp-voice-status">
+    <div className="cp-voice-status" data-phase={phase}>
       {phase === "listening" && recording ? (
         <meter key={phase} ref={meterRef} min={0} max={1} aria-label="Mikrofon seviyesi" />
       ) : (
@@ -519,7 +546,7 @@ function VoiceSession({
       )}
       <p role="status" className={kind === "oral" ? "cp-oral-status" : "cp-tutor-caption"}>
         {kind === "oral" && phase !== "idle" && caption !== "Mikrofon açılıyor…" && caption !== "Anlıyorum…"
-          ? oralLiveStatus(phase, caption) : safety ?? (caption || "Sınav duraklatıldı")}
+          ? oralLiveStatus(phase, caption) : safety ?? (caption || (kind === "qa" ? "Yanıtını yazabilirsin." : "Sınav duraklatıldı"))}
       </p>
     </div>
   );
@@ -544,7 +571,7 @@ function VoiceSession({
             className={message.role === "user" ? "cp-exam-intake-user" : "cp-exam-intake-ai"}
           >
             <span className="cp-voice-speaker">{message.role === "user" ? "Sen" : "Öğretmen"}</span>
-            {message.content}
+            <span className="cp-voice-body">{message.content}</span>
             {cite ? (
               <ExternalAnchor href={cite.href} className="cp-tutor-cite">
                 {` ${cite.documentName}${cite.pageNumber != null ? ` · s. ${cite.pageNumber}` : ""}`}
@@ -633,46 +660,25 @@ function VoiceSession({
   }
 
   return (
-    <section className="cp-tutor cp-voice-stage">
-      {status}
-      {transcript}
-
-      <div className="cp-tutor-actions">
-        {phase === "listening" ? (
-          // Kayıt sessizlikle kendiliğinden biter; bu düğüm sessizliği
-          // beklemek istemeyen için.
-          <button
-            type="button"
-            className="cp-exam-continue cp-exam-continue--primary"
-            onClick={() => void finishListening(messages)}
-          >
-            Bitirdim
-          </button>
-        ) : phase === "speaking" || phase === "thinking" ? (
-          <button type="button" className="cp-exam-continue cp-exam-continue--primary" onClick={stopAll}>
-            Durdur
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="cp-exam-continue cp-exam-continue--primary"
-            onClick={resumeListening}
-          >
-            Konuş
-          </button>
-        )}
-        <button
-          type="button"
-          className="cp-exam-continue"
+    <section className="cp-tutor cp-voice-stage cp-voice-qa" aria-label="Soru-cevap">
+      <header className="cp-qa-head">
+        <div>
+          <p>Soru-cevap</p>
+          <h1>{topicLabel}</h1>
+        </div>
+        <button type="button" disabled={submitting}
           onClick={() => {
             stopAll();
-            onFinish(messages.filter((m) => m.role === "user").length);
-          }}
-        >
+            onFinish(qaAnswerCount(messages));
+          }}>
           Bitir
         </button>
+      </header>
+      {transcript}
+      <div className="cp-qa-composer">
+        {status}
+        {typedForm}
       </div>
-      {typedForm}
 
       <CreditGate
         open={paywall}

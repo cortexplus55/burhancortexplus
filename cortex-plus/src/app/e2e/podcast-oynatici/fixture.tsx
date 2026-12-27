@@ -19,6 +19,25 @@ const CHAPTERS = [1, 2, 3].map((chapter) => ({
   })),
 }));
 
+const LONG_CHAPTERS = [
+  "Beklentilerle Genişletilmiş Phillips Eğrisi",
+  "Uzun Dönem Phillips Eğrisi ve Zaman Tutarsızlığı",
+  "Taylor Kuralı ve Taylor İlkesi",
+  "Taylor Kuralı Sayısal Uygulama",
+  "Parasal Taban, Para Çarpanı ve Likidite Tuzağı",
+  "Sınav Öncesi Kısa Tekrar",
+].map((title, chapter) => ({
+  title,
+  lines: Array.from({ length: chapter < 2 ? 8 : 7 }, (_, index) => ({
+    speaker: index % 2 ? "ada" : "kerem",
+    text: index === 0 && chapter === 0
+      ? "Enflasyon beklentisi değiştiğinde aynı işsizlik oranına karşılık gelen enflasyon oranı da değişebildiği için kısa dönem ilişkisinin hangi beklenti altında çizildiğini bilmek gerekir."
+      : index % 2
+        ? "Kısa dönemle uzun dönemi ayıran temel fark nedir?"
+        : "Beklentilerin zamanla değişmesi ekonomik kararları etkiler.",
+  })),
+}));
+
 const STATIONS = [
   {
     prepId: "33333333-3333-4333-8333-333333333333",
@@ -43,6 +62,20 @@ export function PodcastOynaticiFixture({ screen }: { screen: string }) {
         <div className="cp-page">
           <h1>Sınav Radyosu</h1>
           <RadioStations stations={screen === "radyo-bos" ? [] : STATIONS} />
+        </div>
+      </ParitySorShell>
+    );
+  }
+  if (screen === "uzun") {
+    return (
+      <ParitySorShell userInitial="Ö" streak={2} account={fixtureAccount(false)} chrome="session">
+        <div className="cp-exam-page cp-exam-node">
+          <ExamPodcastPlayer
+            title="Makroekonomi"
+            chapters={LONG_CHAPTERS}
+            onFinish={fixtureCallback("onFinish")}
+            onClose={fixtureCallback("onClose")}
+          />
         </div>
       </ParitySorShell>
     );

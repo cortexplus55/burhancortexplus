@@ -1,0 +1,68 @@
+/* Hazırlıkları tek bir yerden başlat. Alt menünün üzerinde ikinci bir katalog yok. */
+.cxm-prep-page .cxm-exam-row {display:block;}
+.cxm-prep-page .cxm-exam-date {
+  display:inline-flex;flex-direction:row;flex-wrap:wrap;gap:4px;align-items:center;
+  text-align:start;padding:0;min-width:0;
+}
+.cxm-prep-page .cxm-exam-date :is(strong,span) {font:600 13px/1.4 var(--v2-font,inherit);margin:0;}
+.cxm-prep-page .cxm-exam-date:not(.is-undated) .cxm-exam-date-rel::before {content:"·";margin-right:5px;}
+.cxm-prep-page .cxm-exam-card-top button {margin-inline-start:auto; flex:none;}
+.cxm-prep-page .cxm-exams-more, .cxm-prep-dismiss, .cxm-school-link {
+  min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;
+  font-size:14px;font-weight:600;border-radius:18px;color:inherit;
+}
+.cxm-exams-more[aria-expanded=true] svg {transform:rotate(180deg);}
+.cxm-prep-dialog {
+  color:var(--v2-ink,var(--cx-text-primary));background:var(--v2-bg,var(--cx-bg-1));
+  margin:auto; padding:0; width:min(calc(100% - 24px),410px);
+  max-height:calc(100dvh - 40px - env(safe-area-inset-bottom,0px));
+  overscroll-behavior:contain; border-radius:26px;border:1px solid var(--v2-line,transparent);
+}
+.cxm-prep-dialog::backdrop {background:rgb(8 7 20 / 64%);}
+html:has(.cxm-prep-dialog[open]) {overflow:hidden;}
+.cxm-prep-dialog > div {padding:16px;position:relative;}
+.cxm-prep-dialog .cxm-prep-dismiss {position:absolute;right:12px;top:12px;width:44px;}
+.cxm-prep-dialog svg {width:19px;height:19px;flex:none;}
+.cxm-prep-dialog .cxm-newprep {margin:0;gap:12px;}
+.cxm-prep-dialog .cxm-newprep h2 {
+  margin:0 40px 0 0;font-size:18px;font-weight:700;line-height:1.3;letter-spacing:-.025em;
+  text-transform:none;font-family:inherit;min-height:36px;display:flex;align-items:center;color:inherit;
+}
+.cxm-prep-dialog .cxm-school-link {justify-content:start;margin-top:10px;padding:6px 12px;}
+.cxm-prep-dialog .cxm-school-link svg:last-child {margin-inline-start:auto;}
+@media screen and (max-width:900px) {
+  .cx-page.cxm-prep-page[data-cp-screen="24"] {
+    gap:clamp(8px,1.6dvh,18px);padding:clamp(8px,2dvh,20px) clamp(12px,4vw,20px) 12px;
+    --cx-bg-1:#ffffffea;--cx-bg-2:#f4f1fc;--cx-bg-3:#eae5fc;
+    --cx-text-primary:#231e40;--cx-text-secondary:#544e69;
+  }
+  .cxm-prep-page .cx-page-head {gap:8px; margin:0;align-items:center;}
+  .cxm-prep-page .cx-page-head-text {min-width:0;flex:1 1 auto;}
+  .cxm-prep-page .cx-page-head .cx-page-title {font-size:clamp(21px,6vw,28px);letter-spacing:-.045em;line-height:1.12;}
+  .cxm-prep-page .cx-page-actions {width:auto;gap:6px;flex:none;}
+  .cxm-prep-page .cx-page-actions .cx-page-btn {min-width:44px;min-height:44px;flex:none;padding-inline:10px;}
+  .cxm-prep-page .cx-page-actions a span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;}
+  .cxm-prep-page .cxm-exams {gap:12px;margin:0;}
+  .cxm-prep-page .cxm-exams-tabs {display:grid;grid-template-columns:1.26fr 1fr 1fr;gap:2px;}
+  .cxm-prep-page .cxm-exams-tab {font-size:clamp(12px,3.5vw,14px);padding-inline:3px;white-space:normal;}
+  .cxm-prep-page .cxm-exams-tab.is-on {background:#2d2552;color:#fff;}
+  .cxm-prep-page .cxm-exams-group-title {font:600 13px/1.35 var(--v2-font);letter-spacing:0;text-transform:none;}
+  .cxm-prep-page .cxm-exam-card-top {margin-block:-5px;}
+  .cxm-prep-page .cxm-exam-date strong, .cxm-prep-page .cxm-exam-date span {color:#554983;}
+  .cxm-prep-page .cxm-exam-next {padding:12px;gap:8px;}
+  .cxm-prep-page .cxm-exam-next-text small {font:600 13px/1.4 var(--v2-font);letter-spacing:0;color:#605580;text-transform:none;text-wrap:pretty;}
+  .cxm-prep-page .cxm-exam-next-text strong {display:block;overflow:visible;overflow-wrap:anywhere;line-height:1.4;}
+  .cxm-prep-page .cxm-exam-next-min {font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .cxm-prep-page .cxm-exam-go.is-primary {background:#2d2552;color:#fff;}
+  .cxm-prep-page .cxm-exams-more {color:#4d4371;}
+  .cxm-prep-page .cxm-newprep-row {padding:12px;gap:10px;}
+  .cxm-prep-page .cxm-newprep-text span {white-space:normal;}
+  .cxm-prep-page .cxm-newprep-row, .cxm-prep-page .cxm-newprep-text strong {color:#282040;}
+}
+@media screen and (max-width:379px), screen and (max-width:767px) and (max-height:699px) {
+  .cxm-prep-page .cx-page-head {flex-flow:row nowrap;}
+  .cxm-prep-page .cx-page-head .cx-page-actions button span {display:none;}
+  .cxm-prep-page .cxm-exams,.cxm-prep-page .cxm-exams-group {gap:6px;}
+  .cxm-prep-page .cxm-exam-card {padding:8px 12px 12px;gap:7px;}
+  .cxm-prep-page .cxm-exam-next {padding:8px 10px;}
+}
