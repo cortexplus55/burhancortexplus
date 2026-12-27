@@ -173,7 +173,7 @@ export function QuestionReportButton({
               )}
             </div>
           </div>,
-          document.body,
+          triggerRef.current?.closest("dialog[open]") ?? document.body,
         )
       : null;
 

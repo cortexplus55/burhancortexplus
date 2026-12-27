@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { scoringKeyTerms } from "@/lib/learning/mock-exam/key-terms";
 import { isUnansweredStep, mergeStepVerdicts, parseModelSteps, parseStoredSteps } from "@/lib/learning/mock-exam/work-steps";
 import { ExamQuestionReviewClient } from "@/components/parity/exam-question-review-client";
@@ -33,30 +33,35 @@ describe("Deneme incelemesinde anlamlı dönüt", () => {
   };
   const review = { id: "r1", question_id: "1", user_answer: "Armut", is_correct: false, liked: false, explanation: "Eski açıklama" };
 
-  it("tek seçimde iki anahtar varsa ikisini de doğru diye yayımlamaz", () => {
-    const { container } = render(<ExamQuestionReviewClient prepId="p" examId="e" examTitle="Test" score={0}
-      questions={[{ ...question, question_type: "mcq" }]} reviews={[review]} />);
-    expect(screen.getByText(/Cevap anahtarında tutarsızlık/)).toBeTruthy();
+  it.each([
+    { ...question, question_type: "mcq" },
+    { ...question, question_type: "multi_mcq", correct_answer: "Elma|Erik", correct_answers: null },
+    { ...question, question_type: "multi_mcq" },
+    { ...question, correct_answers: ["Erik"] },
+  ])("tutarsız eski soruyu sonuçlardan ayırır, ilk anahtarı seçmez %#", (invalid) => {
+    const { container } = render(<ExamQuestionReviewClient prepId="p" examId="e" examTitle="Test" score={87}
+      questions={[invalid]} reviews={[review]} />);
+    expect(screen.getByText(/Kayıtlı puanın 87/)).toBeTruthy();
     expect(screen.queryByText("Eski açıklama")).toBeNull();
-    expect(container.querySelectorAll('.er-pair [data-result="dogru"]')).toHaveLength(0);
-    expect(screen.queryByText("Doğru Yanıt")).toBeNull();
+    expect(container.querySelectorAll(".er-answer, .er-card")).toHaveLength(0);
+    expect(screen.queryByText("Yanlış")).toBeNull();
   });
 
-  it("eski çoklu anahtarı çözerek karışık seçimlerin her birini kendi sonucuyla gösterir", () => {
-    const { container } = render(<ExamQuestionReviewClient prepId="p" examId="e" examTitle="Test" score={0}
-      questions={[{ ...question, question_type: "multi_mcq", correct_answer: "Elma|Erik", correct_answers: null }]}
-      reviews={[{ ...review, user_answer: "Elma|Armut" }]} />);
-    expect(screen.getByText("Çoklu seçim · 2 doğru seçenek")).toBeTruthy();
-    expect(container.querySelector('.er-answer-line[data-result="dogru"]')?.textContent).toContain("Elma");
-    expect(container.querySelector('.er-answer-line[data-result="yanlis"]')?.textContent).toContain("Armut");
-  });
-
-  it("çoklu seçimde öğrencinin doğru işaretlediği seçenekler iki kez yazılmaz", () => {
-    const { container } = render(<ExamQuestionReviewClient prepId="p" examId="e" examTitle="Test" score={100}
-      questions={[{ ...question, question_type: "multi_mcq" }]}
-      reviews={[{ ...review, user_answer: "Erik|Elma", is_correct: true }]} />);
-    expect(screen.getByText("Çoklu seçim · 2 doğru seçenek")).toBeTruthy();
-    expect(container.querySelectorAll(".er-answer")).toHaveLength(1);
-    expect(container.querySelectorAll(".er-answer-line")).toHaveLength(2);
+  it("ana görünümde ve tüm şıklarda doğru cevabı bir kez gösterir", () => {
+    const { container } = render(<ExamQuestionReviewClient prepId="p" examId="e" examTitle="Test" score={70}
+      questions={[question,{...question,id:"2",correct_answers:["Elma"]}]}
+      reviews={[review,{...review,id:"r2",question_id:"2"}]} />);
+    expect(screen.getByText("Yanlış")).toBeTruthy();
+    expect(screen.getByText("Elma")).toBeTruthy();
+    expect(screen.queryByText("Erik")).toBeNull();
+    expect(container.querySelectorAll('.er-answer[data-result="dogru"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button",{name:"Tüm şıklar"}));
+    expect(container.querySelectorAll('.er-option[data-result="dogru"]')).toHaveLength(1);
+    expect(screen.getByText("Erik")).toBeTruthy();
+    expect(screen.getAllByText("Elma")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button",{name:"Sorular"}));
+    expect(screen.getByText("1 soruda 0 doğru")).toBeTruthy();
+    expect(screen.getByText(/1 soru tek cevaplı/)).toBeTruthy();
+    expect(screen.getByText("70")).toBeTruthy();
   });
 });

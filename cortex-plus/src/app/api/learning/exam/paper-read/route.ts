@@ -5,6 +5,8 @@ import { errorResponse, withUser } from "@/lib/api/guards";
 import { contentModel } from "@/lib/ai/model-router";
 import { recordUsage } from "@/lib/credits/service";
 import { env } from "@/lib/env";
+import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
+import { stripAnswerKeyForActiveExam } from "@/lib/security/answer-key-columns";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
 import {
   PAPER_MAX_PHOTOS,
@@ -25,6 +27,7 @@ const photo = z
 
 const bodySchema = z.object({
   examId: z.string().uuid(),
+  questionIds: z.array(z.string()).optional(),
   photos: z.array(photo).min(1).max(PAPER_MAX_PHOTOS),
 });
 
@@ -50,18 +53,22 @@ export async function POST(request: Request) {
     .maybeSingle();
   if (!exam || exam.user_id !== userId) return errorResponse(404, "not_found");
 
-  const { data: rows } = await service
+  const { data: rows, error } = await service
     .from("practice_exam_questions")
-    .select("id, question_text, options, question_type")
+    .select("id, question_text, options, question_type, correct_answer, correct_answers")
     .eq("exam_id", parsed.data.examId)
     .order("sort_order");
-  const questions: PaperQuestion[] = (rows ?? []).map((row) => ({
-    id: row.id as string,
-    text: String(row.question_text ?? ""),
-    options: Array.isArray(row.options) ? (row.options as string[]) : [],
-    question_type: String(row.question_type ?? "mcq"),
-  }));
-  if (!questions.length) return errorResponse(404, "not_found");
+  if (error) return errorResponse(503, "exam_load_failed");
+  if (!rows?.length) return errorResponse(404, "not_found");
+  const questions: PaperQuestion[] = rows
+    .filter((row) => isUsableExamQuestion({ ...row, question_type: row.question_type ?? "mcq" }))
+    .map((row) => stripAnswerKeyForActiveExam(row));
+  if (!questions.length) return errorResponse(422, "no_valid_questions");
+  // An older client can still have the original sheet open. Never shift its marks to a different question.
+  const ids = parsed.data.questionIds;
+  if (ids ? ids.length !== questions.length || ids.some((id, i) => id !== questions[i]?.id) : rows.length !== questions.length) {
+    return errorResponse(409, "exam_sheet_changed");
+  }
 
   const model = contentModel();
   try {

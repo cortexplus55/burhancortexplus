@@ -26,32 +26,32 @@ afterEach(() => {
 const questions: PaperQuestion[] = [
   { id: "q1", text: "Havlar öksürük ve stridor hangi hastalığı düşündürür?", options: ["Bronşiolit", "Krup", "Astım", "Pnömoni"], question_type: "mcq" },
   { id: "q2", text: "Hangileri krupta beklenir?", options: ["Havlar öksürük", "Stridor", "Fokal ral", "Wheezing"], question_type: "multi_mcq" },
-  { id: "q3", text: "Bronşiolit en sık viral etkenle olur.", options: ["Doğru", "Yanlış"], question_type: "true_false" },
+  { id: "q3", text: "Bronşiolit en sık viral etkenle olur.", options: [], question_type: "true_false" },
   { id: "q4", text: "Bronşiolitte tedavinin temelini açıkla.", options: [], question_type: "open" },
 ];
 
 describe("kâğıttan okunan cevaplar", () => {
-  it("harf şık metnine, çok cevaplı listeye, yazılı cevap metne çevrilir; okunamayan boş", () => {
+  it("çoklu soru çıkarılır, sonraki sorular yeniden numaralanır ve iki işaret boş kalır", () => {
     const read = parsePaperRead({
       answers: [
         { n: 1, choices: ["b"] },
         { n: 2, choices: ["A", "B"] },
-        { n: 3, choices: ["A", "B"] },
-        { n: 4, unreadable: true },
+        { n: 3, unreadable: true },
       ],
     });
     const { answers, unread } = paperAnswers(questions, read);
-    expect(answers).toEqual({ q1: "Krup", q2: ["Havlar öksürük", "Stridor"] });
+    expect(answers).toEqual({ q1: "Krup" });
     // Tek cevaplıda iki işaret boş sayılır ("tek kutucuğu işaretle").
     expect(answers.q3).toBeUndefined();
-    expect(unread).toEqual([4]);
+    expect(unread).toEqual([3]);
+    expect(paperAnswers(questions, [{ n: 2, choices: ["B"] }, { n: 3, text: "Tedavi" }]).answers).toEqual({ q3: "Yanlış", q4: "Tedavi" });
   });
 
   it("okuma istemi soru türünü ve şık harflerini verir, cevabı çözdürmez", () => {
     const prompt = paperReadUserPrompt(questions);
     expect(prompt).toContain("1. şıklı soru; şıklar: A, B, C, D");
-    expect(prompt).toContain("2. şıklı soru (birden fazla işaret olabilir); şıklar: A, B, C, D");
-    expect(prompt).toContain("4. yazılı cevaplı soru");
+    expect(prompt).toContain("2. şıklı soru; şıklar: A, B");
+    expect(prompt).toContain("3. yazılı cevaplı soru");
     const route = readFileSync("src/app/api/learning/exam/paper-read/route.ts", "utf8");
     expect(route).toContain('actionCode: "PRACTICE_EXAM_GRADE"');
     expect(route).toContain("if (!exam || exam.user_id !== userId) return errorResponse(404, \"not_found\");");
@@ -79,9 +79,10 @@ describe("kâğıt oynatıcısı", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { container } = render(<PaperExamRunner examId="e1" prepId="p1" title="Solunum" questions={questions} />);
     expect(screen.getByRole("heading", { name: "Çalışma kâğıdın hazır" })).toBeTruthy();
-    expect(screen.getByText("+ 1 soru daha")).toBeTruthy();
+    expect(screen.getByText(/1 soru çıkarıldı.*3 soruluk/)).toBeTruthy();
+    expect(screen.queryByText(/Hangileri krupta beklenir/)).toBeNull();
     // Baskıya giden kâğıt: kutucuklar ve yönerge.
-    expect(container.querySelectorAll(".cp-paper-sheet-box")).toHaveLength(10);
+    expect(container.querySelectorAll(".cp-paper-sheet-box")).toHaveLength(6);
     expect(container.querySelector(".cp-paper-sheet-rule")?.textContent).toContain("tek kutucuğu işaretle");
 
     const start = screen.getByRole("button", { name: "Başla" }) as HTMLButtonElement;

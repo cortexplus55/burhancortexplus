@@ -41,13 +41,7 @@ const QUESTION_COUNTS = [
 
 type Question = { id: string; text: string; options: string[]; points?: number; question_type?: string };
 
-/*
-  Yazılı deneme kıyas ürünü gibi çoktan seçmeli + açık uçlu (ve bir çok cevaplı) soru içerir. 19 Ekim 2026'ya
-  kadar bu ekran yalnız şık çiziyordu: Ekonomi yazılısının 7. sorusu açık uçluydu, şık yoktu, "Sonraki
-  soru" hiç açılmadı. Açık uçlu soruya yazı alanı, çok cevaplıya çoklu işaret; boş açık uçlu geçilebilir.
-*/
 const isOpen = (q: Question) => q.question_type === "open" || q.question_type === "short_answer" || !q.options.length;
-const isMulti = (q: Question) => q.question_type === "multi_mcq";
 
 const LETTERS = ["A", "B", "C", "D", "E"];
 
@@ -77,7 +71,7 @@ export function WrittenStudio({
   const [title, setTitle] = useState("");
   const [questions, setQuestions] = useState<Question[]>([]);
   const [index, setIndex] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [score, setScore] = useState<number | null>(null);
   const [analysis, setAnalysis] = useState("");
   const [paywall, setPaywall] = useState(false);
@@ -141,12 +135,21 @@ export function WrittenStudio({
       setPhase("entry");
       return;
     }
+    const active = result.data.questions
+      .filter((row) => row.question_type !== "multi_mcq")
+      .map((row) => row.question_type === "true_false" && !row.options.length ? { ...row, options: ["Doğru", "Yanlış"] } : row);
+    if (!active.length) {
+      toast.error("Bu denemede geçerli soru kalmadı.");
+      setPhase("entry");
+      return;
+    }
+    const excluded = result.data.questions.length - active.length;
     setTopic(topic);
-    setNotice(sourceNotice(result.data.source));
+    setNotice(excluded ? `Tek doğru cevabı doğrulanamayan ${excluded} soru çıkarıldı.` : sourceNotice(result.data.source));
     setExamId(result.data.examId);
     setPrepId(result.data.prepId ?? null);
     setTitle(result.data.title ?? topic);
-    setQuestions(result.data.questions);
+    setQuestions(active);
     setIndex(0);
     setAnswers({});
     setScore(null);
@@ -155,25 +158,17 @@ export function WrittenStudio({
 
   function choose(option: string) {
     if (!question) return;
-    if (isMulti(question)) {
-      setAnswers((prev) => {
-        const current = Array.isArray(prev[question.id]) ? (prev[question.id] as string[]) : [];
-        const next = current.includes(option) ? current.filter((item) => item !== option) : [...current, option];
-        return { ...prev, [question.id]: next };
-      });
-      return;
-    }
     setAnswers((prev) => ({ ...prev, [question.id]: option }));
   }
 
   function answered(q: Question): boolean {
     const value = answers[q.id];
-    return Array.isArray(value) ? value.length > 0 : Boolean(value?.trim());
+    return Boolean(value?.trim());
   }
 
   function picked(q: Question, option: string): boolean {
     const value = answers[q.id];
-    return Array.isArray(value) ? value.includes(option) : value === option;
+    return value === option;
   }
 
   async function finish() {
@@ -246,12 +241,11 @@ export function WrittenStudio({
                 aria-label="Cevabın"
                 rows={6}
                 placeholder="Cevabını birkaç cümleyle yaz. Boş bırakıp geçebilirsin."
-                value={typeof answers[question.id] === "string" ? (answers[question.id] as string) : ""}
+                value={answers[question.id] ?? ""}
                 onChange={(event) => setAnswers((prev) => ({ ...prev, [question.id]: event.target.value }))}
               />
             ) : (
               <>
-                {isMulti(question) ? <p className="ls-credit">Birden çok doğru şık olabilir; hepsini işaretle.</p> : null}
                 <div className="ls-options">
                   {question.options.map((option, i) => (
                     <button

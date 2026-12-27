@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
 
 /**
  * Yanlış defteri.
@@ -121,6 +122,7 @@ export function toClientGroups(
 type Row = {
   id: string;
   source: string;
+  source_question_id?: string | null;
   /** Okumada istenir; sütun yoksa (eski şema) yok sayılır. */
   source_ref?: string | null;
   topic_label: string | null;
@@ -136,7 +138,7 @@ type Row = {
 };
 
 const SELECT_BASE =
-  "id, source, topic_label, question_text, options, correct_answer, first_wrong_answer, explanation, wrong_count, review_count, correct_streak, mastered_at";
+  "id, source, source_question_id, topic_label, question_text, options, correct_answer, first_wrong_answer, explanation, wrong_count, review_count, correct_streak, mastered_at";
 
 const SELECT = `${SELECT_BASE}, source_ref`;
 
@@ -174,6 +176,36 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Gerçek bir UUID mi (deneme sorusu). Yol kimlikleri (`…:q:0`) UUID değildir. */
 export function isUuid(value: string): boolean {
   return UUID_RE.test(value.trim());
+}
+
+type PracticeRow = Pick<Row, "source" | "source_question_id" | "options" | "correct_answer">;
+
+// Defter, eski birden çok anahtarı "A | E" biçiminde sakladı. Bir formüldeki
+// çizgiyi ayraç sanmamak için anahtarın tek bir şıkla eşleşmesine bak.
+async function usableRows<T extends PracticeRow>(supabase: SupabaseClient, userId: string, rows: T[]): Promise<T[]> {
+  const usable = rows.filter(row => row.source !== "deneme" || isUsableExamQuestion(row));
+  // Bazı eski satırlarda yalnız ilk cevap kopyalı. Asıl sorudan anahtar
+  // okumadan türünü denetle. Ders, sohbet ve kart soruları bu kuralın dışında.
+  const ids = usable.flatMap(row =>
+    row.source === "deneme" && row.source_question_id && isUuid(row.source_question_id)
+      ? [row.source_question_id] : []);
+  if (!ids.length) return usable;
+  const excluded = new Set<string>();
+  for (let from = 0; from < ids.length; from += 100) {
+    const batch = ids.slice(from, from + 100);
+    const { data, error } = await supabase.from("practice_exam_questions")
+      .select("id, question_type, practice_exams!inner(user_id)")
+      .eq("practice_exams.user_id", userId)
+      .in("id", batch)
+      .eq("question_type", "multi_mcq");
+    if (error) {
+      // Kaynak okunamıyorsa o grubu bu turda çalıştırma. Kayıt silinmez.
+      for (const id of batch) excluded.add(id);
+    } else {
+      for (const row of data ?? []) excluded.add(row.id);
+    }
+  }
+  return usable.filter(row => row.source !== "deneme" || !row.source_question_id || !excluded.has(row.source_question_id));
 }
 
 /** Taslağın veritabanındaki kimlik sütunları: UUID → `source_question_id`, diğer her şey → `source_ref`. */
@@ -235,11 +267,13 @@ export async function recordMistakes(
   userId: string,
   drafts: MistakeDraft[],
 ): Promise<RecordMistakesResult> {
-  if (!drafts.length) return { ok: true, savedCount: 0, error: null };
+  const eligible = drafts.filter(draft => draft.source !== "deneme" ||
+    isUsableExamQuestion({ options: draft.options, correct_answer: draft.correctAnswer }));
+  if (!eligible.length) return { ok: true, savedCount: 0, error: null };
 
   // Aynı istek içinde aynı soru iki kez gelirse tek satır sayılır.
   const unique = new Map<string, MistakeDraft & { identity: ReturnType<typeof mistakeIdentity> }>();
-  for (const draft of drafts) {
+  for (const draft of eligible) {
     const identity = mistakeIdentity(draft);
     if (!identity.source_question_id && !identity.source_ref) {
       logWriteFailure("validate", { code: "empty_id", message: "source id missing" }, { source: draft.source });
@@ -370,7 +404,8 @@ export async function loadOpenMistakes(
   userId: string,
   limit = 200,
 ): Promise<MistakeTopicGroup[]> {
-  const read = (columns: string) =>
+  const size = Math.min(limit, 200);
+  const read = (columns: string, start: number) =>
     supabase
       .from("mistake_entries")
       .select(columns)
@@ -378,13 +413,25 @@ export async function loadOpenMistakes(
       .is("mastered_at", null)
       .order("wrong_count", { ascending: false })
       .order("created_at", { ascending: true })
-      .limit(limit);
-  let result = await read(SELECT);
-  if (missingColumn(result.error)) result = await read(SELECT_BASE);
-  const data = result.data as unknown as Row[] | null;
+      .order("id")
+      .range(start, start + size - 1);
+  // Eski sorular ilk sayfayı doldursa da istenen kadar geçerli soru getir.
+  const data: Row[] = [];
+  let columns = SELECT;
+  for (let start = 0; data.length < limit; start += size) {
+    let result = await read(columns, start);
+    if (columns === SELECT && missingColumn(result.error)) {
+      columns = SELECT_BASE;
+      result = await read(columns, start);
+    }
+    const rows = (result.data ?? []) as unknown as Row[];
+    const usable = await usableRows(supabase, userId, rows);
+    data.push(...usable.slice(0, limit - data.length));
+    if (rows.length < size) break;
+  }
 
   const groups = new Map<string, MistakeEntry[]>();
-  for (const row of data ?? []) {
+  for (const row of data) {
     const entry = toEntry(row);
     const key = entry.topicLabel?.trim() || UNLABELLED;
     const bucket = groups.get(key);
@@ -399,24 +446,44 @@ export async function loadOpenMistakes(
 
 export type NotebookCounts = { open: number; mastered: number };
 
+/** Tamamlanmış geçmişe dokunmadan açık deneme sayısını çalışılabilir satırlardan çıkar. */
+async function countOpenExamMistakes(supabase: SupabaseClient, userId: string): Promise<number> {
+  let count = 0;
+  const size = 200;
+  for (let start = 0; ; start += size) {
+    const { data } = await supabase.from("mistake_entries")
+      .select("source, source_question_id, options, correct_answer")
+      .eq("user_id", userId)
+      .is("mastered_at", null)
+      .eq("source", "deneme")
+      .order("id")
+      .range(start, start + size - 1);
+    const rows = (data ?? []) as PracticeRow[];
+    count += (await usableRows(supabase, userId, rows)).length;
+    if (rows.length < size) return count;
+  }
+}
+
 export async function countMistakes(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<NotebookCounts> {
-  const [open, mastered] = await Promise.all([
+  const [open, mastered, openExam] = await Promise.all([
     supabase
       .from("mistake_entries")
       .select("id", { count: "exact", head: true })
       .eq("user_id", userId)
+      .neq("source", "deneme")
       .is("mastered_at", null),
     supabase
       .from("mistake_entries")
       .select("id", { count: "exact", head: true })
       .eq("user_id", userId)
       .not("mastered_at", "is", null),
+    countOpenExamMistakes(supabase, userId),
   ]);
 
-  return { open: open.count ?? 0, mastered: mastered.count ?? 0 };
+  return { open: (open.count ?? 0) + openExam, mastered: mastered.count ?? 0 };
 }
 
 export type ReviewState = {
@@ -480,14 +547,14 @@ export async function reviewMistake(
   entryId: string,
   answer: string,
 ): Promise<ReviewOutcome | null> {
-  const REVIEW_BASE = "id, source, correct_answer, explanation, first_wrong_answer, correct_streak, review_count, wrong_count";
+  const REVIEW_BASE = "id, source, source_question_id, options, correct_answer, explanation, first_wrong_answer, correct_streak, review_count, wrong_count";
   const readEntry = (columns: string) =>
     supabase.from("mistake_entries").select(columns).eq("id", entryId).eq("user_id", userId).maybeSingle();
   let read = await readEntry(`${REVIEW_BASE}, source_ref`);
   if (missingColumn(read.error)) read = await readEntry(REVIEW_BASE);
-  const data = read.data as Record<string, unknown> | null;
+  const data = read.data as (Record<string, unknown> & PracticeRow) | null;
 
-  if (!data) return null;
+  if (!data || !(await usableRows(supabase, userId, [data])).length) return null;
 
   // Sohbetten düşen soru kendini yoklama kartıdır: anahtar yok, "Artık çözebiliyorum" doğru sayılır.
   const selfCheck = isChatMistakeRef(data.source_ref) && !(data.correct_answer as string | null)?.trim();

@@ -1,4 +1,5 @@
 import "server-only";
+import { isUsableExamQuestion, singleExamKey } from "@/lib/learning/mock-exam/single-key";
 import { scopedRubric } from "@/lib/learning/question-scope";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { openaiClient } from "@/lib/ai/openai-client";
@@ -78,7 +79,7 @@ export type GradeMockExamResult =
  * açık uçlu cevaplar yapay zekâyla (ölçüt başına alıntı) notlanır, olmazsa yerel yöntemle.
  */
 export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMockExamResult> {
-  const { service, userId, examId, answers } = input;
+  const { service, userId, examId } = input;
   // Gönderim anı: açık uçlu notlandırma uzun sürebilir, süre ona eklenmez.
   const submittedAt = Date.now();
 
@@ -124,7 +125,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     // Geç gönderim: kayıtlı son cevaplarla notlandır (answers body yok sayılmaz — zaten geldiyse kullan)
   }
 
-  const { data: rows } = await service
+  const { data: rows, error: loadError } = await service
     .from("practice_exam_questions")
     .select(
       "id, question_text, question_type, options, correct_answer, correct_answers, points, explanation, topic_id, topic_label, rubric, model_answer, option_why, source_label, pool_item_id",
@@ -132,7 +133,18 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     .eq("exam_id", examId)
     .order("sort_order");
 
-  const list = (rows ?? []) as Array<Record<string, unknown>>;
+  if (loadError) return { ok: false, status: 503, error: "Sorular doğrulanamadı. Yeniden dene." };
+  // Etkin denemede gösterilmeyen bir soru puana, konu raporuna, yanlışlar
+  // defterine ya da öğrenme kanıtına giremez. Arşivdeki puana dokunulmaz.
+  const list: Array<Record<string, unknown>> = (rows ?? [])
+    .filter((row) => isUsableExamQuestion({ ...row, question_type: row.question_type ?? "mcq" }))
+    .map((row) => {
+      const key = singleExamKey(row);
+      // "|" metni bir matematik şıkkının parçası olabilir. Anahtarı tekrar bölme.
+      return key ? { ...row, correct_answer: key, correct_answers: [key] } : row;
+    });
+  if (!list.length) return { ok: false, status: 422, error: "Bu denemede puanlanabilecek soru kalmadı." };
+  const validIds = new Set(list.map((row) => String(row.id)));
   const gradeables: GradeableQuestion[] = list.map((row) => {
     const type = (row.question_type as MockQuestionType) || "mcq";
     const correctAnswers = Array.isArray(row.correct_answers)
@@ -157,8 +169,14 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     };
   });
 
+  // Store exactly the answers being graded, including blank for an invalid multi-selection.
+  const answers = Object.fromEntries(
+    gradeables
+      .filter((q) => Object.hasOwn(input.answers, q.id))
+      .map((q) => [q.id, normalizeSubmittedAnswer(input.answers[q.id], q.type)] as const),
+  );
   const answerTextOf = (q: GradeableQuestion) => {
-    const raw = normalizeSubmittedAnswer(answers[q.id], q.type);
+    const raw = answers[q.id] ?? "";
     return Array.isArray(raw) ? raw.join(" ") : String(raw ?? "");
   };
   const rubricOf = (q: GradeableQuestion) => (q.rubric?.length ? q.rubric : [{ criterion: "Ana nokta", points: q.points }]);
@@ -178,7 +196,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   const judgementFor = new Map(openQuestions.map((q, index) => [q.id, judged.get(index)]));
 
   const items: MockGradeItem[] = gradeables.map((q) => {
-    const raw = normalizeSubmittedAnswer(answers[q.id], q.type);
+    const raw = answers[q.id] ?? "";
     if (q.type === "short_answer" || q.type === "open") {
       const answerText = Array.isArray(raw) ? raw.join(" ") : String(raw ?? "");
       const rubric = rubricOf(q);
@@ -344,7 +362,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
       }),
       answers,
       topic_report: topicReport,
-      flagged_ids: input.flaggedIds ?? null,
+      flagged_ids: input.flaggedIds?.filter((id) => validIds.has(id)) ?? null,
     })
     .select("id")
     .single();

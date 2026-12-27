@@ -19,11 +19,9 @@ import { ScratchPad } from "@/components/parity/scratch-pad";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { cn } from "@/lib/utils";
-import { useUiScopeOnPage } from "@/lib/ui-v2/use-in-scope";
 import { possessiveAccusativeSuffix } from "@/lib/text/number-suffix";
 import {
   ANSWER_SAVE_DEBOUNCE_MS,
-  multiMcqScoringNote,
   openAnswerHint,
   questionTypeChip,
   type MockQuestionType,
@@ -37,7 +35,6 @@ import {
   secondsUntil,
   writeExamDraft,
   type ExamAnswers,
-  type ExamAnswerValue,
   type ServerExamDraft,
 } from "@/lib/learning/mock-exam/exam-draft";
 import { fetchWithRetry, SAVE_RETRY_DELAYS_MS, SAVE_TIMEOUT_MS } from "@/lib/learning/retry-fetch";
@@ -69,16 +66,22 @@ export function ParityExamRunner({
   examId,
   prepId,
   title,
-  questions,
+  questions: source,
+  sourcePositions,
+  excludedCount = 0,
 }: {
   examId: string;
   prepId: string;
   title: string;
   questions: RunnerQuestion[];
+  /** Taslak imleci, aradan soru çıkarılsa da asıl listedeki konumu kullanır. */
+  sourcePositions?: number[];
+  excludedCount?: number;
 }) {
   const router = useRouter();
-  // P10 (ui.v2.sik): bayrak açıkken çok cevaplıda da harf rozeti (kapalıyken DOM aynı).
-  const sik = useUiScopeOnPage("sik");
+  const questions = source.filter((q) => q.question_type !== "multi_mcq");
+  const positions = sourcePositions ?? source.flatMap((q, i) => q.question_type === "multi_mcq" ? [] : [i]);
+  const excluded = excludedCount + source.length - questions.length;
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<ExamAnswers>({});
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
@@ -115,7 +118,6 @@ export function ParityExamRunner({
 
   const current = questions[index];
   const type = (current?.question_type || "mcq") as MockQuestionType;
-  const isMulti = type === "multi_mcq";
 
   const answeredCount = useMemo(
     () =>
@@ -131,12 +133,23 @@ export function ParityExamRunner({
   }
 
   function applyDraftState(nextAnswers: ExamAnswers, nextFlagged: string[], nextIndex: number) {
-    const flags = new Set(nextFlagged);
-    const at = clampIndex(nextIndex);
-    answersRef.current = nextAnswers;
+    // Eski denemede birden çok seçim veya artık gösterilmeyen bir soru olabilir.
+    const active = new Set(questions.map((q) => q.id));
+    const flags = new Set(nextFlagged.filter((id) => active.has(id)));
+    const atOrAfter = positions.findIndex((position) => position >= nextIndex);
+    const at = clampIndex(atOrAfter === -1 ? questions.length - 1 : atOrAfter);
+    const restored: ExamAnswers = {};
+    for (const q of questions) {
+      const raw = nextAnswers[q.id];
+      const value = Array.isArray(raw) && raw.length === 1 ? raw[0] : raw;
+      if (typeof value !== "string") continue;
+      if (q.options.length && !q.options.includes(value)) continue;
+      restored[q.id] = value;
+    }
+    answersRef.current = restored;
     flaggedRef.current = flags;
     indexRef.current = at;
-    setAnswers(nextAnswers);
+    setAnswers(restored);
     setFlagged(flags);
     setIndex(at);
   }
@@ -163,7 +176,7 @@ export function ParityExamRunner({
             examId,
             answers: answersRef.current,
             flaggedIds: [...flaggedRef.current],
-            cursorIndex: indexRef.current,
+            cursorIndex: positions[indexRef.current] ?? indexRef.current,
           }),
         },
         { timeoutMs: SAVE_TIMEOUT_MS, retryDelaysMs: SAVE_RETRY_DELAYS_MS },
@@ -196,7 +209,7 @@ export function ParityExamRunner({
     writeExamDraft(examDraftStorage(), examId, {
       answers: answersRef.current,
       flaggedIds: [...flaggedRef.current],
-      cursor: indexRef.current,
+      cursor: positions[indexRef.current] ?? indexRef.current,
       deadlineAt: deadlineRef.current ?? undefined,
     });
     persist();
@@ -253,9 +266,9 @@ export function ParityExamRunner({
       // Sunucunun kaydı bu cihaza da: taslak "kaydedilmiş" durur, sonraki düzenleme onu ilerletir.
       const now = Date.now();
       writeExamDraft(examDraftStorage(), examId, {
-        answers: resume.answers,
-        flaggedIds: resume.flaggedIds,
-        cursor: indexRef.current,
+        answers: answersRef.current,
+        flaggedIds: [...flaggedRef.current],
+        cursor: positions[indexRef.current] ?? indexRef.current,
         deadlineAt: deadlineRef.current,
         now,
         savedAt: now,
@@ -267,6 +280,7 @@ export function ParityExamRunner({
   // Açılış (31 Ekim 2026): önce bu cihazın taslağı (anında; sunucu yanıtı gecikse de cevaplar ve soru
   // yerinde), sonra sunucu. Sunucuda çizimde depo yok; taslak yalnız tarayıcıda, etkide okunur.
   useEffect(() => {
+    if (!questions.length) return;
     const local = readExamDraft(examDraftStorage(), examId);
     if (local) {
       applyDraftState(local.answers, local.flaggedIds, local.cursor);
@@ -323,7 +337,7 @@ export function ParityExamRunner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeLeft, announced5, announced1]);
 
-  function setAnswer(value: ExamAnswerValue) {
+  function setAnswer(value: string) {
     if (!current) return;
     const next = { ...answersRef.current, [current.id]: value };
     answersRef.current = next;
@@ -404,20 +418,11 @@ export function ParityExamRunner({
       if (e.key === "ArrowRight") goTo(indexRef.current + 1);
       if (e.key === "ArrowLeft") goTo(indexRef.current - 1);
       if (e.key.toLowerCase() === "f") toggleFlag();
-      if (type === "mcq" || type === "multi_mcq") {
+      if (type === "mcq") {
         const letters = ["a", "b", "c", "d", "e"];
         const li = letters.indexOf(e.key.toLowerCase());
         if (li >= 0 && current?.options[li]) {
-          if (isMulti) {
-            const cur = Array.isArray(answers[current.id])
-              ? [...(answers[current.id] as string[])]
-              : [];
-            const opt = current.options[li];
-            const next = cur.includes(opt) ? cur.filter((x) => x !== opt) : [...cur, opt];
-            setAnswer(next);
-          } else {
-            setAnswer(current.options[li]);
-          }
+          setAnswer(current.options[li]);
         }
       }
     }
@@ -426,10 +431,9 @@ export function ParityExamRunner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, current, type, answers, flagged]);
 
-  if (!questions.length) return null;
+  if (!questions.length) return <p role="status">Bu denemede geçerli soru kalmadı.</p>;
 
   const selected = answers[current.id];
-  const selectedList = Array.isArray(selected) ? selected : selected ? [selected] : [];
   const timerUrgent = timeLeft != null && timeLeft <= 60;
   const timerWarn = timeLeft != null && timeLeft <= 300 && !timerUrgent;
 
@@ -500,7 +504,7 @@ export function ParityExamRunner({
           >
             Cevap kaydedilemedi · Yeniden dene
           </button>
-        ) : null}
+        ) : excluded > 0 ? `Tek doğru cevabı doğrulanamayan ${excluded} soru çıkarıldı.` : null}
       </p>
 
       {/* Soru kartı */}
@@ -546,17 +550,11 @@ export function ParityExamRunner({
           <RichBody text={current.text} inline />
         </p>
 
-        {isMulti ? (
-          <p role="status" className="mt-3 rounded-xl border border-current/20 px-3 py-2 text-sm leading-5">
-            <strong>Birden fazla doğru var.</strong> Doğru olan tüm şıkları işaretle.
-            {selectedList.length ? ` Seçimin: ${current.options.flatMap((opt, i) => selectedList.includes(opt) ? [String.fromCharCode(65 + i)] : []).join(", ")}.` : ""}
-          </p>
-        ) : null}
         <div className="mt-5 space-y-2">
-          {(type === "mcq" || type === "multi_mcq") &&
+          {type === "mcq" &&
             current.options.map((opt, oi) => {
               const letter = String.fromCharCode(65 + oi);
-              const on = selectedList.includes(opt);
+              const on = selected === opt;
               return (
                 <button
                   key={opt}
@@ -570,26 +568,17 @@ export function ParityExamRunner({
                       ? "border-[var(--c-action)] bg-[color:color-mix(in_srgb,var(--c-action)_14%,transparent)]"
                       : "border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] hover:bg-white/5",
                   )}
-                  onClick={() => {
-                    if (isMulti) {
-                      const next = on
-                        ? selectedList.filter((x) => x !== opt)
-                        : [...selectedList, opt];
-                      setAnswer(next);
-                    } else {
-                      setAnswer(opt);
-                    }
-                  }}
+                  onClick={() => setAnswer(opt)}
                 >
                   <span
                     data-cx-letter=""
                     className={cn(
                       "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-xs font-semibold",
-                      isMulti ? "rounded-md" : "rounded-full",
+                      "rounded-full",
                       on ? "bg-action text-white" : "bg-white/10 text-[color:var(--cp-muted)]",
                     )}
                   >
-                    {isMulti && !sik && on ? "✓" : letter}
+                    {letter}
                   </span>
                   <span>
                     <RichBody text={opt} inline />
@@ -599,14 +588,15 @@ export function ParityExamRunner({
             })}
 
           {type === "true_false" &&
-            ["Doğru", "Yanlış"].map((opt) => {
-              const on = selectedList[0] === opt;
+            (current.options.length ? current.options : ["Doğru", "Yanlış"]).map((opt) => {
+              const on = selected === opt;
               return (
                 <button
                   key={opt}
                   type="button"
                   // P11 (ui.v2.deneme): yalnız bu ekranın kancası. P10'un ortak şık kancası (`data-cx-option`) burada
                   // yazılmaz: ui.v2.sik açık, ui.v2.deneme kapalıyken D/Y düğmesini harf rozetli şık gibi boyuyordu.
+                  aria-pressed={on}
                   data-tf={on ? "on" : "off"}
                   className={cn(
                     "mock-exam-tf w-full rounded-full px-5 py-3 text-[15px] font-semibold transition-colors",
@@ -792,7 +782,6 @@ export function ParityExamRunner({
         </div>
       ) : null}
 
-      <p className="sr-only">{multiMcqScoringNote()}</p>
       <p className="sr-only">{title}</p>
     </div>
   );

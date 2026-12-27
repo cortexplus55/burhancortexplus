@@ -6,6 +6,8 @@ import { PaperExamRunner } from "@/components/parity/paper-exam-runner";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
+import { createServiceClient } from "@/lib/supabase/server";
+import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
 import { stripAnswerKeyForActiveExam } from "@/lib/security/answer-key-columns";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
@@ -26,7 +28,7 @@ export default async function ExamPrepDenemePage({
   const { kagit, yukle } = await searchParams;
   const { supabase, user } = await requireStudentArea();
   // Kabuk, kâğıt ve sorular tek round-trip'te (3 Kasım 2026: havuz denemesi açılışı < 3 sn hedefi).
-  const [shell, { data: exam }, { data: rows }, sik, deneme] = await Promise.all([
+  const [shell, { data: exam }, { data: rows, error: rowsError }, sik, deneme] = await Promise.all([
     loadParityShellProps(supabase, user.id, user.email),
     supabase.from("practice_exams").select("id, title, exam_prep_id").eq("id", examId).eq("user_id", user.id).maybeSingle(),
     supabase
@@ -42,8 +44,24 @@ export default async function ExamPrepDenemePage({
 
   if (!exam || exam.exam_prep_id !== prepId) notFound();
 
-  // Süren sınav: soru anahtarsız gider (doğru cevap, açıklama, rubrik hiçbir koşulda tarayıcıya çıkmaz).
-  const questions = (rows ?? []).map((row) => stripAnswerKeyForActiveExam(row as Record<string, unknown>));
+  // Sadece sınav sahibi için, sunucu tarafında. Öğrencinin sorgusu anahtarsız kalır.
+  const { data: keys, error: keyError } = rows?.length
+    ? await createServiceClient()
+        .from("practice_exam_questions")
+        .select("id, correct_answer, correct_answers")
+        .eq("exam_id", examId)
+    : { data: [], error: null };
+  const byId = new Map((keys ?? []).map((key) => [key.id, key] as const));
+  const failed = rowsError || keyError || rows?.some((row) => !byId.has(row.id));
+  const positions: number[] = [];
+  const questions = failed ? [] : (rows ?? [])
+    .filter((row, index) => {
+      if (!isUsableExamQuestion({ ...row, ...byId.get(row.id), question_type: row.question_type ?? "mcq" })) return false;
+      positions.push(index);
+      return true;
+    })
+    .map((row) => stripAnswerKeyForActiveExam(row as Record<string, unknown>));
+  const excluded = failed ? 0 : (rows?.length ?? 0) - questions.length;
 
   return (
     <ParitySorShell {...shell} chrome="session">
@@ -53,6 +71,7 @@ export default async function ExamPrepDenemePage({
           prepId={prepId}
           title={exam.title ?? "Deneme"}
           questions={questions}
+          excludedCount={excluded}
           startAtUpload={yukle === "1"}
         />
       ) : questions.length ? (
@@ -64,11 +83,23 @@ export default async function ExamPrepDenemePage({
             prepId={prepId}
             title={exam.title ?? "Deneme"}
             questions={questions}
+            sourcePositions={positions}
+            excludedCount={excluded}
           />
         </UiScope>
       ) : (
         <div className="cp-exam-page">
-          <p>Sorular henüz hazır değil.</p>
+          {excluded ? (
+            <>
+              <h1>Bu denemede geçerli soru kalmadı</h1>
+              <p>Tek doğru cevabı doğrulanamayan sorular çıkarıldı. Yeni bir puan hesaplanmadı.</p>
+              <Link className="cp-back-pill" href={`/deneme-sinavlari/${prepId}/deneme/kurulum`}>
+                Yeni deneme hazırla
+              </Link>
+            </>
+          ) : failed ? (
+            <p>Sorular şu anda doğrulanamadı. Biraz sonra yeniden dene.</p>
+          ) : <p>Sorular henüz hazır değil.</p>}
           <Link href={`/deneme-sinavlari/${prepId}`} className="cp-back-pill">
             <CtaArrow direction="back" />
             Konu yoluna dön

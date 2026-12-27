@@ -291,6 +291,24 @@ describe("deneme publishes once N items exist", () => {
     expect(circuits.rows[0]?.blueprint.cpBuild.failed).toBe(true);
   });
 
+  it("eski çoklu ve bozuk tekli taslakları kotaya saymaz, sağlam yedeklerle tamamlar", async () => {
+    const now = Date.now();
+    const pool = mismatchedBag(59).map(draftFrom);
+    const items = pool.map((item, i) => i < 2
+      ? { ...item, type: i === 0 ? "multi_mcq" as const : "mcq" as const, correctAnswers: item.options.slice(0, 2) }
+      : item);
+    const client = examClient([{
+      id: "f3de8850-6dd4-4f0a-b72a-31976041e172", user_id: "user", exam_prep_id: "prep", created_at: new Date(now).toISOString(),
+      blueprint: stuckBlueprint({ items, wave: 245, leaseUntil: 0, startedAt: now - 60 * 60 * 1000 }),
+    }]);
+    const result = await recoverStaleMockBuilds({ service: client as unknown as SupabaseClient, userId: "user", prepId: "prep", now });
+    expect(result.kind).toBe("published");
+    const rows = client.questions[0] as Array<{ question_text: string; question_type: string; correct_answers: string[] }>;
+    expect(rows).toHaveLength(20);
+    expect(rows.every(row => row.question_type === "mcq" && row.correct_answers.length === 1)).toBe(true);
+    expect(rows.some(row => row.question_text === items[0].text || row.question_text === items[1].text)).toBe(false);
+  });
+
   it("rejects a same fact when only the number changes and keeps a template stem", () => {
     const left = "birinci antlasma sinir cizgisi 1453 yilinda imzalandi";
     const right = "birinci antlasma sinir cizgisi 1923 yilinda imzalandi";

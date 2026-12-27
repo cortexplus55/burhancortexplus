@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Camera, ImagePlus, Loader2, Printer, Smartphone, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { formatDayLong } from "@/lib/format";
-import { PAPER_LETTERS, PAPER_MAX_PHOTOS, isChoiceQuestion, type PaperQuestion } from "@/lib/learning/paper-exam";
+import { PAPER_LETTERS, PAPER_MAX_PHOTOS, isChoiceQuestion, paperQuestions, type PaperQuestion } from "@/lib/learning/paper-exam";
 import { encodeImage } from "@/lib/upload/compress-image";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
 import "@/styles/paper-exam.css";
@@ -59,17 +59,21 @@ export function PaperExamRunner({
   examId,
   prepId,
   title,
-  questions,
+  questions: source,
+  excludedCount = 0,
   startAtUpload = false,
 }: {
   examId: string;
   prepId: string;
   title: string;
   questions: PaperQuestion[];
+  excludedCount?: number;
   /** Telefonda QR'dan açıldıysa doğrudan yükleme adımı. */
   startAtUpload?: boolean;
 }) {
   const router = useRouter();
+  const questions = paperQuestions(source);
+  const excluded = excludedCount + source.length - questions.length;
   const [stage, setStage] = useState<Stage>(startAtUpload ? "upload" : "sheet");
   const [printed, setPrinted] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
@@ -160,9 +164,14 @@ export function PaperExamRunner({
       const read = await fetch("/api/learning/exam/paper-read", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId, photos: photos.map((item) => item.url) }),
+        body: JSON.stringify({ examId, questionIds: questions.map((q) => q.id), photos: photos.map((item) => item.url) }),
       });
       const body = (await read.json().catch(() => ({}))) as { answers?: Record<string, string | string[]>; unread?: number[] };
+      if (read.status === 409 || read.status === 422) {
+        toast.error("Soru listesi değişti. Sayfayı yenileyip güncel çalışma kâğıdını kullan.");
+        setStage("sheet");
+        return;
+      }
       if (!read.ok || !body.answers) throw new Error("read");
       if (body.unread?.length) {
         toast.message(`${body.unread.length} sorunun cevabı okunamadı; boş sayıldı (${body.unread.slice(0, 6).join(", ")}).`);
@@ -181,6 +190,12 @@ export function PaperExamRunner({
     }
   }
 
+  if (!questions.length) return <p role="status">Bu denemede geçerli soru kalmadı.</p>;
+  const notice = excluded > 0 ? (
+    <p className="cp-paper-hint" role="status">
+      {excluded} soru çıkarıldı. Yalnızca {questions.length} soruluk güncel kâğıdı kullan.
+    </p>
+  ) : null;
   const ring = totalTime && timeLeft != null ? Math.max(0, Math.min(1, timeLeft / totalTime)) : 1;
 
   return (
@@ -190,6 +205,7 @@ export function PaperExamRunner({
       {stage === "sheet" ? (
         <section className="cp-paper-step" aria-labelledby="paper-ready-title">
           <h1 id="paper-ready-title">Çalışma kâğıdın hazır</h1>
+          {notice}
           <article className="cp-paper-preview" aria-label="Çalışma kâğıdı önizlemesi">
             <p className="cp-paper-preview-kicker">Çalışma kâğıdı · {questions.length} soru</p>
             <h2>{title}</h2>
@@ -248,6 +264,7 @@ export function PaperExamRunner({
       {stage === "upload" || stage === "reading" ? (
         <section className="cp-paper-step" aria-labelledby="paper-upload-title">
           <h1 id="paper-upload-title">{photos.length ? "Çözümünü kontrol et" : "Çözdüğün çalışma kâğıdını yükle"}</h1>
+          {notice}
           <p className="cp-paper-lead">
             {photos.length ? "Fotoğraflarda sayfanın tamamı görünsün." : "Çözdüğün kâğıdın her sayfasının fotoğrafını çek. El yazını okuyup çözümlerini değerlendirir ve not veririz."}
           </p>
@@ -390,14 +407,13 @@ function Worksheet({ title, questions }: { title: string; questions: PaperQuesti
         </div>
       </header>
       <p className="cp-paper-sheet-rule">
-        Tüm soruları cevapla. Aksi belirtilmedikçe her çoktan seçmeli soruda tek kutucuğu işaretle. Yer kalmazsa kendi
+        Tüm soruları cevapla. Her çoktan seçmeli soruda tek kutucuğu işaretle. Yer kalmazsa kendi
         kâğıdında devam et ve cevabının yanına soru numarasını yaz.
       </p>
       <ol>
         {questions.map((question) => (
           <li key={question.id}>
             <p className="cp-paper-sheet-q">{question.text}</p>
-            {question.question_type === "multi_mcq" ? <p className="cp-paper-sheet-note">Birden fazla kutucuk işaretleyebilirsin.</p> : null}
             {isChoiceQuestion(question) ? (
               <ul className="cp-paper-sheet-options">
                 {question.options.map((option, index) => (
