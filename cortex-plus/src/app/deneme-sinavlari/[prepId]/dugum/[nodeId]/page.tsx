@@ -11,6 +11,7 @@ import { poolSliceForTopic } from "@/lib/content-pool/serve";
 import { poolLessonPreview, savedLessonPreview } from "@/lib/content-pool/lesson-preview";
 import { parseLearningPreferences } from "@/lib/learning/exam-prep-ui-path";
 import { shouldAutoOpenLesson } from "@/lib/learning/lesson-open";
+import { readyLessonAfter } from "@/lib/learning/lesson-revisit";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import type { PlanNodeKind } from "@/lib/learning/exam-prep-plan";
@@ -439,6 +440,11 @@ export default async function ExamNodePage({
   };
   const stepLabelText = pathStepLabel(ownStep, siblingSteps);
   const stepLabel = isDistinctStepLabel(String(node.kind), stepLabelText) ? stepLabelText : null;
+  const readyLessonId = node.kind === "lesson" && node.status === "done" ? readyLessonAfter(
+    (nodeRows ?? []).map(row => ({
+      id: String(row.id), kind: String(row.kind), status: String(row.status), sortOrder: Number(row.sort_order),
+    })), nodeId,
+  ) : null;
   // "Tekrar İncele (Kredisiz)" (3 Kasım 2026): kayıtlı dersin ilk ekranı sunucu çiziminde; tam kayıt arkadan gelir.
   const initialLessonPreview = autoOpenLesson && farkli !== "1"
     ? await poolLessonPreview(service, { prefs: prep.learning_preferences, topicLabel, title: previewTitle }).catch(() => null)
@@ -495,6 +501,7 @@ export default async function ExamNodePage({
         subject={(prep.exam_type as string | null) ?? null}
         unitTitle={sessionMeta?.unitTitle ?? null}
         stepLabel={stepLabel}
+        readyLessonId={readyLessonId}
         activityMinutes={sessionMeta?.activityMinutes ?? null}
         nodeDone={node.status === "done"}
         regenerate={yeni === "1" && node.status === "done"}

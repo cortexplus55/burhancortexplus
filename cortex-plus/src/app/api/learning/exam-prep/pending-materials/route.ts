@@ -42,6 +42,7 @@ export async function GET(request: Request) {
   if (!prepId.success) return errorResponse(400, "invalid_input");
   if (!(await ownsPrep(service, userId, prepId.data))) return errorResponse(404, "not_found");
   const progress = await pendingWindowProgress(service, { prepId: prepId.data, userId });
+  if (!progress) return errorResponse(503, "pending_progress_unavailable");
   return NextResponse.json(progress);
 }
 

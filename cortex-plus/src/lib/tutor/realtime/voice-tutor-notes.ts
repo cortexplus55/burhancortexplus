@@ -3,13 +3,14 @@ import type { ApiContext } from "@/lib/api/guards";
 import { withTimeout } from "@/lib/platform/with-timeout";
 import { loadTutorNotes, type TutorNote } from "@/lib/tutor/memory-notes";
 import { voiceNoteRevision } from "@/lib/tutor/note-permission";
-import { readLessonMemory, styleHint, type LessonStyle } from "./lesson-memory";
+import { readLessonMemory, requestedLessonStyle, styleHint, type LessonStyle } from "./lesson-memory";
 import { voiceFocus } from "./voice-topic";
 
 // Notun metni öğrenci tarafından değiştirilebilir. Model, ses, tahta, araçlar ve
 // ders kaydı ham gözlemi görmez. Yalnız sabit bir anlatım önerisi seçilir.
 function teachingCue({ note, kind }: TutorNote) {
   const body = note.replace(/^\[[^\]]+\]\s*/u, "").toLocaleLowerCase("tr");
+  if (requestedLessonStyle(body) === "auto") return "";
   if (/istemiyor|istemiyorum|tercih etmi|faydasız|yardımcı olmuyor|anlamıyor|kullanma|değil/u.test(body)) return "";
   let style: LessonStyle | null = null;
   if (/şekil|çizim|çizerek|görsel|şema|grafik/u.test(body)) style = "visual";
@@ -32,7 +33,7 @@ export function voiceTutorNotes(ctx: VoiceAccount) {
   return async (question: string, signal: AbortSignal): Promise<string> => {
     if (signal.aborted || !question.trim() || question.length > 240) return "";
     // Öğrencinin bu turdaki talebi ve açık sesli ders tercihi her zaman öncelikli.
-    if (styleHint({ style: "auto", resume: false }, [question])) return "";
+    if (requestedLessonStyle(question) !== undefined) return "";
     const words = question.toLocaleLowerCase("tr").replace(/[^\p{L}]+/gu, " ");
     if (/(?:^| )(?:değil|yerine|istemiyorum|kullanma|unut|genel olarak|bağımsız|notlarım|kayıtlarım|beni tanıma|sadece|yalnızca|araştır|web|internet)(?: |$)/u.test(words)) return "";
     const deadline = Date.now() + 600;

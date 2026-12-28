@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { qaAnswerCount, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
+import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
+import { oralAssessment, qaAction, qaAnswerCount, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
 import { measuredAttemptScore } from "@/lib/learning/measured-score";
 import { lessonScoreForClient, scoreAttempt } from "@/lib/learning/node/score";
 
@@ -58,4 +59,38 @@ it("K013 • beş uygun soru türünü ayırır, yalnız gerçek yanıttan sonra
     expect(formDirections(expected)).toContain("ipucu verme");
     expect(questionForm(topic, [teacher,user("Çünkü talep artar.")])).not.toBe(expected);
   }
+});
+
+it.each([
+  ["Soruyu bir daha okur musun?", "repeat"],
+  ["Bilge, soruyu okuyabilir misin?", "repeat"],
+  ["Soru neydi?", "repeat"],
+  ["Tekrar eder misin?", "repeat"],
+  ["Bu soruyu geçer misin?", "next"],
+  ["Başka bir soru sorar mısın?", "next"],
+  ["Bilmiyorum, başka soruya geçelim.", "next"],
+  ["Beni yokla.", "next"],
+  ["Beni test et.", "next"],
+  ["Bilmiyorum ki.", "hint"],
+  ["Bilge, bir ipucu alabilir miyim?", "hint"],
+  ["Bilge, cevap ne?", "explain"],
+  ["Cevabı söyleyebilir misin?", "explain"],
+  ["Çözümü gösterebilir misiniz?", "explain"],
+  ["Devam etme.", "pause"],
+  ["Bilge, biraz bekler misin?", "pause"],
+  ["Bilmiyorum ama sanırım yedi.", "answer"],
+  ["Cevabı yedi olarak buldum.", "answer"],
+  ["Soruyu bir daha okudum, cevabım iki.", "answer"],
+  ["Bir dakika.", "answer"],
+  ["Hayır.", "answer"],
+  ["-7", "answer"],
+])("K013 ve 4.5 · %s → %s, iki modda da aynı sayım", (content, action) => {
+  const prompt = { ...teacher, content: "Yarış ne kadar sürdü?" };
+  const history = [prompt, user(content)];
+  const count = Number(action === "answer");
+  expect(qaAction(content, readTeacherDialogue(content, [prompt], "voice", true))).toBe(action);
+  expect(qaAnswerCount(history)).toBe(count);
+  const oral = oralAssessment(history);
+  expect(oral.answers).toBe(count);
+  expect(oral.transcript.filter(m => m.role === "user")).toEqual(count ? [user(content)] : []);
 });

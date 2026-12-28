@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import { ExamLessonSteps } from "@/components/parity/exam-lesson-steps";
 import { LessonRevisit } from "@/components/parity/lesson-revisit";
-import { lessonRevisit, markRevisit, suggestSavedLesson, type RevisitMarks } from "@/lib/learning/lesson-revisit";
+import { lessonRevisit, markRevisit, readyLessonAfter, suggestSavedLesson, type RevisitMarks } from "@/lib/learning/lesson-revisit";
 import type { PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
 
 afterEach(() => { cleanup(); sessionStorage.clear(); });
@@ -20,6 +20,42 @@ const lesson: PublicLessonV3 = { format: 3, title: "Kesirler", screens: [
   { ...group, blocks: [{ type: "check", check: { ...question.check, options: [...question.check.options] } }] },
 ] };
 const initial: RevisitMarks = markRevisit({}, 2, prompt, { correct: true, explanation: answer }, false);
+
+it("K016 · yalnız yolun gerçekten açık ve sıradaki dersi tanınır", () => {
+  const done = { id: "current", kind: "lesson", sortOrder: 2, status: "done" };
+  const later = { id: "later", kind: "lesson", sortOrder: 4, status: "ready" };
+  const test = { id: "test", kind: "quiz", sortOrder: 3, status: "ready" };
+  expect(readyLessonAfter([later, done], done.id)).toBe("later");
+  expect(readyLessonAfter([later, { ...test, status: "skipped" }, done], done.id)).toBe("later");
+  expect(readyLessonAfter([later, done, test], done.id)).toBeNull();
+  expect(readyLessonAfter([later, done], "other")).toBeNull();
+  for (const change of [{ status: "hidden" }, { status: "locked" }, { status: "skipped" }, { status: "done" },
+    { planLocked: true }, { kind: "quiz" }, { sortOrder: 1 }]) {
+    expect(readyLessonAfter([done, { ...later, ...change }], done.id)).toBeNull();
+  }
+});
+
+it("K016 · karışık ölçümler tek başlıkta kalır, uzun tekrara kısa süre yazılmaz", () => {
+  const [right] = lessonRevisit(lesson, initial);
+  const retry = { ...right, status: "partial" as const, sectionIndex: 5, text: text.repeat(60) };
+  render(<LessonRevisit result items={[right, retry, { ...right, title: "Pay", sectionIndex: 7, status: "recovered" }]} />);
+  const summary = screen.getByLabelText("Bu dersteki yanıtların");
+  expect(summary.textContent?.match(/Payda/g)).toHaveLength(1);
+  expect(screen.getByText("Tekrar önerisi").nextElementSibling?.textContent).toBe("Payda");
+  expect(screen.getByText("Tekrarda doğru yanıtladın").nextElementSibling?.textContent).toBe("Pay");
+  expect(screen.queryByText("Doğru yanıtladın")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Eksiklerimi pekiştir" }));
+  expect(screen.getByText(/Yanıtının bir kısmı doğru/)).toBeTruthy();
+  expect(screen.queryByText(/2 dk/)).toBeNull();
+});
+
+it("K016 · gerekçe yoksa kendi kendine kontrol sözü vermez, eski açıklama yine açılır", () => {
+  const missed = markRevisit({}, 2, prompt, { correct: false }, false);
+  render(<LessonRevisit result items={lessonRevisit(lesson, missed)} />);
+  expect(screen.queryByText(/Eksiklerimi pekiştir/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Zorlandığım yere dön" }));
+  expect(screen.getByText(text)).toBeTruthy();
+});
 
 it("yalnız ölçülmüş kavramın önce gördüğü aynı kaynaklı anlatımını bulur", () => {
   expect(lessonRevisit(lesson, initial)).toEqual([{ title: "Payda", sectionIndex: 2, prompt, status: "correct", text, example, reason: answer }]);

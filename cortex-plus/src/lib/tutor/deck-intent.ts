@@ -16,7 +16,7 @@ function numberWord(word: string): number | null {
   return null;
 }
 
-const REQUEST = / (?:olustur|hazirla|uret|yap|cikar|yapalim|olusturalim|hazirlayalim|olusturur musun(?:uz)?|(?:hazirlar|uretir|yapar|cikarir) misin(?:iz)?|(?:olusturabilir|hazirlayabilir|uretebilir|yapabilir|cikarabilir) (?:misin(?:iz)?|miyiz)|(?:hazirlamani|olusturmani|uretmeni|yapmani) istiyorum)(?: acaba| olur mu)?$/u;
+const REQUEST = / (?:olustur|hazirla|uret|yap|cikart?|yapalim|olusturalim|hazirlayalim|olusturur musun(?:uz)?|(?:hazirlar|uretir|yapar|cikart?ir) misin(?:iz)?|(?:olusturabilir|hazirlayabilir|uretebilir|yapabilir|cikart?abilir) (?:misin(?:iz)?|miyiz)|(?:hazirlamani|olusturmani|uretmeni|yapmani) istiyorum)(?: acaba| olur mu)?$/u;
 const FILLER = /^(?:bana|lutfen|bilge|hocam|simdi)$/u;
 // Bir belgenin içeriğine erişim bu komutun kapsamında değil. Aktarılan sözler de emir sayılmaz.
 const EXTERNAL = /(?:^| )(?:pdf|dosya|dokuman|belge|fotograf|gorsel|ekran goruntu|yukledigim|paylastigim)[\p{L}'’]*(?: |$)/u;
@@ -31,12 +31,12 @@ const DEICTIC = /^(?:(?:bu|su|o|ayni|son|onceki|anlattigin|konustugumuz|isledigi
 /** Konusuz bir emir ile yorumlaması güvenli olmayan bir ön eki ayırt et. */
 function subject(raw: string): string | null | undefined {
   if (!raw || DEICTIC.test(fold(raw))) return null;
-  const qualifier = / (?:konusundan|konusunda|konusu icin|konulu|hakkinda|uzerine|uzerinden|ile ilgili|ilgili|icin|konusuyla ilgili|konusu hakkinda)$|['’]?(?:dan|den|tan|ten)$/u.exec(fold(raw));
+  const qualifier = / (?:konusundan|konusunda|konusu icin|konulu|hakkinda|uzerine|uzerinden|ile (?:ilgili|alakali)|ilgili|alakali|icin|konusuyla (?:ilgili|alakali)|konusu hakkinda)$|['’]?(?:dan|den|tan|ten)$/u.exec(fold(raw));
   if (!qualifier) return undefined;
   const noun = raw.slice(0, qualifier.index).trim();
   // "Şu anki dersle" bir konu adı değil. "Kütle" ve "cümle" gibi
   // kelimelerin sonunu kesmeden açık araç hâli eklerini kaldır.
-  const related = qualifier[0] === " ilgili";
+  const related = qualifier[0] === " ilgili" || qualifier[0] === " alakali";
   const form = fold(noun);
   if (related && (/^(?:su anki|simdiki|mevcut|isledigimiz|calistigimiz) (?:dersle|konuyla)$/u.test(form) || DEICTIC.test(form))) return null;
   const topic = !related ? noun
@@ -117,7 +117,13 @@ export function readDeckCommand(message: string): DeckCommand | null {
   if (typeof message !== "string" || message.length > 480) return null;
   const input = message.normalize("NFC").trim().replace(/[.!?…]+$/u, "");
   if (!input || /[^\p{L}\d ,/'’-]|\d\s*,\s*\d|(?:^|[^\p{L}])['’]|['’](?:$|[^\p{L}])/u.test(input)) return null;
-  const text = input.replace(/do[gğ]ru(?:\s*[-/,]\s*|\s+|\s+mu\s+)yanl[iı][sş](?:\s+m[iı])?/giu, TF)
+  // "On, beş" iki ayrı tahmindir. Virgülü silip on beş kart teklif etme.
+  const parts = fold(input).split(/ *,[ ,]*/u);
+  if (parts.some((part, index) => index > 0 && numberWord(part.split(" ")[0]!) !== null &&
+      numberWord(parts[index - 1]!.split(" ").at(-1)!) !== null)) return null;
+  const text = input.replace(/^bo[şs] *ver, +/iu, "")
+    .replace(/do[gğ]ru(?:\s*[-/,]\s*|\s+(?:(?:mu|veya|ya da)\s+)?)yanl[iı][sş](?:\s+m[iı])?/giu, TF)
+    .replace(/soru *- *cevap(?= +kart)/giu, "soru cevap")
     .replace(/[, ]+/gu, " ").replace(/benim (?:i|İ)çin/giu, "bana").trim();
   if (/[-/]/u.test(text)) return null;
   // Biçim konu başında da söylenebilir ("doğru yanlış olarak bu konudan ...").
@@ -147,7 +153,8 @@ export function readDeckCommand(message: string): DeckCommand | null {
   const command = REQUEST.exec(keys.join(" "));
   if (!command) return null;
   keys.splice(-command[0].trim().split(" ").length);
-  if (FORBIDDEN.test(keys.join(" "))) return null;
+  const prefix = keys.join(" ");
+  if (FORBIDDEN.test(prefix) || /(?:^| )(?:reddet|sormadan|bos ?ver)(?: |$)/u.test(prefix)) return null;
   const leading = keys.indexOf(TF);
   const front = leading >= 0 && keys.slice(0, leading).every((word) => FILLER.test(word));
   if (front) {
@@ -195,7 +202,8 @@ export function readDeckCommand(message: string): DeckCommand | null {
   if (/\d/u.test(raw) || (trailing && raw)) return null;
   // “Beş kartı çıkar” silme isteği olabilir. Kaynak veya konu olmadan üretim teklif etme.
   if (command[0].startsWith(" cikar") && ((!raw && !trailing) ||
-      /(?:^| )(?:liste|deste|kutu|paket|grup|kutuphane|koleksiyon)\p{L}*(?: |$)/u.test(fold(raw)))) return null;
+      /^(?:sistemden|siradan)$/u.test(fold(raw)) ||
+      /(?:^| )(?:liste|deste|kutu|paket|grup|kutuphane|koleksiyon|arsiv|cop)\p{L}*(?: |$)/u.test(fold(raw)))) return null;
   // Yalnız açık, olumlu defter isteği. Kişisel kaynaklar genel bir konuya
   // dönüşmez. Başlık öğrenciye gösterilir, asıl kapsamı sunucu okur.
   if (/^(?:(?:yanlis|hata) yaptigim (?:konulardan|sorulardan)|yanlislarimdan|yanlis(?:lar)? defterimden|yaptigim hatalardan)$/u.test(fold(raw))) {
@@ -218,13 +226,15 @@ export function readPdfDeckCommand(message: string): DeckCommand | null {
   return command?.topic === null ? command : null;
 }
 
+const CARD_TASK = /(?:^| )(?:kart(?:i|lar|lari)?|flashcards?|dogru(?:[ /-]+| (?:mu|veya|ya da) )yanlis)(?: |$)/u;
+
 // Yalnız netleştirme ve güvenli ses doğrulaması için. Tek başına ücretli işlem başlatamaz.
 export function asksForPdfDeck(message: string): boolean {
   if (message.length > 480) return false;
   if (readPdfDeckCommand(message)) return true;
   const line = requestForClarification(message);
   return !!line && /(?:^|[ .])pdf(?:['’]?\p{L}*)?(?: |$)/u.test(line) &&
-    /(?:^| )(?:kart(?:i|lar|lari)?|flashcards?|dogru[ /-]+yanlis)(?: |$)/u.test(line);
+    CARD_TASK.test(line);
 }
 
 export function pdfDeckQuestion(command: DeckCommand | null) {
@@ -246,7 +256,7 @@ function requestForClarification(message: string): string | null {
 
 export function unclearDeckRequest(message: string): boolean {
   const prefix = requestForClarification(message);
-  return !!prefix && /(?:^| )(?:kart(?:i|lar|lari)?|flashcards?|dogru[ /-]+yanlis)(?: |$)/u.test(prefix);
+  return !!prefix && CARD_TASK.test(prefix);
 }
 
 export function unclearPodcastRequest(message: string): boolean {
@@ -271,6 +281,7 @@ const PROMPT_WORD = /^(?:ne|neden|nasil|hangi|kac|mi|mu|bir|ben|sen|bana|sana|iy
 const TOPIC_CUE = /(?:^| )(?:nedir|neden|nasil|nicin|hangi|kac|ne demek|nelerdir|anlat\p{L}*|acikla\p{L}*|ogret\p{L}*|farki|hakkinda)(?: |$)/u;
 
 // Kısa yanıtlar, ses ayarları ve son adımı açma istekleri yeni bir konu başlatmaz.
+const DECISION = /^(?:bos ?ver|simdi degil|istemiyorum|yapma|gerek yok|reddet|onayla|onaylamiyorum|bitti|yeter)(?: (?:lutfen|hocam|bilge))?$/u;
 const FOLLOW_UP = /^(?:lutfen )?(?:(?:biraz |daha )*(?:yavas|hizli|sesli|sessiz) (?:konus|anlat|oku)\p{L}*|ornekle|(?:bir )?ornek(?:le| vererek| verip)? (?:acikla|anlat|goster)\p{L}*|(?:ayni|bu|su|o) (?:konuyu|adimi|ornegi|soruyu|bolumu) (?:anlat|acikla|coz|tekrarla)\p{L}*|kisalt\p{L}*|ne demek istedin|siradaki ne|konusmayi bitir|ozetle\p{L}*)(?: misin| musun)?(?: lutfen)?$/u;
 
 export function resolveDeckTopic(
@@ -301,7 +312,7 @@ export function resolveDeckTopic(
           && !/(?:^| )(?:konu|ders|baslik|calisalim|anlatayim|ogrenmek|inceleyelim)\p{L}*(?:[ ?]|$)/u.test(question)) continue;
       }
     }
-    if (FOLLOW_UP.test(key) || PERSONAL_SOURCE.test(key) || /(?:^| )podcast\p{L}*(?: |$)/u.test(key)) continue;
+    if (DECISION.test(key) || FOLLOW_UP.test(key) || PERSONAL_SOURCE.test(key) || /(?:^| )podcast\p{L}*(?: |$)/u.test(key)) continue;
     if (NON_LESSON.test(key) || AUDIO_CHECK.test(key) || /^(?:test|deneme|ses|test test)$/u.test(key) || subject(key) === null) continue;
     const words = key.split(" ");
     if (words.every((word) => numberWord(word) !== null || ANSWER_WORD.test(word))) continue;

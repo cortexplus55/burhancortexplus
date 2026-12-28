@@ -6,6 +6,7 @@ import { Search } from "lucide-react";
 
 const preferences = [
   ["ses", "Mikrofon ve sesli ders", "bilge bas konuş sürekli dinleme eller serbest"],
+  ["ogretmen-notlari", "Öğretmen hafızası ve notları", "bilge hafıza öğretmen notlarım not izinleri"],
   ["ogrenme", "Profil ve öğrenme", "ad avatar okul öğretmen stil hedef"],
   ["kullanim", "Plan ve kullanım", "paket kredi ödeme makbuz abonelik"],
   ["gorunum", "Görünüm", "tema hareket karanlık koyu aydınlık açık efekt"],
@@ -18,18 +19,23 @@ const preferences = [
 const plain = (text: string) => text.toLocaleLowerCase("tr-TR").replace(/ı/g, "i")
   .normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g," ").trim();
 
-export function SettingsSearch({ profile = false }: { profile?: boolean }) {
+export function SettingsSearch({ profile = false, memoryAvailable = false }: { profile?: boolean; memoryAvailable?: boolean }) {
   const [query, setQuery] = useState("");
   const id = useId();
+  const [memoryVisible, setMemoryVisible] = useState(false);
   const terms = plain(query).split(" ").filter(Boolean);
-  const results = terms.length ? preferences.filter(([, title, words]) =>
+  const results = terms.length ? preferences.filter(([target, title, words]) =>
+    (target !== "ogretmen-notlari" || (profile ? memoryAvailable : memoryVisible)) &&
     terms.every(term => plain(title + " " + words).includes(term))) : [];
   return <div className={profile ? "cxm-profile-card" : "cp-set-group"} role="search" aria-label="Ayarları ara">
     <label className="flex min-h-11 items-center gap-2 rounded-2xl border border-current/15 px-3">
       <Search size={18} aria-hidden />
       <input type="search" value={query} maxLength={70} autoComplete="off" aria-label="Ayarlarda ara"
         className="min-h-11 min-w-0 flex-1 bg-transparent text-base" placeholder="Ayarlarda ara"
-        aria-controls={id} onChange={event => setQuery(event.target.value)} />
+        aria-controls={id} onChange={event => {
+          if (!profile) setMemoryVisible(Boolean(document.getElementById("ogretmen-notlari")));
+          setQuery(event.target.value);
+        }} />
     </label>
     <div id={id} aria-live="polite">
       {terms.length > 0 && !results.length && <p className="py-2 text-sm">Eşleşen ayar bulunamadı.</p>}

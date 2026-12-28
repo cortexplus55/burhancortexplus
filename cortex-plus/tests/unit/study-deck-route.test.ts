@@ -139,3 +139,17 @@ it("kredi yetersizliğini ve hâlen işlenen isteği ücret başlığı eklemede
   expect(await busy.json()).toMatchObject({ code: "operation_in_progress" });
   expect(h.generate).toHaveBeenCalledTimes(2);
 });
+
+it("K066 · yalnız geçerli onay tutarını tarife karşılaştırmasına iletir", async () => {
+  for (const approvedCredits of [-1, 1.5, "3", null]) {
+    expect((await POST(request({ ...input, approvedCredits }))).status).toBe(400);
+  }
+  expect(h.screen).not.toHaveBeenCalled();
+  expect(h.generate).not.toHaveBeenCalled();
+  h.generate.mockResolvedValueOnce({ ok: false, status: 409, error: "price_changed" });
+  const response = await POST(request({ ...input, approvedCredits: 2 }));
+  expect(h.generate.mock.calls[0]?.[1]).toMatchObject({ approvedCredits: 2, kind: "flashcards", count: 5 });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ code: "price_changed" });
+  expect(response.headers.has("X-Credits-Used")).toBe(false);
+});

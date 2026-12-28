@@ -353,6 +353,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
       ? `/deneme-sinavlari/${prepId}/dugum/${completed.nextId}`
       : `/deneme-sinavlari/${prepId}`;
     let learningTracking: unknown = null;
+    let readyLessonId: string | null = null;
     /** Sonuçtan sonra "+%X kazandın" kartı (19 Ekim 2026); kanıt üreten etkinliklerde dolu. */
     let topicGain: { label: string; before: number; after: number } | null = null;
 
@@ -447,6 +448,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
           restudy,
         });
         learningTracking = tracked.tracking;
+        readyLessonId = tracked.readyLessonId;
         topicGain = tracked.topicGain;
         // Faz 6: konu "Öğrendin" rozetine ulaştıysa çanda (konu başına bir kez).
         const learnedLabel = tracked.topicGain?.badge === "learned" ? tracked.topicGain.label : null;
@@ -643,6 +645,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
       stars,
       retried: scored.retried,
       nextHref,
+      ...(readyLessonId ? { readyLessonId } : {}),
       learningTracking,
       topicGain,
       // kıyas ürünü: iki sonuç aynı yönü gösterince "fazla zor / kolay gelebilir" (18 Ekim 2026).

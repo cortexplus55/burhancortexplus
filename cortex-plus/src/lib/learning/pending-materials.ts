@@ -66,16 +66,18 @@ export async function countPendingMaterials(
 export async function listPendingMaterials(
   service: SupabaseClient,
   input: { prepId: string; userId: string },
-): Promise<PendingMaterial[]> {
+): Promise<PendingMaterial[] | null> {
   const { data: rows, error } = await service
     .from("exam_prep_pending_materials")
     .select("document_id, created_at")
     .eq("prep_id", input.prepId)
     .eq("user_id", input.userId)
     .order("created_at");
-  if (error || !rows?.length) return [];
+  // Boş dizi şeritte "tamamlandı" demektir. Okuma hatasında bunu doğrulayamayız.
+  if (error) return missingRelation(error) ? [] : null;
+  if (!rows?.length) return [];
   const ids = rows.map((row) => row.document_id as string);
-  const [{ data: docs }, { data: states }] = await Promise.all([
+  const [{ data: docs, error: docsError }, { data: states }] = await Promise.all([
     service
       .from("documents")
       .select("id, file_name, status, error_message, page_count, deleted_at")
@@ -83,6 +85,7 @@ export async function listPendingMaterials(
       .eq("user_id", input.userId),
     service.from("document_ingestion_state").select("document_id, next_page, total_pages").in("document_id", ids),
   ]);
+  if (docsError) return null;
   const docById = new Map((docs ?? []).map((row) => [row.id as string, row]));
   const stateById = new Map((states ?? []).map((row) => [row.document_id as string, row]));
   return ids.flatMap((id) => {

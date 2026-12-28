@@ -111,11 +111,12 @@ export function PendingMaterialsBanner({ prepId, initialPending }: { prepId: str
       const res = await fetch(`/api/learning/exam-prep/pending-materials?prepId=${prepId}`, { cache: "no-store" });
       if (!res.ok) return null;
       const payload = (await res.json().catch(() => ({}))) as { materials?: Pending[]; topicCount?: number };
+      if (!Array.isArray(payload?.materials)) return null;
       if (typeof payload.topicCount === "number") {
         topicCount.current = payload.topicCount;
         if (firstTopicCount.current == null) firstTopicCount.current = payload.topicCount;
       }
-      return Array.isArray(payload.materials) ? payload.materials : [];
+      return payload.materials;
     } catch {
       return null;
     }
@@ -185,13 +186,25 @@ export function PendingMaterialsBanner({ prepId, initialPending }: { prepId: str
   useEffect(() => {
     alive.current = true;
     if (!watching) return;
+    // Yavaş ağda üst üste başlatılan yoklamalar aynı bitişi iki kez bildirmesin.
+    let reading = false;
+    let stopped = false;
     let timer: ReturnType<typeof setInterval> | null = null;
     const tick = async (first: boolean) => {
+      if (reading || stopped) return;
+      reading = true;
       const fresh = await load();
-      if (!alive.current || fresh == null) return;
+      reading = false;
+      if (stopped || !alive.current || fresh == null) return;
       setItems(fresh);
       if (!fresh.length) {
+        stopped = true;
         if (hadItems.current) finish();
+        hadItems.current = false;
+        lastAttached.current = null;
+        firstTopicCount.current = null;
+        topicsAtAttach.current = null;
+        setWatching(false);
         if (timer) clearInterval(timer);
         timer = null;
         return;
@@ -216,6 +229,7 @@ export function PendingMaterialsBanner({ prepId, initialPending }: { prepId: str
     void tick(true);
     timer = setInterval(() => void tick(false), POLL_MS);
     return () => {
+      stopped = true;
       alive.current = false;
       if (timer) clearInterval(timer);
     };
@@ -229,7 +243,6 @@ export function PendingMaterialsBanner({ prepId, initialPending }: { prepId: str
       setPhase("idle");
       setDoneTitle(null);
       setLine(null);
-      hadItems.current = false;
     }, PENDING_DONE_VISIBLE_MS);
     return () => clearTimeout(timer);
   }, [phase]);

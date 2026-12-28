@@ -38,6 +38,8 @@ export type RealtimeSessionState = {
   connectedAt: number | null;
   status: "active" | "ended";
   minutes: MinuteCharge[];
+  /** İzin dönmeden iptal edilen son dakika. İade teyidine kadar yalnız kapalı oturumda kalır. */
+  undeliveredMinute?: number;
   /** Yalnız yeni ücretli ve kurucu oturumlar. Yoksa eski sekme veya hediye süresi işler. */
   activity?: ActiveVoiceClock;
   maxPaidMinutes?: number;

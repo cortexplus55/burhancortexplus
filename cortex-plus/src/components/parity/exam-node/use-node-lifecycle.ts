@@ -219,6 +219,8 @@ export type ExamNodeSessionProps = {
    * bölünmüş ünitenin dersi "Ders 2/3". Yalnız türün sabit adından farklıysa verilir; kurulum başlığı onu yazar.
    */
   stepLabel?: string | null;
+  /** Aynı hazırlıkta sıradaki etkin adımın açık bir ders olduğu doğrulandıysa kimliği. */
+  readyLessonId?: string | null;
   /** Düğüm daha önce bitirildiyse hazırlık ekranı kendiliğinden yeniden kaydedilmez. */
   nodeDone?: boolean;
   /** Faz 4: bitmiş adımda açık yeni üretim (`?yeni=1`, "Yeni 8 Kart Üret (8 Kredi)"). */
@@ -493,6 +495,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   /** Kart sonucu "Bildiğin kartlar N/M" — kayıttaki puan katılım puanı. */
   const [cardSummary, setCardSummary] = useState<{ known: number; partial: number; total: number; repeated: number } | null>(null);
   const [lessonRevisitItems, setLessonRevisitItems] = useState<RevisitItem[]>([]);
+  const [readyLessonId, setReadyLessonId] = useState<string | null>(null);
   const [score, setScore] = useState({ score: 0, total: 1, retried: 0 });
   /** Bu etkinlikle kazanılan yıldız (kıyas ürünü: sonuç ekranında "+17 yıldız"). */
   const [starsEarned, setStarsEarned] = useState(0);
@@ -1683,6 +1686,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     if (data.review) setWrittenReview(data.review as WrittenExamReview);
     if (data.oralReview) setOralReport(data.oralReview as OralExamReport);
     setNextHref(typeof data.nextHref === "string" ? data.nextHref : `/deneme-sinavlari/${prepId}`);
+    setReadyLessonId(typeof data.readyLessonId === "string" ? data.readyLessonId : null);
     setLevelHint(data.levelHint === "too_hard" || data.levelHint === "too_easy" ? data.levelHint : null);
     setTopicGain(topicGainWorthShowing(data.topicGain) ? data.topicGain : null);
     setPathChange(parsePathChange(data.pathChange));
@@ -2602,6 +2606,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     writtenReview,
     setWrittenReview,
     nextHref,
+    // İlk sonuçta bitiş yanıtı, sunucu yenilenince güncel yol geçerli.
+    readyLessonId: props.nodeDone ? props.readyLessonId : readyLessonId,
     levelHint,
     topicGain,
     pathChange,

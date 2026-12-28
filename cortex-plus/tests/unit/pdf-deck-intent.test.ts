@@ -38,3 +38,10 @@ it("tek PDF’den kart çıkarmayı tanır, iptal ve iki farklı kaynakta teklif
     expect(readPdfDeckCommand(text), text).toBeNull();
   }
 });
+
+it("PDF için de kart türü ile iki farklı sayıyı ayırır", () => {
+  expect(readPdfDeckCommand("Bu PDF'den beş doğru veya yanlış sorusu çıkartır mısın?"))
+    .toEqual({ count: 5, kind: "true_false", topic: null });
+  expect(readPdfDeckCommand("Bu PDF’den on, beş kart hazırla")).toBeNull();
+  expect(readPdfDeckCommand("Bu PDF’den 5 veya 6 doğru ya da yanlış kartı hazırla")).toBeNull();
+});

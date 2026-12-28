@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { readSource } from "./helpers/node-sources";
 import { describe, expect, it } from "vitest";
 import { fakeSupabase, has, type FakeCall } from "./helpers/query-recorder";
@@ -50,6 +49,21 @@ const completeInput = {
   sessionObjective: null,
   targetScore: 70,
 };
+
+it("K016 · bitişin mevcut yol okumasından yalnız etkin ve açık dersin kimliği döner", async () => {
+  for (const [kind, status, expected] of [["lesson", "ready", "n2"], ["quiz", "ready", null], ["lesson", "locked", null]] as const) {
+    const fallback = trackingHandler({});
+    const fake = fakeSupabase(call => call.table === "exam_prep_nodes" ? { data: [
+      { id: "n1", kind: "lesson", status: "done", sort_order: 1 },
+      { id: "n2", kind, status, sort_order: 2 },
+    ] } : fallback(call));
+    const result = await recordLearningTrackingAfterComplete(fake.service as never, {
+      ...completeInput, kind: "lesson", payload: { type: "lesson" }, answers: {},
+    });
+    expect(result.readyLessonId).toBe(expected);
+    expect(fake.calls.filter(call => call.table === "exam_prep_nodes")).toHaveLength(1);
+  }
+});
 
 describe("tamamlamadan sonra yanılgı çözümü", () => {
   it("iki ayrı günde doğru cevaplanan konunun yanılgısına resolved_at yazılır, açık sayısı düşer", async () => {

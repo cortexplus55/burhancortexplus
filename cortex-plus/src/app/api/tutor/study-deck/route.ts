@@ -13,6 +13,7 @@ export const maxDuration = 300;
 const schema = z.object({
   operationId: z.string().uuid(),
   message: z.string().trim().min(1).max(480),
+  approvedCredits: z.number().int().nonnegative().optional(),
   documentId: z.string().uuid().optional(),
   prepId: z.string().uuid().optional(),
   revision: z.object({
@@ -34,10 +35,10 @@ export async function POST(request: Request) {
   if (!guard.ok) return guard.response;
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
-  const { message, history, operationId, documentId, prepId, revision } = parsed.data;
+  const { message, history, operationId, documentId, prepId, revision, approvedCredits } = parsed.data;
   const fromPdf = readPdfDeckCommand(message);
   if (revision) {
-    if (!fromPdf || fromPdf.kind !== "flashcards" || fromPdf.count !== 5 || prepId || history.length ||
+    if (approvedCredits !== undefined || !fromPdf || fromPdf.kind !== "flashcards" || fromPdf.count !== 5 || prepId || history.length ||
         !documentId || documentId.toLowerCase() === revision.before.toLowerCase()) return errorResponse(400, "invalid_input");
     if (revision.credits !== CREDIT_COSTS.flashcards) return errorResponse(409, "price_changed", {
       detail: "Kart ücreti değişti. Karşılaştırmayı yenileyip tutarı tekrar kontrol et.",
@@ -85,6 +86,7 @@ export async function POST(request: Request) {
   if (request.signal.aborted) return errorResponse(409, "cancelled");
   const outcome = await createTeacherDeck(service, {
     userId, operationId, topic, context, count: command.count, kind: command.kind, signal: request.signal,
+    ...(approvedCredits !== undefined ? { approvedCredits } : {}),
     ...(pdf ? { pdf } : {}),
     ...(command.fromMistakes ? { fromMistakes: true as const } : {}),
   });

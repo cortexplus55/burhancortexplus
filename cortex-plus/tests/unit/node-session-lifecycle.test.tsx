@@ -165,6 +165,31 @@ describe("açılış", () => {
 });
 
 describe("bitirme", () => {
+  it("K016 · ilk bitiş yanıtı yenilemeyi beklemeden açık dersi gösterir, yenilenen yol değiştiyse etiketi kaldırır", async () => {
+    const nextHref = "/deneme-sinavlari/prep-1/dugum/node-2";
+    const lesson = { format: 3, title: "Hücre Bölünmesi", screens: [{
+      heading: "Mitoz", concept: "Mitoz",
+      blocks: [{ type: "check", check: { type: "mcq", prompt: "Mitozda kromozom sayısı nasıl değişir?", options: ["Değişmez", "Yarıya iner"] } }],
+    }] };
+    const net = stubFetch(body => {
+      if (body.action === "grade-check") return { data: { ok: true, correct: true, explanation: "Kromozom sayısı korunur." } };
+      if (body.action === "complete") return { data: { ok: true, score: 1, total: 1, readyLessonId: "node-2", nextHref } };
+      return { data: { ok: true } };
+    });
+    const props = { ...BASE, kind: "lesson" as const, resumeEnabled: true, initialResume: {
+      ok: true, resumed: true, attemptId: "attempt-1", generationId: "gen-1", payload: { type: "lesson", lesson },
+    } };
+    const view = render(<ExamNodeSession {...props} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Değişmez/ }));
+    await screen.findByText(/Harika/);
+    fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+    expect((await screen.findByRole("link", { name: "Sonraki ders" })).getAttribute("href")).toBe(nextHref);
+    expect(nav.refresh).toHaveBeenCalled();
+    view.rerender(<ExamNodeSession {...props} nodeDone readyLessonId={null} />);
+    expect(screen.getByRole("link", { name: "Sıradaki adıma geç" }).getAttribute("href")).toBe(nextHref);
+    expect(net.of("complete")).toHaveLength(1);
+  });
+
   it("test: sonuç hemen görünür, bitirme isteği arkada; yıldız ve yenileme yanıtla gelir", async () => {
     const net = stubFetch((body) =>
       body.action === "resume"

@@ -21,7 +21,7 @@ it("K015 · yalnız dokunulduğunda aynı işlemden beş kart ister", () => {
   expect(submit).not.toHaveBeenCalled();
   fireEvent.click(confirm);
   fireEvent.click(confirm);
-  expect(submit).toHaveBeenCalledExactlyOnceWith({ ...request, message: "beş kart hazırla." });
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ ...request, message: "beş kart hazırla.", approvedCredits: CREDIT_COSTS.flashcards });
 });
 
 it("K078 · iptalden sonra eski teklif tekrar onaylanamaz", () => {

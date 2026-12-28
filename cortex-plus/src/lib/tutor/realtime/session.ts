@@ -284,6 +284,31 @@ async function refundMinutes(
 /* Kapanış: kurala göre iade et (bir kez).                                                             */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
+/** Sadece sunucunun henüz teslim izni vermediği, kilit altında kapatılmış dakikayı iade et. */
+async function refundUndeliveredMinute(service: SupabaseClient, deps: RealtimeDeps, state: RealtimeSessionState) {
+  if (state.status !== "ended" || state.endReason !== "disconnected" || !state.activity || !state.undeliveredMinute) return;
+  const entry = state.minutes.at(-1);
+  if (!entry || entry.minute !== state.undeliveredMinute || entry.settle !== "charged" ||
+      entry.key !== minuteChargeKey(state.id, entry.minute)) return;
+  await refundMinutes(service, deps, state, [entry], "voice_reply_cancelled");
+  if (entry.settle !== "charged") delete state.undeliveredMinute;
+}
+
+/** İptal, kesinti veya oturum yazımı sürerken geldi. Yanıt henüz çıkmadı.
+ * İade edilen anahtar yeni bir yanıtı ücretsiz açmasın diye önce oturumu kapat. */
+async function cancelUndeliveredMinute(service: SupabaseClient, deps: RealtimeDeps, state: RealtimeSessionState) {
+  state.status = "ended";
+  state.endedAt = deps.now();
+  state.endReason = "disconnected";
+  state.undeliveredMinute = state.minutes.length;
+  if (!await deps.store.put(state) && !await deps.store.put(state)) {
+    console.warn("realtime_cancel_close_failed", { sessionId: state.id, minute: state.undeliveredMinute });
+    return;
+  }
+  await refundUndeliveredMinute(service, deps, state);
+  if (!state.undeliveredMinute) await deps.store.put(state);
+}
+
 /** Oturumu kapatır (iadeler). Kilit çağıranda. Zaten kapalıysa dokunmaz. */
 async function finalize(
   service: SupabaseClient,
@@ -408,24 +433,37 @@ function scheduleWatchdog(service: SupabaseClient, deps: RealtimeDeps, state: Re
 /* Açılış                                                                                                             */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-async function closePrevious(service: SupabaseClient, deps: RealtimeDeps, userId: string): Promise<boolean> {
+// Düşük bakiyede yalnız bekleyen iadeyi dene. Yeni ders onaylanmadan açık dersi kapatma.
+async function settlePrevious(
+  service: SupabaseClient, deps: RealtimeDeps, userId: string, action: "replace" | "refund_only",
+): Promise<"ok" | "refunded" | "busy"> {
   const pointer = await deps.store.userSession(userId);
-  if (!pointer.ok) return false;
-  if (!pointer.value) return true;
+  if (!pointer.ok) return "busy";
+  if (!pointer.value) return "ok";
   const previousId = pointer.value;
-  await withLock(
+  return withLock<"ok" | "refunded" | "busy">(
     deps,
     previousId,
     async () => {
       const read = await deps.store.get(previousId);
-      const previous = read.ok ? read.value : null;
-      if (!previous || previous.userId !== userId || previous.status === "ended") return;
-      await finalize(service, deps, previous, { reason: "replaced", at: deps.now() });
-      await deps.store.put(previous);
+      if (!read.ok) return "busy";
+      const previous = read.value;
+      if (!previous || previous.id !== previousId || previous.userId !== userId) return "ok";
+      if (previous.status === "ended") {
+        if (!previous.undeliveredMinute) return "ok";
+        await refundUndeliveredMinute(service, deps, previous);
+        if (previous.undeliveredMinute) return "busy";
+        await deps.store.put(previous);
+        return "refunded";
+      }
+      if (action === "replace") {
+        await finalize(service, deps, previous, { reason: "replaced", at: deps.now() });
+        await deps.store.put(previous);
+      }
+      return "ok";
     },
-    () => undefined,
+    () => "busy",
   );
-  return true;
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- */
@@ -492,8 +530,13 @@ export async function createVoiceSession(
   }
   let initialBalance: number | null = null;
   if (access === "paid") {
-    const balance = await deps.balance(service, userId);
-    if (balance !== null && balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
+    let balance = await deps.balance(service, userId);
+    if (balance !== null && balance < REALTIME_MINUTE_CREDITS) {
+      const result = await settlePrevious(service, deps, userId, "refund_only");
+      if (result === "busy") return refusal(503, "busy");
+      if (result === "refunded") balance = await deps.balance(service, userId) ?? balance;
+      if (balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
+    }
     // Ücretsiz bağlantı sırasında gösterilecek bakiye. Eski istemci ilk kesintiden sonraki bakiyeyi alır.
     if (body.activeBilling) initialBalance = balance;
   }
@@ -519,7 +562,9 @@ export async function createVoiceSession(
       (body.sourceMode === "only" && !context.source?.documentIds.length)) {
     return refusal(409, "source_unavailable");
   }
-  if (!(await closePrevious(service, deps, userId))) return refusal(503, "busy");
+  const settled = await settlePrevious(service, deps, userId, "replace");
+  if (settled === "busy") return refusal(503, "busy");
+  if (settled === "refunded" && body.activeBilling && access === "paid") initialBalance = await deps.balance(service, userId);
   const sessionId = deps.newId();
   const state: RealtimeSessionState = {
     id: sessionId,
@@ -796,7 +841,12 @@ async function updateActivity(
       clock.elapsedMs = activeMs;
       clock.since = body.active && !preparing ? effectiveNow : null;
       // Kayıt doğrulanmadan üretime izin yok. Ağ hatasında aynı dakika ve sıra ile güvenle tekrarlanır.
-      if (!await deps.store.put(state)) return refusal(503, "busy");
+      const saved = !preparing?.signal.aborted && await deps.store.put(state);
+      if (preparing?.signal.aborted && nextMinute) {
+        await cancelUndeliveredMinute(service, deps, state);
+        return refusal(409, "session_gone");
+      }
+      if (!saved) return refusal(503, "busy");
       return activityOk(state, effectiveNow);
     },
     () => refusal(503, "busy"),
@@ -888,6 +938,7 @@ export async function endRealtimeSession(
       if (!state || state.userId !== userId) return refusal(404, "session_gone");
       const now = deps.now();
       if (state.status === "active") await finalize(service, deps, state, { reason: body.reason, at: now });
+      else await refundUndeliveredMinute(service, deps, state);
 
       let messages: SavedTurn[] = [];
       // Production supplies authenticated preferences at both boundaries.

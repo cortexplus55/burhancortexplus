@@ -1,3 +1,6 @@
+import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
+import { createServiceClient } from "@/lib/supabase/server";
 import { PageShell } from "@/components/parity/page-shell";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { ProfileCard } from "@/components/parity/profile-identity";
@@ -25,7 +28,7 @@ export default async function ProfilPage() {
   const { supabase, user } = await requireStudentArea();
   const native = await readNativeRequest();
 
-  const [shell, dashboard, stars, week] = await Promise.all([
+  const [shell, dashboard, stars, week, memoryAvailable] = await Promise.all([
     loadParityShellProps(supabase, user.id, user.email),
     loadProfileDashboard(supabase, user.id),
     supabase.rpc("my_stars").then(
@@ -33,6 +36,8 @@ export default async function ProfilPage() {
       () => null,
     ),
     native ? loadProfileWeek(supabase, user.id) : Promise.resolve(null),
+    // Profil notları okumaz. Arama bağlantısı yalnız bu hesapta izinli özelliğe gider.
+    native ? isFeatureEnabled(createServiceClient(), TEACHER_V2_FLAG, user.id).catch(() => false) : false,
   ]);
 
   const account = shell.account;
@@ -46,6 +51,7 @@ export default async function ProfilPage() {
       <PageShell studioId={117} width="read">
         {week ? (
           <MobileProfile
+            memoryAvailable={memoryAvailable}
             name={name}
             initial={initial}
             identity={identity}

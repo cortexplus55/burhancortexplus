@@ -212,6 +212,62 @@ function life(extra: Record<string, unknown> = {}): NodeLifecycle {
 }
 
 describe("ders bitiş kartı", () => {
+  const lessonResult = {
+    attemptId: "a1", nodeId: "n1", score: { score: 1, total: 2, retried: 0 },
+    heroScore: 1, heroTotal: 2, nextHref: "/deneme-sinavlari/prep-1/dugum/n2",
+    lessonRevisitItems: [
+      { sectionIndex: 2, title: "Payda", prompt: "Payda neyi gösterir?", status: "review", text: "Eş parçaları say.",
+        reason: "Payda, bütünün kaç eş parçaya ayrıldığını gösterir." },
+      { sectionIndex: 4, title: "Pay", prompt: "Pay neyi gösterir?", status: "correct", text: "Seçilen parçaları say.",
+        reason: "Pay, seçilen parça sayısıdır." },
+    ],
+  };
+
+  it("K016 · ölçülen iki kavram ayrılır, ücretsiz kısa tekrar ve sonraki ders birbirini zorunlu kılmaz", () => {
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    const { container } = render(<ResultScreen life={life({ ...lessonResult, readyLessonId: "n2" })} />);
+    const summary = screen.getByLabelText("Bu dersteki yanıtların");
+    expect(screen.getByText("Doğru yanıtladın").nextElementSibling?.textContent).toBe("Pay");
+    expect(screen.getByText("Tekrar önerisi").nextElementSibling?.textContent).toBe("Payda");
+    expect(summary.textContent).not.toMatch(/öğrendin|hâkimiyet/i);
+    const next = screen.getByRole("link", { name: "Sonraki ders" });
+    expect(next.getAttribute("href")).toBe(lessonResult.nextHref);
+    expect(container.querySelectorAll(".cp-exam-continue--primary")).toHaveLength(1);
+    expect(screen.getByText(/Sınavla bitir/).closest("details")?.open).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /Eksiklerimi pekiştir.*2 dk/ }));
+    expect(screen.getByText("Payda neyi gösterir?")).toBeTruthy();
+    const compare = screen.getByText("Gerekçeyle karşılaştır").closest("details")!;
+    expect(compare.open).toBe(false);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Dört parçaya ayırdım" } });
+    fireEvent.click(screen.getByText("Gerekçeyle karşılaştır"));
+    expect(compare.open).toBe(true);
+    expect(compare.textContent).toContain(lessonResult.lessonRevisitItems[0]!.reason);
+    expect(next.getAttribute("href")).toBe(lessonResult.nextHref);
+    fireEvent.click(screen.getByText("Tekrarı kapat"));
+    expect(screen.queryByDisplayValue("Dört parçaya ayırdım")).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("K016 · sınava giden veya doğrulanmamış adımı ders diye sunmaz, aynı hazırlık planına dönüş vardır", () => {
+    for (const readyLessonId of ["n3", null]) {
+      render(<ResultScreen life={life({ ...lessonResult, readyLessonId })} />);
+      expect(screen.queryByText("Sonraki ders")).toBeNull();
+      expect(screen.getByRole("link", { name: "Sıradaki adıma geç" }).getAttribute("href")).toBe(lessonResult.nextHref);
+      expect(screen.getByRole("link", { name: "Planıma dön" }).getAttribute("href")).toBe("/deneme-sinavlari/prep-1");
+      cleanup();
+    }
+  });
+
+  it("K016 · soru çözülmemişse veya kavram kaydı yoksa puandan ders özeti üretilmez", () => {
+    for (const data of [{ score: { score: 0, total: 0, retried: 0 } }, { lessonRevisitItems: [] }]) {
+      render(<ResultScreen life={life({ ...lessonResult, ...data })} />);
+      expect(screen.queryByLabelText("Bu dersteki yanıtların")).toBeNull();
+      expect(screen.queryByText(/Eksiklerimi pekiştir/)).toBeNull();
+      cleanup();
+    }
+  });
+
   it("1 baskın düğme + en çok 2 ikincil; altı seçeneğin hepsi duruyor", () => {
     const { container } = render(<ResultScreen life={life()} />);
     const actions = container.querySelector('[data-testid="result-actions"]')!;

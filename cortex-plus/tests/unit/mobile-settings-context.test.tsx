@@ -69,3 +69,11 @@ it("K077 başka bir kaynağın kimliğini öneriye taşımaz", () => {
   expect(plusShortcuts(plusContext("/dokumanlar/gecersiz",a))).toEqual([]);
   expect(plusShortcuts(plusContext("/ayarlar",a))).toEqual([]);
 });
+
+it("K071 · profil, öğretmen hafızası kapalıysa bağlantı sunmaz ve açıksa ayardaki bölüme gider", () => {
+  const view = render(<SettingsSearch profile />);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "hafıza" } });
+  expect(screen.queryByRole("link")).toBeNull();
+  view.rerender(<SettingsSearch profile memoryAvailable />);
+  expect(screen.getByRole("link").getAttribute("href")).toBe("/ayarlar#ogretmen-notlari");
+});

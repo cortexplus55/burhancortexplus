@@ -310,6 +310,7 @@ export class SentenceAudioQueue {
         this.entries.delete(this.next);
         this.next += 1;
       }
+      if (failed) this.forgetLast();
       if (key !== FILLER_KEY) {
         if (failed) this.events.onSkip(key);
         else this.events.onEnd(key);
@@ -407,7 +408,8 @@ export function primeVoiceEngine(): void {
     if (stream && stream.state !== "running" && !streamHeld) void stream.resume().catch(() => undefined);
   }
   const audio = audioElement();
-  if (!audio || !audio.paused || heldClip) return;
+  // A call can pause the element without a user hold. Keep its source and position.
+  if (!audio || !audio.paused || heldClip || audio.onplaying) return;
   try {
     audio.src = silentWavUrl();
     void audio.play().catch(() => undefined);
@@ -620,6 +622,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
   controls.resume = () => {
     if (!streamHeld) return;
     streamHeld = false;
+    if (started) handlers.onBuffering?.(true);
     begin(true);
   };
   begin(false);
@@ -688,9 +691,16 @@ function mediaSink(controls: Controls): PlaybackSink {
         controls.pause = controls.resume = undefined;
         audio.onplaying = null;
         audio.onwaiting = null;
+        audio.onpause = null;
+        if (typeof document !== "undefined") document.removeEventListener("visibilitychange", recover);
         audio.onended = null;
         audio.onerror = null;
         URL.revokeObjectURL(url);
+      };
+      audio.onpause = () => {
+        // An OS interruption can fire pause without waiting. A late pause from
+        // the previous source must not stop the clock for a playing sentence.
+        if (audio.paused && !audio.ended && started && !stopped && !heldClip) handlers.onBuffering?.(true);
       };
       audio.onwaiting = () => {
         if (started && !stopped && !heldClip) handlers.onBuffering?.(true);
@@ -724,6 +734,10 @@ function mediaSink(controls: Controls): PlaybackSink {
         };
         try { void audio.play().catch(rejected); } catch { rejected(); }
       };
+      const recover = () => {
+        if (document.visibilityState === "visible" && started && !stopped && !heldClip && audio.paused && !audio.ended) play();
+      };
+      if (typeof document !== "undefined") document.addEventListener("visibilitychange", recover);
       controls.pause = () => {
         heldClip = true;
         try { audio.pause(); } catch {
@@ -734,6 +748,7 @@ function mediaSink(controls: Controls): PlaybackSink {
       controls.resume = () => {
         if (!heldClip) return;
         heldClip = false;
+        if (started) handlers.onBuffering?.(true);
         play();
       };
       play();

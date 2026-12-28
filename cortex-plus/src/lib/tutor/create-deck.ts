@@ -16,6 +16,7 @@ import type { DeckPdf } from "@/lib/tutor/deck-pdf";
 type Input = {
   userId: string;
   operationId: string;
+  approvedCredits?: number;
   kind: "true_false" | "flashcards";
   topic: string;
   count: number;
@@ -224,9 +225,10 @@ export async function createTeacherDeck(service: SupabaseClient, request: Input)
     const scope = input.fromMistakes ? await loadMistakeDeckScope(service, userId, count) : null;
     if (scope && !scope.ok) return scope;
     signal.throwIfAborted();
-    const charge = input.pdf?.revision
-      ? await reserveCredits(service, userId, action(kind), key, 1, { approvedCredits: input.pdf.revision.credits })
-      : await reserveCredits(service, userId, action(kind), key);
+    // Onay yalnız yeni bir ayırma için geçerli. Kayıp yanıtın tekrarı yukarıda
+    // ücret ödemeden döner. Tutarı her zaman cüzdanın sunucu tarifesi belirler.
+    const approvedCredits = input.pdf?.revision?.credits ?? input.approvedCredits;
+    const charge = await reserveCredits(service, userId, action(kind), key, 1, { approvedCredits });
     if (!charge.ok) {
       if (charge.reason === "price_changed") return { ok: false, status: 409, error: charge.reason };
       if (charge.reason === "operation_completed") return await replay(service, input, key) ?? conflict;

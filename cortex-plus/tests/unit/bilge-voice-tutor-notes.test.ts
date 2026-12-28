@@ -265,3 +265,13 @@ it("ilk model hatasından sonra izin kapatılırsa aynı sözün tekrarında esk
   expect(prompts[1]).not.toContain(cues);
   expect(readOwners).toEqual([owner]);
 });
+
+it("K061 · anlık ret veya kısalık isteği, kayıtlı çizim notunu okumadan uygulanır", async () => {
+  for (const text of ["Kesirleri kısaca anlat.", "Kesirleri özetle.", "Kesirleri çizerek anlatma.", "Kesirlerde örnek verme."]) {
+    fixture.engine.stt = async () => ({ ...speech, text });
+    expect((await fileTurn()).status).toBe(200);
+  }
+  expect(readOwners).toHaveLength(0);
+  expect(prompts).toHaveLength(4);
+  expect(prompts.join("")).not.toContain(cues);
+});

@@ -161,8 +161,8 @@ export async function POST(request: Request) {
   const message = last?.content ?? opening;
 
   const turnLines = [
-    oral || action !== "hint" ? dialogue?.instruction : undefined,
-    oral ? undefined : qaDirections(action),
+    action !== "hint" ? dialogue?.instruction : undefined,
+    !oral || action === "hint" || action === "explain" ? qaDirections(action) : undefined,
     !oral && (action === "ask" || action === "answer") ? formDirections(questionForm(
       parseSessionMeta(node.session_meta)?.topicTitle || parsed.data.topicLabel, history, pages.slice(0, 3).map(p => p.text.slice(0, 1500)).join(" "),
     )) : undefined,

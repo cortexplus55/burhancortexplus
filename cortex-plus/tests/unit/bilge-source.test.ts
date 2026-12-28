@@ -405,3 +405,54 @@ it.each(["live", "file"] as const)("açıkça dışlanan dosya aranmaz, belirsiz
     expect(ambiguous.web).not.toHaveBeenCalled();
   }
 });
+
+it.each(["live", "file"] as const)("ret, kaynak seçimi ve birden çok dosyayı kapsayan belirsizlik (%s)", async via => {
+  const h = fixture();
+  h.db.tables.exam_preps![0]!.source_document_ids = [A, B];
+  for (const sourceMode of ["mixed", "only"]) {
+    const state = await h.start({ prepId: prepA, sourceMode });
+    for (const text of [
+      "B.pdf'yi kullanmadan A.pdf'ye göre anlat.",
+      "B.pdf’ye göre değil, A.pdf’ye göre kaç ml?",
+      "B PDFyi istemiyorum, sadece A PDFyi kullan.",
+      "A.pdf'yi kullan, B.pdf'yi dikkate alma.",
+      "B dosyasını göz ardı et ve A dosyasına göre anlat.",
+      "B.pdf'yi lütfen kullanmayalım. A.pdf'den anlat.",
+      "B.pdf'den bağımsız, yalnız A.pdf'ye göre anlat.",
+      "A.pdf değil mi? Deneyde kaç ml su var?",
+      "A.pdf'yi kullanmanı istiyorum.",
+    ]) {
+      const reply = await h.turn(state, via, text);
+      expect(h.rpc, text).toHaveBeenCalledExactlyOnceWith("match_document_chunks", expect.objectContaining({ p_document_id: A }));
+      expect(reply.prompt, text).toContain("12 ml");
+      expect(reply.prompt, text).not.toContain("48 ml");
+      expect(reply.card?.match?.name, text).toBe("A.pdf");
+      expect(reply.web, text).not.toHaveBeenCalled();
+    }
+    for (const text of [
+      "B.pdf'yi istemiyorum.",
+      "B.pdf'yi kullanmanı istemiyorum.",
+      "A.pdf'yi de B.pdf'yi de kullanma.",
+      "Ne A.pdf ne de B.pdf kullan.",
+      "A.pdf ve B.pdf'yi dikkate alma.",
+      "A.pdf ve B.pdf’nin ikisini de kullanma.",
+      "A.pdf ve B.pdf'den hiçbirini kullanma.",
+      "A.pdf veya B.pdf'ye göre anlat.",
+      "A.pdf'yi kullanmadan A.pdf'ye göre anlat.",
+      "B.pdf'yi kullanma, C.pdf'yi kullan.",
+    ]) {
+      const reply = await h.turn(state, via, text);
+      expect(reply.reply, text).toContain("adını");
+      expect(reply.request, text).toBeUndefined();
+      expect(h.rpc, text).not.toHaveBeenCalled();
+      expect(embedding, text).not.toHaveBeenCalled();
+      expect(reply.web, text).not.toHaveBeenCalled();
+    }
+  }
+  const strict = await h.start({ documentId: A, sourceMode: "only" });
+  const excluded = await h.turn(strict, via, "A.pdf'den bağımsız hacmi anlat.");
+  expect(excluded.reply).toContain("adını");
+  expect(excluded.request).toBeUndefined();
+  expect(h.rpc).not.toHaveBeenCalled();
+  expect(embedding).not.toHaveBeenCalled();
+});

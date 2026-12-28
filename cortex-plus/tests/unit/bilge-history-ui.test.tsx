@@ -187,7 +187,7 @@ it.each([true, false])("seçili PDF'den kart isteği ayrı bir sohbet ücreti ve
   await confirmOrder();
   await waitFor(() => expect(orders()).toHaveLength(1));
   expect(orders()[0]).toEqual({
-    message: "Bu PDF’den 5 kart hazırla", history: [], documentId: PDF, operationId: expect.any(String),
+    message: "Bu PDF’den 5 kart hazırla", history: [], documentId: PDF, operationId: expect.any(String), approvedCredits: 3,
   });
   expect(typed).toHaveLength(0);
   await screen.findByText(/Sonuç doğrulanamadı/);
@@ -229,7 +229,7 @@ it("hazırlığın seçili PDF'si ile çift Enter tek istek ve ekranda beş kart
   await screen.findByText("5 bilgi kartın hazır.");
   expect(screen.getByText("Deney 1")).toBeTruthy();
   expect(orders()).toEqual([{ message: "Bu PDF’den 5 kart hazırla", documentId: PDF, prepId: PREP,
-    operationId: expect.any(String), history: [] }]);
+    operationId: expect.any(String), history: [], approvedCredits: 3 }]);
   expect(typed).toHaveLength(0);
 });
 

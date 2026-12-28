@@ -219,3 +219,29 @@ it("sözlüde atlama ve tekrarla sınav erken bitmez, dördüncü gerçek yanıt
     .toMatchObject({ done: true });
   expect(h.reserve).toHaveBeenCalledTimes(2);
 });
+
+it.each(["qa", "oral"])("%s · kibar geçiş, tekrar ve durdurma komutları model veya kredi istemez", async kind => {
+  for (const [content, flag] of [
+    ["Bilge, soruyu bir daha okur musun?", "repeated"],
+    ["Bilmiyorum, başka soruya geçelim.", "skipped"],
+    ["Bu soruyu geçebilir miyiz?", "skipped"],
+    ["Başka bir soru sorar mısın?", "skipped"],
+    ["Devam etme", "pause"],
+  ]) {
+    const data = await (await submit([prompt, { ...student, content }], kind)).json();
+    expect(data, content).toMatchObject({ [flag]: true, creditsUsed: 0, done: false });
+    if (flag === "repeated") expect(data.reply).toBe(prompt.content);
+  }
+  expect(h.model).not.toHaveBeenCalled();
+  expect(h.reserve).not.toHaveBeenCalled();
+  expect(h.commit).not.toHaveBeenCalled();
+});
+
+it("sözlüde üç yanıttan sonraki yardım isteği dördüncü cevap olamaz", async () => {
+  const history = ["İki.", "Dört.", "Bir yarım."].flatMap(content => [prompt, { ...student, content }]);
+  for (const content of ["Bilge, cevap ne?", "Cevabı söyleyebilir misin?", "Bilmiyorum ki."]) {
+    const res = await submit([...history, prompt, { ...student, content }], "oral");
+    expect(await res.json(), content).toMatchObject({ done: false });
+  }
+  expect(h.model.mock.calls[2][0].turnLines.join(" ")).toContain("tek somut ipucu");
+});

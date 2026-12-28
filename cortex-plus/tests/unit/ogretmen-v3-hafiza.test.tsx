@@ -432,3 +432,21 @@ describe("Ayarlar · Öğretmenin seni nasıl tanıyor", () => {
     expect(card).toContain("TUTOR_MEMORY_ENDPOINT");
   });
 });
+
+it("K071 · profil bağlantısı geç yüklenen hafıza bölümüne odaklanır, otomatik izin vermez", async () => {
+  const before = window.location.href;
+  const request = vi.fn(async () => Response.json({ enabled: false, voiceEnabled: false, notes: [] }));
+  vi.stubGlobal("fetch", request);
+  window.history.replaceState(null, "", "#ogretmen-notlari");
+  try {
+    render(<TutorMemoryCard />);
+    const allow = await screen.findByRole("checkbox", { name: /sohbet notlarını/ }) as HTMLInputElement;
+    await waitFor(() => expect(document.activeElement?.id).toBe("ogretmen-notlari"));
+    expect(allow.checked).toBe(false);
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, "", before);
+  }
+});

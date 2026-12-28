@@ -330,3 +330,37 @@ describe("pencere işçisi", () => {
     expect(Math.max(...reads.map((read) => read.to))).toBe(400);
   });
 });
+
+describe("K010 · ekrandan bağımsız belge işçisi", () => {
+  it.each(["documents", "exam_preps", "exam_prep_pending_materials"])(
+    "%s geçici olarak okunamazsa tamamlandı demez, yeniden açıldığında tek kez ekler",
+    async table => {
+      const world = seed({ total: 80, readThrough: 12, head: true });
+      const clock = { t: 0 };
+      const { maps } = wire(world, clock);
+      const input = { userId: USER, prepId: PREP, now: () => clock.t };
+      const service = {
+        from(name: string) {
+          const query = world.service.from(name);
+          if (name !== table) return query;
+          const error = async () => ({ data: null, error: { code: "57014", message: "timeout" } });
+          // Belge listesi okunabilsin. Hata tek bir belge doğrulanırken oluşuyor.
+          return Object.assign(query, table === "exam_prep_pending_materials" ? { order: error } : { maybeSingle: error });
+        },
+      } as unknown as SupabaseClient;
+      expect((await advancePendingMaterials(service, input)).state).toBe("failed");
+      expect(world.db.tables.exam_prep_pending_materials).toHaveLength(1);
+      expect(maps).toHaveLength(0);
+      expect(commitDocumentCredits).not.toHaveBeenCalled();
+      const { pendingWindowProgress } = await import("@/lib/learning/pending-windows");
+      expect(await pendingWindowProgress(service, input)).toBeNull();
+      expect((await advancePendingMaterials(world.service, input)).state).toBe("done");
+      const windows = planWindows({ attachedThrough: 12, total: 80 });
+      expect(maps).toHaveLength(windows.length);
+      expect(world.db.tables.exam_prep_pending_materials).toHaveLength(0);
+      expect(await advancePendingMaterials(world.service, input)).toMatchObject({ state: "done", windowsAdded: 0 });
+      expect(attachDocumentsToPrep).toHaveBeenCalledTimes(windows.length);
+      expect(vi.mocked(commitDocumentCredits).mock.calls.filter(([, , id]) => id === BOOK)).toHaveLength(1);
+    },
+  );
+});

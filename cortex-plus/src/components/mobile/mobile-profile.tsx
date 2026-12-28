@@ -20,6 +20,7 @@ import "@/styles/mobile.css";
  * boş durum. Altında bugünkü profil listesi (ayarlar, plan, hesap) aynen kalır.
  */
 export function MobileProfile({
+  memoryAvailable = false,
   name,
   initial,
   identity,
@@ -30,6 +31,7 @@ export function MobileProfile({
   week,
   stats,
 }: {
+  memoryAvailable?: boolean;
   name: string;
   initial: string;
   identity: PlanIdentity;
@@ -60,7 +62,7 @@ export function MobileProfile({
           </Link>
         </div>
       </section>
-      <SettingsSearch profile />
+      <SettingsSearch profile memoryAvailable={memoryAvailable} />
 
       {stats.goalMinutes ? (
         <section className="cxm-profile-card" aria-labelledby="cxm-profile-goal">

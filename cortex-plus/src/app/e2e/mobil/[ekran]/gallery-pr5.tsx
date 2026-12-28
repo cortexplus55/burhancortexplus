@@ -122,14 +122,15 @@ const ATTEMPTS = [
   { nodeId: "f", day: "2026-12-10", kind: "quiz" },
 ];
 
-export function GalleryProfile({ empty = false }: { empty?: boolean }) {
+export function GalleryProfile({ empty = false, longName = false }: { empty?: boolean; longName?: boolean }) {
+  const name = longName ? "Öğrenci Deniz Uzunsoy Çalışkan Yıldırımlı" : "Öğrenci";
   const account = fixtureAccount("plus");
   const identity = planIdentity(account);
   const stats = empty
     ? { goalMinutes: null, ...summarizeWeek([], GALLERY_TODAY) }
     : { goalMinutes: 45, ...summarizeWeek(ATTEMPTS, GALLERY_TODAY) };
   const dashboard = {
-    fullName: "Öğrenci",
+    fullName: name,
     schoolName: "Atatürk Anadolu Lisesi",
     gradeLevel: "12. sınıf",
     currentStreak: 4,
@@ -139,10 +140,11 @@ export function GalleryProfile({ empty = false }: { empty?: boolean }) {
     avatarEmoji: null,
   };
   return (
-    <ParitySorShell userInitial="Ö" userName="Öğrenci" streak={4} account={account}>
+    <ParitySorShell userInitial="Ö" userName={name} streak={4} account={account}>
       <PageShell width="read">
         <MobileProfile
-          name="Öğrenci"
+          memoryAvailable={longName}
+          name={name}
           initial="Ö"
           identity={identity}
           meta="Atatürk Anadolu Lisesi · 12. sınıf"
@@ -153,7 +155,7 @@ export function GalleryProfile({ empty = false }: { empty?: boolean }) {
           stats={stats}
         />
         <ProfileCard
-          name="Öğrenci"
+          name={name}
           initial="Ö"
           identity={identity}
           heading="h1"

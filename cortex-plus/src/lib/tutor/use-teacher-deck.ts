@@ -17,6 +17,11 @@ async function requestDeck(input: DeckRequest, signal: AbortSignal): Promise<Res
     if (response.status === 402) return fail(data?.code === "plus_required" ? "Bu çalışma hesabına açık değil." : "Kredi yetersiz veya kullanım sınırına ulaşıldı. Kartlar oluşturulmadı.");
     if (response.status === 401) return fail("Oturumun kapandı. Tekrar giriş yap.");
     if (response.status === 429) return fail("Kullanım sınırına ulaştın. Biraz sonra tekrar dene.");
+    if (data?.code === "price_changed") return {
+      status: "error", retryable: false,
+      message: input.revision ? "Kart ücreti değişti. Karşılaştırmayı yenileyip tutarı tekrar kontrol et."
+        : "Kart ücreti değişti. Sayfayı yenileyip yeni tutarı kontrol ederek tekrar onayla.",
+    };
     if (data?.code === "operation_in_progress") return fail("Önceki isteğin hâlâ işleniyor. Biraz sonra sonucu kontrol et.");
     if (data?.code === "missing_deck_topic") return fail("Hangi konudan kart hazırlayayım?");
     if (data?.code === "generation_failed") return fail("Eksiksiz bir set hazırlayamadım. Aynı isteği yeniden deneyebilirsin.");
@@ -96,7 +101,7 @@ export function useTeacherDeck() {
 
   return {
     state, start, reset, busyNotice,
-    retry: state?.status === "error" && retryInput ? () => { void start(retryInput); } : undefined,
+    retry: state?.status === "error" && state.retryable !== false && retryInput ? () => { void start(retryInput); } : undefined,
     dismiss: state?.status === "loading" ? undefined : () => setState(null),
   };
 }

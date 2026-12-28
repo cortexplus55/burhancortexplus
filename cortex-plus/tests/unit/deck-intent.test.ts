@@ -261,3 +261,48 @@ it("kavrama sorusunun kısa cevabını yeni konu sanmaz, açık konu değişikli
   expect(resolveDeckTopic(here, [teacher("Hangi konuyu çalışalım?"), user("Newton yasaları")])).toBe("Newton yasaları");
   expect(resolveDeckTopic(here, [user("Işık enerjisi")])).toBe("Işık enerjisi");
 });
+
+it.each([
+  ["Doğru veya yanlış olarak bu konudan bana beş tane kart oluştur", "true_false"],
+  ["Bu dersten beş doğru ya da yanlış sorusu hazırla", "true_false"],
+  ["Bu konudan beş tane soru-cevap kartı oluşturur musun?", "flashcards"],
+  ["Bu konudan beş tane kart çıkartır mısın?", "flashcards"],
+  ["Bu konuyla alakalı beş bilgi kartı hazırla", "flashcards"],
+] as const)("türü ve açık adedi korur · %s", (message, kind) => {
+  expect(readDeckCommand(message)).toEqual({ ...here, kind });
+});
+
+it.each([
+  "Arşivden beş kart çıkar", "Çöpten beş kartı çıkart", "Sıradan beş kart çıkar",
+  "Sistemden 5 kart çıkar", "Listemden beş kart çıkartır mısın?", "Beş kartı çıkart",
+  "On, beş kart hazırla", "Bilge, yirmi, beş tane kart hazırla",
+  "Beş veya altı doğru ya da yanlış sorusu oluştur",
+  "Doğru veya yanlış olarak beş kart hazırlama", "Mitozdan beş kart çıkartma",
+  "Reddet, mitozdan beş kart hazırla", "Sormadan mitozdan beş kart oluştur",
+])("silme, belirsiz adet veya olumsuzlukta kart teklif etmez · %s", message => {
+  expect(readDeckCommand(message)).toBeNull();
+});
+
+it("önceki düşünceden vazgeçildiğinde açık yeni dersin konusuna geçiş sözünü katmaz", () => {
+  expect(readDeckCommand("Boş ver, mitozdan beş kart hazırla")).toEqual({ ...here, topic: "mitoz" });
+  expect(readDeckCommand("Boş ver, beş kart hazırlama")).toBeNull();
+  expect(readDeckCommand("Mitozdan beş kart hazırla, boş ver")).toBeNull();
+  expect(readDeckCommand("Sindirim sisteminden beş kart çıkar")).toMatchObject({ count: 5, kind: "flashcards" });
+});
+
+it.each(["İstemiyorum", "Şimdi değil", "Boş ver", "Boşver hocam", "Yapma lütfen",
+  "Gerek yok", "Onaylamıyorum", "Reddet", "Onayla", "Bitti", "Yeter"])(
+  "tek başına onay veya vazgeçme sözü sonraki kart isteğinin konusu olmaz · %s", text => {
+    const lesson = user("Mitozu anlatır mısın?");
+    expect(resolveDeckTopic(here, [user(text)])).toBeNull();
+    expect(resolveDeckTopic(here, [lesson, user(text)])).toBe(lesson.text);
+  },
+);
+
+it("eksik veya belirsiz doğru yanlış sayısında ücretli sohbet yerine netleştirir", () => {
+  for (const text of ["Bu konudan doğru veya yanlış sorusu hazırla",
+    "On,, beş doğru ya da yanlış sorusu hazırla", "Beş veya altı doğru mu yanlış mı sorusu hazırla"]) {
+    expect(readDeckCommand(text)).toBeNull();
+    expect(unclearDeckRequest(text)).toBe(true);
+  }
+});

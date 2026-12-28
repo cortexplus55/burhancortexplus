@@ -182,3 +182,14 @@ it("3.8 · notu olmayan 10. sınıf fizik öğrencisi öneriyi daraltınca son p
   const lessons = new Set(plan.sessions.filter(s=>s.role==="learn").map(s=>s.topicTitle));
   expect(lessons).toEqual(new Set(proposed.slice(1)));
 });
+
+it("K010 · ilk kurulumda tarih, süre ve hedefe dokunmadan oluşturulan plan varsayılanları korur", async () => {
+  render(<ExamCreateWizard gradeLevel="10. sınıf" firstSetup={{subject:"Fizik",curriculum:true}} onUseChat={vi.fn()} />);
+  fireEvent.click(within(await screen.findByTestId("school-suggestion")).getByText("Bu konularla başla"));
+  fireEvent.click(await screen.findByRole("button", {name:"Hadi öğrenmeye başlayalım"}, {timeout:2500}));
+  const requests = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/exam-prep/create"));
+  await waitFor(() => expect(requests()).toHaveLength(1));
+  const body = JSON.parse(String(requests()[0]![1]?.body));
+  expect(body).toMatchObject({ dailyMinutes: 45, targetScore: 75 });
+  expect(Date.parse(body.examDate + "T12:00:00")).toBeGreaterThan(Date.now());
+});

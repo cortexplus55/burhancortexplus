@@ -27,9 +27,18 @@ export function onlySpokenNotes(text: string): boolean {
 const MISSING_NAME = "Hangi belgeyi kastettiğini doğrulayamadım. Dosyanın tam adını söyler misin?";
 const NEED_NAME = "Birden fazla belge var. Hangisini kullanayım? Dosyanın adını söyler misin?";
 const EXTENSION = /\.(pdf|docx?|pptx?|txt)$/iu;
-// Yalnız doğrudan dosya adını izleyen ret bir kaynağı dışlar.
-const REJECTED_FILE = /^(?:(?:yi|yı|i|ı|den|ten|dosyasını|dosyası|belgesini|belgesi) )?(?:değil(?! mi(?: |$))|kullanma|hariç|yerine)(?: |$)/u;
-const FILE_WORD = /(?:^| )(?:(pdf|docx?|pptx?|txt)(?:te|de|ten|den|inde|indeki|e|i)?|dosyası(?:na|nı|nda|ndaki|ndan|nın)?|belgesi(?:ne|ni|nde|ndeki|nden|nin)?)(?= |$)/gu;
+const FILE_WORD = /(?:^| )(?:(pdf|docx?|pptx?|txt)(?:te|de|ten|den|inde|indeki|ye|ya|yi|yı|e|i)?|dosyası(?:na|nı|nda|ndaki|ndan|nın)?|belgesi(?:ne|ni|nde|ndeki|nden|nin)?)(?= |$)/gu;
+
+function afterFile(text: string) {
+  return text.trim().replace(/^(?:yi|yı|i|ı|ye|ya|e|a|den|ten|nin|nın|in|ın|dosyasını|dosyası|dosyasına|belgesini|belgesi|belgesine)(?: |$)/u, "");
+}
+
+// “A.pdf'yi kullan, B.pdf'yi dikkate alma” sözünde ret yalnız B'ye aittir.
+// “A.pdf değil mi?” ve “A.pdf'yi kullanmanı istiyorum” ret değildir.
+function rejectsFile(text: string) {
+  const clause = afterFile(text).replace(/^(?:(?:de|da|lütfen|asla|hiç|ikisini|hiçbirini) )+/u, "");
+  return /^(?:(?:göre )?değil(?! mi(?:ydi|ymiş)?(?: |$))|kullanma(?:dan|yın|yalım)?|kullanmanı(?:zı)? istemiyorum|istemiyorum|hariç|yerine|bağımsız|dikkate alma(?:dan|yın|yalım)?|göz ardı (?:et|edip|ederek)|yok say(?:ıp|arak)?|atla)(?: |$)/u.test(clause);
+}
 
 /**
  * Oturumun izinli dosyalarını yalnızca daralt. Embedding sırası bir dosya adı seçimi değildir.
@@ -44,8 +53,7 @@ type NoteSelection = {
 
 export function selectSpokenNotes(text: string, source: VoiceSource, previous?: string, lastReply?: string): NoteSelection {
   const ids = source.documentIds;
-  const positive = requestedFiles(text);
-  const request = fileWords(positive);
+  const request = fileWords(text);
   const named = new Set<string>();
   const rejected = new Set<string>();
   const files = ids.map(id => {
@@ -77,24 +85,36 @@ export function selectSpokenNotes(text: string, source: VoiceSource, previous?: 
     }
     if (labels.every(label => !label.includes(" "))) return { ids: [], clarification: MISSING_NAME };
   }
-  const explicitFiles = positive.match(/[^\s.]+\.(?:pdf|docx?|pptx?|txt)(?!\p{L})/giu) ?? [];
+  const explicitFiles = text.match(/[^\s.]+\.(?:pdf|docx?|pptx?|txt)(?!\p{L})/giu) ?? [];
   let matchedFiles = 0;
+  let lastFileEnd: number | undefined;
   for (const ref of request.matchAll(FILE_WORD)) {
     const prefix = request.slice(0, ref.index).trim().replace(/ (?:adlı|isimli)$/u, "");
-    if (!prefix || (!ref[1] && /(?:^| )(?:pdf|docx?|pptx?|txt)$/u.test(prefix))) continue;
+    if (!ref[1] && /(?:^| )(?:pdf|docx?|pptx?|txt)$/u.test(prefix)) continue;
+    const end = ref.index + ref[0].length;
+    const reject = rejectsFile(request.slice(end));
+    if (!prefix && !reject) continue;
     const candidates = files.filter(file => file.stem && (!ref[1] || file.extension === ref[1]) &&
       (" " + prefix).endsWith(" " + file.stem));
     if (!candidates.length) {
       // "Bu PDF", "yüklediğim PDF" gibi genel ifadeler tek kaynak varken yeterlidir.
-      if (!/(?:^| )(?:bu|şu|o|bir|benim|yüklediğim|seçili|seçtiğim|eklediğim|gönderdiğim|gönderilen|paylaştığım|son|ders|kendi|sadece|yalnızca|yalnız|ilgili|bana|lütfen)$/u.test(prefix)) {
+      if (reject || !/(?:^| )(?:bu|şu|o|bir|benim|yüklediğim|seçili|seçtiğim|eklediğim|gönderdiğim|gönderilen|paylaştığım|son|ders|kendi|sadece|yalnızca|yalnız|ilgili|bana|lütfen)$/u.test(prefix)) {
         return { ids: [], clarification: MISSING_NAME };
       }
       continue;
     }
     if (candidates.length > 1) return { ids: [], clarification: NEED_NAME };
-    const tail = request.slice(ref.index + ref[0].length).trimStart();
-    if (REJECTED_FILE.test(tail)) rejected.add(candidates[0]!.id);
-    else named.add(candidates[0]!.id);
+    const file = candidates[0]!;
+    if (lastFileEnd !== undefined) {
+      // “A ve B'yi kullanma” sözünde yalnız son adı çıkarmak A'yı yanlışlıkla seçer.
+      // Alternatif veya ortak ret varsa aramadan önce tek bir ad iste.
+      const link = afterFile(prefix.slice(lastFileEnd, -file.stem.length));
+      if (/^(?:veya|ya da|yahut|ne(?: de)?)$/u.test(link) ||
+          (reject && /^(?:ve|ile|de|da)?$/u.test(link))) return { ids: [], clarification: NEED_NAME };
+    }
+    lastFileEnd = end;
+    if (reject) rejected.add(file.id);
+    else named.add(file.id);
     if (ref[1]) matchedFiles++;
   }
   if (matchedFiles < explicitFiles.length) return { ids: [], clarification: MISSING_NAME };

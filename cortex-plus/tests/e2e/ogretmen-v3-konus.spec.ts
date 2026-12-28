@@ -250,7 +250,7 @@ test("Öğretmen v3 · yazılı kart isteği tek işlemle sohbet içinde oynanı
   await deck.getByRole("button", { name: "Kartları kapat" }).click();
   await expect(deck).toHaveCount(0);
   expect(requests).toHaveLength(1);
-  expect(requests[0]).toMatchObject({ operationId: expect.any(String), message, history: expect.any(Array) });
+  expect(requests[0]).toMatchObject({ operationId: expect.any(String), message, history: expect.any(Array), approvedCredits: 3 });
   expect(chatCalls).toBe(0);
 });
 
@@ -339,7 +339,7 @@ test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta ge
   const deck = call.getByRole("region", { name: "Doğru / Yanlış" });
   await expect(deck).toContainText("Kart 1 / 5", { timeout: 12_000 });
   expect(operationId).toHaveLength(36);
-  expect(requests).toEqual([{ operationId, message: task, history }]);
+  expect(requests).toEqual([{ operationId, message: task, history, approvedCredits: 3 }]);
   await deck.getByRole("button", { name: "Doğru", exact: true }).click();
   await deck.getByRole("button", { name: "Sonraki kart" }).click();
   await expect(deck).toContainText("Kart 2 / 5");
@@ -512,7 +512,7 @@ test("Bilge · yanlış konularında açık onay ve boş defterde ücretsiz dön
     await expect(repeat).toHaveCount(0);
   }
   await expect(page.getByText(detail, { exact: true })).toBeVisible();
-  expect(requests).toEqual([{ message, operationId: expect.any(String), history: [] }]);
+  expect(requests).toEqual([{ message, operationId: expect.any(String), history: [], approvedCredits: 3 }]);
   expect(chat).toBe(0);
   await expect(input).toBeEditable();
 });

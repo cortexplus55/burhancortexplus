@@ -35,6 +35,16 @@ export function TutorMemoryCard() {
   const [clearing, setClearing] = useState(false);
   const clearRef = useRef<HTMLButtonElement | null>(null);
 
+  // Profil bağlantısı geldiğinde kart henüz sunucu yanıtını bekleyebilir.
+  // Bölümü bir kez odakla. İzin anahtarının değerini asla değiştirme.
+  const section = useRef<HTMLElement>(null);
+  const visible = state.kind === "ready" || state.kind === "error";
+  useEffect(() => {
+    if (!visible || window.location.hash !== "#ogretmen-notlari") return;
+    section.current?.focus({ preventScroll: true });
+    section.current?.scrollIntoView?.({ block: "start" });
+  }, [visible]);
+
   const load = useCallback(async () => {
     try {
       const response = await fetch(TUTOR_MEMORY_ENDPOINT, { cache: "no-store" });
@@ -132,7 +142,7 @@ export function TutorMemoryCard() {
   if (state.kind === "loading" || state.kind === "hidden") return null;
 
   return (
-    <section className="cp-set-group cp-tmem" aria-labelledby="cp-tmem-title">
+    <section id="ogretmen-notlari" ref={section} tabIndex={-1} className="cp-set-group cp-tmem" aria-labelledby="cp-tmem-title">
       <h2 id="cp-tmem-title" className="cp-set-group-title">
         {COPY.title}
       </h2>

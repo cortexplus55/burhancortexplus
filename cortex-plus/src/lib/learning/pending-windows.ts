@@ -109,8 +109,8 @@ async function prepSourceIds(service: SupabaseClient, userId: string, prepId: st
 async function documentState(
   service: SupabaseClient,
   input: { userId: string; documentId: string; sources: readonly string[] },
-): Promise<DocState | null> {
-  const [{ data: doc }, { data: ingestion }, partsResult, { count: pageRows }] = await Promise.all([
+): Promise<DocState | null | "unavailable"> {
+  const [{ data: doc, error: docError }, { data: ingestion }, partsResult, { count: pageRows }] = await Promise.all([
     service
       .from("documents")
       .select("id, file_name, mime_type, status, page_count, error_message, deleted_at")
@@ -125,6 +125,8 @@ async function documentState(
     listDocumentParts(service, { userId: input.userId, documentId: input.documentId }),
     service.from("document_pages").select("id", { count: "exact", head: true }).eq("document_id", input.documentId),
   ]);
+  // Silinmiş belge bekleyenlerden çıkarılabilir. Okunamayan satır daha sonra tekrar denenir.
+  if (docError) return "unavailable";
   if (!doc || doc.deleted_at) return null;
   const isPdf = doc.mime_type === "application/pdf";
   const parts = (partsResult === "unsupported" ? [] : partsResult).filter((part) => input.sources.includes(part.documentId));
@@ -264,6 +266,7 @@ export async function advancePendingMaterials(
   try {
     const fast = await fastAllowedFor(service, input.userId).catch(() => false);
     const materials = await listPendingMaterials(service, { prepId: input.prepId, userId: input.userId });
+    if (!materials) return { ...result, state: "failed" };
     for (const material of materials) {
       if (material.status === "pending") {
         // Yüklemesi yarım belge: öbürleri onu beklemez ama sıra bozulmasın diye burada durulur.
@@ -340,7 +343,7 @@ async function advanceDocument(
         if (step.busy) {
           await sleep(BUSY_WAIT_MS);
           const fresh = await documentState(service, { userId, documentId, sources: [] });
-          if (!fresh || fresh.readComplete || fresh.readThrough >= until) return;
+          if (!fresh || fresh === "unavailable" || fresh.readComplete || fresh.readThrough >= until) return;
           continue;
         }
         if ((step.pagesDone ?? 0) >= until) return;
@@ -388,8 +391,10 @@ async function advanceDocument(
   try {
     for (;;) {
       if (ctx.timeLeft() < MIN_STEP_MS) return "deadline";
-      const sources = (await prepSourceIds(service, userId, prepId)) ?? [];
+      const sources = await prepSourceIds(service, userId, prepId);
+      if (!sources) return fail(null, "processing_failed", true);
       const state = await documentState(service, { userId, documentId, sources });
+      if (state === "unavailable") return fail(null, "processing_failed", true);
       if (!state) {
         await clearPendingMaterials(service, { prepId, userId, documentIds: [documentId] });
         return "done";
@@ -484,16 +489,18 @@ export type PendingWindowProgress = {
 export async function pendingWindowProgress(
   service: SupabaseClient,
   input: { userId: string; prepId: string },
-): Promise<{ materials: PendingWindowProgress[]; topicCount: number }> {
+): Promise<{ materials: PendingWindowProgress[]; topicCount: number } | null> {
   const [materials, sources, ahead, { count: topicCount }] = await Promise.all([
     listPendingMaterials(service, input),
     prepSourceIds(service, input.userId, input.prepId),
     lessonsAhead(service, input.prepId),
     service.from("exam_prep_topics").select("id", { count: "exact", head: true }).eq("exam_prep_id", input.prepId),
   ]);
+  if (!materials || !sources) return null;
   const out = await Promise.all(
     materials.map(async (material) => {
-      const state = await documentState(service, { userId: input.userId, documentId: material.documentId, sources: sources ?? [] });
+      const state = await documentState(service, { userId: input.userId, documentId: material.documentId, sources });
+      if (state === "unavailable") return undefined;
       if (!state) return null;
       const windowed = state.total != null && usesWindows({ total: state.total, hasParts: state.parts.length > 0 });
       const next = state.total != null ? nextWindow({ attachedThrough: state.attachedThrough, total: state.total }) : null;
@@ -513,7 +520,8 @@ export async function pendingWindowProgress(
       } satisfies PendingWindowProgress;
     }),
   );
-  return { materials: out.filter((item): item is PendingWindowProgress => item !== null), topicCount: topicCount ?? 0 };
+  if (out.includes(undefined)) return null;
+  return { materials: out.filter((item): item is PendingWindowProgress => item != null), topicCount: topicCount ?? 0 };
 }
 
 // ——— Kendini sürdüren zincir ———

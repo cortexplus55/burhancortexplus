@@ -88,7 +88,7 @@ export default async function E2eMobileGalleryPage({
     return shell(await E2eAnaEkranPage({ searchParams: Promise.resolve({ ogretmen: "v2" }) }));
   if (ekran === "iskelet") return shell(<MobileHomeSkeleton />);
   if (ekran === "sinavlar-liste") return shell(<GalleryExams empty={durum === "bos"} askBar={sor === "1"} />);
-  if (ekran === "profil-mobil") return shell(<GalleryProfile empty={durum === "bos"} />);
+  if (ekran === "profil-mobil") return shell(<GalleryProfile empty={durum === "bos"} longName={durum === "uzun"} />);
   if (ekran === "iskelet-pr5") return shell(<GallerySkeletons />);
   if (ekran.startsWith("uret-")) {
     const job = ekran.slice("uret-".length);
