@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { checkLessonDesign } from "./lesson-design.mjs";
 import { runGeneral } from "./general-route.mjs";
 
 const apiPath = "/api/learning/general-lesson";
@@ -46,6 +47,8 @@ async function mobile(args, width) {
   const { browser, base, api, dir, pdf, other, nodeApi } = args;
   const row = fresh(args, width);
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true,
+    // #941 starts in dark mode. Use the same system preference for the paired run.
+    ...(process.argv.includes("--lesson-design") ? { colorScheme: "dark" } : {}),
     userAgent: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/158.0.0.0 Mobile Safari/537.36" +
       (width !== 360 ? " CortexPlusApp/1 (android)" : ""),
     hasTouch: true, serviceWorkers: "block", reducedMotion: "reduce" });
@@ -84,6 +87,9 @@ async function mobile(args, width) {
     if (process.env.CP_CAPTURE) {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.screenshot({ path: join(process.env.CP_CAPTURE, label + "-" + width + ".png"), animations: "disabled" });
+    }
+    if (process.argv.includes("--lesson-design") && ["defter", "tahta", "ogretmen", "donus", "kavrama"].includes(label)) {
+      await checkLessonDesign(page, label, width);
     }
   };
   try {
@@ -171,7 +177,7 @@ async function mobile(args, width) {
     await link("Derse başla").tap();
     const board = page.locator("dialog.lp-board[open]");
     await board.waitFor();
-    await page.keyboard.press("Escape");
+    await board.getByRole("button", { name: "Kapat", exact: true }).tap();
     await board.waitFor({ state: "hidden" });
     await see("Kısa anlatım");
     const href = await page.locator('.lp-step a[target="_blank"]').getAttribute("href");
@@ -179,9 +185,21 @@ async function mobile(args, width) {
     const stored = await context.request.get(base + source(p));
     assert.equal(stored.status(), 200);
     assert.deepEqual(await stored.body(), pdf);
-    await fit("ders", button("Tahtada anlat"));
+    const article = page.locator(".lp-step article.als");
+    const paper = article.and(page.locator('[data-cp-screen="16"][data-cp-design="C"][data-gorunum="defter"]'));
+    // Real first use. Do not seed preferences, tap the notebook button or attach a theme class.
+    console.log("mobile PDF", width, await article.getAttribute("data-gorunum"), await article.getAttribute("data-cp-screen"));
+    await paper.waitFor();
+    await paper.locator('.cx-tface[data-teacher="bilge"]').waitFor();
+    await fit("defter", button("Tahtada anlat"));
+    await button("Değiştir").tap();
+    await page.locator(".als-toolbar fieldset").waitFor();
+    await fit("ogretmen");
+    await button("Değiştir").tap();
     await button("Tahtada anlat").tap();
     await board.waitFor();
+    await button("Duraklat").tap();
+    await button("Oynat").waitFor();
     await fit("tahta");
     await page.keyboard.press("Escape");
     await button("Örneği gör").tap();
@@ -195,10 +213,17 @@ async function mobile(args, width) {
     await link("Derse başla").tap();
     await see("Çözümlü örnek");
     assert.equal(page.url(), base + row.lessonPath);
+    await paper.waitFor();
     await fit("donus");
-    if (width === 360) {
+    await button("Uygulamayı geç").waitFor();
+    if (width === 430) {
+      await button("Uygulamayı geç").tap();
+      await see("Uygulamayı erteledin. Bu adım ölçülmedi.");
+      assert.equal(await page.locator(".lp-step textarea").count(), 0);
+    } else {
       await button("Devam et").tap();
       await see("Şimdi sen açıkla");
+      await fit("kavrama");
       await page.locator(".lp-step textarea").fill("Işık enerji sağlar.");
       await button("Yanıtı kontrol et").tap();
       await see("İlk uygulamayı doğru çözdün.");
