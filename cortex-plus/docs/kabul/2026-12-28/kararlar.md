@@ -4,6 +4,8 @@
 
 139 sayfalık ana planın 180 kimliği, sayfa numarası ve kabul metni depo tablosuyla eşleşti. Merkezi matriste 180 kimlik, 179 kabul metni bulundu. K100 satırı yöntemi özetliyor. Bu karar için Burhan’ın sürüme özel yayın onayı bekleniyor.
 
+29 Aralık güncellemesinde K100 için ana planın 99. sayfasındaki özgün kabul metni de merkezi matrise eklendi. Matrisin 67. sürümünde üç kaynakta 180 kimlik ve kabul metni eşleşti. Depo tablosunda 180 sayfa numarası doğru ve her satırın bağları diskte mevcut. Aşağıdaki sınama sonuçları ilk koşuya aittir.
+
 ## Çalıştırılan sınamalar
 
 - 172 satırın bağlı olduğu 95 farklı birim ve bileşen dosyasında 1.328 test geçti. K087 için ek ölçü ve formül dosyasındaki 87 testle aynı koşuda toplam 1.415 test geçti.

@@ -18,6 +18,7 @@ import { computedOption, rationaleSupportedIndex } from "@/lib/learning/answer-k
 import { chainsOf, firstResultSentence, normalizeNumberText, numbersIn, optionValueIndexes, optionValues, sameNumber } from "@/lib/learning/result-values";
 
 export type ConsistencyFields = {
+  prompt?: string;
   options: readonly string[];
   /** Anahtarlı şık indeksleri: tek doğruda bir öğe, çok cevaplıda küme. */
   keyed: readonly number[];
@@ -148,7 +149,7 @@ export function explanationAnswerMismatch(fields: ConsistencyFields): AnswerMism
   // taşıyorsa sonuç da aynı birimle yazılmış olmalı; nitelikli bütün sonuçlar aynı tek şıkka varıyorsa karar odur.
   const computed =
     fields.keyed.length === 1
-      ? computedOption({ options: fields.options, answerIndex: fields.keyed[0]!, explanation: fields.explanation ?? "", steps: fields.steps ?? undefined })
+      ? computedOption({ prompt: fields.prompt, options: fields.options, answerIndex: fields.keyed[0]!, explanation: fields.explanation ?? "", steps: fields.steps ?? undefined })
       : null;
   if (computed !== null) {
     if (fields.keyed.includes(computed)) return null;
@@ -183,6 +184,7 @@ export function mismatchEvidence(mismatch: AnswerMismatch): string {
 
 /** Tek doğrulu çoktan seçmeli: `explanationAnswerMismatch`'in kısa yolu; anahtarsız ya da şıksız soruda null. */
 export function mcqAnswerMismatch(check: {
+  prompt?: string;
   options?: readonly string[] | null;
   answerIndex?: number | null;
   explanation?: string | null;
@@ -194,6 +196,7 @@ export function mcqAnswerMismatch(check: {
   const options = check.options ?? [];
   if (typeof check.answerIndex !== "number" || check.answerIndex < 0 || check.answerIndex >= options.length) return null;
   return explanationAnswerMismatch({
+    prompt: check.prompt,
     options,
     keyed: [check.answerIndex],
     steps: check.steps,
