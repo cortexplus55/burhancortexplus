@@ -36,6 +36,8 @@
 - **K015, 4.5 ve 10.3** · [Sesli taşıma](../tests/unit/bilge-wire.test.ts) için altı ek olumsuz örneğin beşi önceki denetimi aşabiliyordu. Kısa cevapta “Kırk iki. Sonuç bu.” kabul edilmiyor. Çelişkili metin, yeniden yazıya çevrilen sesteki farklı sonuç ve yanlış grup sayısı denetlendi. Düzeltilen grup 21/21. Taşıma taklit.
 - **Sesli öğretmen** · Gerçek öğretmen sayfasında mikrofon reddi yazıya döndü ve oturum açmadı. Ardından eski yerel başlık yazı tipi denetimi Figtree beklerken onaylı tasarım katmanındaki Jakarta ile uyuşmadı. Beklenti ve referans değişmedi. Ayrı 30 tarayıcı sınaması geçti. Bunlar bas-konuş, kaydı iptal, araya girme, sesli tahta, öğretmen seçimi, ilk temas ve kredi kapısını kapsıyor. Mikrofon, sunucu ve ses olayları benzetildi.
 
+- **9.7 ve 9.9** · [0cf631af üzerinde GitHub tür denetimi](https://github.com/cortexplus55/burhancortexplus/actions/runs/52367608933/job/161975223198) tüm kova çağrılarında üç TS2345 hatası yakaladı. Tek hesap alanlarını isteğe bağlı bildirdim. Biri verilirse ikisini birden zorunlu kılan çalışma zamanı kontrolü korundu. Aynı `npm run typecheck` ve yedek grubu 10/10 yerelde geçti.
+
 ## Bilge ve ders akışı · 28 Aralık ek denetimi
 
 [0f291da sürümünün kontrollerinde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295561) 14.143 birim ve bileşen testi geçti, biri atlandı. Genel tarayıcı grubunda 1.115 senaryo geçti, 380 senaryo atlandı. [Mobil deneme](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295621) Android emülatörü ve iOS simülatöründe örnek veriyle ikinci karta ulaştı. Bunlar aşağıdaki düzeltmelerden **önceki** sonuçlardır. Yeni sürüm için [#942 kontrollerine](https://github.com/cortexplus55/burhancortexplus/pull/942/checks) bakılmalıdır.

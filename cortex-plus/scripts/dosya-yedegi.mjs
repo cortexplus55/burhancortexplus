@@ -187,7 +187,10 @@ export function yerelAdresMi(adres) {
   }
 }
 
-/** Geri yükleme DENEMESİ: yalnız yerel adrese. Var olan dosyanın üstüne yazmaz. */
+/**
+ * Geri yükleme denemesi yalnız yerel adrese yapılır. Var olan dosyanın üstüne yazmaz.
+ * @param {{adres: string, anahtar: string, kova: string, hedef: string, kullanici?: string, guncel?: string}} secenekler
+ */
 export async function geriYukle({ adres, anahtar, kova, hedef, kullanici, guncel }) {
   if (!yerelAdresMi(adres)) throw new Error("Geri yükleme yalnız yerel adrese (127.0.0.1 / localhost) yapılır.");
   const manifest = await manifestOku(hedef, kova);
