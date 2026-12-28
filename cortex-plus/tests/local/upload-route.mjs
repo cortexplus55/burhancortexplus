@@ -9,6 +9,7 @@ import { runGeneral } from "./general-route.mjs";
 const apiPath = "/api/learning/general-lesson";
 const source = p => apiPath + "?documentId=" + p.documentId;
 const entry = "/deneme-sinavlari/olustur";
+const firstUpload = entry + "?mod=secim";
 const uploadDir = (root, state) => join(root, "uploads", state.user.id);
 const tables = ["exam_preps", "exam_prep_nodes", "exam_prep_topics", "exam_prep_node_attempts", "document_topic_nodes", "documents"];
 
@@ -100,7 +101,7 @@ async function mobile(args, width) {
     }
     const fileName = "Öğrenme " + width + ".pdf";
     if (width === 360) {
-      const toUpload = page.locator('.cp-first-step a[href="' + entry + '"]:visible').first();
+      const toUpload = page.locator('.cp-first-step a[href="' + firstUpload + '"]:visible').first();
       await toUpload.waitFor();
       assert.match(await toUpload.innerText(), /Notunu yükle/);
       await toUpload.tap();
@@ -119,7 +120,7 @@ async function mobile(args, width) {
       const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button("Not seç").tap()]);
       await chooser.setFiles({ name: fileName, mimeType: "application/pdf", buffer: pdf });
     }
-    await page.waitForURL(base + entry);
+    await page.waitForURL(base + firstUpload);
     const general = link("Sınavsız öğren");
     await general.waitFor();
     assert.equal(submits.length, 0);
@@ -719,6 +720,7 @@ async function samplePdfs(root) {
 }
 
 export async function runUploads(args) {
+  if (process.argv.includes("--student-pdf")) return (await import("./student-pdf.mjs")).studentPdf(args, fresh);
   if (process.argv.includes("--photo-board")) return (await import("./photo-board.mjs")).photoBoard(args, fresh);
   if (process.argv.includes("--cards")) return (await import("./cards-route.mjs")).cardsRoute(args, fresh);
   if (process.argv.includes("--study-sheet")) return (await import("./study-sheet.mjs")).studySheet(args, fresh);

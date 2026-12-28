@@ -143,6 +143,21 @@ const mock = createServer(async (req, res) => {
       "access-control-allow-headers": "authorization,apikey,x-client-info,content-type,prefer,accept-profile" });
     res.end(JSON.stringify(value));
   };
+  if (upload && state?.pdfRequest && url.pathname.startsWith("/storage/v1/object/upload/sign/documents/")) {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, { "access-control-allow-origin": base, "access-control-allow-methods": "PUT",
+        "access-control-allow-headers": req.headers["access-control-request-headers"] || "content-type" });
+      return res.end();
+    }
+    try {
+      assert.equal(req.method, "PUT");
+      const body = await new Request(url, { method: "PUT", headers: req.headers, body: req, duplex: "half" }).formData();
+      return send(await state.pdfRequest(url.pathname, body));
+    } catch (error) {
+      console.error("PDF fixture rejected", error.message);
+      return send({ error: "bad_pdf" }, 400);
+    }
+  }
   if (req.method === "OPTIONS") return send(null);
   // Next açılış denetimi, test öğrencisi seçilmeden önce gelebilir.
   if (!state) return send({ error: "fixture_not_ready" }, 503);

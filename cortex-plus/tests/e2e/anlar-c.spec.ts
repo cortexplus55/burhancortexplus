@@ -194,8 +194,8 @@ test.describe("anlar C", { tag: ["@public"] }, () => {
       const door = page.locator(".cp-first-step-card--upload");
       await expect(door).toBeVisible({ timeout: 30_000 });
       await settled(page);
-      // Bugünkü bağlantı yerinde; çekirdek ayrı bir düğme.
-      await expect(door.getByRole("link", { name: /Kendi ders notunu/ })).toHaveAttribute("href", "/deneme-sinavlari/olustur");
+      // İlk not için seçim açık, çekirdek ayrı bir düğme.
+      await expect(door.getByRole("link", { name: /Kendi ders notunu/ })).toHaveAttribute("href", "/deneme-sinavlari/olustur?mod=secim");
       const core = door.getByRole("button", { name: "Notunu tarama çekirdeğine bırak" });
       await expect(core).toBeVisible();
       expect(await overflow(page)).toBeLessThanOrEqual(1);

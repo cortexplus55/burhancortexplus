@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MobileFirstScreen } from "@/components/mobile/mobile-first-screen";
 import { FirstStepLauncher } from "@/components/parity/first-step-launcher";
@@ -102,4 +102,16 @@ describe("sınavsız öğrencinin ilk dersi", () => {
     fireEvent.click(screen.getByRole("link", { name: /Notunu paylaş/ }));
     expect(handoffs).toEqual(["yaz", "dosya"]);
   });
+});
+
+it.each([
+  [["Not.PDF"], "/deneme-sinavlari/olustur?mod=secim"],
+  [["Not.pdf","Ek.pdf"], "/deneme-sinavlari/olustur"],
+  [["Sayfa.png"], "/deneme-sinavlari/olustur"],
+] as const)("K051 · Not seç ile yalnız tek PDF için çalışma seçimi açılır %j", async (names,href)=>{
+  const { container }=render(<MobileFirstScreen levelLabel="11. sınıf" curriculumHref="/deneme-sinavlari/mufredat" giftGranted />);
+  const files=names.map(name=>new File(["fixture"],name,{type:name.endsWith(".png")?"image/png":"application/pdf"}));
+  fireEvent.change(container.querySelector('input[type="file"][multiple]')!,{target:{files}});
+  await waitFor(()=>expect(push).toHaveBeenCalledWith(href));
+  expect(push).toHaveBeenCalledTimes(1);
 });

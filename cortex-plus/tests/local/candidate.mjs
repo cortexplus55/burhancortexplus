@@ -93,6 +93,7 @@ await run("wallet", ["--conditions=react-server", "--import", local, "tests/loca
 for (const [name, ...flags] of [
   ["photo", "--upload", "--photo-board"],
   ["pdf", "--upload", "--sample-pdfs", "--lesson-design"],
+  ["student-pdf", "--upload", "--student-pdf"],
   ["resume", "--resume-pdf"],
   ["devices", "--review-devices"],
   ["cards", "--upload", "--cards"],

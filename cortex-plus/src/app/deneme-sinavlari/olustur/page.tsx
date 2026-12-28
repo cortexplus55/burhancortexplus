@@ -15,8 +15,10 @@ type SetupParams = { ilk?: string; documentId?: string; ders?: string; istem?: s
 
 function offerGeneral(params: SetupParams) {
   if (params.mod === "sinavsiz") return true;
-  return !!uploadRoot() && !params.documentId && !params.ders && !params.istem &&
-    !params.mod;
+  // The first upload is undecided. Existing exam, draft and curriculum links
+  // still open the wizard. The local lesson runner only controls its own PDF flow.
+  if (params.documentId || params.ders || params.istem || params.ilk) return false;
+  return params.mod === "secim" || (!params.mod && !!uploadRoot());
 }
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<SetupParams> }) {
@@ -61,7 +63,7 @@ export default async function ExamCreatePage({
               <h1>Nasıl çalışmak istersin?</h1>
               <a className="apw-cta text-center" href="?mod=sinav">Sınava hazırlan</a>
               <a className="apw-tile mt-4 flex min-h-11 items-center justify-center" href="?mod=sinavsiz">Sınavsız öğren</a>
-              <p className="apw-lead">PDF’den tek sayfa seç. Sınavsız çalışırken tarih veya puan gerekmez.</p>
+              <p className="apw-lead">{uploadRoot() ? "PDF’den tek sayfa seç." : "PDF’ni öğretmeninle çalış."} Sınavsız çalışırken tarih veya puan gerekmez.</p>
             </section>
           )}
         </div>

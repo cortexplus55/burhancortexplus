@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import ExamCreatePage, { generateMetadata } from "@/app/deneme-sinavlari/olustur/page";
 import { POST } from "@/app/api/documents/preflight/route";
 import { TeacherPdfStudy } from "@/components/parity/teacher-pdf-study";
+import { FIRST_STEP_UPLOAD_HREF, firstStepPlan } from "@/lib/student/first-step";
 import { loadTeacherDocument } from "@/lib/tutor/teacher-document";
 import { makeFakeDb } from "./helpers/fake-supabase";
 
@@ -30,6 +31,22 @@ function descendants(node: ReactNode): ReactNode[] {
 }
 
 describe("K051 · tarihsiz yönlendirme ve kaynak sahipliği",()=>{
+  it("Öğretmen → Notunu yükle, yerel pilot olmadan da iki yolu sunar ve tarihli taslak açmaz", async()=>{
+    const url = new URL(FIRST_STEP_UPLOAD_HREF, "http://localhost");
+    expect(url.pathname).toBe("/deneme-sinavlari/olustur");
+    const searchParams = Promise.resolve(Object.fromEntries(url.searchParams));
+    expect(await generateMetadata({searchParams})).toEqual({title:"Çalışma biçimini seç"});
+    const page = await ExamCreatePage({searchParams});
+    const links = descendants(page).flatMap(el => isValidElement<{href:string}>(el) && el.type === "a" ? [el.props.href] : []);
+    expect(links).toEqual(["?mod=sinav","?mod=sinavsiz"]);
+    expect(from).not.toHaveBeenCalled();
+    expect(firstStepPlan({ gradeLevel:"Üniversite" }).curriculumHref).toBe(url.pathname);
+    for(const route of [{},{mod:"sinav"},{mod:"secim",documentId:id},{mod:"secim",ders:"Fizik"},
+      {mod:"secim",istem:"Kuvvet"},{mod:"secim",ilk:"fotosentez"}]) {
+      expect(await generateMetadata({searchParams:Promise.resolve(route)})).toEqual({title:"Sınav oluştur"});
+    }
+  });
+
   it.each([{}, {documentId:id}, {ders:"Fizik",istem:"Kuvvet"}, {documentId:"bozuk"}])(
     "yerel pilot kapalıyken sınav taslağına düşmez %j",async params=>{
       const searchParams = Promise.resolve({...params,mod:"sinavsiz"});
