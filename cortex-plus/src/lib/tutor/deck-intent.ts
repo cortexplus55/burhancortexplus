@@ -16,7 +16,7 @@ function numberWord(word: string): number | null {
   return null;
 }
 
-const REQUEST = / (?:olustur|hazirla|uret|yap|cikar|olusturur musun(?:uz)?|(?:hazirlar|uretir|yapar|cikarir) misin(?:iz)?|(?:olusturabilir|hazirlayabilir|uretebilir|yapabilir|cikarabilir) (?:misin(?:iz)?|miyiz)|(?:hazirlamani|olusturmani|uretmeni|yapmani) istiyorum)(?: acaba| olur mu)?$/u;
+const REQUEST = / (?:olustur|hazirla|uret|yap|cikar|yapalim|olusturalim|hazirlayalim|olusturur musun(?:uz)?|(?:hazirlar|uretir|yapar|cikarir) misin(?:iz)?|(?:olusturabilir|hazirlayabilir|uretebilir|yapabilir|cikarabilir) (?:misin(?:iz)?|miyiz)|(?:hazirlamani|olusturmani|uretmeni|yapmani) istiyorum)(?: acaba| olur mu)?$/u;
 const FILLER = /^(?:bana|lutfen|bilge|hocam|simdi)$/u;
 // Bir belgenin içeriğine erişim bu komutun kapsamında değil. Aktarılan sözler de emir sayılmaz.
 const EXTERNAL = /(?:^| )(?:pdf|dosya|dokuman|belge|fotograf|gorsel|ekran goruntu|yukledigim|paylastigim)[\p{L}'’]*(?: |$)/u;
@@ -33,7 +33,8 @@ function subject(raw: string): string | null | undefined {
   if (!raw || DEICTIC.test(fold(raw))) return null;
   const qualifier = / (?:konusundan|konusunda|konusu icin|konulu|hakkinda|uzerine|uzerinden|ile ilgili|ilgili|icin|konusuyla ilgili|konusu hakkinda)$|['’]?(?:dan|den|tan|ten)$/u.exec(fold(raw));
   if (!qualifier) return undefined;
-  const topic = raw.slice(0, qualifier.index).trim();
+  const noun = raw.slice(0, qualifier.index).trim();
+  const topic = qualifier[0] === " ilgili" && /(?:larla|lerle)$/u.test(fold(noun)) ? noun.slice(0, -2) : noun;
   const key = fold(topic);
   if (DEICTIC.test(key)) return null;
   // “Bu konu” yalnız başına ders bağlamına işaret eder. Önündeki bilinmeyen
@@ -126,6 +127,15 @@ export function readDeckCommand(message: string): DeckCommand | null {
   while (FILLER.test(keys.at(-1) ?? "")) keys.pop();
   const trailing = POST_TOPIC.exec(keys.join(" "));
   if (trailing) keys.splice(-trailing[0].trim().split(" ").length);
+  // "Az önce" tek başına bir talimat değildir. Yalnız bu dersin belirli
+  // anlatımına açıkça atıf yapıldığında zaman ifadesini kaynağa bağla.
+  const start = keys.findIndex(key => !FILLER.test(key));
+  const reference = /^(?:(?:su an )?(?:calistigimiz|kaldigimiz|konustugumuz|anlattigin) (?:konudan|konuyla ilgili|dersten)|az once (?:anlattigin|konustugumuz) (?:konudan|konuyla ilgili|dersten)|(?:bu|su) (?:konuyu|dersi) tekrar etmek icin)(?= )/u.exec(keys.slice(start).join(" "));
+  if (start >= 0 && reference) {
+    const length = reference[0].split(" ").length;
+    keys.splice(start, length, "bu", "konudan");
+    words.splice(start, length, "bu", "konudan");
+  }
   const command = REQUEST.exec(keys.join(" "));
   if (!command) return null;
   keys.splice(-command[0].trim().split(" ").length);
@@ -151,6 +161,8 @@ export function readDeckCommand(message: string): DeckCommand | null {
   keys.length = index;
   if (tail[0] === "adet" || tail[0] === "tane") tail.shift();
 
+  const fresh = tail[0] === "yeni";
+  if (fresh) tail.shift();
   const before = keys.indexOf(TF);
   const after = tail[0] === TF;
   if (before !== -1 && after) return null;
@@ -178,20 +190,20 @@ export function readDeckCommand(message: string): DeckCommand | null {
       /(?:^| )(?:liste|deste|kutu|paket|grup|kutuphane|koleksiyon)\p{L}*(?: |$)/u.test(fold(raw)))) return null;
   // Yalnız açık, olumlu defter isteği. Kişisel kaynaklar genel bir konuya
   // dönüşmez. Başlık öğrenciye gösterilir, asıl kapsamı sunucu okur.
-  if (/^(?:(?:yanlis|hata) yaptigim konulardan|yanlislarimdan|yanlis(?:lar)? defterimden|yaptigim hatalardan)$/u.test(fold(raw))) {
-    if (command[0].startsWith(" cikar")) return null;
+  if (/^(?:(?:yanlis|hata) yaptigim (?:konulardan|sorulardan)|yanlislarimdan|yanlis(?:lar)? defterimden|yaptigim hatalardan)$/u.test(fold(raw))) {
+    if (command[0].startsWith(" cikar") && (!fresh || !/^(?:bilgi|calisma|hafiza) karti$/u.test(item))) return null;
     return { kind, count, topic: "Yanlışlar Defteri · Açık konular", fromMistakes: true };
   }
   const topic = subject(raw);
   return topic === undefined ? null : { kind, count, topic };
 }
 
-/** Yalnız açık "bu PDF'den" isteği. Adet, kart türü ve fiil aynı sıkı denetimden geçer.
+/** Yalnız açık ve tek bir seçili PDF isteği. Adet, kart türü ve fiil aynı sıkı denetimden geçer.
  * Belge adı veya konu tahmini yok. Dosya kimliği ayrıca doğrulanmalıdır. */
 export function readPdfDeckCommand(message: string): DeckCommand | null {
   if (typeof message !== "string" || message.length > 480) return null;
   const line = fold(message.normalize("NFC").trim());
-  const match = /^(?:(?:bana|lutfen|bilge|hocam|simdi|peki)[ ,]+)*bu +pdf['’ ]?(?:den|ten) +(.+)$/u.exec(line);
+  const match = /^(?:(?:bana|lutfen|bilge|hocam|simdi|peki)[ ,]+)*(?:su an +)?(?:bu|sectigim|secili(?: +olan)?) +pdf['’ ]?(?:den|ten|yi +kullanarak) +(.+)$/u.exec(line);
   if (!match) return null;
   const command = readDeckCommand("Bu konudan " + match[1]);
   return command?.topic === null ? command : null;

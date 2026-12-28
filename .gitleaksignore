@@ -1,3 +1,7 @@
 # Bilinen yanlış alarmlar: testlerdeki sahte anahtarlar (sır değil). Biçim: commit:dosya:kural:satır.
 # A5 (#863) ilk commit'i: testin APP_SECRET değeri; sonraki commit satıra gitleaks:allow ekledi.
 b6672dd1cd9af3f9ad624c907836ed9bf56cb2c5:cortex-plus/tests/unit/a5-onden-uretim.test.ts:generic-api-key:16
+# K093 testleri yalnız İstanbul gününden üretilen sabit özet kimliklerini sınar.
+b714ed562d0772b7c239694e5d648c51700aaaf9:cortex-plus/tests/unit/daily-digest.test.ts:generic-api-key:215
+b714ed562d0772b7c239694e5d648c51700aaaf9:cortex-plus/tests/unit/daily-digest.test.ts:generic-api-key:219
+b714ed562d0772b7c239694e5d648c51700aaaf9:cortex-plus/tests/unit/eposta-resend-oncelik.test.ts:generic-api-key:67

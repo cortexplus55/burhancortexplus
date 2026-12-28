@@ -892,3 +892,63 @@ it.each([
   expect(h.llmCalls).toHaveLength(0);
   expect(h.searchWeb).not.toHaveBeenCalled();
 });
+
+describe("Bilge · öğrencinin kendi sözleriyle yeni kart istemesi", () => {
+  const operation = "00000000-0000-4000-8000-000000000027";
+  const history = [{role:"user" as const, text:"Mitoz bölünmeyi anlatır mısın?"}];
+  const source = {mode:"only" as const, documentIds:["d"], documentNames:{d:"Konu.pdf"}};
+
+  it.each([
+    ["Bilge, şu an çalıştığımız konudan bana beş yeni bilgi kartı hazırlar mısın?", "flashcards", "lesson", null],
+    ["Az önce anlattığın konuyla ilgili beş yeni doğru yanlış kartı oluştur.", "true_false", "lesson", null],
+    ["Bu konuyu tekrar etmek için beş tane yeni bilgi kartı yapalım.", "flashcards", "lesson", null],
+    ["Hocam, kaldığımız konudan beş yeni doğru yanlış kartı çıkarabilir misin?", "true_false", "lesson", null],
+    ["Seçtiğim PDF’den beş yeni bilgi kartı hazırla.", "flashcards", "pdf", null],
+    ["Şu an seçili olan PDF’yi kullanarak bana beş yeni doğru yanlış kartı oluşturur musun?", "true_false", "pdf", null],
+    ["Yanlış yaptığım sorulardan beş yeni bilgi kartı çıkar.", "flashcards", "mistakes", "Yanlışlar Defteri · Açık konular"],
+    ["Bilge, yanlışlarımdan beş tane yeni doğru yanlış kartı hazırlar mısın?", "true_false", "mistakes", "Yanlışlar Defteri · Açık konular"],
+    ["Fotosentez hakkında beş yeni bilgi kartı oluştur.", "flashcards", "named", "Fotosentez"],
+    ["Üslü sayılarla ilgili beş tane yeni doğru yanlış kartı yapar mısın?", "true_false", "named", "Üslü sayılar"],
+  ] as const)("tek bir teklif, seçili kaynak ve tam adet · %s",async(text,kind,scope,topic)=>{
+    const {readDeckCommand,readPdfDeckCommand} = await import("@/lib/tutor/deck-intent");
+    const pdf = scope === "pdf";
+    const command = pdf ? readPdfDeckCommand(text) : readDeckCommand(text);
+    expect(command).toEqual({kind, count:5, topic, ...(scope==="mistakes"?{fromMistakes:true}:{})});
+    const h = turnHarness();
+    const events = await run(h,baseInput({
+      deckOperationId:operation, history, ...(pdf?{source}:{}),
+      audioParts:[new File([text],"komut.wav",{type:"audio/wav"})],
+    }));
+    expect(events.filter(e=>e.t==="deck_request")).toEqual([{t:"deck_request",request:{
+      message:text, operationId:operation, history:pdf || scope==="mistakes"?[]:history, ...(pdf?{documentId:"d"}:{}),
+    }}]);
+    expect(h.llmCalls).toHaveLength(0);
+  });
+
+  it.each([
+    "Hocam örnek olarak “Bu konudan beş kart hazırla” dedi, neyi kastetti?",
+    "Kartları kendim hazırlasam daha iyi öğrenir miyim?",
+    "Az önce beş kart istedim ama vazgeçtim.",
+    "Bu konudan kart çıkarma, önce mantığını anlayayım.",
+    "Dün ödevim için on kart hazırlamıştım, bugün onları nasıl tekrar edeyim?",
+    "Bu PDF’den yirmi kart çıkartsam kaç kredim gider?",
+    "Beni yanlış anladın, kart hazırla demedim, kartlarım nerede dedim.",
+    "Sence bu konuyu kartlarla mı çalışayım, yoksa soru mu çözeyim?",
+    "Şu son anlattığından beş tane kart… şey, bir saniye…",
+    "Bilge dur, kart hazırlamayı bırak.",
+    "Az önce anlattığın konudan beş yeni kart oluşturma",
+    "Şu an seçili PDF’den beş yeni kart hazırla desem?",
+    "Bilge seçtiğim PDF’den yeni beş kart ve bir podcast hazırla",
+    "Yanlış yaptığım sorulardan 5 kartı çıkar",
+    "Yanlışlarımdan 5 yeni kartı çıkar",
+    "Yedi veya sekiz yeni kart yapalım",
+    "Üç değil beş yeni kart yapalım",
+  ])("işleme çevrilmez · %s",async text=>{
+    const h = turnHarness({llm:[{text:["Nasıl ilerlemek istersin?"]}]});
+    const events = await run(h,baseInput({
+      deckOperationId:operation, history, source,
+      audioParts:[new File([text],"komut.wav",{type:"audio/wav"})],
+    }));
+    expect(events.some(e=>e.t==="deck_request")).toBe(false);
+  });
+});
