@@ -111,7 +111,7 @@ export const SIMPLIFY_LAST_STEP = "Anlamadım. Son anlattığın adımı daha ba
 export function explanationDeckMessage(message: string): string | null {
   if (typeof message !== "string" || message.length > 480) return null;
   const text = message.normalize("NFC").trim().replace(/\s+/gu, " ");
-  const m = /^(?:(?:bilge|hocam)[, ]+)?(?:anlamadim|(?:bunu |bir daha |tekrar )?(?:daha basit |ornekle |bir ornekle |tekrar )?(?:anlat|acikla|anlatir misin|aciklar misin))[,.!?]? (?:bir de|ve|sonra|ardindan|ve sonra|ayrica) (.+)$/u.exec(fold(text));
+  const m = /^(?:(?:bilge|hocam)[, ]+)?(?:(?:(?:bunu|burayi|bu adimi) )?anlamadim|(?:bunu |bir daha |tekrar )?(?:daha basit |ornekle |bir ornekle |tekrar )?(?:anlat|acikla|anlatir misin|aciklar misin))[,.!?]? (?:bir de|ve|sonra|ardindan|ve sonra|ayrica) (.+)$/u.exec(fold(text));
   if (!m) return null;
   const part = text.slice(-m[1].length);
   const command = readDeckCommand(part) ?? readPodcastCommand(part);

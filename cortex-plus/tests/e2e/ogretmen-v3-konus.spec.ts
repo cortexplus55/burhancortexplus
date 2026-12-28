@@ -397,7 +397,8 @@ test("Bilge · podcast öncesi ücret, vazgeçme, kayıp yanıt ve tek işlem @p
   expect(requests[0]).toEqual(requests[1]);
 });
 
-test("Bilge · yazılı açıklama biter, kart onayı iptal edilebilir @public", async ({ page }) => {
+for (const request of ["Anlamadım, bir de beş kart hazırla.", "Bunu anlamadım, bir de beş kart hazırla"]) {
+test("Bilge · yazılı açıklama biter, kart onayı iptal edilebilir @public · " + request, async ({ page }) => {
   await offlineStudent(page);
   await page.setViewportSize({ width: 360, height: 800 });
   const chat: string[] = [];
@@ -414,7 +415,7 @@ test("Bilge · yazılı açıklama biter, kart onayı iptal edilebilir @public",
   await input.fill("Fotosentez nedir?");
   await submit.click();
   await expect(page.getByText(/Bitkiler ışık enerjisiyle/).first()).toBeVisible();
-  await input.fill("Anlamadım, bir de beş kart hazırla.");
+  await input.fill(request);
   await submit.click();
   const offer = page.getByRole("group", { name: "Kart üretimi onayı" });
   await expect(offer).toContainText("Fotosentez nedir?");
@@ -427,6 +428,8 @@ test("Bilge · yazılı açıklama biter, kart onayı iptal edilebilir @public",
   expect(produced).toBe(0);
   await expect(input).toBeEditable();
 });
+
+}
 
 test("Bilge · onaylı podcast görüşme bitince sohbete taşınır @public", async ({ page }) => {
   await offlineStudent(page);

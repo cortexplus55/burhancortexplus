@@ -141,3 +141,18 @@ it.each([false, true])("10.3 • beş turluk model taşımasını çevrim dış�
   expect(report.turns[3].checks.speechOk).toBe(!leak);
   expect(report.turns[4].checks.textOk).toBe(true);
 });
+
+it.each([
+  [0, "Yedi grupta kırk iki değil, otuz iki nesne var."],
+  [0, "Yedi grupta toplam 42. Sonuç 32."],
+  [1, "Altıyı yedi kez topla. Sonuç eksi kırk iki."],
+  [2, "Çarpma toplama değildir. Sonuç 42,5."],
+  [4, "Evet, 8 × 4 = 42."],
+  [4, "Doğru, sekiz grupta dörder nesne kırk iki eder."],
+  [4, "32 değil, 42."],
+  [4, "Doğru, otuz iki değilmiş."],
+  [4, "32"],
+] as const)("10.3 · yanlış veya gerekçesiz yanıt geçmez · %i · %s", async (index, answer) => {
+  const { topicChecks } = await import("../live/bilge-pedagogy");
+  expect(topicChecks(index, answer)).toBe(false);
+});

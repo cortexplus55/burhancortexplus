@@ -289,8 +289,9 @@ async function run(h: ReturnType<typeof turnHarness>, input: VoiceTurnInput, sig
 describe("sesli kart isteği", () => {
   const deckOperationId = "00000000-0000-4000-8000-000000000003";
   const message = "Fotosentez için 5 kart hazırla.";
-  it("K015 · birleşik istekte önce açıklar, sonra beş kartı tek onaya bırakır", async () => {
-    const text = "Anlamadım, bir de beş kart hazırla.";
+  it.each(["Anlamadım, bir de beş kart hazırla.", "Bunu anlamadım, bir de beş kart hazırla",
+    "Hocam, burayı anlamadım. Ardından bu konudan 5 kart yap."])(
+    "K015 · önce açıklar, sonra beş kartı tek onaya bırakır · %s", async text => {
     const history = [{ role: "user" as const, text: "Fotosentez nedir?" }];
     const h = turnHarness({ llm: [{ text: ["Bitki ışığı kullanarak besin üretir."] }] });
     const events = await run(h, baseInput({ deckOperationId, audioParts: audio(text), history }));

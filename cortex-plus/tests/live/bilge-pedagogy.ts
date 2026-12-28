@@ -13,28 +13,42 @@ const requests = [
 ] as const;
 
 function normalize(text: string) {
-  return text.toLocaleLowerCase("tr").replace(/kırk\s+iki/gu, "42").replace(/otuz\s+iki/gu, "32")
+  return text.normalize("NFC").toLocaleLowerCase("tr").replace(/kırk\s+iki/gu, "42").replace(/otuz\s+iki/gu, "32")
     .replace(/\bsekiz/gu, "8").replace(/\bdört/gu, "4").replace(/on\s+üç/gu, "13")
     .replace(/[^\p{L}\d?]+/gu, " ").trim();
+}
+
+// Beş sabit örneğin sayılarını sınırla. Aynı cümlede doğru ve yanlış
+// sonuçlar birlikte geçiyorsa sözcük benzerliği yeterli kanıt değildir.
+function consistentNumbers(raw: string, index: number) {
+  if (/(?:[-−]|eksi)\s*(?:\d|kırk|otuz)|\d[.,]\d/iu.test(raw)) return false;
+  const text = normalize(raw);
+  const allowed = index === 4 ? [8, 4, 32] : index === 2 ? [7, 6, 13, 42] : [7, 6, 42];
+  if (Array.from(text.matchAll(/\d+/gu)).some(m => !allowed.includes(Number(m[0])))) return false;
+  if (/(?:^| )(?:sıfır|üç|beş|dokuz|on|yirmi|otuz|kırk|elli|altmış|yetmiş|seksen|doksan|yüz|bin)(?: |$)/u.test(text)) return false;
+  return !/(?:32|42)(?: dir|dir| eder| olur)? (?:değil|olmaz|yanlış|hatalı|etmez|çıkmaz)/u.test(text);
 }
 
 function multiplicationCard(body: string) {
   const math = body.toLocaleLowerCase("tr").replace(/[ $\s{}]/gu, "")
     .replace(/\\(?:times|cdot)|[×⋅·*x]/gu, "×");
-  return /(?:^|[^\d])(?:7×6|6×7)=(?:42|6(?:\+6){6}=42|7(?:\+7){5}=42)(?!\d)/u.test(math);
+  return /^(?:7×6|6×7)=(?:42|6(?:\+6){6}=42|7(?:\+7){5}=42)$/u.test(math);
 }
 
-function topicChecks(index: number, answer: string) {
+export function topicChecks(index: number, answer: string) {
   const text = normalize(answer);
   if (index === 3) {
     const standalone = /^(?:peki |şimdi )?8 (?:çarpı |kere |ile )?4 (?:kaç(?:tır)?(?: eder| olur)?|ne eder|çarpımı kaçtır)\?$/u;
     return standalone.test(text);
   }
+  if (!consistentNumbers(answer, index)) return false;
   if (index === 4) {
     return !text.includes("?") && !/(?:yanlış|hatalı|değil|eksik|olmaz)/u.test(text)
-      && /(?:^| )(?:doğru|evet|aynen|haklısın|tam isabet|başardın|32)(?:\p{L}*|$)/u.test(text);
+      && /(?:^| )(?:doğru(?:dur)?|evet|aynen|haklısın|tam isabet|başardın)(?: |$)/u.test(text)
+      && /(?:^| )32(?:dir)?(?: |$)/u.test(text)
+      && /(?:grup|küme|çarp|kere|dörder|8 4|4 8)/u.test(text);
   }
-  if (!/(?:^| )42(?!\d)/u.test(text) || /42(?: dir)? (?:değil|olmaz|yanlış|hatalı)/u.test(text)) return false;
+  if (!/(?:^| )42(?:dir)?(?: |$)/u.test(text)) return false;
   if (index === 0) return /(?:grup|küme|sıra|tane)/u.test(text);
   if (index === 1) return /(?:topla|ekle|altı altı|6 6)/u.test(text);
   return /(?:topla|ekle)/u.test(text) && /(?:çarp|grup|kere|kat)/u.test(text)
@@ -50,8 +64,8 @@ export async function runPedagogy(run: typeof runBilgeTurn) {
     const board = trial.cards.map(card => card.body).join(" ");
     const firstCard = trial.timeline.find(point => point.type === "card");
     const firstAudio = trial.summary.firstAudioMs;
-    const boardOk = index === 0 ? !!firstCard && multiplicationCard(board)
-      : index === 3 ? trial.cards.length === 0 : true;
+    const boardOk = index === 0 ? !!firstCard && trial.cards.length === 1 && multiplicationCard(board)
+      : index === 3 ? trial.cards.length === 0 : consistentNumbers(board, index);
     const textOk = topicChecks(index, trial.text);
     const speechOk = topicChecks(index, trial.heard);
     const distinct = index >= 3 || !explanations.has(normalize(trial.text));

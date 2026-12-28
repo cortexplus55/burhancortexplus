@@ -4,6 +4,12 @@
 
 **Yayın bekliyor.** Bu tablodaki 180 satırın tümünde plandaki örnek, ilgili kod, sınama ve açık kabul koşulu karşılaştırıldı. Aynı davranış birden fazla kararda geçebilir. Başlangıçtaki 32 “Ölçüt geçti”, 143 “Kısmi” ve 5 “Dış test” etiketi geçmişteki örnek kapsamıdır. Bu etiketlerden tamamlanma oranı hesaplanamaz. Kod ve gözlem sütunu hangi davranışın incelendiğini, son sütun kanıtın sınırını gösterir. Kısmi satırlar için gerçek kabul verilmedi.
 
+## 28 Aralık · Yeni oturum
+
+- Başlangıç [771725d0](https://github.com/cortexplus55/burhancortexplus/commit/771725d0d6a34ff1f7ddf59f031a19753e2cbb7c), #942 taslak. [Yalnız iOS yeniden istendi](https://github.com/cortexplus55/burhancortexplus/actions/runs/52343977307/job/161950255380). İlk iptalde adım ve günlük yoktu.
+- **K100** · 139 sayfalık ana planın her karar numarası, sayfa numarası ve kabul metni depodaki 180 satırla eşleşti. Merkezi matriste 180 numara ve 179 kabul metni eşleşti. K100 merkezde yöntem özeti olarak kayıtlı. Bağlantıların dosya yolları doğrulandı. Bu kontrol 180 davranışın kabulü anlamına gelmez. Ayrıca yayın onayı aranacak.
+- **K015, 4.5 ve 10.3** · İki birleşik istek ve altı yanlış ya da gerekçesiz yanıt ilk çalıştırmada denetimden kaldı. “Bunu anlamadım, bir de beş kart hazırla” sesli akışta önce açıklamaya, sonra tek teklife gidiyor. [Sesli komut](../tests/unit/sesli-ogretmen-yazi-motoru-sunucu.test.ts), [puanlayıcı](../tests/unit/bilge-wire.test.ts) ve kart ayrıştırma grubunda 276/276 geçti. Metin, ses dökümü ve tahta için farklı sayılar denetleniyor. Ağ, STT, model ve konuşma taklit edildi. Gerçek öğretmen niteliği ve telefon kabulü açık.
+
 ## Bilge ve ders akışı · 28 Aralık ek denetimi
 
 [0f291da sürümünün kontrollerinde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295561) 14.143 birim ve bileşen testi geçti, biri atlandı. Genel tarayıcı grubunda 1.115 senaryo geçti, 380 senaryo atlandı. [Mobil deneme](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295621) Android emülatörü ve iOS simülatöründe örnek veriyle ikinci karta ulaştı. Bunlar aşağıdaki düzeltmelerden **önceki** sonuçlardır. Yeni sürüm için [#942 kontrollerine](https://github.com/cortexplus55/burhancortexplus/pull/942/checks) bakılmalıdır.
