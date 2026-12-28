@@ -183,6 +183,12 @@
   :root [data-cp-screen="26"] .als-secondary { color: var(--v2-accent); background: var(--v2-raised); }
   .apw[data-cp-screen="27"] .exam-orbit { --v2-size: clamp(60px, 13svh, 123px); margin-bottom: 12px; }
   [data-cp-screen="27"] .apw-step h1 { text-align: center; }
+  /* Etiketin gerçek genişliğini ayır. Kalan alan adım sayısına göre dağılır. */
+  [data-cp-screen="27"] .apw-phase { flex-basis: auto; }
+  [data-cp-screen="27"] .apw-phase-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   [data-cp-screen="27"] :is(.apw-tracks,.apw-grid) { gap: 8px; }
   [data-cp-screen="27"] :is(.apw-quick-btn,.apw-search,.apw-tile,.apw-official-entry) {
     min-height: 44px;
@@ -263,6 +269,10 @@
   html:not(.cx-native) .cp-prep-layout[data-cp-screen="31"] {
     --cx-gradient-brand: inherit;
     --cx-text-on-brand: inherit;
+  }
+  [data-cp-screen="31"] .cp-path-section-copy strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   [data-cp-screen="31"] .cp-path-next-title {
     font: 700 clamp(21px, 6.3vw, 28px)/1.2 var(--v2-head);

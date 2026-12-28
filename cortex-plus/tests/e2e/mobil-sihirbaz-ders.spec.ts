@@ -66,3 +66,40 @@ for (const [width, height] of [[320, 568], [360, 800], [390, 844], [430, 932]] a
     });
   });
 }
+
+test.describe("Hazırlık adları ve büyük yazı", () => {
+  test.use({ userAgent: ANDROID, isMobile: true, hasTouch: true });
+  for (const [id, path, selector] of [
+    [27, "/e2e/sihirbaz", ".apw-phase-label"],
+    [31, "/e2e/hazirlik-sekmeler", ".cp-path-section-copy strong"],
+  ] as const) {
+    test(`${id} · aşama ve konu adları kesilmeden görünür @public`, async ({ page }) => {
+      test.setTimeout(60_000);
+      await page.addInitScript(() => {
+        for (const key of ["cp.native.onboarding.done","CapacitorStorage.cp.native.onboarding.v1","cortex-gamification-v1"]) {
+          localStorage.setItem(key,"1");
+        }
+      });
+      await page.setViewportSize({width:360,height:800});
+      await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
+      await page.goto(path);
+      const labels = page.locator(`[data-cp-screen="${id}"] ${selector}:visible`);
+      await expect(labels.first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      for (const colorScheme of ["light","dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        for (const scale of [125,100]) {
+          await page.evaluate(size => document.documentElement.style.setProperty("font-size",size+"%","important"),scale);
+          await expect(page.locator("html")).toHaveCSS("font-size",scale===100?"16px":"20px");
+          for (const [width,height] of [[360,800],[390,844],[430,932],[320,640]]) {
+            await page.setViewportSize({width,height});
+            await expect.poll(() => labels.evaluateAll(nodes => nodes.length ? nodes
+              .filter(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1)
+              .map(node => node.textContent) : ["eksik"])).toEqual([]);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+          }
+        }
+      }
+    });
+  }
+});
