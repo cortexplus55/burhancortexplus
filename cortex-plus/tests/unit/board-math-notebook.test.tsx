@@ -3,9 +3,14 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import MathNotebook from "@/components/board/math-notebook";
 import { NotebookInk, inkFile } from "@/components/board/notebook-ink";
+import { BoardLauncher } from "@/components/board/board-launcher";
+import { clearNotebookDrafts, notebookKey, readNotebook, saveNotebook } from "@/lib/board/notebook-draft";
 import { creditLabel } from "@/lib/credits/config";
 import { questionSolveCredits } from "@/lib/solve/multi-question";
 
+const account = vi.hoisted(() => ({ draftScope:"owner" }));
+vi.mock("@/lib/student/student-shell-context", () => ({ useStudentShellAccount: () => account }));
+vi.mock("@/components/board/board-fonts", () => ({ BOARD_FONT_CLASS: "board-fonts" }));
 const question = "3(x+2)=12 ise x kaçtır?";
 const wrong = "3x + 2 = 12";
 const hint = "Parantezin içindeki ikinci terimi de çarptın mı?";
@@ -32,7 +37,7 @@ function typeWork() {
   fireEvent.change(screen.getByLabelText("Çözüm satırların"), {target:{value:wrong}});
 }
 const check = () => screen.getByRole("button",{name:/Çözümümü kontrol et/});
-afterEach(()=>{ cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(()=>{ account.draftScope="owner"; sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it("ilk hatayı işaretler, öğretmen çözümünü saklar, düzeltmeden sonra iki tarafın yazısını korur",async()=>{
   const submit = vi.fn<typeof fetch>().mockResolvedValueOnce(events()).mockResolvedValueOnce(events("correct"));
@@ -115,4 +120,68 @@ it("kalemle girilen çizgiyi olduğu gibi gösterir ve kılavuzları yüklemez",
   vi.spyOn(HTMLCanvasElement.prototype,"toBlob").mockImplementation(callback=>callback(new Blob(["mock"])));
   expect((await inkFile(ink)).type).toBe("image/png");
   expect(ctx.stroke).toHaveBeenCalledTimes(1);
+});
+
+it("K057 · kayıt izni, kalem, klavye ve öğretmen notuyla tahtayı yeniden açar. Öğrenci ve hazırlık ayrıdır", async () => {
+  const submit = vi.fn<typeof fetch>().mockResolvedValueOnce(events());
+  vi.stubGlobal("fetch", submit);
+  const storageKey = notebookKey("owner","p1");
+  const first = render(<MathNotebook {...props} storageKey={storageKey} />);
+  const svg = screen.getByRole("img");
+  svg.setPointerCapture = vi.fn();
+  vi.stubGlobal("PointerEvent",MouseEvent);
+  fireEvent.pointerDown(svg,{button:0,clientX:0,clientY:0});
+  fireEvent.pointerUp(svg,{});
+  typeWork();
+  fireEvent.click(screen.getByText("²"));
+  expect((screen.getByLabelText("Çözüm satırların") as HTMLTextAreaElement).value).toContain("²");
+  fireEvent.change(screen.getByLabelText("Çözüm satırların"),{target:{value:wrong}});
+  fireEvent.click(check());
+  await screen.findByText(hint);
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+  fireEvent.click(screen.getByText("Bu sekmeye kaydet"));
+  expect(readNotebook(storageKey)?.note).toContain(hint);
+  expect(sessionStorage.getItem(storageKey)).not.toContain("Parantezi iki terime dağıt");
+  first.unmount();
+  const launcher = (prepId:string) => <BoardLauncher initialQuestion="" prepId={prepId} fromSolution={false}
+    teacherV2 teacherName="Bilge" closeHref="/ogretmen" />;
+  const board = render(launcher("p2"));
+  expect(screen.queryByText(/Kayıtlı matematik/)).toBeNull();
+  board.rerender(launcher("p1"));
+  fireEvent.click(await screen.findByText(/Kayıtlı matematik/));
+  expect((await screen.findByLabelText("Çözüm satırların") as HTMLTextAreaElement).value).toBe(wrong);
+  expect(screen.getByText(/Dağılma kuralını/)).toBeTruthy();
+  expect((check() as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText("Kaleme dön"));
+  expect(screen.getByRole("img").querySelector("polyline")).toBeTruthy();
+  expect(submit).toHaveBeenCalledTimes(1);
+  account.draftScope = "other";
+  board.rerender(launcher("p1"));
+  expect(screen.queryByText(/Dağılma kuralını/)).toBeNull();
+  expect(screen.queryByText(/Kayıtlı matematik/)).toBeNull();
+  account.draftScope = "owner";
+  board.rerender(launcher("p1"));
+  fireEvent.click(await screen.findByText(/Kayıtlı matematik/));
+  fireEvent.click(await screen.findByText("Sekmedeki kaydı sil"));
+  expect(readNotebook(storageKey)).toBeNull();
+});
+
+it("K057 · kimliği belirsiz, bozuk veya süresi geçmiş sayfayı açmaz", () => {
+  const draft = {question, text:wrong, mode:"type", pen:"", note:hint, checked:null} as const;
+  expect(saveNotebook(notebookKey(undefined,"p1"),draft)).toBe(false);
+  const key = notebookKey("u","p1");
+  sessionStorage.setItem(key, JSON.stringify({time:Date.now(),data:{...draft,pen:"invalid"}}));
+  expect(readNotebook(key)).toBeNull();
+  sessionStorage.setItem(key, JSON.stringify({time:Date.now()-7200001,data:draft}));
+  expect(readNotebook(key)).toBeNull();
+  expect(sessionStorage.getItem(key)).toBeNull();
+});
+
+it("çıkışta sekmedeki tüm ders taslakları temizlenir, diğer tercihler korunur", () => {
+  sessionStorage.setItem(notebookKey("first","math"), "a");
+  sessionStorage.setItem(notebookKey("second","physics"), "b");
+  sessionStorage.setItem("theme","dark");
+  clearNotebookDrafts();
+  expect(sessionStorage.length).toBe(1);
+  expect(sessionStorage.getItem("theme")).toBe("dark");
 });

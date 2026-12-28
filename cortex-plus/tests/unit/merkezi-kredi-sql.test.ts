@@ -686,4 +686,33 @@ describe("merkezi kredi göçü (PGlite)", () => {
       }
     }
   });
+  it("10.10 · kredi işlevini geri alınca on açık ders, deneme, süre ve tek iade korunur", async () => {
+    const initial = migration("20250825120000_init");
+    const parity = migration("20260830120000_plus_parity_exam_flow");
+    await db.exec(initial.slice(initial.indexOf("CREATE TABLE public.exam_preps ("),initial.indexOf("CREATE TABLE public.practice_exam_attempts (")));
+    await db.exec(`
+      CREATE TABLE practice_exam_attempts(
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),exam_id uuid,user_id uuid,score numeric,analysis text,
+        completed_at timestamptz,created_at timestamptz DEFAULT now(),answers jsonb,
+        topic_report jsonb,flagged_ids uuid[],duration_seconds int);
+      CREATE TABLE practice_exam_item_reviews(
+        attempt_id uuid,question_id uuid,user_answer text,is_correct boolean,explanation text,
+        points_earned numeric,points_max numeric,verdict text,feedback jsonb,UNIQUE(attempt_id,question_id));
+      ALTER TABLE practice_exams ADD COLUMN started_at timestamptz, ADD COLUMN deadline_at timestamptz;
+      ALTER TABLE exam_preps ADD COLUMN title text;
+      CREATE TABLE conversations(id uuid PRIMARY KEY);
+      ${parity.slice(parity.indexOf("CREATE TABLE IF NOT EXISTS public.exam_prep_lessons"),parity.indexOf("ALTER TABLE public.practice_exams"))}
+      SET cp.rehearsal='synthetic';
+      CREATE TEMP TABLE trial_learners AS SELECT gen_random_uuid() id FROM generate_series(1,10);
+      INSERT INTO profiles(id) SELECT id FROM trial_learners;`);
+    await db.exec(migration("20261228183000_exam_handoff"));
+    await db.exec(read("scripts/kesinti-provasi.sql"));
+    await db.exec(read("supabase/rollback/20261228200000_credit_reservation_scope.sql"));
+    // Olumsuz kontrol. Sınav sayacı azıcık bile değişirse kabul edilmez.
+    await db.exec("BEGIN; UPDATE practice_exams SET deadline_at=deadline_at+interval '1 second';");
+    await expect(db.query("SELECT pg_temp.confirm_trial()")).rejects.toThrow(/verisi değişti/);
+    await db.exec("ROLLBACK");
+    expect((await db.query("SELECT pg_temp.confirm_trial() AS ok")).rows).toEqual([{ ok: 10 }]);
+    await db.exec(migration("20261228200000_credit_reservation_scope"));
+  }, 30_000);
 });

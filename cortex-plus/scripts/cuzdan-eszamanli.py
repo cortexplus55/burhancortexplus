@@ -2,6 +2,8 @@
 import asyncio
 import json
 import os
+from pathlib import Path
+import subprocess
 import time
 import uuid
 
@@ -79,6 +81,27 @@ async def main():
                   p95_ms=round(sorted(x[1] for x in results)[(n*95+99)//100-1]),
                   elapsed_ms=round((time.monotonic()-start)*1000),
                   charged=n-n//5, refunded=n//5, double_charges=0)), flush=True)
+        # Son aşamada aynı izole veritabanında, bu prova için on yeni yapay hesap aç.
+        # Başlangıç denetimleri ve temiz cüzdan provası geçmezse bu bölüme ulaşılmaz.
+        root = Path(__file__).resolve().parents[1]
+        scope = "20261228200000_credit_reservation_scope.sql"
+        checks = [
+            """SET cp.rehearsal='synthetic';
+               CREATE TEMP TABLE trial_learners AS SELECT gen_random_uuid() id FROM generate_series(1,10);
+               INSERT INTO auth.users(id,email,created_at,raw_user_meta_data)
+                 SELECT id, id::text || '@ornek.invalid', now(), '{}'::jsonb FROM trial_learners;""",
+            (root / "scripts/kesinti-provasi.sql").read_text(),
+            (root / "supabase/rollback" / scope).read_text(),
+            "SELECT pg_temp.confirm_trial();",
+            (root / "supabase/migrations" / scope).read_text(),
+        ]
+        rehearsal = subprocess.run(
+            ["psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", URL],
+            input="\n".join(checks), text=True, check=True, stdout=subprocess.PIPE, timeout=45,
+            env={"PATH": os.environ["PATH"], "PGOPTIONS": "-c statement_timeout=20000"})
+        if rehearsal.stdout.strip() != "10":
+            raise RuntimeError("Kesinti provasında tüm ders, sınav ve kredi kayıtları korunmadı.")
+        print("recovery_trial lessons=10 exams=10 refunds=10", flush=True)
     finally:
         for p in processes:
             p.stdin.close()

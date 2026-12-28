@@ -46,3 +46,23 @@ it("K037 · cihaz içi dikte sınavı bulur, kendiliğinden seçmez ve aramayı 
   expect(screen.getByRole("button", { name: /^LGS/ })).toBeTruthy();
   expect(net).not.toHaveBeenCalled();
 });
+
+it("mikrofon yoksa konuşma hizmetini çağırmaz, yazılı arama çalışır", async () => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  class Speech {
+    static available = vi.fn().mockResolvedValue("available");
+    get processLocally() { return true; }
+    start = vi.fn();
+    abort = vi.fn();
+  }
+  vi.stubGlobal("SpeechRecognition", Speech);
+  const enumerateDevices = vi.fn().mockResolvedValue([{ kind: "audiooutput" }]);
+  vi.stubGlobal("navigator", { mediaDevices: { enumerateDevices } });
+  render(<OfficialSetupFlow initialExam={null} />);
+  await act(async () => fireEvent.click(screen.getByText("Sesle ara · cihazda")));
+  expect(enumerateDevices).toHaveBeenCalledOnce();
+  expect(Speech.available).not.toHaveBeenCalled();
+  expect(screen.getByRole("status").textContent).toContain("Sınav adını yazabilirsin");
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "LGS" } });
+  expect(screen.getByRole("button", { name: /^LGS/ })).toBeTruthy();
+});

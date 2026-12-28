@@ -12,6 +12,8 @@ import type { BoardModel } from "@/lib/board/model";
 import "@/styles/board.css";
 import { useEntitlementUi } from "@/components/entitlements/entitlement-ui";
 import { creditCostsFor, creditLabel } from "@/lib/credits/config";
+import { useStudentShellAccount } from "@/lib/student/student-shell-context";
+import { notebookKey, readNotebook, type NotebookDraft } from "@/lib/board/notebook-draft";
 import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 /**
@@ -69,7 +71,13 @@ function dropQuestionFromUrl(): void {
   }
 }
 
-export function BoardLauncher({
+export function BoardLauncher(props: BoardLauncherProps) {
+  const scope = notebookKey(useStudentShellAccount()?.draftScope, props.prepId);
+  return <BoardSession key={scope} {...props} storageKey={props.teacherV2 ? scope : ""} />;
+}
+
+function BoardSession({
+  storageKey,
   initialQuestion,
   teacherV2 = false,
   prepId,
@@ -78,7 +86,12 @@ export function BoardLauncher({
   closeHref,
   endpoint = "/api/learning/board",
   demoHref = "/tahta/ornek",
-}: BoardLauncherProps) {
+}: BoardLauncherProps & { storageKey: string }) {
+  const [resume, setResume] = useState<NotebookDraft | null>(null);
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    if (storageKey && !resume) setAvailable(Boolean(readNotebook(storageKey)));
+  }, [storageKey, resume]);
   const [notebook, setNotebook] = useState<"unused" | "open" | "closed">("unused");
   const [view, setView] = useState<ViewState>({ kind: "compose", shortfall: false });
   const usage = useEntitlementUi()?.usage ?? null;
@@ -137,6 +150,13 @@ export function BoardLauncher({
 
   const followUp = useCallback((question: string) => void start(question), [start]);
 
+  if (resume && storageKey) return (
+    <Suspense fallback={<p role="status">Defter açılıyor…</p>}>
+      <MathNotebook question={resume.question} teacherName={teacherName} storageKey={storageKey}
+        initial={resume} open onClose={() => setResume(null)} />
+    </Suspense>
+  );
+
   if (view.kind === "ready") {
     const { data } = view;
     const open = notebook === "open";
@@ -167,6 +187,7 @@ export function BoardLauncher({
           <Suspense fallback={<button type="button" className="cx-board-icon fixed inset-0 z-[61] m-auto" onClick={() => setNotebook("closed")}>Tahtaya dön</button>}>
             <MathNotebook
               key={data.boardId}
+              storageKey={storageKey}
               open={open}
               onClose={() => setNotebook("closed")}
               question={view.question}
@@ -214,6 +235,11 @@ export function BoardLauncher({
           </>
         ) : (
           <form className="cx-board-compose" onSubmit={submit}>
+            {storageKey && available && <button type="button" className="cx-board-link min-h-11" onClick={() => {
+              const saved = readNotebook(storageKey);
+              if (saved) setResume(saved);
+              else setAvailable(false);
+            }}>Kayıtlı matematik defterini aç · Ücretsiz</button>}
             <label className="cx-board-wait-question" htmlFor="cx-board-question">
               {BOARD_COPY.composeTitle}
             </label>

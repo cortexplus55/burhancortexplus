@@ -32,6 +32,8 @@ import {
 } from "@/lib/learning/mock-exam";
 import {
   clearExamDraft,
+  readChoiceHistory,
+  type ChoiceHistory,
   markExamDraftSaved,
   readExamDraft,
   rememberExamDeadline,
@@ -121,6 +123,7 @@ export function ParityExamRunner({
    */
   const drawingsRef = useRef<Sketches>({});
   const answersRef = useRef<ExamAnswers>({});
+  const choiceHistory = useRef<ChoiceHistory>({});
   const flaggedRef = useRef<Set<string>>(new Set());
   const uncertainRef = useRef<Set<string>>(new Set());
   const announced2 = useRef(false);
@@ -157,7 +160,7 @@ export function ParityExamRunner({
     return Math.min(Math.max(0, Math.floor(value)), Math.max(0, questions.length - 1));
   }
 
-  function applyDraftState(nextAnswers: ExamAnswers, nextFlagged: string[], nextIndex: number, unsure: string[] = [], sketches: Sketches = {}) {
+  function applyDraftState(nextAnswers: ExamAnswers, nextFlagged: string[], nextIndex: number, unsure: string[] = [], sketches: Sketches = {}, history: ChoiceHistory = {}) {
     // Eski denemede birden çok seçim veya artık gösterilmeyen bir soru olabilir.
     const active = new Set(questions.map((q) => q.id));
     const flags = new Set(nextFlagged.filter((id) => active.has(id)));
@@ -174,6 +177,11 @@ export function ParityExamRunner({
     drawingsRef.current = Object.fromEntries(Object.entries(sketches).filter(([id]) => active.has(id)));
     setDrawings(drawingsRef.current);
     setReviewOrder(null);
+    choiceHistory.current = Object.fromEntries(questions.flatMap(q => {
+      const path = history[q.id];
+      return path?.length && path.every(n => n < q.options.length) && q.options[path[path.length - 1]] === restored[q.id]
+        ? [[q.id, path]] : [];
+    }));
     answersRef.current = restored;
     flaggedRef.current = flags;
     uncertainRef.current = new Set(unsure.filter(id => flags.has(id)));
@@ -218,6 +226,7 @@ export function ParityExamRunner({
             examId, ...credentials,
             answers: answersRef.current, drawings: drawingsRef.current,
             flaggedIds: [...flaggedRef.current],
+            choiceHistory: choiceHistory.current,
             uncertainIds: [...uncertainRef.current],
             cursorIndex: positions[indexRef.current] ?? indexRef.current,
           }),
@@ -271,6 +280,7 @@ export function ParityExamRunner({
     writeExamDraft(examDraftStorage(), examId, {
       answers: answersRef.current, drawings: drawingsRef.current,
       flaggedIds: [...flaggedRef.current],
+      choiceHistory: choiceHistory.current,
       uncertainIds: [...uncertainRef.current],
       cursor: positions[indexRef.current] ?? indexRef.current,
       deadlineAt: deadlineRef.current ?? undefined,
@@ -318,6 +328,7 @@ export function ParityExamRunner({
         payload.answers && typeof payload.answers === "object" ? (payload.answers as ExamAnswers) : {},
       drawings: readSketches(payload.drawings),
       flaggedIds: Array.isArray(payload.flaggedIds) ? (payload.flaggedIds as string[]) : [],
+      choiceHistory: readChoiceHistory(payload.choiceHistory),
       uncertainIds: Array.isArray(payload.uncertainIds) ? (payload.uncertainIds as string[]) : [],
       cursor: typeof payload.cursorIndex === "number" ? payload.cursorIndex : null,
       updatedAt: typeof payload.updatedAt === "string" ? payload.updatedAt : null,
@@ -325,7 +336,7 @@ export function ParityExamRunner({
     const adopt = Boolean(challenge || payload.adoptServer || payload.frozen || remaining === 0);
     if (adopt) {
       clearExamDraft(examDraftStorage(), examId);
-      applyDraftState(server.answers, server.flaggedIds, server.cursor ?? 0, server.uncertainIds, server.drawings);
+      applyDraftState(server.answers, server.flaggedIds, server.cursor ?? 0, server.uncertainIds, server.drawings, server.choiceHistory);
       setShowFinish(false);
       setShowExit(false);
       setShowMap(false);
@@ -336,13 +347,14 @@ export function ParityExamRunner({
     }
     const resume = resolveExamResume(adopt ? null : readExamDraft(examDraftStorage(), examId), server);
     if (!resume.from) return;
-    applyDraftState(resume.answers, resume.flaggedIds, resume.cursor, resume.uncertainIds, resume.drawings);
+    applyDraftState(resume.answers, resume.flaggedIds, resume.cursor, resume.uncertainIds, resume.drawings, resume.choiceHistory);
     if (resume.from === "server" && (Object.keys(resume.answers).length || Object.keys(resume.drawings ?? {}).length || resume.cursor > 0 || resume.flaggedIds.length)) {
       // Sunucunun kaydı bu cihaza da: taslak "kaydedilmiş" durur, sonraki düzenleme onu ilerletir.
       const now = Date.now();
       writeExamDraft(examDraftStorage(), examId, {
         answers: answersRef.current, drawings: drawingsRef.current,
         flaggedIds: [...flaggedRef.current],
+        choiceHistory: choiceHistory.current,
         uncertainIds: [...uncertainRef.current],
         cursor: positions[indexRef.current] ?? indexRef.current,
         deadlineAt: deadlineRef.current,
@@ -359,7 +371,7 @@ export function ParityExamRunner({
     if (!questions.length) return;
     const local = readExamDraft(examDraftStorage(), examId);
     if (local) {
-      applyDraftState(local.answers, local.flaggedIds, local.cursor, local.uncertainIds, local.drawings);
+      applyDraftState(local.answers, local.flaggedIds, local.cursor, local.uncertainIds, local.drawings, local.choiceHistory);
       deadlineRef.current = local.deadlineAt;
       // Geçici saat: bitiş anı geçmişse sunucuyu bekler (taslağa bakarak sınav gönderilmez).
       const left = secondsUntil(local.deadlineAt);
@@ -457,6 +469,13 @@ export function ParityExamRunner({
 
   function setAnswer(value: string) {
     if (!current) return;
+    const previousValue = answersRef.current[current.id];
+    const before = typeof previousValue === "string" ? current.options.indexOf(previousValue) : -1;
+    const after = current.options.indexOf(value);
+    if (before >= 0 && after >= 0 && before !== after) {
+      const path = choiceHistory.current[current.id] ?? [before];
+      choiceHistory.current[current.id] = [...path, after].slice(-20);
+    }
     const next = { ...answersRef.current, [current.id]: value };
     answersRef.current = next;
     setAnswers(next);
@@ -498,6 +517,7 @@ export function ParityExamRunner({
           examId, ...credentials, cursorIndex: positions[indexRef.current] ?? indexRef.current,
           answers: answersRef.current, drawings: drawingsRef.current,
           flaggedIds: [...flaggedRef.current],
+          choiceHistory: choiceHistory.current,
           uncertainIds: [...uncertainRef.current],
           elapsedSeconds: Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000)),
         }),

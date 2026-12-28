@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   try {
     const result = await gradeMockExam({
       service, userId, examId, elapsedSeconds,
-      answers: draft.answers, flaggedIds: frozen.flaggedIds ?? [], uncertainIds: draft.uncertainIds,
+      answers: draft.answers, flaggedIds: frozen.flaggedIds ?? [], uncertainIds: draft.uncertainIds, choiceHistory: draft.choiceHistory,
       submission: frozen.code === "completed" ? undefined : { token: frozen.token, submittedAt: Date.parse(frozen.submittedAt) },
     });
     if (!result.ok) return errorResponse(result.status, result.error);

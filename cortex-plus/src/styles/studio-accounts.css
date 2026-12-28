@@ -1582,3 +1582,25 @@
 }
 .cpfr .fr-guest-steps li:first-child > span { background: #554399; color: white; }
 .cpfr .fr-guest-steps small { display: block; font-size: 14px; color: #615c78; }
+
+/* Etiketli form alanlarında tüm satır etkindir. Bağımsız bağlantı ve düğmeler kendi dokunma alanlarını taşır. */
+@media (max-width: 900px), (pointer: coarse) {
+  .signup-account-panel[data-cp-screen="105"] .cp-legal-row .cp-legal-link {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    min-height: 44px;
+    max-width: 100%;
+  }
+  .signup-account-panel[data-cp-screen="105"] .cp-legal-row[data-doc] > [data-slot="checkbox"] {
+    margin-top: 13px;
+  }
+  .signup-account-panel[data-cp-screen="105"] .cp-legal-row > [data-slot="checkbox"]::after {
+    inset: -13px;
+  }
+  [data-cp-screen="120"] .cp-jr-unlock-dismiss { min-height: 46px; }
+  .cx-lib-panel[data-cp-screen="144"] .cx-lib-close { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 340px) {
+  .signup-account-panel[data-cp-screen="105"] { padding-inline: 10px; }
+}

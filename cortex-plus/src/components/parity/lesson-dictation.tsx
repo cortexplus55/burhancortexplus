@@ -71,6 +71,14 @@ export function LessonDictation({ draft, edit, search = false }: { draft: string
     }
     deadline.current = window.setTimeout(expire, 10_000);
     try {
+      // Some engines expose SpeechRecognition even without any audio input.
+      // Do not open the speech service in that case. No recording or permission prompt.
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        if (turn.current !== rec) return;
+        if (document.hidden || changed.current !== draft) return expire();
+        if (!devices.some(device => device.kind === "audioinput")) return finish(unavailable);
+      }
       if (await Speech.available({ langs: ["tr-TR"], processLocally: true }) !== "available") return finish(unavailable);
       if (turn.current !== rec) return;
       // An availability promise can settle before visibilitychange is dispatched.

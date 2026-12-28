@@ -12,6 +12,7 @@ on:
       - "cortex-plus/scripts/goc-sonrasi-dogrulama.sql"
       - "cortex-plus/scripts/prova-sentetik*"
       - "cortex-plus/scripts/cuzdan-eszamanli.py"
+      - "cortex-plus/scripts/kesinti-provasi.sql"
       - ".github/workflows/goc-temiz.yml"
   workflow_dispatch:
 

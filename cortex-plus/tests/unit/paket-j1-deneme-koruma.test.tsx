@@ -231,7 +231,7 @@ describe("oturum rotası: kaldığı soru sunucuda", () => {
     const save = await sessionPOST(
       new Request("http://localhost/api/learning/exam/session?action=save", {
         method: "POST",
-        body: JSON.stringify({ examId: EXAM, runnerId: Q[2], lease: Q[3], sequence: 1, answers: { [Q[0]]: "Pascal" }, flaggedIds: [Q[1]], cursorIndex: 2 }),
+        body: JSON.stringify({ examId: EXAM, runnerId: Q[2], lease: Q[3], sequence: 1, answers: { [Q[0]]: "Pascal" }, choiceHistory: { [Q[0]]: [1, 0] }, flaggedIds: [Q[1]], cursorIndex: 2 }),
       }),
     );
     const saved = (await save.json()) as Body;
@@ -239,7 +239,7 @@ describe("oturum rotası: kaldığı soru sunucuda", () => {
     expect(typeof saved.savedAt).toBe("string");
     const written = state.updates[0]!.answers as Record<string, unknown>;
     expect(written[Q[0]]).toBe("Pascal");
-    expect(written.__meta).toEqual({ cursor: 2, savedAt: saved.savedAt });
+    expect(written.__meta).toEqual({ cursor: 2, savedAt: saved.savedAt, choiceHistory: { [Q[0]]: [1, 0] } });
 
     state.draft = { id: "draft-1", answers: written, flagged_ids: [Q[1]] };
     const start = await sessionPOST(
@@ -250,6 +250,7 @@ describe("oturum rotası: kaldığı soru sunucuda", () => {
     );
     const opened = (await start.json()) as Body;
     expect(opened.answers).toEqual({ [Q[0]]: "Pascal" });
+    expect(opened.choiceHistory).toEqual({ [Q[0]]: [1, 0] });
     expect(opened.cursorIndex).toBe(2);
     expect(opened.updatedAt).toBe(saved.savedAt);
     expect(opened.flaggedIds).toEqual([Q[1]]);
@@ -380,6 +381,28 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     // Sunucuyla aynı: yeniden gönderilecek bir şey yok.
     expect(net.saves()).toHaveLength(0);
     expect(readExamDraft(window.localStorage, EXAM)?.answers).toEqual({ [Q[0]]: "Pascal", [Q[3]]: "Yanlış" });
+  });
+
+  it("K032 · aynı seçeneğe tekrar dokunmak değişim sayılmaz, sıra cihaz değişiminde korunur", async () => {
+    useFakeClock();
+    const net = fakeFetch(url => url.includes("action=start") ? startReply() : { data: { ok: true } });
+    const props = { examId: EXAM, prepId: "p", title: "Fizik", questions: PHYSICS };
+    const first = render(<ParityExamRunner {...props} />);
+    await tick();
+    for (const choice of [/Newton/, /Newton/, /Pascal/]) fireEvent.click(screen.getByRole("button", { name: choice }));
+    await tick(800);
+    const path = { [Q[0]]: [1, 0] };
+    expect(net.saves()[0]).toMatchObject({ choiceHistory: path, uncertainIds: [] });
+    expect(readExamDraft(window.localStorage, EXAM)?.choiceHistory).toEqual(path);
+    const saved = withExamDraftMeta({ [Q[0]]: "Pascal" }, { cursor: 0, savedAt: "2026-12-28", choiceHistory: path });
+    expect(splitExamDraftMeta(saved).choiceHistory).toEqual(path);
+    first.unmount();
+    window.localStorage.clear();
+    fakeFetch(() => startReply(net.saves()[0]));
+    render(<ParityExamRunner {...props} />);
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: /Watt/ }));
+    expect(readExamDraft(window.localStorage, EXAM)?.choiceHistory).toEqual({ [Q[0]]: [1, 0, 3] });
   });
 
   it("iki işaretin nedenini ayrı kaydeder, diğer cihazda aynı soruda geri yükler", async () => {

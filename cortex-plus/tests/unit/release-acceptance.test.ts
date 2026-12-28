@@ -32,6 +32,9 @@ it("yayın kararı sürüme bağlıdır, eksik tek koşul bile otomatik ve elle 
   expect(ci.split("  mobil-galeri:")[1]).not.toMatch(/continue-on-error: true|if: github.event_name/);
   const order = deploy.split("run: node cortex-plus/scripts/release-acceptance.mjs");
   expect(order).toHaveLength(3);
+  expect(deploy.match(/actions\/workflows\/ci\.yml\/runs\?branch=main&event=push&head_sha=\$GITHUB_SHA/g)).toHaveLength(2);
+  expect(deploy.match(/if \[\[ "\$passed" != "\$GITHUB_SHA" \]\]/g)).toHaveLength(2);
+  expect(deploy.match(/\.conclusion=="success"/g)).toHaveLength(2);
   expect(order[1]).toContain("vercel build --prod");
   expect(order[2]).toContain("vercel deploy --prebuilt --prod");
 });

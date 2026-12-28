@@ -45,7 +45,9 @@ for (const [width, height] of [[320, 640], [390, 844]]) {
       await expect(toggle).toBeEnabled();
       await expect(toggle).not.toBeChecked();
       await expect(root.locator("#ses h2")).toHaveText("Bas konuş");
-      await toggle.click();
+      const label = root.locator("#ses label");
+      expect((await label.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await label.tap();
       await expect(root.locator("#ses h2")).toHaveText("Eller serbest");
       await page.reload();
       await expect(toggle).toBeChecked();
@@ -158,7 +160,10 @@ for (const [width, height] of [[320, 640], [390, 844]]) {
         expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
       await expect(dialog.getByRole("link", { name: "Belgelerim" })).toBeVisible();
-      await dialog.getByRole("button", { name: "Kapat" }).click();
+      const close = dialog.getByRole("button", { name: "Kapat" });
+      const box = (await close.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      await close.tap();
       await expect(dialog).toBeHidden();
     });
 

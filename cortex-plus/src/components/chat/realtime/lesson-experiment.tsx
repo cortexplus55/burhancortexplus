@@ -1,5 +1,7 @@
 "use client";
 
+import { useLightLab } from "./light-lab";
+
 import { useState } from "react";
 import { experiments, observe, type Experiment } from "@/lib/lab/lesson-experiment";
 
@@ -10,6 +12,7 @@ export function LessonExperiment({ kind, onPoint, draft, onSave }: {
   draft?: ExperimentDraft | null;
   onSave?: (draft: ExperimentDraft | null) => void;
 }) {
+  const { light, toggle } = useLightLab();
   const spec = experiments[kind];
   const saved = draft?.kind === kind ? draft : null;
   const [value, setValue] = useState<number>(saved?.value ?? spec.base);
@@ -21,8 +24,9 @@ export function LessonExperiment({ kind, onPoint, draft, onSave }: {
   const feedback = !prediction ? "" : (prediction === (output.result > previous.result ? "up" : "down")
     ? "Tahminin tuttu. " : "Sonuç tahmininden farklı. ");
   return <div className="cx-lab-experiment">
+    {toggle}
     <p>{spec.constant} · {spec.formula}</p>
-    {!started && <label>İki katına çıkarsa {spec.result.toLocaleLowerCase("tr")} ne olur?
+    {!started && <label>{spec.variable} iki katına çıkarsa {spec.result.toLocaleLowerCase("tr")} ne olur?
       <select aria-label="İsteğe bağlı tahmin" value={prediction} onChange={event => {
         setPrediction(event.target.value);
         if (event.target.value) {
@@ -37,15 +41,15 @@ export function LessonExperiment({ kind, onPoint, draft, onSave }: {
         <option value="up">Artar</option><option value="same">Aynı kalır</option><option value="down">Azalır</option>
       </select>
     </label>}
-    <div className="cx-experiment-bars" role="img" aria-label={output.summary}>
+    {light ? <p aria-live="polite">{output.summary}</p> : <div className="cx-experiment-bars" role="img" aria-label={output.summary}>
       {[previous,output].map((row,index) => <div key={index}>
         <span>{index === 0 ? "Başlangıç" : "Şimdi"}</span>
         <i style={{width: (row.ratio * 100) + "%"}} />
         <b>{row.label}</b>
       </div>)}
-    </div>
+    </div>}
     <label>{spec.variable} · {value} {spec.unit}
-      <input type="range" aria-label={spec.variable} min={1} max={spec.max} step="1" value={value}
+      <input type="range" aria-label={spec.variable} aria-valuetext={value + " " + spec.unit + " · " + spec.result + " " + output.label} min={1} max={spec.max} step="1" value={value}
         onChange={event => {
           const next = Number(event.target.value);
           setPrediction("");

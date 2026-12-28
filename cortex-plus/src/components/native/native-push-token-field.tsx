@@ -6,6 +6,7 @@ import { storedPushToken } from "@/lib/platform/native-push";
 import { clearLocalReminders } from "@/lib/platform/native-reminders";
 import { clearCustomReminders } from "@/lib/platform/native-custom-reminders";
 import { clearRunningJobs } from "@/lib/learning/running-jobs";
+import { clearNotebookDrafts } from "@/lib/board/notebook-draft";
 import { logOutStorePurchases } from "@/lib/platform/native-purchases";
 import { clearOfflineStudy } from "../../../mobile/www/offline-study.js";
 import { readVoicePrefs, writeVoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
@@ -38,6 +39,7 @@ export function NativePushTokenField() {
     // Mağaza satın alması da hesaptan ayrılır (4 Aralık 2026): sonraki satın alma başka bir hesaba yazılmasın.
     const clear = () => {
       clearRunningJobs();
+      clearNotebookDrafts();
       // Shared devices must not carry hands-free permission to the next learner.
       const voice = readVoicePrefs();
       if (!voice.pushToTalk) writeVoicePrefs({ ...voice, pushToTalk: true });

@@ -12,6 +12,10 @@ import { istanbulDay } from "@/lib/istanbul-day";
 import { rowVerdict } from "@/lib/learning/mock-exam/verdict-counts";
 
 const schema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("practice"), examId: z.string().uuid(), firstQuestionId: z.string().uuid(),
+    answer: z.object({ prompt: z.string().min(1).max(12000), choice: z.string().min(1).max(4000) }).strict().optional(),
+  }).strict(),
   z.object({ action: z.literal("verify"), examId: z.string().uuid(), questionId: z.string().uuid() }).strict(),
   z.object({ action: z.literal("time"), examId: z.string().uuid(), questionIds: z.array(z.string().uuid()).max(500) }),
   z.object({ action: z.literal("plan"), examId: z.string().uuid(), firstQuestionId: z.string().uuid() }),
@@ -83,6 +87,17 @@ export async function POST(request: Request) {
   })));
   const target = groups.find(group => group.ids[0] === body.firstQuestionId);
   if (!target) return errorResponse(409, "review_changed");
+  if (body.action === "practice") {
+    // Aynı sınavdaki hiçbir kökü yeniden sorma. Yeni soru ve anahtarı istemciden alınmaz.
+    const prompts = questions.map(q => String(q.question_text ?? ""));
+    const exercise = await differentPoolReview(service, userId, prep.learning_preferences, target.topicTitle, prompts);
+    if (exercise?.mode !== "choice" || exercise.correct.length !== 1) return errorResponse(409, "different_example_unavailable");
+    if (!body.answer) return NextResponse.json({ prompt: exercise.prompt, options: exercise.options });
+    if (body.answer.prompt !== exercise.prompt || !exercise.options.includes(body.answer.choice)) {
+      return errorResponse(409, "review_changed");
+    }
+    return NextResponse.json({ correct: exercise.correct[0] === body.answer.choice, explanation: exercise.explanation });
+  }
   const saved = await addMockRemediation(service, {
     prepId: exam.exam_prep_id, topic: { topicId: target.topicId, topicLabel: target.topicTitle },
   });

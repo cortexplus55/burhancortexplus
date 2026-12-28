@@ -520,6 +520,22 @@ describe("etkin denemede tek doğru şık", () => {
     { ...valid, id: "missing", correct_answer: null },
   ];
 
+  it("K032 · yalnız teslim edilen seçime ulaşan gerçek değişimi saklar, puan değişmez", async () => {
+    const service = fakeService({
+      practice_exams: { ...exam, duration_minutes: 40 },
+      practice_exam_questions: [valid, { ...valid, id: "other" }],
+      practice_exam_attempts: { id: "a1" },
+    });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() },
+      service: service as never, userId: "u1", examId: "e1", answers: { ok: "|x|", other: "|x|" },
+      choiceHistory: { ok: [1, 0], other: [0, 1], unknown: [2, 1] }, flaggedIds: ["ok"], uncertainIds: ["ok"],
+    });
+    expect(result).toMatchObject({ ok: true, score: 100 });
+    const attempt = service.inserted.practice_exam_attempts[0] as { analysis: string };
+    expect(JSON.parse(attempt.analysis)).toMatchObject({ choiceHistory: { ok: [1, 0] }, uncertainIds: ["ok"] });
+    expect(Object.keys(JSON.parse(attempt.analysis).choiceHistory)).toEqual(["ok"]);
+  });
+
   it.each([0, 40])("K023 · yalnız öğretici çalışmanın notunu konu ölçümünden ayırır (%s dk)", async duration => {
     const service = fakeService({
       practice_exams: { ...exam, duration_minutes: duration },

@@ -62,6 +62,7 @@ type ReviewItem = {
   explanation: string | null;
   liked: boolean;
   keyFixed?: boolean;
+  choiceChanges?: number;
   uncertain?: boolean;
   pending?: boolean;
   /** Kayıtlı karar; eski kayıtta yok, o zaman is_correct. */
@@ -230,6 +231,7 @@ export function ExamQuestionReviewClient({
   const [position, setPosition] = useState(0);
   const [overview, setOverview] = useState(false);
   const [suggest, setSuggest] = useState(initialFilter === "wrong");
+  const [alternate, setAlternate] = useState<PracticeExample | null>(null);
   const [practiceIds, setPracticeIds] = useState<string[] | null>(null);
   const [outOfTime, setOutOfTime] = useState(() => new Set(initialOutOfTime));
   const [timeSelection, setTimeSelection] = useState<Set<string> | null>(null);
@@ -302,6 +304,30 @@ export function ExamQuestionReviewClient({
     } catch {
       setNotice("Kaydedilemedi. Bağlantını kontrol edip tekrar dene.");
     } finally { setSaving(false); }
+  }
+
+  async function startPractice() {
+    if (!focus || saving) return;
+    setSaving(true);
+    setNotice("");
+    let example: PracticeExample | null = null;
+    try {
+      const response = await fetch("/api/learning/exam/review-actions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "practice", examId, firstQuestionId: focus.ids[0] }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (response.ok) {
+        const data = await response.json();
+        if (typeof data.prompt === "string" && Array.isArray(data.options) && data.options.length > 1) example = data;
+      }
+    } catch { /* Çevrimdışıysa daha önce kaydedilmiş soruyla çalışılabilir. */ }
+    setSaving(false);
+    setAlternate(example);
+    setSuggest(false);
+    setPracticeIds(focus.practiceIds);
+    setPosition(0);
+    setPreferredId(null);
   }
 
   function openMap() {
@@ -428,7 +454,12 @@ export function ExamQuestionReviewClient({
               {!pending && !timeSelection && children}
             </section>
           ) : item && practiceIds ? (
-            <ReviewPractice key={item.question.id} question={item.question} review={item.review} />
+            alternate && item.question.id === practiceIds[0] ? (
+              <NewPractice examId={examId} firstQuestionId={item.question.id} lesson={item.review?.explanation} example={alternate} />
+            ) : <>
+              {!alternate && item.question.id === practiceIds[0] && <p className="er-notice">Farklı soru bulunamadı. Kayıtlı soruyu yeniden çözebilirsin.</p>}
+              <ReviewPractice key={item.question.id} question={item.question} review={item.review} />
+            </>
           ) : item ? (
             <ReviewCard {...item} canVerify={recommendationsReady && reviewEnabled} examId={examId} total={stats.total} outOfTime={outOfTime.has(item.question.id)}
               onPendingChange={value => setReviews(rows => rows.map(row => row.question_id === item.question.id ? { ...row, pending: value } : row))}
@@ -476,12 +507,7 @@ export function ExamQuestionReviewClient({
                 }
                 setSuggest(false);
               }}>İncele</button>
-              <button type="button" className="er-primary" disabled={saving} onClick={() => {
-                setSuggest(false);
-                setPracticeIds(focus.practiceIds);
-                setPosition(0);
-                setPreferredId(null);
-              }}>Şimdi çalış</button>
+              <button type="button" className="er-primary" disabled={saving} onClick={() => void startPractice()}>Şimdi çalış</button>
             </>
           ) : timeSelection ? (
             <button type="button" disabled={saving} className="er-primary" onClick={() => void saveDecision("time")}>
@@ -502,6 +528,49 @@ export function ExamQuestionReviewClient({
         </footer>
       </div>
     </div>
+  );
+}
+
+type PracticeExample = { prompt: string; options: string[] };
+function NewPractice({ examId, firstQuestionId, lesson, example }: {
+  examId: string; firstQuestionId: string; lesson?: string | null; example: PracticeExample;
+}) {
+  const [choice, setChoice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [result, setResult] = useState<{ correct: boolean; explanation?: string } | null>(null);
+  async function check() {
+    if (!choice || busy || result) return;
+    setBusy(true);
+    setError(false);
+    try {
+      const response = await fetch("/api/learning/exam/review-actions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "practice", examId, firstQuestionId, answer: { prompt: example.prompt, choice } }),
+      });
+      if (!response.ok) setError(true);
+      else setResult(await response.json());
+    } catch { setError(true); } finally { setBusy(false); }
+  }
+  return (
+    <section className="er-card er-practice">
+      {lesson && <div className="er-reason"><h3>Kısa hatırlatma</h3><RichBody text={lesson} inline /></div>}
+      <p className="er-notice">Yeni soru · Deneme puanın değişmez.</p>
+      <h2><RichBody text={example.prompt} inline /></h2>
+      <div className="er-options">{example.options.map((text, i) => (
+        <button type="button" key={text} disabled={busy || !!result} className="er-option" aria-pressed={text === choice}
+          onClick={() => setChoice(text)}>
+          <span className="er-letter">{String.fromCharCode(65 + i)}</span><RichBody text={text} inline />
+        </button>
+      ))}</div>
+      {result ? <div className="er-reason" role="status">
+        <h3>{result.correct ? "Doğru" : "Yanlış"}</h3>
+        {result.explanation && <RichBody text={result.explanation} inline />}
+      </div> : <button className="er-plan" type="button" disabled={!choice || busy} onClick={() => void check()}>
+        {busy ? "Kontrol ediliyor…" : "Kontrol et"}
+      </button>}
+      {error && <p role="status">Yanıt kontrol edilemedi. Tekrar dene.</p>}
+    </section>
   );
 }
 
@@ -607,7 +676,7 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
       </div>
       {review?.pending && <p className="er-notice" role="status">İnceleniyor · Puanın korunuyor.</p>}
       {outOfTime && verdict === "bos" && <p className="er-notice">Süre yetmedi</p>}
-      {review?.uncertain && <p className="er-notice">Emin olmadığını işaretledin.</p>}
+      {review?.uncertain && <p className="er-notice">Emin olmadığını işaretledin.{review.choiceChanges ? ` Seçimini ${review.choiceChanges} kez değiştirdin.` : ""}</p>}
       {canVerify && review?.uncertain && verdict === "dogru" && !review.pending && !review.keyFixed && question.topic_label?.trim() && (
         <VerifyCorrect key={question.id} examId={examId} questionId={question.id} />
       )}

@@ -26,6 +26,13 @@ for (const [width, height, platform] of [[320,568,"ios"],[360,640,"android"],[39
       await page.evaluate(() => document.fonts.ready);
       const dialog = flow.getByRole("dialog", { name: "Örnek ders" });
       await expect(dialog.getByText("Yüzde hesabı")).toBeInViewport({ratio:1});
+      await expect(dialog.getByText(/İlk ders · Yaklaşık [1-9][0-9]* dk/)).toBeInViewport({ratio:1});
+      const steps = dialog.getByRole("listitem");
+      await expect(steps).toHaveCount(3);
+      for (const step of await steps.all()) {
+        await expect(step).toBeInViewport({ratio:1});
+        await expect(step).toContainText(/[A-Za-zÇĞİÖŞÜçğıöşü]{2}/);
+      }
       await expect(dialog.getByText("Ücretsiz planımı oluştur")).toBeInViewport({ratio:1});
       expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       const box = await dialog.boundingBox();

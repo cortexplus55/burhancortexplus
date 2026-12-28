@@ -1,3 +1,4 @@
+import { readChoiceHistory } from "@/lib/learning/mock-exam/exam-draft";
 import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags";
 import { unresolvedExamReports } from "@/lib/learning/mock-exam/pending-reports";
 import { reviewNotes } from "@/lib/learning/mock-exam/review-followup";
@@ -149,6 +150,7 @@ export default async function ExamQuestionReviewPage({
         }),
   }));
 
+  const changes = readChoiceHistory(notes.fields.choiceHistory);
   const mappedReviews = (reviews ?? []).filter((r) => ids.has(r.question_id)).map((r) => ({
     id: r.id as string,
     question_id: r.question_id as string,
@@ -157,6 +159,7 @@ export default async function ExamQuestionReviewPage({
     explanation: r.explanation as string | null,
     liked: Boolean(r.liked),
     pending: pending?.has(String(r.question_id)) ?? false,
+    choiceChanges: Math.max(0, (changes[r.question_id]?.length ?? 0) - 1),
     uncertain: notes.uncertain.includes(String(r.question_id)),
     verdict: (r.verdict as string | null) ?? null,
     points_earned: r.points_earned != null ? Number(r.points_earned) : null,

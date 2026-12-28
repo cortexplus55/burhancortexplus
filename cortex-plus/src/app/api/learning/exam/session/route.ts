@@ -39,6 +39,6 @@ export async function POST(request: Request) {
     startedAt: exam.startedAt, deadlineAt, untimed,
     timeLeftSec: untimed ? null : remainingExamSeconds(deadlineAt),
     answers: saved.answers, drawings: saved.drawings, flaggedIds: exam.flaggedIds ?? [],
-    uncertainIds: saved.uncertainIds ?? [], cursorIndex: saved.cursor, updatedAt: saved.updatedAt,
+    choiceHistory: saved.choiceHistory, uncertainIds: saved.uncertainIds ?? [], cursorIndex: saved.cursor, updatedAt: saved.updatedAt,
   });
 }

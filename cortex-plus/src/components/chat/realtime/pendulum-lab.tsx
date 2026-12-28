@@ -1,5 +1,7 @@
 "use client";
 
+import { useLightLab } from "./light-lab";
+
 import { useLayoutEffect, useRef, useState } from "react";
 import { useReducedEffects } from "@/components/settings/motion-preference";
 import { pendulumAt, period } from "@/lib/lab/pendulum";
@@ -13,6 +15,7 @@ function label(v: Swing) {
 export function PendulumLab({draft, onSave, onPoint}: {
   draft: Swing | null; onSave:(s:Swing|null)=>void; onPoint:(s:string)=>void;
 }) {
+  const { light, toggle } = useLightLab();
   const value = draft ?? base;
   const cycle = period(value.length, value.g);
   const line = useRef<SVGGElement>(null);
@@ -33,20 +36,21 @@ export function PendulumLab({draft, onSave, onPoint}: {
     }
     draw(0);
     return () => cancelAnimationFrame(frame);
-  }, [cycle, stopped]);
+  }, [cycle, stopped, light]);
   function change(next:Swing | null) {
     onSave(next);
     onPoint("Basit sarkaç. " + label(next ?? base));
   }
   const len = value.length * 0.5;
   return <div className="cx-lab-experiment">
+    {toggle}
     {!draft && <label>İpi iki kat uzatırsan periyot nasıl değişir?
       <select value="" onChange={e => e.target.value && change({ ...base, length: 100, prediction:e.target.value })}>
         <option value="">Tahmin et veya sürükle</option>
         <option value="up">Artar</option><option value="equal">Değişmez</option><option value="down">Azalır</option>
       </select>
     </label>}
-    <div className="flex items-center gap-2">
+    {light ? <div><p aria-live="polite">{label(value)}</p><p>Küçük açı yaklaşımı · T ≈ 2π√(L/g)</p></div> : <div className="flex items-center gap-2">
       <svg width="74" height="126" viewBox="63 0 74 126" role="img" aria-label={label(value)}>
         <path d="M75 7H125" stroke="currentColor" strokeWidth={3} strokeLinecap="round" />
         <path d="M100 8V112" stroke="currentColor" opacity=".34" strokeDasharray="3 3" />
@@ -59,9 +63,9 @@ export function PendulumLab({draft, onSave, onPoint}: {
         <p>Küçük açı yaklaşımı</p><p>T ≈ 2π√(L/g)</p>
         <button type="button" className="cx-call-chip min-h-11" onClick={()=>setPaused(!stopped)}>{stopped?"Oynat":"Duraklat"}</button>
       </div>
-    </div>
+    </div>}
     <label>İp uzunluğu · {value.length} cm
-      <input type="range" min={25} max={200} step={5} value={value.length}
+      <input type="range" aria-valuetext={label(value)} min={25} max={200} step={5} value={value.length}
         onChange={e=>change({...value,length:Number(e.target.value),prediction:""})} />
     </label>
     <label>Yer çekimi · m/s²

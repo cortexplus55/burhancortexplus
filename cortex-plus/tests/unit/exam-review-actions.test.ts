@@ -83,6 +83,22 @@ describe("Deneme incelemesi sunucu kontrolleri", () => {
     } });
     expect(db.rpcCalls).toHaveLength(0);
   });
+  it("K030 · örnek çözülmeden anahtar dönmez, sonuç ve kredi yazılmaz", async () => {
+    different.mockReset();
+    different.mockResolvedValue({ mode: "choice", prompt: "Farklı örnek", options: ["A", "B"], correct: ["B"], explanation: "Çözüm" });
+    const request = { action: "practice", firstQuestionId: q1 };
+    setup(true);
+    expect((await send(request)).status).toBe(409);
+    expect(different).not.toHaveBeenCalled();
+    const db = setup();
+    expect(await (await send(request)).json()).toEqual({ prompt: "Farklı örnek", options: ["A", "B"] });
+    expect(different.mock.calls[0][4]).toEqual(["Eski soru", "Eski soru"]);
+    expect((await send({ ...request, answer: { prompt: "Başka soru", choice: "A" } })).status).toBe(409);
+    expect(await (await send({ ...request, answer: { prompt: "Farklı örnek", choice: "B" } })).json())
+      .toEqual({ correct: true, explanation: "Çözüm" });
+    expect(db.calls.every(call => call.op === "select")).toBe(true);
+    expect(db.rpcCalls).toHaveLength(0);
+  });
   it("sahibi bulunmayan denemede hiç yazmaz", async () => {
     const db = setup(false, false);
     expect((await send({ action: "plan", firstQuestionId: q1 })).status).toBe(404);

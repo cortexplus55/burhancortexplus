@@ -12,6 +12,8 @@ export const leaseSchema = runnerSchema.extend({
 export const examWriteSchema = leaseSchema.extend({
   answers: z.record(z.string().uuid(), z.union([z.string(), z.array(z.string())])),
   flaggedIds: z.array(z.string().uuid()).optional(),
+  choiceHistory: z.record(z.string().uuid(), z.array(z.number().int().min(0).max(99)).min(2).max(20))
+    .refine(rows => Object.keys(rows).length <= 500).optional(),
   uncertainIds: z.array(z.string().uuid()).optional(),
   drawings: z.record(z.string().uuid(), z.string().refine(validSketch))
     .refine(map => Object.values(map).reduce((n, value) => n + value.length, 0) <= MAX_SKETCHES).optional(),
@@ -19,9 +21,9 @@ export const examWriteSchema = leaseSchema.extend({
 });
 
 export function examWrite(data: z.infer<typeof examWriteSchema>, savedAt: string) {
-  const { drawings, ...request } = data;
+  const { drawings, choiceHistory, ...request } = data;
   return { ...request, answers: withExamDraftMeta(data.answers, {
-    cursor: data.cursorIndex, savedAt, drawings,
+    cursor: data.cursorIndex, savedAt, drawings, choiceHistory,
     uncertainIds: data.uncertainIds?.filter(id => data.flaggedIds?.includes(id)),
   }) };
 }

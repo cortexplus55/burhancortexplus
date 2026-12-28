@@ -30,10 +30,21 @@ export const EXAM_DRAFT_META_KEY = "__meta";
 export type ExamAnswerValue = string | string[];
 export type ExamAnswers = Record<string, ExamAnswerValue>;
 
+/** Sadece değişen çoktan seçmeli yanıtların son 20 şık sırası. Süre ve serbest metin kaydedilmez. */
+export type ChoiceHistory = Record<string, number[]>;
+export function readChoiceHistory(raw: unknown): ChoiceHistory {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).slice(0, 500).flatMap(([id, path]) =>
+    Array.isArray(path) && path.length >= 2 && path.length <= 20 &&
+    path.every((n, i) => Number.isInteger(n) && n >= 0 && n < 100 && n !== path[i - 1])
+      ? [[id, path]] : []));
+}
+
 export type ExamDraft = {
   v: 1;
   answers: ExamAnswers;
   flaggedIds: string[];
+  choiceHistory?: ChoiceHistory;
   uncertainIds?: string[];
   drawings?: Sketches;
   /** Ekrandaki soru (0'dan). */
@@ -49,6 +60,7 @@ export type ExamDraft = {
 export type ServerExamDraft = {
   answers: ExamAnswers;
   flaggedIds: string[];
+  choiceHistory?: ChoiceHistory;
   uncertainIds?: string[];
   drawings?: Sketches;
   /** Sunucuda kayıtlı soru; eski kayıtta yok. */
@@ -101,6 +113,7 @@ export function readExamDraft(
       v: 1,
       answers: cleanAnswers(parsed.answers),
       flaggedIds: cleanIds(parsed.flaggedIds),
+      choiceHistory: readChoiceHistory(parsed.choiceHistory),
       uncertainIds: cleanIds(parsed.uncertainIds),
       drawings: readSketches(parsed.drawings),
       cursor: cleanCursor(parsed.cursor),
@@ -132,6 +145,7 @@ export function writeExamDraft(
   input: {
     answers: ExamAnswers;
     flaggedIds: string[];
+    choiceHistory?: ChoiceHistory;
     uncertainIds?: string[];
     drawings?: Sketches;
     cursor: number;
@@ -147,6 +161,7 @@ export function writeExamDraft(
     v: 1,
     answers: cleanAnswers(input.answers),
     flaggedIds: cleanIds(input.flaggedIds),
+    choiceHistory: readChoiceHistory(input.choiceHistory),
     uncertainIds: cleanIds(input.uncertainIds),
     drawings: readSketches(input.drawings),
     cursor: cleanCursor(input.cursor),
@@ -240,7 +255,7 @@ export function resolveExamResume(
   local: ExamDraft | null | undefined,
   server: ServerExamDraft | null | undefined,
   skewMs = EXAM_DRAFT_SKEW_MS,
-): { answers: ExamAnswers; flaggedIds: string[]; uncertainIds?: string[]; drawings?: Sketches; cursor: number; from: "local" | "server" | null; push: boolean } {
+): { answers: ExamAnswers; flaggedIds: string[]; choiceHistory?: ChoiceHistory; uncertainIds?: string[]; drawings?: Sketches; cursor: number; from: "local" | "server" | null; push: boolean } {
   const from = pickNewerExamDraft(local, server, skewMs);
   if (!from) return { answers: {}, flaggedIds: [], cursor: 0, from, push: false };
   const winner = from === "local" ? local! : server!;
@@ -263,13 +278,13 @@ export function resolveExamResume(
     Object.keys(answers).some((key) => !sameValue(answers[key], serverAnswers[key]));
   const push = Boolean(server) ? answersDiffer || (from === "local" && examDraftDirty(local)) : Object.keys(answers).length > 0;
   const uncertainIds = cleanIds(winner.uncertainIds).filter((id) => flaggedIds.includes(id));
-  return { answers, flaggedIds, uncertainIds, drawings: winner.drawings, cursor: Math.max(0, cursor), from, push };
+  return { answers, flaggedIds, uncertainIds, choiceHistory: winner.choiceHistory, drawings: winner.drawings, cursor: Math.max(0, cursor), from, push };
 }
 
 /** Sunucuya yazılacak cevap kümesi: kaldığı soru ve kayıt anı `__meta`'da. */
 export function withExamDraftMeta(
   answers: ExamAnswers,
-  meta: { cursor: number | null | undefined; savedAt: string; uncertainIds?: string[]; drawings?: Sketches },
+  meta: { cursor: number | null | undefined; savedAt: string; choiceHistory?: ChoiceHistory; uncertainIds?: string[]; drawings?: Sketches },
 ): Record<string, unknown> {
   return {
     ...cleanAnswers(answers),
@@ -277,13 +292,14 @@ export function withExamDraftMeta(
       cursor: typeof meta.cursor === "number" && meta.cursor >= 0 ? Math.floor(meta.cursor) : null,
       savedAt: meta.savedAt,
       ...(meta.drawings && Object.keys(meta.drawings).length ? { drawings: readSketches(meta.drawings) } : {}),
+      ...(meta.choiceHistory && Object.keys(meta.choiceHistory).length ? { choiceHistory: readChoiceHistory(meta.choiceHistory) } : {}),
       ...(meta.uncertainIds?.length ? { uncertainIds: cleanIds(meta.uncertainIds) } : {}),
     },
   };
 }
 
 /** Sunucudaki cevap kümesini ayırır: cevaplar, kaldığı soru, son kayıt anı (eski kayıtta ikisi null). */
-export function splitExamDraftMeta(raw: unknown): { answers: ExamAnswers; cursor: number | null; updatedAt: string | null; uncertainIds?: string[]; drawings?: Sketches } {
+export function splitExamDraftMeta(raw: unknown): { answers: ExamAnswers; cursor: number | null; updatedAt: string | null; choiceHistory?: ChoiceHistory; uncertainIds?: string[]; drawings?: Sketches } {
   const answers = cleanAnswers(raw);
   const meta =
     raw && typeof raw === "object" && !Array.isArray(raw)
@@ -294,9 +310,10 @@ export function splitExamDraftMeta(raw: unknown): { answers: ExamAnswers; cursor
       ? Math.floor(meta.cursor)
       : null;
   const updatedAt = meta && typeof meta.savedAt === "string" ? meta.savedAt : null;
+  const choiceHistory = readChoiceHistory(meta?.choiceHistory);
   const uncertainIds = cleanIds(meta?.uncertainIds);
   const drawings = readSketches(meta?.drawings);
-  return { answers, cursor, updatedAt, ...(Object.keys(drawings).length ? { drawings } : {}), ...(uncertainIds.length ? { uncertainIds } : {}) };
+  return { answers, cursor, updatedAt, ...(Object.keys(choiceHistory).length ? { choiceHistory } : {}), ...(Object.keys(drawings).length ? { drawings } : {}), ...(uncertainIds.length ? { uncertainIds } : {}) };
 }
 
 /** Bitiş anından kalan saniye (taslaktaki bitiş; açılış isteği düşünce saat buradan sürer). */

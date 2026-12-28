@@ -54,6 +54,7 @@ export type GradeMockExamInput = {
   answers: Record<string, unknown>;
   flaggedIds?: string[];
   uncertainIds?: string[];
+  choiceHistory?: Record<string, number[]>;
   /** İstemcinin ölçtüğü çözüm süresi; yalnız sunucuda başlangıç kaydı yoksa kullanılır. */
   elapsedSeconds?: number | null;
   /** Tek kullanımlık sunucu kilidi. Yoksa yalnız mevcut sonuç okunabilir. */
@@ -319,7 +320,17 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   // Öğretici çalışma kendi notunu ve inceleme kaydını alır. Yalnız sunucunun
   // sakladığı süre belirleyicidir, istemcinin gönderdiği bir kip kullanılmaz.
   const practiceOnly = isUntimed(exam.duration_minutes);
+  // Yalnız gerçek şıklardan oluşan ve teslimdeki seçime ulaşan yollar tutulur.
+  // Puanlama ve tereddüt işareti bu bilgiden bağımsızdır.
+  const choiceHistory = Object.fromEntries(list.flatMap(q => {
+    if (typeof q.id !== "string") return [];
+    const path = input.choiceHistory?.[q.id];
+    const options = Array.isArray(q.options) ? q.options : q.question_type === "true_false" ? ["Doğru", "Yanlış"] : [];
+    return path?.length && path.every(n => Number.isInteger(n) && n >= 0 && n < options.length) &&
+      options[path[path.length - 1]] === answers[q.id] ? [[q.id, path]] : [];
+  }));
   const analysis = JSON.stringify({
+    ...(Object.keys(choiceHistory).length ? { choiceHistory } : {}),
     ...(practiceOnly ? { practiceOnly: true } : {}),
     summary: polishSummary(scored.scorePct),
     uncertainIds: input.uncertainIds?.filter(id => validIds.has(id) && input.flaggedIds?.includes(id)),

@@ -83,7 +83,51 @@ test.describe("accessibility basics", { tag: ["@public"] }, () => {
     await expect(page.getByLabel("Ad soyad")).toBeVisible();
     await expect(page.getByLabel("E-posta", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Şifre tekrar")).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 568 });
+    const links = page.locator(".signup-account-panel .cp-legal-link");
+    await expect(links).toHaveCount(2);
+    for (const link of await links.all()) {
+      const box = (await link.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeLessThanOrEqual(320);
+    }
   });
+
+  test("120 · rozet bildiriminin Devam et düğmesi tek dokunuşla kapanır", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.addInitScript(() => {
+      localStorage.setItem("cortex-badges-seen", "[]");
+      localStorage.setItem("cortex-gamification-v1", "1");
+      sessionStorage.setItem("cp:auto-layer:views", "1");
+      sessionStorage.removeItem("cp:auto-layer:shown");
+      sessionStorage.removeItem("cortex-badges-checked");
+    });
+    await page.route("**/api/rozetler", route => route.fulfill({ json: {
+      streak: {}, total: 1, unlockedCount: 1, next: null, nextStreak: null,
+      badges: [{ id: "roket", name: "İlk ders", task: "İlk dersini bitir", kind: "task", unlocked: true }],
+    } }));
+    await page.goto("/e2e/ana-ekran?mobil=1&hazirlik=1&rozet=1");
+    const dismiss = page.locator(".cp-jr-unlock-dismiss");
+    await expect(dismiss).toBeVisible();
+    await expect.poll(async () => (await dismiss.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await dismiss.click();
+    await expect(dismiss).toBeHidden();
+  });
+
+  for (const mode of ["light", "dark"] as const) {
+    test(`K073 · geniş ekranda sınıf ve hedef kontrastı · ${mode}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: mode });
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto("/kayit");
+      await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${mode}\\b`));
+      const grade = page.getByRole("button", { name: "9. sınıf", exact: true });
+      await grade.click();
+      await expect(grade).toHaveAttribute("aria-pressed", "true");
+      await page.mouse.move(2, 2);
+      const result = await new AxeBuilder({ page }).include(".signup-wizard").withRules(["color-contrast"]).analyze();
+      expect(result.violations).toEqual([]);
+    });
+  }
 
   test("keyboard focus reaches the primary navigation", async ({ page }) => {
     await page.goto("/");

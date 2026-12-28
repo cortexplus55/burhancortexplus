@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/learning/exam-prep/review/uncertain/route";
-import { confidenceSource } from "@/lib/learning/uncertain-review";
+import { confidenceSource, differentPoolReview } from "@/lib/learning/uncertain-review";
 import { sealReviewItem, type ReviewItemRow } from "@/lib/learning/review-items";
 import { fakeSupabase, has } from "./helpers/query-recorder";
 
@@ -10,7 +10,30 @@ vi.mock("@/lib/api/guards", () => ({
   withUser: guard, errorResponse: (status: number, code: string) => Response.json({ code }, { status }),
 }));
 vi.mock("@/lib/admin/feature-flags", () => ({ SPACED_REVIEW_FLAG: "review", isFeatureEnabled: () => true }));
-vi.mock("@/lib/content-pool/serve", () => ({ poolSliceForTopic: () => null }));
+vi.mock("@/lib/content-pool/serve", () => ({
+  poolSliceForTopic: (prefs: unknown) => prefs === "test" ? { units: [{ unitId: "math" }] } : null,
+  sliceOutcomeIds: () => new Set(["prime"]),
+}));
+
+it("K030 · aynı sınavdaki ikinci kökü, önceden çözülmüş ve denetimsiz örnekleri yeniden sormaz", async () => {
+  const stem = "Aşağıdaki doğal sayılardan hangisi bir asal sayıdır?";
+  const item = { stem, unit_id: "math", outcome_id: "prime", choices: ["2","9","4","6","8"],
+    answer: 0, explanation:"2 sayısının tam olarak iki pozitif böleni vardır.", qa: { verified_by: "test" } };
+  const db = fakeSupabase(call => {
+    if (call.table === "item_bank") return { data: [
+      { ...item, id: "seen" }, { ...item, id: "noqa", qa: null },
+      { ...item, id: "old", stem: "Hangisi asal sayıdır?" }, { ...item, id: "new" },
+    ] };
+    return { data: [{ item_id: "seen" }] };
+  });
+  const service = db.service as unknown as Parameters<typeof differentPoolReview>[0];
+  const actual = await differentPoolReview(service, "student", "test", "Asal sayılar",
+    ["Bir sayıyı tanımla.", "HANGİSİ ASAL SAYIDIR!"]);
+  expect(actual).toMatchObject({ mode: "choice", prompt: stem, correct: ["2"] });
+  expect(has(db.calls[0], "eq", "status", "verified")).toBe(true);
+  expect(has(db.calls[1], "eq", "user_id", "student")).toBe(true);
+  expect(await differentPoolReview(service, "student", "test", "Asal sayılar", [stem, "Hangisi asal sayıdır?"])).toBeNull();
+});
 
 const check = {
   type: "mcq", prompt: "İlk iki yılda beyin büyümesine en çok hangi ölçüm ipucu verir?",

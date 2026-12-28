@@ -52,21 +52,21 @@ export function confidenceSource(payload: unknown, savedAnswers: unknown, index:
   return { concept, prompt, variant, recall };
 }
 
-export async function differentPoolReview(service: SupabaseClient, userId: string, prefs: unknown, topic: string, prompt: string) {
+export async function differentPoolReview(service: SupabaseClient, userId: string, prefs: unknown, topic: string, prompt: string | string[]) {
   const slice = poolSliceForTopic(prefs, topic);
   if (!slice?.units.length) return null;
   const outcomes = sliceOutcomeIds(slice);
   const {data, error} = await service.from("item_bank")
     .select("id,unit_id,outcome_id,difficulty,stem,choices,answer,explanation,qa")
-    .eq("status","verified").in("unit_id", slice.units.map(u => u.unitId)).limit(80);
+    .eq("status","verified").in("unit_id", slice.units.map(u => u.unitId)).order("id").limit(80);
   if (error || !data?.length) return null;
   const {data:previous, error:historyError} = await service.from("item_responses").select("item_id")
     .eq("user_id",userId).in("item_id", data.map(item => item.id));
   if (historyError) return null;
   const seen = new Set((previous ?? []).map(row => row.item_id));
-  const original = normalize(prompt);
+  const originals = new Set((Array.isArray(prompt) ? prompt : [prompt]).map(normalize));
   const match = (data as PoolExamItem[]).find(item => !seen.has(item.id) && (!outcomes || outcomes.has(item.outcome_id))
-    && item.stem && normalize(item.stem) !== original && reviewedPoolChoice(item));
+    && item.stem && !originals.has(normalize(item.stem)) && reviewedPoolChoice(item));
   return match ? readStoredReviewItem({
     mode:"choice", multi:false, prompt:match.stem, options:match.choices, correct:[match.choices[match.answer]], explanation:match.explanation,
   }) : null;

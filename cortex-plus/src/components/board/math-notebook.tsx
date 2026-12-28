@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, PenLine, Undo2, X } from "lucide-react";
+import { saveNotebook, type NotebookDraft } from "@/lib/board/notebook-draft";
 import { MathText } from "@/components/learning/math-text";
 import { creditLabel } from "@/lib/credits/config";
 import { WORK_MAX_LINES } from "@/lib/learning/mock-exam/work-steps";
@@ -70,13 +71,15 @@ function Feedback({ attempt, reveal }: { attempt: Attempt; reveal?: () => void }
   );
 }
 
-type Props = { question: string; teacherName: string; open: boolean; onClose: () => void };
+type Props = { storageKey?: string; initial?: NotebookDraft; question: string; teacherName: string; open: boolean; onClose: () => void };
 
-/** Sadece açık tahta oturumunda tutulur. Kontrol, kayıt ve çizim katmanları birbirinin üzerine yazmaz. */
-export default function MathNotebook({ question, teacherName, open, onClose }: Props) {
-  const [mode, setMode] = useState<Work["mode"]>("pen");
-  const [pen, setPen] = useState("");
-  const [text, setText] = useState("");
+/** Sekmeye kayıt yalnız açık istekle gerçekleşir. Kontrol, kayıt ve çizim katmanları birbirinin üzerine yazmaz. */
+export default function MathNotebook({ question, teacherName, open, onClose, storageKey, initial }: Props) {
+  const [mode, setMode] = useState<Work["mode"]>(initial?.mode ?? "pen");
+  const [pen, setPen] = useState(initial?.pen ?? "");
+  const [text, setText] = useState(initial?.text ?? "");
+  const [storageMessage, setStorageMessage] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -87,11 +90,28 @@ export default function MathNotebook({ question, teacherName, open, onClose }: P
   const work = { mode, value: mode === "pen" ? pen : text };
   const last = attempts.at(-1);
   const tooLong = mode === "type" && text.split(/\r?\n/).filter((line) => line.trim()).length > WORK_MAX_LINES;
-  const disabled = busy || tooLong || !work.value.trim() || Boolean(last && sameWork(work, last));
+  const restored = initial?.checked && sameWork(work,{mode:initial.checked,value:(initial.checked === "pen" ? initial.pen : initial.text)});
+  const disabled = Boolean(restored) || busy || tooLong || !work.value.trim() || Boolean(last && sameWork(work, last));
   useDismiss(open, onClose, { initialFocus: close });
   useEffect(() => {
     if (open && attempts.length) response.current?.focus();
   }, [open, attempts.length]);
+
+  function save() {
+    if (!storageKey || busy) return;
+    const solution = last?.result.solution;
+    const check = solution?.studentCheck;
+    const note = !last ? initial?.note || "" : !check || !solution?.readable || last.result.status === "uncertain"
+      ? "" : [
+        check.firstError ? "İlk hata · " + check.firstError.line + ". satır" : CHECK_STATE_TITLE[check.state],
+        check.explanation, check.question,
+        ...solution.steps.slice(0,last.shown).map(step => [step.say, step.math].filter(Boolean).join(" ")),
+      ].filter(Boolean).join("\n").slice(0,4000);
+    const checked = last && sameWork(last,{mode:last.mode,value:last.mode === "type" ? text : pen}) ? last.mode
+      : initial?.checked && (initial.checked === "pen" ? initial.pen : initial.text) === (initial.checked === "pen" ? pen : text) ? initial.checked : null;
+    const ok = saveNotebook(storageKey,{question, text, pen, mode, note, checked});
+    setStorageMessage(ok ? "Bu sürüm kaydedildi. Aynı sekmede Tahtada anlat bölümünden açabilirsin." : "Kaydedilemedi. Yazın hâlâ burada.");
+  }
 
   async function checkWork() {
     if (lock.current || disabled) return;
@@ -160,13 +180,37 @@ export default function MathNotebook({ question, teacherName, open, onClose }: P
         </div>
         {mode === "pen"
           ? <NotebookInk value={pen} onChange={busy ? undefined : setPen} />
-          : <textarea aria-label="Çözüm satırların" placeholder="Her adımı ayrı bir satıra yaz" maxLength={2800}
+          : <textarea ref={input} aria-label="Çözüm satırların" placeholder="Her adımı ayrı bir satıra yaz" maxLength={2800}
               readOnly={busy} value={text} onChange={(event) => setText(event.target.value)} />}
+        {mode === "type" && <div className="flex flex-wrap gap-1 pt-2" role="group" aria-label="Matematik işaretleri">
+          {["²","√","π","×","÷","±","≤","≥"].map(symbol => <button key={symbol} type="button" disabled={busy}
+            onClick={() => {
+              const field = input.current;
+              if (!field || field.value.length - (field.selectionEnd - field.selectionStart) >= field.maxLength) return;
+              const start = field.selectionStart;
+              setText(text.slice(0,start) + symbol + text.slice(field.selectionEnd));
+              field.focus();
+              queueMicrotask(() => field.setSelectionRange(start+1,start+1));
+            }}>{symbol}</button>)}
+        </div>}
         {tooLong && <p role="alert">Tek seferde en fazla {WORK_MAX_LINES} satır kontrol edilebilir.</p>}
-        <p className="cx-math-caption">Soruyla birlikte yalnız açık alandaki çözümün gönderilir. Defterin bu tahta açıkken saklanır.</p>
+        <p className="cx-math-caption">Soruyla birlikte yalnız açık alandaki çözümün gönderilir. Kaydetmediğin değişiklikler bu tahta kapanınca silinir.</p>
         <button type="button" className="cx-math-check" disabled={disabled} onClick={() => void checkWork()}>
           {busy ? "Kontrol ediliyor…" : `Çözümümü kontrol et · ${creditLabel(questionSolveCredits())}`}
         </button>
+        {storageKey && <>
+          <p className="cx-math-caption">İstersen soruyu, çizimini, yazını ve son öğretmen notunu bu sekmede iki saat sakla. Bu dersteki eski kaydın yerini alır.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy || (!text.trim() && !pen)} onClick={save}>Bu sekmeye kaydet</button>
+            <button type="button" disabled={busy} onClick={() => setStorageMessage(saveNotebook(storageKey,null)
+              ? "Sekmedeki kayıt silindi. Açık sayfan duruyor." : "Kayıt silinemedi.")}>Sekmedeki kaydı sil</button>
+          </div>
+          {storageMessage && <p role="status">{storageMessage}</p>}
+        </>}
+        {initial?.note && <section>
+          <h3>Kaydedilen öğretmen notu</h3>
+          <p><MathText text={initial.note} /></p>
+        </section>}
         {error && <p role="alert">{error}</p>}
         {last && (
           <section ref={response} tabIndex={-1} className="cx-math-feedback" aria-live="polite">
