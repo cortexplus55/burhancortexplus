@@ -7,6 +7,7 @@
 // Kullanım (cortex-plus klasöründe):
 //   node scripts/dosya-yedegi.mjs yedekle  --hedef <klasör> [--kova documents]
 //   node scripts/dosya-yedegi.mjs dogrula  --hedef <klasör> [--kova documents] [--canli]
+//   node scripts/dosya-yedegi.mjs geri-yukle --hedef <eski> --guncel <yeni> --kullanici <kimlik> --adres http://127.0.0.1:54321
 //   node scripts/dosya-yedegi.mjs geri-yukle --hedef <klasör> --adres http://127.0.0.1:54321   (yalnız yerel deneme)
 // Anahtar: SUPABASE_SECRET_KEY ortam değişkeni; yoksa sorulur (ekrana yazılmaz). Yalnız listeleme ve indirme yapar;
 // canlıya yazan tek kip `geri-yukle` ve o yalnız yerel adrese (127.0.0.1 / localhost) izin verir.
@@ -187,11 +188,40 @@ export function yerelAdresMi(adres) {
 }
 
 /** Geri yükleme DENEMESİ: yalnız yerel adrese. Var olan dosyanın üstüne yazmaz. */
-export async function geriYukle({ adres, anahtar, kova, hedef }) {
+export async function geriYukle({ adres, anahtar, kova, hedef, kullanici, guncel }) {
   if (!yerelAdresMi(adres)) throw new Error("Geri yükleme yalnız yerel adrese (127.0.0.1 / localhost) yapılır.");
   const manifest = await manifestOku(hedef, kova);
+  const denetle = liste => {
+    if (liste.bucket !== kova || !Array.isArray(liste.files) || !Number.isFinite(Date.parse(liste.takenAt))) {
+      throw new Error("Geri yükleme listesi okunamadı.");
+    }
+    const yollar = new Map();
+    for (const satir of liste.files) {
+      if (!guvenliYol(satir?.path) || yollar.has(satir.path) || !/^[a-f0-9]{64}$/.test(satir.sha256)) {
+        throw new Error("Geri yükleme listesinde geçersiz veya yinelenen dosya.");
+      }
+      yollar.set(satir.path, satir);
+    }
+    return yollar;
+  };
+  denetle(manifest);
+  let secilen = manifest.files.filter(satir => !satir.removedAt);
+  // Tek hesapta bir anlık görüntü silme geçmişini kanıtlamaz. Son doğrulanmış
+  // listeyle kesişim al. Aynı yola daha sonra farklı içerik geldiyse eskiyi yazma.
+  if (kullanici !== undefined || guncel !== undefined) {
+    if (!kullanici || !guvenliYol(kullanici) || kullanici.includes("/") || !guncel) {
+      throw new Error("Tek hesap için kullanıcı ve güncel yedek dizini birlikte gerekli.");
+    }
+    const yeni = await manifestOku(guncel, kova);
+    const yollar = denetle(yeni);
+    if (Date.parse(yeni.takenAt) <= Date.parse(manifest.takenAt)) throw new Error("Liste yedekten daha yeni olmalı.");
+    secilen = secilen.filter(dosya => {
+      const son = yollar.get(dosya.path);
+      return dosya.path.startsWith(kullanici + "/") && son && !son.removedAt && son.sha256 === dosya.sha256;
+    });
+  }
   let yuklenen = 0;
-  for (const dosya of manifest.files.filter((satir) => !satir.removedAt)) {
+  for (const dosya of secilen) {
     const veri = await readFile(path.join(hedef, kova, ...dosya.path.split("/")));
     if (ozet(veri) !== dosya.sha256) throw new Error(`Yerel kopya bozuk: ${dosya.path}`);
     const yanit = await istek(`${adres}/storage/v1/object/${encodeURIComponent(kova)}/${yolKodla(dosya.path)}`, {
@@ -212,6 +242,8 @@ export function secenekler(argv) {
     if (kalan[i] === "--hedef") sonuc.hedef = kalan[++i] ?? "";
     else if (kalan[i] === "--kova") sonuc.kova = kalan[++i] ?? "";
     else if (kalan[i] === "--adres") sonuc.adres = kalan[++i] ?? "";
+    else if (kalan[i] === "--kullanici") sonuc.kullanici = kalan[++i] ?? "";
+    else if (kalan[i] === "--guncel") sonuc.guncel = kalan[++i] ?? "";
     else if (kalan[i] === "--canli") sonuc.canli = true;
     else throw new Error(`Bilinmeyen seçenek: ${kalan[i]}`);
   }

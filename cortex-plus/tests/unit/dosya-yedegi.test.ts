@@ -177,10 +177,39 @@ describe("dosya yedeği", () => {
     }
   });
 
+  it("9.9 · eski anlık kopyadan hesap geri gelirken sonraki silme ve diğer kullanıcı korunur", async () => {
+    await yedekle({ ...ortak(), simdi: () => "2026-12-17T00:00:00Z" });
+    const son = path.join(hedef, "son");
+    depo.koy("kullanici-1/belge-d/yeni.pdf", "sonradan eklenen dosya");
+    depo.dosyalar.delete("documents/kullanici-1/belge-b/slayt.pdf");
+    await yedekle({ ...ortak(), hedef: son, simdi: () => "2026-12-19T00:00:00Z" });
+    const bos = sahteDepo();
+    const bosAdres = await bos.ac();
+    try {
+      const dene = { ...ortak(), adres: bosAdres, kullanici: "kullanici-1", guncel: son };
+      await expect(geriYukle({ ...dene, guncel: undefined })).rejects.toThrow("güncel");
+      await expect(geriYukle({ ...dene, guncel: hedef })).rejects.toThrow("daha yeni");
+      await expect(geriYukle({ ...dene, guncel: path.join(hedef, "yok") })).rejects.toThrow("liste");
+      expect(bos.dosyalar.size).toBe(0);
+      expect(await geriYukle(dene)).toEqual({ yuklenen: 1 });
+      expect([...bos.dosyalar.keys()]).toEqual(["documents/kullanici-1/belge-a/not.pdf"]);
+      await expect(geriYukle(dene)).rejects.toThrow("HTTP 409");
+      expect(await geriYukle({ ...dene, kullanici: "kullanici-2" })).toEqual({ yuklenen: 1 });
+      expect(bos.dosyalar.size).toBe(2);
+      depo.koy("kullanici-1/belge-a/not.pdf", "değişen metin", "2026-12-20T00:00:00Z");
+      await yedekle({ ...ortak(), hedef: son, simdi: () => "2026-12-20T00:00:00Z" });
+      expect(await geriYukle(dene)).toEqual({ yuklenen: 0 });
+    } finally {
+      await bos.kapat();
+    }
+  });
+
   it("anahtar başlıkları ve seçenekler", () => {
     expect(yetkiBasliklari("sb_secret_x")).toEqual({ apikey: "sb_secret_x" });
     expect(yetkiBasliklari("eyJabc")).toEqual({ apikey: "eyJabc", Authorization: "Bearer eyJabc" });
     expect(secenekler(["yedekle", "--hedef", "D:/yedek"])).toMatchObject({ komut: "yedekle", kova: "documents", hedef: "D:/yedek" });
+    expect(secenekler(["geri-yukle","--hedef","eski","--guncel","son","--kullanici","a"]))
+      .toMatchObject({ hedef:"eski", guncel:"son", kullanici:"a" });
     expect(() => secenekler(["sil", "--hedef", "x"])).toThrow();
     expect(() => secenekler(["yedekle"])).toThrow("--hedef");
     expect(() => secenekler(["yedekle", "--hedef", "x", "--kova", "../y"])).toThrow();

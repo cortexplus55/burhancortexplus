@@ -29,6 +29,9 @@
 
 [360 px · Kaynaklı ders](kabul/2026-12-28/ders-360.png) · [390 px · Sessiz tahta](kabul/2026-12-28/tahta-390.png) · [430 px · Çözümlü örneğe dönüş](kabul/2026-12-28/donus-430.png)
 
+- [bbe5cb4f](https://github.com/cortexplus55/burhancortexplus/commit/bbe5cb4f1b1a5654d2aabae9296823c63fc9031b) sonrası **9.7 ve 9.9** · [Geri yükleme](../scripts/dosya-yedegi.mjs) tek hesap seçildiğinde daha yeni bir dosya listesi istiyor. Kapsam dışı hesap, silinmiş dosya, değişmiş içerik, eski ya da okunamayan liste ve üstüne yazma denendi. İlk tek hesap denemesi kaldı, düzeltme sonrası [10 dosya yedeği testi](../tests/unit/dosya-yedegi.test.ts) geçti. [Temiz PGlite hedefi](../tests/local/recovery-check.mjs) iki hesaptaki aynı 214.184 baytlık gerçek örnek PDF'yi, ayrı sayfa yetkilerini ve ilk yedek sonrasında silinen üçüncü belgenin DB ve dosya hedefinde yeniden görünmemesini doğruladı. Bozuk kopya reddedildi. Özel Storage nesneleri, kimlik ve ilerleme satırları benzetim. Gerçek Supabase Storage, eski defter, ders girişi ve cüzdan açık. Tam kova geri yüklemesi tek hesap korumasını uygulamaz.
+- **K030, K044, K050, 9.7 ve 9.9** · İki oturum, erteleme, itiraz ödülü, kart tekrarı, belge çöpü ve yedek denetimleri 8 dosya 49/49 geçti. Gerçek iki telefon, asıl sorunun ücret iadesi ve fiziksel sesli kart açık.
+
 ## Bilge ve ders akışı · 28 Aralık ek denetimi
 
 [0f291da sürümünün kontrollerinde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295561) 14.143 birim ve bileşen testi geçti, biri atlandı. Genel tarayıcı grubunda 1.115 senaryo geçti, 380 senaryo atlandı. [Mobil deneme](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295621) Android emülatörü ve iOS simülatöründe örnek veriyle ikinci karta ulaştı. Bunlar aşağıdaki düzeltmelerden **önceki** sonuçlardır. Yeni sürüm için [#942 kontrollerine](https://github.com/cortexplus55/burhancortexplus/pull/942/checks) bakılmalıdır.
