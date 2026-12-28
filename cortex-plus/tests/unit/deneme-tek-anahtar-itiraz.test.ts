@@ -88,6 +88,16 @@ function database(question: Record<string, unknown> = old, score = 0) {
 }
 
 describe("deneme sorusu için tek anahtar", () => {
+  it("karantina için havuz bağlantısını yalnız sunucu kaydından alır, denetçiye göndermez", async () => {
+    const poolItemId = "d34865e4-e2bf-45f9-8914-facbaa3afcad";
+    const { db, reads } = database({ ...choice, pool_item_id: poolItemId });
+    const target = await loadReportTarget(db, setup);
+    if ("error" in target) throw Error(target.error);
+    expect(reads.find(row => row.table === "practice_exam_questions")?.fields).toContain("pool_item_id");
+    expect(target.poolItemId).toBe(poolItemId);
+    expect(target.question).not.toHaveProperty("poolItemId");
+  });
+
   it("eski çoklu, birleşik veya çelişkili anahtarın ilk şıkkını itirazla yeniden geçerli kılmaz", async () => {
     for (const question of [old, { ...choice, correct_answers: ["12", "16"] },
       { ...choice, correct_answer: "12 | 16", correct_answers: null }, { ...choice, correct_answers: ["16"] }]) {

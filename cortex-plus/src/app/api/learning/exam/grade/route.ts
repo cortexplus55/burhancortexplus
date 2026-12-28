@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { gradeMockExam } from "@/lib/learning/mock-exam/grade-exam";
-import { splitExamDraftMeta } from "@/lib/learning/mock-exam/exam-draft";
+import { splitExamDraftMeta, unsyncedExamAnswerIds } from "@/lib/learning/mock-exam/exam-draft";
 import { examTransitionFailure, examWrite, examWriteSchema, transitionExam } from "@/lib/learning/mock-exam/handoff";
 
 const bodySchema = examWriteSchema.extend({
@@ -30,7 +30,10 @@ export async function POST(request: Request) {
     });
     if (!result.ok) return errorResponse(result.status, result.error);
     committed = true;
+    // Önceden tamamlanmış denemede kilitli taslak dönmez. Boş sanıp kayıp bildirme.
+    const unsyncedAnswerIds = frozen.code === "ok" ? unsyncedExamAnswerIds(parsed.data.answers, draft.answers) : [];
     return NextResponse.json({
+      ...(unsyncedAnswerIds.length ? { unsyncedAnswerIds } : {}),
       attemptId: result.attemptId, score: result.score, correct: result.correct,
       wrong: result.wrong, blank: result.blank, topicReport: result.topicReport, analysis: result.analysis,
     });

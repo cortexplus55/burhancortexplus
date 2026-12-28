@@ -21,11 +21,13 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   refresh: vi.fn(),
   guard: vi.fn(),
+  grade: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: mocks.refresh }),
 }));
+vi.mock("@/lib/learning/mock-exam/grade-exam", () => ({ gradeMockExam: mocks.grade }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), message: vi.fn() } }));
 vi.mock("@/lib/student/student-shell-context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/student/student-shell-context")>()),
@@ -51,6 +53,8 @@ import {
   type ExamDraft,
 } from "@/lib/learning/mock-exam/exam-draft";
 import { POST as sessionPOST } from "@/app/api/learning/exam/session/route";
+import { POST as gradePOST } from "@/app/api/learning/exam/grade/route";
+import { toast } from "sonner";
 
 type Body = Record<string, unknown>;
 
@@ -902,5 +906,134 @@ describe("yazılı deneme: geçmiş bitiş anı", () => {
     expect(net.grades()).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Soru haritasını aç" })).toBeTruthy();
     expect(screen.queryByText("Süre doldu")).toBeNull();
+  });
+});
+
+describe("K025 · süre sonunda sunucudaki kayıt ile cihazın farkı", () => {
+  beforeEach(() => {
+    useFakeClock();
+    vi.mocked(toast.message).mockClear();
+    mocks.grade.mockReset().mockResolvedValue({ ok: true, attemptId: "a1", score: 45 });
+  });
+
+  it("ağ dönünce bir kez teslim eder, yalnız kilitli yanıtları puanlar ve görünen soru numaralarını bildirir", async () => {
+    const online = vi.spyOn(window.navigator, "onLine", "get");
+    const deadlineAt = new Date(Date.now() + 1000).toISOString();
+    const answers = { [Q[0]]: "Pascal", [Q[3]]: "Doğru" };
+    const rpc = vi.fn(async (_name: string, { p_action }: { p_action: string }) => ({
+      data: {
+        code: "ok", lease: Q[2], deadlineAt, duration_minutes: 10,
+        answers: { ...answers, __meta: { cursor: 0 } },
+        ...(p_action === "claim" ? { token: "locked", submittedAt: deadlineAt } : {}),
+      },
+    }));
+    mocks.guard.mockResolvedValue({ ok: true, ctx: { userId: "u1", service: { rpc } } });
+    vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
+      if (!navigator.onLine) return Promise.reject(new TypeError("offline"));
+      const req = new Request(new URL(path, "http://localhost"), init);
+      return path.endsWith("/grade") ? gradePOST(req) : sessionPOST(req);
+    });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    online.mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: /Newton/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    fireEvent.change(screen.getByPlaceholderText("Cevabını yaz"), { target: { value: "Son yanıt" } });
+    await tick(1000);
+    expect(screen.getByText(/Bağlantı geri geldiğinde/)).toBeTruthy();
+    expect(mocks.grade).not.toHaveBeenCalled();
+    online.mockReturnValue(true);
+    fireEvent(window, new Event("online"));
+    fireEvent(window, new Event("online"));
+    await tick(5000);
+    expect(mocks.grade).toHaveBeenCalledOnce();
+    expect(mocks.grade.mock.calls[0][0].answers).toEqual(answers);
+    expect(mocks.grade.mock.calls[0][0].submission).toEqual({ token: "locked", submittedAt: Date.parse(deadlineAt) });
+    expect(mocks.push).toHaveBeenCalledOnce();
+    expect(toast.message).toHaveBeenCalledWith(expect.stringMatching(/^1, 2 numaralı sorularda /), expect.anything());
+    expect(window.localStorage.getItem(examDraftKey(EXAM))).toBeNull();
+  });
+
+  it("aynı cihazda süresi geçmiş taslağı yeniden açınca silinen cevabı da bildirir, taslağı notlandırmaya katmaz", async () => {
+    window.localStorage.setItem(examDraftKey(EXAM), JSON.stringify(localDraft({
+      answers: { [Q[0]]: "Pascal", [Q[1]]: ["Derinlik"], [Q[2]]: "" },
+    })));
+    const answers = { [Q[0]]: ["Pascal"], [Q[2]]: "Önceki yanıt" };
+    const net = fakeFetch(path => path.includes("action=start")
+      ? startReply({ lease: Q[3], timeLeftSec: 0, answers }) : { data: { score: 45 } });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    expect(net.grades()).toMatchObject([{ answers: { [Q[0]]: "Pascal", [Q[2]]: "Önceki yanıt" } }]);
+    expect(mocks.push).toHaveBeenCalledOnce();
+    expect(toast.message).toHaveBeenCalledWith(expect.stringMatching(/^2 numaralı soruda /), expect.anything());
+  });
+
+  it("değerlendirme başarısızsa farkı saklar, yalnız başarıdan sonra tek kez bildirir", async () => {
+    window.localStorage.setItem(examDraftKey(EXAM), JSON.stringify(localDraft({ answers: { [Q[0]]: "Newton" } })));
+    let attempts = 0;
+    const net = fakeFetch(path => {
+      if (path.includes("action=start")) return startReply({
+        lease: Q[3], timeLeftSec: 0, frozen: attempts > 0, answers: { [Q[0]]: "Pascal" },
+      });
+      return ++attempts === 1 ? { status: 503, data: { error: "grade_failed" } } : { data: { score: 45 } };
+    });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    expect(toast.message).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(readExamDraft(window.localStorage, EXAM)?.answers).toEqual({ [Q[0]]: "Newton" });
+    fireEvent.click(screen.getByRole("button", { name: "Tekrar kontrol et" }));
+    await tick();
+    expect(net.grades().map(request => request.answers)).toEqual([{ [Q[0]]: "Pascal" }, { [Q[0]]: "Pascal" }]);
+    expect(toast.message).toHaveBeenCalledOnce();
+    expect(toast.message).toHaveBeenCalledWith(expect.stringMatching(/^1 numaralı soruda /), expect.anything());
+    expect(mocks.push).toHaveBeenCalledOnce();
+    expect(readExamDraft(window.localStorage, EXAM)).toBeNull();
+  });
+
+  it.each([false, true])("ilk teslim hatasından sonra cihaz devri varsa eski taslağı kayıp saymaz · %s", async transfer => {
+    const online = vi.spyOn(window.navigator, "onLine", "get");
+    let starts = 0;
+    let grades = 0;
+    const net = fakeFetch(path => {
+      if (path.includes("action=start")) {
+        if (++starts === 1) return startReply({ timeLeftSec: 1, lease: Q[2], answers: { [Q[0]]: "Pascal" } });
+        if (transfer && starts === 2) return { status: 409, data: { code: "conflict", challenge: Q[1] } };
+        return startReply({ lease: Q[3], timeLeftSec: 0, frozen: true, adoptServer: transfer, answers: { [Q[0]]: "Pascal" } });
+      }
+      if (path.includes("action=save")) return { status: 409, data: { code: "stale" } };
+      return ++grades === 1 ? { status: 503, data: { error: "grade_failed" } } : { data: { score: 45 } };
+    });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    online.mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: /Newton/ }));
+    await tick(1000);
+    online.mockReturnValue(true);
+    fireEvent(window, new Event("online"));
+    await tick();
+    expect(toast.message).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Tekrar kontrol et" }));
+    await tick();
+    if (transfer) {
+      fireEvent.click(screen.getByRole("button", { name: "Bu cihazda devam et" }));
+      await tick();
+    }
+    expect(net.grades().map(request => request.answers)).toEqual([{ [Q[0]]: "Newton" }, { [Q[0]]: "Pascal" }]);
+    expect(toast.message).toHaveBeenCalledTimes(transfer ? 0 : 1);
+    expect(mocks.push).toHaveBeenCalledOnce();
+  });
+
+  it.each(["ok", "completed"])("eşdeğer yanıtta veya önceden tamamlanan kayıtta yanlış kayıp bildirmez · %s", async code => {
+    const rpc = vi.fn(async () => ({ data: code === "completed" ? { code } : {
+      code, answers: { [Q[0]]: ["Pascal"], [Q[3]]: "Doğru" }, token: "t", submittedAt: new Date().toISOString(),
+    } }));
+    mocks.guard.mockResolvedValue({ ok: true, ctx: { userId: "u1", service: { rpc } } });
+    const result = await gradePOST(new Request("http://localhost/api/learning/exam/grade", {
+      method: "POST", body: JSON.stringify({ examId: EXAM, runnerId: Q[2], lease: Q[3], sequence: 1,
+        answers: { [Q[0]]: "Pascal", [Q[2]]: "  " } }),
+    }));
+    expect(result.status).toBe(200);
+    expect(await result.json()).not.toHaveProperty("unsyncedAnswerIds");
   });
 });

@@ -277,9 +277,11 @@ describe("#10 soruda hata bildir", () => {
     expect(route).toMatch(/withUser\(request, \{ scope: "question-report"/);
     expect(route).toContain("loadReportTarget(");
     expect(route).not.toMatch(/parsed\.data\.(text|options|correct)/);
-    expect(route).toContain('rpc("claim_question_report_reward"');
-    expect(route).toContain("p_key: `question-report:${report.id}`");
-    expect(route).toContain('source: "prep", ref: `report:${report.id}`');
+    expect(route).toContain('rpc("settle_question_report_reward"');
+    expect(route).not.toMatch(/rpc\("(claim_question_report_reward|credit_gift|award_stars)"/);
+    const sql = read("supabase/migrations/20261228235000_question_report_reward.sql");
+    expect(sql).toContain("'question-report:' || r.id::text");
+    expect(sql).toContain("'prep', 'report:' || r.id::text");
     expect(read("src/lib/privacy/account-deletion.ts")).toContain('"question_reports"');
   });
 

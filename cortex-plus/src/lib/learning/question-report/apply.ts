@@ -23,6 +23,8 @@ export type ReportSource = "node" | "mock";
 
 export type ReportTarget = {
   question: ReportedQuestion;
+  /** Yalnız sunucudaki havuz bağlantısı. Denetçiye ve öğrenciye gönderilmez. */
+  poolItemId?: string | null;
   prepId: string | null;
   alreadyVoided: boolean;
   /**
@@ -74,6 +76,7 @@ async function loadNodeTarget(
 
   return {
     prepId,
+    poolItemId: (raw as { poolItemId?: string }).poolItemId,
     alreadyVoided: question.voided === true,
     answerShown:
       attempt.status === "completed" ||
@@ -184,7 +187,7 @@ async function loadMockTarget(
   if (!exam || exam.user_id !== input.userId) return { error: "not_found" };
   const { data: row } = await service
     .from("practice_exam_questions")
-    .select("id, question_text, question_type, options, correct_answer, correct_answers, explanation, model_answer, rubric")
+    .select("id, question_text, question_type, options, correct_answer, correct_answers, explanation, model_answer, rubric, pool_item_id")
     .eq("id", input.questionRef)
     .eq("exam_id", input.targetId)
     .maybeSingle();
@@ -223,6 +226,7 @@ async function loadMockTarget(
 
   return {
     prepId: (exam.exam_prep_id as string | null) ?? null,
+    poolItemId: row.pool_item_id,
     alreadyVoided,
     // Yazılı deneme yalnız notlandıktan sonra bildirilir: cevaplar zaten açık.
     answerShown: true,

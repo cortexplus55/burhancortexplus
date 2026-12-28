@@ -13,16 +13,39 @@ const scales = new Map<string, [string, number]>([
   ["kg", ["mg", 1000000]], ["kilogram", ["mg", 1000000]],
   ["mm", ["mm", 1]], ["milimetre", ["mm", 1]], ["cm", ["mm", 10]], ["santimetre", ["mm", 10]],
   ["m", ["mm", 1000]], ["metre", ["mm", 1000]], ["km", ["mm", 1000000]], ["kilometre", ["mm", 1000000]],
+  ["mL", ["mL", 1]], ["ml", ["mL", 1]], ["mililitre", ["mL", 1]],
+  ["cL", ["mL", 10]], ["cl", ["mL", 10]], ["santilitre", ["mL", 10]],
+  ["dL", ["mL", 100]], ["dl", ["mL", 100]], ["desilitre", ["mL", 100]],
+  ["L", ["mL", 1000]], ["l", ["mL", 1000]], ["litre", ["mL", 1000]],
   ["Pa", ["Pa", 1]], ["kPa", ["Pa", 1000]],
 ]);
 const sameUnit = new Set(["", "%", "°C", "°F", "gün", "hafta", "ay", "yıl", "km/sa", "m/s", "puan", "kişi", "oy"]);
 function scaleOf(unit: string): [string, number] | undefined {
   const symbol = unit.replace(/ /gu, "");
   const lower = symbol.toLocaleLowerCase("tr");
-  const word = /^(?:sn|dk|sa|saniye|dakika|saat|miligram|gram|kilogram|milimetre|santimetre|metre|kilometre|gün|hafta|ay|yıl|puan|kişi|oy)$/u.test(lower)
+  const word = /^(?:sn|dk|sa|saniye|dakika|saat|miligram|gram|kilogram|milimetre|santimetre|metre|kilometre|(?:mili|santi|desi)?litre|gün|hafta|ay|yıl|puan|kişi|oy)$/u.test(lower)
     ? lower : symbol;
   if (sameUnit.has(word)) return [word, 1];
   return scales.get(word);
+}
+
+// Kısa başlık ancak doğrudan o ölçü sorulursa yeterli. “Kalan süre”
+// veya “süre sınırı” gibi nitelikli başlıkları “süre” ile birleştirme.
+const shortDimensions = new Map([
+  ["süre", "s"], ["hacim", "mL"], ["kütle", "mg"], ["basınç", "Pa"],
+  ["uzunluk", "mm"], ["mesafe", "mm"], ["yükseklik", "mm"], ["derinlik", "mm"],
+]);
+function shortField(query: string, original: string) {
+  const subject = query.replace(/^(?:.* )?(?:not(?:lar)?(?:ım)?da|notta|belge(?:ler)?(?:im)?de|kaynak(?:lar)?da|kaynakta|göre) /u, "");
+  const match = /^([\p{L}]+)(?: nedir| kaç(?:tır| ([\p{L}]+))?)?$/u.exec(subject);
+  if (!match) return null;
+  const dimension = shortDimensions.get(match[1]);
+  if (!dimension) return null;
+  if (match[2]) {
+    const unit = original.normalize("NFC").match(/([\p{L}]+)[^\p{L}]*$/u)?.[1];
+    if (!unit || scaleOf(unit)?.[0] !== dimension) return null;
+  }
+  return match[1] + "|" + dimension;
 }
 
 function readMeasurement(line: string) {
@@ -44,7 +67,10 @@ function readMeasurement(line: string) {
 export function sourceDisagreement<T extends Page>(question: string, pages: readonly T[]) {
   if (pages.length < 2) return null;
   const query = " " + key(question) + " ";
+  const short = shortField(query.trim(), question);
+  const byDocument = new Map<string, bigint>();
   type Quote = { page: T; value: string; amount: number };
+  let shortConflict: { first: Quote; second: Quote } | null = null;
   const found = new Map<string, { quote: Quote; normalized: bigint }>();
   for (const page of pages) {
     if (!page.documentId?.trim() || !page.pageNumber || !Number.isSafeInteger(page.pageNumber) || page.pageNumber < 1) continue;
@@ -53,17 +79,27 @@ export function sourceDisagreement<T extends Page>(question: string, pages: read
       const measure = readMeasurement(part.trim().normalize("NFC").replace(/\s+/gu, " "));
       if (!measure) continue;
       const { label, dimension, normalized, value, amount } = measure;
-      if (!label.includes(" ") || !query.includes(" " + label + " ")) continue;
+      if (!query.includes(" " + label + " ")) continue;
       const field = label + "|" + dimension;
+      if (!label.includes(" ")) {
+        if (short !== field || !/[:=]/u.test(part)) continue;
+        // Başka bir sayfada aynı kısa etiket başka bir deneyi gösterebilir.
+        const id = page.documentId.trim();
+        const recorded = byDocument.get(id);
+        if (recorded !== undefined && recorded !== normalized) return null;
+        byDocument.set(id, normalized);
+      }
       const current = { page, value, amount };
       const prior = found.get(field);
       if (!prior) found.set(field, { quote: current, normalized });
       else if (prior.quote.page.documentId?.trim() !== page.documentId.trim() && prior.normalized !== normalized) {
-        return { first: prior.quote, second: current };
+        const conflict = { first: prior.quote, second: current };
+        if (field !== short) return conflict;
+        shortConflict ??= conflict;
       }
     }
   }
-  return null;
+  return shortConflict;
 }
 
 export const CONFLICT_NOTICE = "İki kaynakta farklı değerler var. Bu notlara dayanarak hangisinin doğru olduğunu söyleyemem.";

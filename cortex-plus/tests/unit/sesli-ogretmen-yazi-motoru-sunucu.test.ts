@@ -877,6 +877,8 @@ it("K087 · yalnız notlar kipinde iki sayfanın çelişkisini gösterir, üçü
 it.each([
   ["Deney süresi", "45 dk", "1 saat"],
   ["Numune kütlesi", "1,5 kg", "1450 g"],
+  ["Süre", "45 dakika", "1 saat"],
+  ["Çözelti hacmi", "250 mL", "0,5 litre"],
 ])("K087 · %s çelişkisinde tahta her kaynağın kendi ölçüsünü korur", async (title, left, right) => {
   const docs = [
     { documentId: "a", documentName: "Deney.pdf", pageNumber: 6, content: `${title}: ${left}.` },

@@ -26,6 +26,12 @@ function compare(left: string, right: string, title = "Deney süresi") {
 
 it.each([
   ["45 dk", "60 dakika", "Deney süresi"],
+  ["45 dakika", "1 saat", "Süre"],
+  ["250 mL", "500 mL", "Çözelti hacmi"],
+  ["0,25 litre", "300 ml", "Hacim"],
+  ["1,5 L", "1499 MİLİLİTRE", "Numune hacmi"],
+  ["250 mililitre", "0,26 l", "Çözelti hacmi"],
+  ["2 dL", "25 cL", "Hacim"],
   ["45 DK", "60 DAKİKA", "Deney süresi"],
   ["1 saat", "45 dk", "Deney süresi"],
   ["1.5 kg", "1450 g", "Numune kütlesi"],
@@ -76,4 +82,81 @@ it("PDF boşluklarını birleştirir, başlıkla ilgisiz sayıları ve başka sa
   expect(sourceDisagreement("Deney süresi kaç dakika?", [
     { ...first, content: "Deney süresi:\n45 dakika" }, second,
   ])).toBeNull();
+});
+
+it.each([
+  ["0,25 L", "250 mL"], ["1 litre", "1000 mililitre"], ["0,29 l", "290 ml"],
+  ["1,25 LİTRE", "1 250 mL"], ["25 cL", "2,5 desilitre"],
+])("hacimde eşdeğer ölçüler uyarı üretmez · %s ve %s", (left, right) => {
+  expect(compare(left, right, "Çözelti hacmi")).toBeNull();
+  expect(compare(right, left, "Hacim")).toBeNull();
+});
+
+it.each([
+  ["250 ML", "500 mL"], ["250 Ml", "500 ml"], ["0,25 L", "300 mg"],
+  ["250 mL", "1 mL/s"], ["1,500 L", "150 mL"], ["250–300 mL", "500 mL"],
+])("hacim simgesi, boyut veya değer belirsizse kıyaslamaz · %s ve %s", (left, right) => {
+  expect(compare(left, right, "Çözelti hacmi")).toBeNull();
+});
+
+it("tek sözcüklü ölçü başlığı için sorunun bağlamını ve iki sayfayı korur", () => {
+  const notes = [{ ...a, content: "SÜRE: 45 dakika." }, { ...b, content: "Süre = 1 saat." }];
+  expect(sourceDisagreement("İki notta süre kaç dakika?", notes)).toMatchObject({
+    first: { page: notes[0], value: "45 dakika" }, second: { page: notes[1], value: "1 saat" },
+  });
+  for (const question of ["Kalan süre kaç dakika?", "Süre sınırı nedir?", "Süre değil, hacim kaç?", "Süreç nasıl ilerler?", "Notlarımda süre kaç litre?"]) {
+    expect(sourceDisagreement(question, notes)).toBeNull();
+  }
+});
+
+it.each([
+  ["Sayfa", "7", "8"], ["Değer", "20 mL", "30 mL"], ["Süre", "10", "20"],
+  ["Süre", "10 g", "20 g"], ["Hacim", "1 dk", "2 dk"],
+])("tek sözcüklü %s için başlık ve birim belli bir ölçüyü göstermeli", (title, left, right) => {
+  expect(compare(left, right, title)).toBeNull();
+});
+
+it("aynı nottaki birden fazla süre arasından seçim yapmaz", () => {
+  const notes = [{ ...a, content: "Süre: 45 dakika." }, { ...b, content: "Süre: 1 saat." },
+    { ...a, pageNumber: 8, content: "Süre: 1 saat." }];
+  expect(sourceDisagreement("Süre kaç dakika?", notes)).toBeNull();
+  expect(sourceDisagreement("Süre kaç dakika?", notes.reverse())).toBeNull();
+});
+
+it("kısa başlık sorusunda birim simgesinin harf büyüklüğünü korur", () => {
+  const notes = [{ ...a, content: "Basınç: 100 Pa." }, { ...b, content: "Basınç: 200 Pa." }];
+  expect(sourceDisagreement("Basınç kaç Pa?", notes)).toBeTruthy();
+  expect(sourceDisagreement("Basınç kaç pA?", notes)).toBeNull();
+});
+
+it("açık bir başlık olmayan kısa ifadeleri alıntılamaz", () => {
+  expect(sourceDisagreement("Süre kaç dakika?", [
+    { ...a, content: "Süre 45 dakika." }, { ...b, content: "Süre: 60 dakika." },
+  ])).toBeNull();
+});
+
+it("K087 · hacim birimi değişince yalnız iki ayrı kaynaktaki farklı ölçüleri kendi sayfalarıyla gösterir", () => {
+  // Bir litreye karşılık gelen sayılar. Uygulamadaki dönüşüm tablosundan bağımsızdır.
+  const units = Object.entries({
+    mL: 1000, ml: 1000, mililitre: 1000, cL: 100, cl: 100, santilitre: 100,
+    dL: 10, dl: 10, desilitre: 10, L: 1, l: 1, litre: 1,
+  });
+  for (const title of ["Hacim", "Çözelti hacmi"]) {
+    for (const [unit, one] of units) {
+      const left = `${one} ${unit}`;
+      const first = { ...a, content: `${title}: ${left}` };
+      for (const [other, scale] of units) {
+        for (const litres of [1, 2]) {
+          const right = `${litres * scale} ${other}`;
+          for (const documentId of [a.documentId, b.documentId]) {
+            const second = { ...b, documentId, content: `${title}: ${right}` };
+            const actual = sourceDisagreement(`${title} nedir?`, [first, second]);
+            const check = expect(actual, `${title} · ${left} / ${right} · belge ${documentId}`);
+            if (litres === 1 || documentId === a.documentId) check.toBeNull();
+            else check.toMatchObject({ first: { page: first, value: left }, second: { page: second, value: right } });
+          }
+        }
+      }
+    }
+  }
 });

@@ -232,6 +232,13 @@ export function pickNewerExamDraft(
   return serverAt > local.updatedAt + skewMs ? "server" : "local";
 }
 
+/** Yalnız bu cihazda düzenlenmiş yanıtlar. Açıkça silinen cevap da bir değişikliktir.
+ * Eski taslağın tek elemanlı şıkkı ile aynı metin arasında fark yoktur. */
+export function unsyncedExamAnswerIds(local: ExamAnswers, locked: ExamAnswers): string[] {
+  const text = (value?: ExamAnswerValue) => (Array.isArray(value) ? value.join(" ") : value ?? "").trim();
+  return Object.keys(local).filter(id => text(local[id]) !== text(locked[id]));
+}
+
 function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   try {

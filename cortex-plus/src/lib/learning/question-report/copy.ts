@@ -51,6 +51,9 @@ export const REPORT_THANKS =
   `👏 Dikkatli gözün için teşekkürler! Hatayı yakaladığın için hesabına +${REPORT_GIFT_CREDITS} Hediye Kredi ve +${REPORT_STARS} Yıldız tanımlandı`;
 export const REPORT_THANKS_CAPPED =
   "👏 Dikkatli gözün için teşekkürler! Soruyu düzelttik. Bugünkü ödül hakkın doldu; yarın yine ödül alabilirsin.";
+export const REPORT_REWARD_UNCONFIRMED =
+  "Teşekkürler, sorudaki hatayı doğruladık. Ödülün hesabına geçtiğini henüz doğrulayamadık.";
+export const REPORT_CHECKING = "Bildirimin alındı. İnceleme henüz tamamlanmadı.";
 export const REPORT_REJECTED = "Teşekkürler, soruyu yeniden kontrol ettik: soru ve cevap anahtarı doğru görünüyor.";
 export const REPORT_ALREADY = "Bu soruyu zaten bildirdin; kontrol edildi.";
 export const REPORT_UNAVAILABLE = "Soruyu şu an kontrol edemedik. Birazdan yeniden dene.";

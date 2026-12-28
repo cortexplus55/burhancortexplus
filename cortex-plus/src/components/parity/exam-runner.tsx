@@ -32,6 +32,7 @@ import {
 } from "@/lib/learning/mock-exam";
 import {
   clearExamDraft,
+  unsyncedExamAnswerIds,
   readChoiceHistory,
   type ChoiceHistory,
   markExamDraftSaved,
@@ -335,13 +336,17 @@ export function ParityExamRunner({
     };
     const adopt = Boolean(challenge || payload.adoptServer || payload.frozen || remaining === 0);
     if (adopt) {
-      clearExamDraft(examDraftStorage(), examId);
+      // Son kayıtla düzenleme aynı milisaniyeye denk gelebilir. Saatler yerine
+      // yanıtları karşılaştır, cihaz devrinde eski taslağı tamamen bırak.
+      const unsynced = challenge || payload.adoptServer ? [] :
+        unsyncedExamAnswerIds(readExamDraft(examDraftStorage(), examId)?.answers ?? answersRef.current, server.answers);
+      if (!unsynced.length) clearExamDraft(examDraftStorage(), examId);
       applyDraftState(server.answers, server.flaggedIds, server.cursor ?? 0, server.uncertainIds, server.drawings, server.choiceHistory);
       setShowFinish(false);
       setShowExit(false);
       setShowMap(false);
       if (payload.frozen || remaining === 0) {
-        void submit();
+        void submit(unsynced);
         return;
       }
     }
@@ -498,7 +503,7 @@ export function ParityExamRunner({
     remember();
   }
 
-  async function submit() {
+  async function submit(unsyncedOnResume: string[] = []) {
     if (submitting.current || finished || device.blocked.current) return;
     const credentials = device.next(examId);
     if (!credentials) {
@@ -535,6 +540,19 @@ export function ParityExamRunner({
       clearExamDraft(examDraftStorage(), examId);
       setFinished(true);
       markProgressStale(prepId);
+      // Soruları öğrencinin gördüğü sırada numarala. Aradan çıkarılan sorular ve
+      // yalnız kayıt işaretleri fark sayılmaz. Sonuç ekranına cevap metni taşıma.
+      const unsynced = new Set([
+        ...unsyncedOnResume,
+        ...(Array.isArray(payload?.unsyncedAnswerIds) ? payload.unsyncedAnswerIds : []),
+      ]);
+      const numbers = questions.flatMap((q, i) => unsynced.has(q.id) ? [i + 1] : []);
+      if (numbers.length) {
+        toast.message(
+          `${numbers.join(", ")} numaralı ${numbers.length === 1 ? "soruda" : "sorularda"} son değişikliklerin kaydedilemedi. Sunucudaki son kayıt değerlendirildi.`,
+          { duration: 20_000 },
+        );
+      }
       router.push(`/deneme-sinavlari/${prepId}/sonuc?examId=${examId}`);
     } catch {
       device.interrupt({ code: "recheck" }, examId, prepId);
