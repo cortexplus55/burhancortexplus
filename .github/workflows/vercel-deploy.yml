@@ -97,6 +97,12 @@ jobs:
           cache: npm
           cache-dependency-path: cortex-plus/package-lock.json
 
+      - name: Sürümün kabul kaydı ve elle ilerleyen yüzde 5, 25, 100 dağıtımı
+        env:
+          CP_RELEASE_ACCEPTANCE: ${{ vars.CP_RELEASE_ACCEPTANCE }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: node cortex-plus/scripts/release-acceptance.mjs
+
       - name: Vercel CLI
         run: npm install --global vercel@69.4.0
 
@@ -145,6 +151,13 @@ jobs:
             exit 0
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Yayından hemen önce kabulü ve dağıtım ayarlarını tekrar doğrula
+        if: steps.verify.outputs.ready == 'true'
+        env:
+          CP_RELEASE_ACCEPTANCE: ${{ vars.CP_RELEASE_ACCEPTANCE }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: node cortex-plus/scripts/release-acceptance.mjs
 
       - name: Hazır çıktıyı yayınla
         id: deploy

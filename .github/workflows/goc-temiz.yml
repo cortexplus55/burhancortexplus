@@ -11,6 +11,7 @@ on:
       - "cortex-plus/scripts/geri-yukleme-provasi.sh"
       - "cortex-plus/scripts/goc-sonrasi-dogrulama.sql"
       - "cortex-plus/scripts/prova-sentetik*"
+      - "cortex-plus/scripts/cuzdan-eszamanli.py"
       - ".github/workflows/goc-temiz.yml"
   workflow_dispatch:
 
@@ -51,6 +52,12 @@ jobs:
             adet=$((adet + 1))
           done
           echo "Uygulanan göç: $adet"
+
+      - name: Eşzamanlı cüzdan, çift bildirim ve iade (10–1000 öğrenci)
+        env:
+          DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          CP_FRESH_DB: "1"
+        run: python3 scripts/cuzdan-eszamanli.py
 
   # Geri yükleme provasının SENTETİK sınaması (17 Aralık 2026): gerçek veri ve sır kullanmaz. Boş veritabanı canlının
   # bugünkü hâline getirilir (canlıdaki son göçe kadar göçler + sentetik satırlar), gece yedeğiyle aynı bayraklarla
