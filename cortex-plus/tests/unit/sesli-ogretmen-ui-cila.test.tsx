@@ -305,6 +305,11 @@ describe("üst bilgi şeridi ve sohbet geçmişi", () => {
     // Bağlandıktan sonra: ödenen dakikanın kalanı + bakiyenin yettiği tam dakikalar (bakiye ödenen dakikadan sonra).
     expect(remainingTalk({ unlimited: false, credits: 49, paidMinutes: 1, elapsedSeconds: 20 })).toEqual({ kind: "minutes", minutes: 4 });
     expect(remainingTalk({ unlimited: false, credits: 0, paidMinutes: 2, elapsedSeconds: 110 })).toEqual({ kind: "minutes", minutes: 1 });
+    const limited = { unlimited: false, maxPaidMinutes: 2, credits: 85, paidMinutes: 1, elapsedSeconds: 20 };
+    expect(remainingTalk(limited)).toEqual({ kind: "minutes", minutes: 2 });
+    expect(remainingTalk({ ...limited, credits: 0 })).toEqual({ kind: "minutes", minutes: 1 });
+    expect(remainingTalk({ ...limited, paidMinutes: 2, elapsedSeconds: 60 })).toEqual({ kind: "minutes", minutes: 1 });
+    expect(remainingTalk({ ...limited, paidMinutes: 2, elapsedSeconds: 120 })).toEqual({ kind: "minutes", minutes: 0 });
     expect(remainingTalkLabel(remainingTalk({ unlimited: true, credits: null, paidMinutes: 1, elapsedSeconds: 5 }))).toBe("Sınırsız");
     expect(remainingTalkLabel(remainingTalk({ unlimited: false, credits: null, paidMinutes: 0, elapsedSeconds: 0 }))).toBeNull();
     expect(Object.values(SESSION_BADGE)).toEqual(["Bağlanıyor", "Yeniden bağlanıyor", "Dinliyor", "Düşünüyor", "Araştırıyor", "Konuşuyor"]);

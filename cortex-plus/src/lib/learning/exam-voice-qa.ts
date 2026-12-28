@@ -9,15 +9,25 @@ function words(text: string) {
     .replace(/ı/g, "i").replace(/['’]/gu, "").replace(/[^a-z0-9]+/gu, " ").trim();
 }
 
+function commandWords(text: string) {
+  return words(text).replace(/^(?:(?:bilge|lutfen|hocam) )+/u, "").replace(/(?: (?:bilge|lutfen|hocam))+$/u, "");
+}
+
+export function qaContinue(text: string) {
+  return voiceCommand(text) === "resume" ||
+    /^(?:(?:tamam|peki|evet|hadi|lutfen|olur|haydi|anladim|simdi|hocam|okay|ok|yes) )*(?:devam(?: et| edelim| etsene| edebiliriz| eder misin)?|surdur|go on|continue|resume)(?: please)?$/u.test(commandWords(text));
+}
+
 /** A navigation command or request for help is never evidence of a correct answer. */
 export function qaAction(text: string | undefined, dialogue?: DialogueTurn | null): Action {
   if (text == null) return "ask";
-  const line = words(text);
+  const line = commandWords(text);
   if (!/[\p{L}\p{N}]/u.test(text)) return "repeat";
-  if (dialogue?.cue === "pause" || voiceCommand(text) === "pause") return "pause";
+  if (dialogue?.cue === "pause" || voiceCommand(text) === "pause" || /^(?:dur|durdur|duraklat|bekle|pause)$/u.test(line)) return "pause";
   // A short navigation command is distinct from a real answer containing “devam”.
-  if (/^(?:(?:tamam|peki|evet|hadi|lutfen|olur|haydi|anladim|simdi|hocam|okay|ok|yes) )*(?:devam(?: et| edelim| etsene| edebiliriz| eder misin)?|go on|continue|resume)(?: hocam| lutfen| please)?$/u.test(line)) return "next";
-  if (/^(?:soruyu tekrarla|tekrar sor|repeat the question)$/u.test(line)) return "repeat";
+  if (qaContinue(text)) return "next";
+  if (voiceCommand(text) === "repeat" ||
+      /^(?:(?:soruyu )?(?:tekrarla|tekrarlar misin|tekrarlayabilir misin|(?:tekrar|bir daha|yeniden) (?:sor|sorar misin|sorabilir misin))|(?:please )?repeat the question(?: please)?)$/u.test(line)) return "repeat";
   if (/^(?:bana )?(?:bir )?soru sor(?:ar misin|abilir misin)?(?: lutfen)?$/.test(line)) return "next";
   if (dialogue?.cue === "skip" || /^(?:(?:tamam|peki|hadi|lutfen) )*(?:gec|pas|atla|sonraki|siradaki|diger|yeni|baska|next|skip)(?: bir)?(?: soru(?:yu|ya)?| question)?(?: sor| gec| ver)?(?: lutfen)?$/.test(line)) return "next";
   if (dialogue?.cue === "resume" || dialogue?.cue === "ack" ||
@@ -35,6 +45,30 @@ export function qaAnswerCount(history: Line[]) {
     const cue = readTeacherDialogue(item.content, history.slice(Math.max(0, index - 8), index), "voice", true);
     return n + Number(qaAction(item.content, cue) === "answer");
   }, 0);
+}
+
+/** Sözlüde emir cümlesiyle de soru sorulabilir. Geçiş ve tekrar istekleri
+ * konuşmada görünür, yanıt sayısına ve sınav değerlendirmesine girmez. */
+export function oralAssessment<T extends Line>(history: T[]) {
+  const transcript: T[] = [];
+  let answers = 0;
+  for (const [index, item] of history.entries()) {
+    if (item.role === "assistant") {
+      transcript.push(item);
+      continue;
+    }
+    if (history[index - 1]?.role !== "assistant") continue;
+    const cue = readTeacherDialogue(item.content, history.slice(Math.max(0, index - 8), index), "voice", false);
+    const action = qaAction(item.content, cue);
+    if (action === "answer") {
+      answers++;
+      transcript.push(item);
+    } else if (action === "repeat" && history[index + 1]?.role === "assistant") {
+      // Tekrarlanan soruyu sonuç ekranında iki kere gösterme.
+      transcript.pop();
+    }
+  }
+  return { answers, transcript };
 }
 
 /** A skip never buys a model turn. Use the lesson's next subtopic for a short

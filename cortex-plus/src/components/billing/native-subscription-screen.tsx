@@ -88,10 +88,12 @@ export function NativeSubscriptionScreen({
   const fit = recommendPlan(personal, offers, horizon);
   const [selected, setSelected] = useState(fit?.slug ?? offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
   const live = billing.live && Boolean(billing.apiKey) && Boolean(userId);
-  const [verified, setVerified] = useState(false);
-  const { buy: purchase, restore, buying, restoring, pending } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId);
+  const [verified, setVerified] = useState<{ userId: string; path: string } | null>(null);
+  const { buy: purchase, restore, buying, restoring, pending } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId, returnTo);
   const buy = async (...args: Parameters<typeof purchase>) => {
-    if (await purchase(...args)) setVerified(true);
+    // Bekleyen işlemi başka bir dersten kontrol etsek de ilk dersin bağlantısını koru.
+    const path = pending ? pending.returnTo : returnTo;
+    if (await purchase(...args) && userId && path) setVerified({ userId, path });
   };
   const pendingLabel = pending && (pending.kind === "pass" ? PLAN_DISPLAY_NAMES.week :
     [...offers, ...consumables].find(item => item.productId === pending.productId)?.label);
@@ -141,13 +143,13 @@ export function NativeSubscriptionScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ürün listesi anahtarla izlenir (her çizimde yeni dizi gelse de bir kez)
   }, [live, billing.apiKey, userId, productKey]);
 
-  if (verified && returnTo) return (
+  if (verified && verified.userId === userId) return (
     <section {...studioScreen(134)} className="cx-store" aria-labelledby="cx-store-title">
       <header className="cx-store-head">
         <h1 id="cx-store-title">Ödemen onaylandı</h1>
         <p role="status">Hazır olduğunda çalışmana devam edebilirsin.</p>
       </header>
-      <Link href={returnTo} prefetch={false} replace className="cx-store-buy">Derse devam et</Link>
+      <Link href={verified.path} prefetch={false} replace className="cx-store-buy">Derse devam et</Link>
     </section>
   );
 

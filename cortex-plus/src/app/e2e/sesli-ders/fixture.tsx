@@ -19,6 +19,7 @@ export function SesliDersFixture({
   dock,
   theme,
   autoStart,
+  confirmStart = false,
   fullscreen = false,
   gift = null,
 }: {
@@ -26,6 +27,7 @@ export function SesliDersFixture({
   dock: "inline" | "bottom";
   theme: "dark" | "light";
   autoStart: boolean;
+  confirmStart?: boolean;
   /** Tam ekran görüşme: "auto" ürünün kuralı (uygulamada ve 768 px'e kadar; `/e2e/sesli-gorusme`); eski fikstür ince çubukta. */
   fullscreen?: boolean | "auto";
   gift?: boolean | null;
@@ -89,6 +91,7 @@ export function SesliDersFixture({
             endpoint={endpoint}
             dock={dock}
             autoStart={autoStart}
+            confirmStart={confirmStart}
             fullscreen={fullscreen === "auto" ? undefined : fullscreen}
             gift={gift}
             onTranscript={onTranscript}

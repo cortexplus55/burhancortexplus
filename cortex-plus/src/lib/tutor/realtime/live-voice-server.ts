@@ -9,9 +9,10 @@ import { voiceDelivery } from "./voice-delivery";
 import { normalizeTurnSpeed } from "./voice-prefs";
 import { runVoiceTurn, type VoiceTurnDeps } from "./voice-turn";
 import { liveSpeechSchema } from "./voice-turn-request";
-import { VOICE_HISTORY_TURN_CHARS } from "./config";
+import { VOICE_HISTORY_TURN_CHARS, type RealtimeActivityResponse } from "./config";
 
 type Context = {
+  authorizeReply?: (sessionId: string, signal: AbortSignal, phase: "check" | "deliver") => Promise<RealtimeActivityResponse>;
   session: (id: string, purpose: "listen" | "reply") => Promise<RealtimeSessionState | null>;
   engine: () => Promise<{ deps: VoiceTurnDeps; flushUsage: () => Promise<void> }>;
   transcribe?: typeof transcribeLive;
@@ -72,8 +73,11 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
       // Overlap the output socket handshake with recognition and access
       // revalidation. No text or audio generation until after screening.
       deps.prepareVoice?.(signal);
-      const [speech, current] = await Promise.all([transcriber.result, ctx.session(request.sessionId, "reply")]);
-      if (signal.aborted || !speech || !current || !allowed(current, true)) return;
+      const { metered, sessionId } = request;
+      const authorize = ctx.authorizeReply;
+      if (metered && !authorize) return;
+      const [speech, current] = await Promise.all([transcriber.result, ctx.session(sessionId, metered ? "listen" : "reply")]);
+      if (signal.aborted || !speech || !current || !allowed(current, !metered)) return;
       // Commands with a credit impact still need the file recognizer's
       // word-level confidence checks. Let the client replay the original WAV.
       if (readDeckCommand(speech.text) || asksForPdfDeck(speech.text) || unclearDeckRequest(speech.text)) {
@@ -89,7 +93,12 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
         pointedStep: request.pointedStep,
         speed: normalizeTurnSpeed(request.speed), voice: current.voice ?? "",
         instructions: current.instructions ?? "", seedHistory: current.seedHistory ?? [], greeting: "", stream: true,
-      }, { ...deps, filler: async () => null }, delivery.send, signal);
+      }, {
+        ...deps, filler: async () => null,
+        ...(metered && authorize ? {
+          authorizeReply: (signal: AbortSignal, phase: "check" | "deliver") => authorize(sessionId, signal, phase),
+        } : {}),
+      }, delivery.send, signal);
     } finally {
       delivery.close();
       close();

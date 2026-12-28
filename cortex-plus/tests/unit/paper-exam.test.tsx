@@ -79,6 +79,25 @@ describe("kurulumda çözüm yolu", () => {
 });
 
 describe("kâğıt oynatıcısı", () => {
+  it("mevcut sınavı yazdırırken çözümü, kişisel notu ve anahtarı taşımaz, yeni bir işlem açmaz", () => {
+    const request = vi.fn();
+    const print = vi.fn();
+    vi.stubGlobal("fetch", request);
+    vi.stubGlobal("print", print);
+    const selected = [{
+      ...questions[0]!, answerKey: ["gizli-anahtar"], correctOption: "gizli-seçenek",
+      explanation: "özel-çözüm", notes: "kişisel-not",
+    }];
+    const { container } = render(<PaperExamRunner examId="e1" prepId="p1" title="Solunum" questions={selected} />);
+    fireEvent.click(screen.getByRole("button", { name: /Yazdır/ }));
+    const sheet = container.querySelector(".cp-paper-sheet");
+    expect(sheet?.querySelectorAll(".cp-paper-sheet-q")).toHaveLength(1);
+    expect(sheet?.textContent).toContain(selected[0]!.text);
+    expect(sheet?.innerHTML).not.toMatch(/gizli-anahtar|gizli-seçenek|özel-çözüm|kişisel-not/);
+    expect(print).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("Başla yazdırınca açılır; sayaç; yükleme adımı", async () => {
     const print = vi.fn();
     vi.stubGlobal("print", print);

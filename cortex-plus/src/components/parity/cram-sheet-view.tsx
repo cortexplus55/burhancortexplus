@@ -23,6 +23,7 @@ import {
   cramFocusNote,
   cramFormulaMarkup,
   cramSectionBadge,
+  isBoardNote,
   type CramSheet,
 } from "@/lib/learning/cram-sheet";
 import "@/styles/cram-sheet.css";
@@ -93,17 +94,24 @@ export function CramSheetView({
 }) {
   const Title = preview ? "h3" : "h1";
   const [printInvite, setPrintInvite] = useState(false);
+  const [personalFor, setPersonalFor] = useState<CramSheet | null>(null);
   const [chosenFilter, setFilter] = useState<CramFilter>("all");
   const [view, setView] = useState<CramView>("dark");
+  const printPersonal = !preview && view === "paper" && personalFor === sheet;
+  const showPersonal = view !== "paper" || printPersonal;
   const formulas = sheet.formulas ?? [];
   const teacherRules = sheet.teacherRules ?? [];
   const counts = cramFilterCounts(sheet);
+  if (!showPersonal) {
+    counts.all -= sheet.weakSpots.length + sheet.sections.reduce((sum, section) =>
+      sum + (isBoardNote(section) ? section.items.length : 0), 0);
+  }
   const filters = visibleCramFilters(counts);
   const showFilterRow = filters.length > 1;
   // Seçili süzgeç artık görünmüyorsa (kâğıt değişti, sayısı 0'a indi) kâğıdın tamamı gösterilir.
   const filter: CramFilter = filters.some((item) => item.id === chosenFilter) ? chosenFilter : "all";
 
-  const sections = useMemo(() => {
+  const selectedSections = useMemo(() => {
     if (filter === "traps") {
       return sheet.sections
         .map((section) => ({ ...section, items: section.items.filter((item) => CRAM_TRAP_KINDS.has(item.kind)) }))
@@ -112,12 +120,19 @@ export function CramSheetView({
     // Özette duran formül konu bölümünde zaten yok (1 Aralık 2026, derleyicide: `buildCramSheet`); bütün görünümler aynı veri.
     return filter === "all" ? sheet.sections : [];
   }, [filter, sheet.sections]);
+  const sections = showPersonal ? selectedSections : selectedSections.filter(section => !isBoardNote(section));
   const coverageLine = cramCoverageLine(sheet.coverage);
   const showFormulas = (filter === "all" || filter === "formulas") && formulas.length > 0;
   const showRules = (filter === "all" || filter === "traps") && teacherRules.length > 0;
-  const showSpots = (filter === "all" || filter === "mistakes") && sheet.weakSpots.length > 0;
+  const selectedSpots = (filter === "all" || filter === "mistakes") && sheet.weakSpots.length > 0;
+  const showSpots = selectedSpots && (showPersonal || filter === "mistakes");
 
   const showInvite = view !== "paper" || printInvite;
+
+  function clearPrintChoices() {
+    setPrintInvite(false);
+    setPersonalFor(null);
+  }
 
   async function copyLink() {
     if (!share) return;
@@ -136,23 +151,28 @@ export function CramSheetView({
       data-view={preview ? undefined : view}
       data-filter={preview ? undefined : filter}
       data-print-invite={printInvite && share?.qrSrc ? "yes" : undefined}
+      data-print-personal={printPersonal ? "yes" : undefined}
       aria-labelledby="cram-title"
     >
       <header className="cp-cram-head">
-        <p className="cp-cram-kicker">
-          {prepTitle}
-          {examDay ? ` · Sınav ${examDay}` : ""}
-        </p>
+        {showPersonal ? (
+          <p className="cp-cram-kicker" data-cram-personal="">
+            {prepTitle}
+            {examDay ? ` · Sınav ${examDay}` : ""}
+          </p>
+        ) : null}
         <Title id="cram-title" className="cp-cram-title">
           <EmojiLabel text={CRAM_SHEET_TITLE} />
         </Title>
-        <p className="cp-cram-lead">
-          Derslerinden derlendi: formüller, sınav ipuçları, tuzaklar ve en çok
-          yanıldığın noktalar.
-        </p>
+        {showPersonal ? (
+          <p className="cp-cram-lead" data-cram-personal="">
+            Derslerinden derlendi: formüller, sınav ipuçları, tuzaklar ve en çok
+            yanıldığın noktalar.
+          </p>
+        ) : null}
         {/* Kapsam şeffaflığı (29 Kasım 2026): kâğıt yalnız işlenen konulardan derlenir. */}
-        {coverageLine && !preview ? (
-          <p className="cp-cram-coverage" data-testid="cram-coverage">
+        {coverageLine && !preview && showPersonal ? (
+          <p className="cp-cram-coverage" data-testid="cram-coverage" data-cram-personal="">
             {coverageLine}
           </p>
         ) : null}
@@ -165,9 +185,9 @@ export function CramSheetView({
               lines: [
                 ...(showFormulas ? formulas : []).map((row) => [row.topic, row.title, row.text].filter(Boolean).join(" · ")),
                 ...(showRules ? teacherRules : []),
-                ...sections.flatMap((section) => section.items.map((item) =>
+                ...selectedSections.flatMap((section) => section.items.map((item) =>
                   [section.topic, item.title, item.text].filter(Boolean).join(" · "))),
-                ...(showSpots ? sheet.weakSpots : []).map((spot) => [spot.topic, spot.text].filter(Boolean).join(" · ")),
+                ...(selectedSpots ? sheet.weakSpots : []).map((spot) => [spot.topic, spot.text].filter(Boolean).join(" · ")),
               ],
             }} />
             {share ? (
@@ -205,13 +225,21 @@ export function CramSheetView({
                       type="button"
                       className="cp-cram-chip"
                       aria-pressed={filter === item.id}
-                      onClick={() => { setPrintInvite(false); setFilter(item.id); }}
+                      onClick={() => { clearPrintChoices(); setFilter(item.id); }}
                     >
                       {item.label}
                       <span className="cp-cram-chip-count">{counts[item.id]}</span>
                     </button>
                   ))}
                 </div>
+              ) : null}
+              {view === "paper" ? (
+                <label className="cp-cram-invite-opt">
+                  <input type="checkbox" checked={printPersonal} onChange={event => setPersonalFor(event.target.checked ? sheet : null)} />
+                  {filter === "all"
+                    ? "PDF’ye kişisel bilgilerimi, yanlışlarımı ve tahta notlarımı ekle"
+                    : "PDF’ye kişisel bilgilerimi ekle"}
+                </label>
               ) : null}
               {share?.qrSrc && view === "paper" ? (
                 <label className="cp-cram-invite-opt">
@@ -220,7 +248,7 @@ export function CramSheetView({
                 </label>
               ) : null}
               <div className="cp-cram-views" role="group" aria-label="Görünüm">
-                <button type="button" className="cp-cram-view" aria-pressed={view === "dark"} onClick={() => { setPrintInvite(false); setView("dark"); }}>
+                <button type="button" className="cp-cram-view" aria-pressed={view === "dark"} onClick={() => { clearPrintChoices(); setView("dark"); }}>
                   <Moon className="h-4 w-4" aria-hidden />
                   Koyu Görünüm
                 </button>
@@ -233,8 +261,8 @@ export function CramSheetView({
           )}
 
           <div className="cp-cram-page">
-            {filter === "all" && sheet.focusTopics.length ? (
-              <p className="cp-cram-focus">
+            {showPersonal && filter === "all" && sheet.focusTopics.length ? (
+              <p className="cp-cram-focus" data-cram-personal="">
                 <strong>Önce bunlara bak: </strong>
                 <RichBody
                   text={sheet.focusTopics
@@ -286,7 +314,8 @@ export function CramSheetView({
 
             <div className="cp-cram-body">
               {showSpots ? (
-                <section className="cp-cram-section" aria-label="En çok yanıldığın noktalar">
+                <section className="cp-cram-section" aria-label="En çok yanıldığın noktalar"
+                  data-cram-personal={filter === "mistakes" ? undefined : ""}>
                   <h2><EmojiLabel text={CRAM_WEAK_HEADING} /></h2>
                   <ul className="cp-cram-list">
                     {sheet.weakSpots.map((spot, index) => (
@@ -303,10 +332,13 @@ export function CramSheetView({
                 </section>
               ) : null}
               {sections.map((section, sectionIndex) => (
-                <section key={`${section.topic}-${sectionIndex}`} className="cp-cram-section">
+                <section key={`${section.topic}-${sectionIndex}`} className="cp-cram-section"
+                  data-cram-personal={isBoardNote(section) ? "" : undefined}>
                   <h2>
                     <RichBody text={section.topic} inline />
-                    {cramSectionBadge(section) ? <span className="cp-cram-weak">{cramSectionBadge(section)}</span> : null}
+                    {showPersonal && cramSectionBadge(section) ? (
+                      <span className="cp-cram-weak" data-cram-personal="">{cramSectionBadge(section)}</span>
+                    ) : null}
                   </h2>
                   <ul className="cp-cram-list">
                     {section.items.map((item, index) => (
@@ -326,7 +358,7 @@ export function CramSheetView({
             </div>
 
             {preview ? (
-              <p className="cp-cram-foot">Cortex Plus · {prepTitle}</p>
+              <p className="cp-cram-foot" data-cram-personal="">Cortex Plus · {prepTitle}</p>
             ) : (
               // Faz 7 (20 Kasım 2026): imza mührü (marka işareti, logo değişmez), not ve QR. Baskıda tek parça
               // (`break-inside: avoid`); QR bağlantısı hazırlığın paylaşım kodu (`/davet/<kod>`).
@@ -335,7 +367,9 @@ export function CramSheetView({
                   <CortexMark size={28} className="cp-cram-sign-mark" />
                   <div className="cp-cram-sign-text">
                     <p className="cp-cram-sign-brand">{CRAM_SIGNATURE}</p>
-                    <p className="cp-cram-sign-note">{prepTitle} · notlarından ve derslerinden derlendi.</p>
+                    {showPersonal ? (
+                      <p className="cp-cram-sign-note" data-cram-personal="">{prepTitle} · notlarından ve derslerinden derlendi.</p>
+                    ) : null}
                   </div>
                 </div>
                 {showInvite && share?.qrSrc ? (

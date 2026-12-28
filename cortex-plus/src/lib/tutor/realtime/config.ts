@@ -166,6 +166,7 @@ export type VoiceTurnTiming = {
 
 /** Sunucunun NDJSON akışındaki olaylar (POST /api/tutor/realtime-session/turn). */
 export type VoiceTurnEvent =
+  | { t: "prepared"; snapshot: Extract<RealtimeActivityResponse, { ok: true }> }
   | { t: "speech_check"; check: import("@/lib/learning/speech-confirmation").SpeechCheck }
   /** Yazıya döküm: birleşen sözlerin tamamı; `uncertain` düşük güvenli kelimeler (ekranda gösterilmez). */
   | {
@@ -205,6 +206,8 @@ export type VoiceTurnEvent =
   | { t: "error"; code: VoiceTurnErrorCode; message: string; stage: "stt" | "llm" | "search" | "tts" | "session" };
 
 export type VoiceTurnErrorCode =
+  | "spend_limit"
+  | "max_duration"
   /** Söz yazıya dökülemedi (iki model de düştü). */
   | "stt_failed"
   /** Söz boştu ya da anlaşılmadı. */
@@ -218,6 +221,8 @@ export type VoiceTurnErrorCode =
 
 /** Turun öğrenciye görünen hata metni (sessiz başarısızlık yok; kredi düşmez, görüşme sürer). */
 export const VOICE_TURN_ERROR_MESSAGE: Record<VoiceTurnErrorCode, string> = {
+  spend_limit: "Belirlediğin kredi sınırına ulaştın. Onayın olmadan yeni dakika başlamaz.",
+  max_duration: "Ders süresi doldu.",
   stt_failed: "Söylediğini şu an yazıya dökemedim. Bir kez daha söyler misin?",
   stt_empty: "Sesini net duyamadım. Bir kez daha söyler misin?",
   llm_failed: "Cevabımı şu an hazırlayamadım. Sorunu bir kez daha söyler misin?",

@@ -2,6 +2,7 @@
 
 /** Sesli mod (soru-cevap, sözlü): sesli eğitmen. */
 import { ExamVoiceTutor } from "@/components/parity/exam-voice-tutor";
+import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 
 export function VoicePlay({ life }: { life: NodeLifecycle }) {
@@ -15,7 +16,7 @@ export function VoicePlay({ life }: { life: NodeLifecycle }) {
           kind={kind === "oral" ? "oral" : "qa"}
           topicLabel={oralVoiceLabel}
           difficulty={difficulty}
-          returnPath={`/deneme-sinavlari/${prepId}`}
+          returnPath={examPrepNodeHref(prepId, nodeId)}
           teacherStyle={isOral ? oralMoodId : undefined}
           submitting={loading}
           onFinish={(turns, transcript) => {

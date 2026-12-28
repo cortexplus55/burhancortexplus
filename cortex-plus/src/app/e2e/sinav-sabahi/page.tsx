@@ -17,8 +17,9 @@ export const dynamic = "force-dynamic";
  * üçüncü konuda bir daha. Formül özetinde her bağıntı bir kez çıkar.
  * `?ekran=vitrin` (11 Aralık 2026, L-7 mağaza görselleri): misafir turunun örnek dersinden (`TOUR_LESSON`), aynı
  * derleyiciyle; yer tutucu konu adları mağaza karesinde görünmesin.
+ * `?kisisel=1`: baskı kapsamı için örnek başarı değerleri ve bir kişisel tahta notu.
  */
-export default async function E2eCramSheetPage({ searchParams }: { searchParams: Promise<{ tek?: string; tekrar?: string; ekran?: string }> }) {
+export default async function E2eCramSheetPage({ searchParams }: { searchParams: Promise<{ tek?: string; tekrar?: string; ekran?: string; kisisel?: string }> }) {
   if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
   const lesson = (title: string, blocks: unknown[]) =>
@@ -97,6 +98,10 @@ export default async function E2eCramSheetPage({ searchParams }: { searchParams:
     ],
     examPoints: [{ topicKey: "t2", points: ["Birim yüzeye etki eden niceliğe D denir.", "E ile F sık karıştırılır."] }],
     weakSpots: [{ text: "E büyüdükçe D de büyür; F büyüdükçe D küçülür.", topic: "İkinci konu" }],
+    ...(params.kisisel === "1" ? {
+      focusTopics: [{ label: "Birinci konu", percent: 42 }, { label: "İkinci konu", percent: 89, openWrongs: 3 }],
+      boardNotes: [{ title: "Özel defterim", lines: ["Öğleden sonra çizdiğim şemayı tekrar incele."] }],
+    } : {}),
     teacherRules: ["Hesaplarda sabit değer 10 olarak alınacaktır."],
   });
   const url = "https://cortexplus.app/davet/abcdefghjk";

@@ -11,7 +11,7 @@ import {
   type StorePurchaseKind,
 } from "@/lib/platform/native-purchases";
 
-type Order = { userId: string; productId: string; kind: StorePurchaseKind; transactionId: string | null };
+type Order = { userId: string; productId: string; kind: StorePurchaseKind; transactionId: string | null; returnTo: string | null };
 type Confirmation = "pass" | "credits" | "subscription" | "trial" | "refunded" | "pending";
 const POLL_MS = 2500;
 const TRIES = 8;
@@ -59,7 +59,7 @@ async function restorePlan(apiKey: string | null, userId: string | null, signal:
     if (!restored || signal.aborted) return { kind: "failed" };
     if (typeof restored === "object") {
       const state = await confirm({
-        productId: GO_PASS.productId, kind: "pass", transactionId: restored.passTransaction, userId,
+        productId: GO_PASS.productId, kind: "pass", transactionId: restored.passTransaction, userId, returnTo: null,
       }, signal, 1);
       if (state === "pass") return { kind: "active", plan: "Go" };
       return state === "refunded" ? { kind: "none" } : { kind: "failed" };
@@ -91,7 +91,7 @@ function update(userId: string | null, checkout: Checkout) {
   for (const notify of listeners) notify();
 }
 
-export function useStoreCheckout(apiKey: string | null, userId: string | null) {
+export function useStoreCheckout(apiKey: string | null, userId: string | null, returnTo: string | null = null) {
   const router = useRouter();
   const lock = useRef<AbortController | null>(null);
   const checkout = useSyncExternalStore(subscribe, () => current(userId), () => idle);
@@ -124,7 +124,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
           return false;
         }
         // Kapanmış ekranın mesajını bastır ama mağazanın sonradan döndürdüğü işlemi koru.
-        order = { productId, kind, userId, transactionId: outcome.transactionId };
+        order = { productId, kind, userId, transactionId: outcome.transactionId, returnTo };
         if (task.signal.aborted) return false;
       }
       toast(STORE_PURCHASE_COPY.processing);

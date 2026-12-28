@@ -23,6 +23,7 @@ import {
   VOICE_TTS_TRIES,
   VOICE_TURN_ERROR_MESSAGE,
   type RealtimeVoiceId,
+  type RealtimeActivityResponse,
   type VoiceTurnEvent,
   type VoiceTurnKind,
   type VoiceTurnTiming,
@@ -95,6 +96,8 @@ export type VoiceTurnInput = {
 export type UsageRow = { kind: "stt" | "llm" | "tts" | "search" | "search_call"; model: string; tokensIn: number; tokensOut: number; costUsd?: number };
 
 export type VoiceTurnDeps = {
+  /** Current paid sessions authorize generation after recognizing a real question. */
+  authorizeReply?: (signal: AbortSignal, phase: "check" | "deliver") => Promise<RealtimeActivityResponse>;
   usedBackup?: () => boolean;
   prepareVoice?: (signal: AbortSignal) => void;
   verifiedOpenAI?: boolean;
@@ -195,9 +198,41 @@ export async function runVoiceTurn(
     sttModel: null,
     grounded: [],
   };
-  const live = () => !signal.aborted;
+  let refused = false;
+  const live = () => !signal.aborted && !refused;
+  const authorize = async (phase: "check" | "deliver") => {
+    if (!deps.authorizeReply) return true;
+    const snapshot = await deps.authorizeReply(signal, phase).catch(() => null);
+    if (!live()) return false;
+    if (!snapshot?.ok) {
+      refused = true;
+      const reason = snapshot?.code;
+      const code = reason === "INSUFFICIENT_CREDITS" || reason === "quota" ? "quota"
+        : reason === "spend_limit" || reason === "max_duration" || reason === "session_gone" ? reason : "busy";
+      emit({ t: "error", code, message: VOICE_TURN_ERROR_MESSAGE[code], stage: "session" });
+      return false;
+    }
+    if (phase === "deliver") emit({ t: "prepared", snapshot });
+    return true;
+  };
+  // The model streams synchronously. Keep its first output private until
+  // the ledger confirms the minute. No sentence or card means no debit.
+  let approval: Promise<boolean> | undefined;
+  let released = !deps.authorizeReply;
+  const buffered: VoiceTurnEvent[] = [];
   const send = (event: VoiceTurnEvent) => {
-    if (live()) emit(event);
+    if (!live()) return;
+    if (!released && (event.t === "sentence" || event.t === "card" || event.t === "deck_request")) {
+      buffered.push(event);
+      approval ??= authorize("deliver").then(ok => {
+        if (!ok || !live()) return false;
+        released = true;
+        for (const item of buffered.splice(0)) emit(item);
+        return true;
+      });
+      return;
+    }
+    emit(event);
   };
 
   // Cümle cümle seslendirme: cümle hazır olunca sesi başlar; sıra istemcide.
@@ -225,6 +260,7 @@ export async function runVoiceTurn(
       : undefined;
     ttsJobs.push(
       runTts(async () => {
+        if (approval && !await approval) return;
         for (let attempt = 1; attempt <= VOICE_TTS_TRIES && live(); attempt += 1) {
           try {
             const result = await deps.tts({ text, voice: input.voice, speed: input.speed, signal, ...(onChunk ? { onChunk } : {}) });
@@ -253,6 +289,7 @@ export async function runVoiceTurn(
 
   const finish = async (text: string) => {
     await Promise.all(ttsJobs);
+    if (approval && !await approval) return;
     timing.totalMs = since();
     send({ t: "timing", timing });
     send({ t: "done", text, ...(deps.usedBackup?.() ? { backup:true } : {}) });
@@ -370,6 +407,20 @@ export async function runVoiceTurn(
     return null;
   }) : null;
   const safeReply = screened ?? (explicitCrisisSignal(studentText) ? CRISIS_SPOKEN_MESSAGE : null);
+  const pause = input.kind === "speech" && !input.imageDataUrl && !uncertain.length && userText.length <= 160 &&
+    /(?:^|\s)(?:dur|bekle|ara\s+ver|mola\s+ver|bırak|birak|sonra\s+devam|pause|stop)/iu.test(userText) &&
+    readTeacherDialogue(userText, [], "voice")?.cue === "pause";
+  if (!live()) return;
+  if (deps.authorizeReply && (safeReply || !check)) {
+    // Playback controls are applied by the browser on the stt event. Never
+    // charge or synthesize an acknowledgement, even if cancellation is late.
+    if (!safeReply && input.kind === "speech" && !uncertain.length && !deckUncertain &&
+        (voiceCommand(userText) || readBoardCommand(userText) || pause)) {
+      send({ t: "done", text: "" });
+      return;
+    }
+    if (!await authorize("check")) return;
+  }
   if (safeReply) {
     if (!live()) return;
     deps.log("voice_turn_screened", { kind: input.kind });
@@ -458,9 +509,7 @@ export async function runVoiceTurn(
   // Kısa ve açık bir duraklama isteği, güvenlik denetiminden sonra yalnızca
   // onaylanır. “Bir saniye” tek başına süre sorusunun cevabı da olabilir.
   // Parçaları birleştirilmiş sözün tamamı komut olmalı, bir öneki değil.
-  if (input.kind === "speech" && !input.imageDataUrl && !uncertain.length && userText.length <= 160 &&
-      /(?:^|\s)(?:dur|bekle|ara\s+ver|mola\s+ver|bırak|birak|sonra\s+devam|pause|stop)/iu.test(userText) &&
-      readTeacherDialogue(userText, [], "voice")?.cue === "pause") {
+  if (pause) {
     const reply = "Tamam, bekliyorum.";
     speak(reply);
     await finish(reply);
@@ -495,6 +544,7 @@ export async function runVoiceTurn(
     if (researching) return;
     researching = true;
     send({ t: "status", status: "researching" });
+    if (deps.authorizeReply) return;
     void deps
       .filler({ text: VOICE_FILLER_TEXT, voice: input.voice, speed: input.speed })
       .then((audio) => {
@@ -744,6 +794,7 @@ export async function runVoiceTurn(
   releaseApprovals();
   if (!gotText || !spoken.length) {
     await Promise.all(ttsJobs);
+    if (approval && !await approval) return;
     send({ t: "error", code: "llm_failed", message: VOICE_TURN_ERROR_MESSAGE.llm_failed, stage: "llm" });
     deps.log("voice_turn_failed", { stage: "llm", ...timing });
     return;

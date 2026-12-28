@@ -225,3 +225,22 @@ it("şüpheli sözcüğü doğrulamadan puanlamaz, düzeltince yanıtın kalanı
   await screen.findByText("Soru 2");
   expect(history().at(-1).content).toBe("Sıcaklık azalır çünkü enerji alır.");
 });
+
+it("sözlü sonuç ekranı atla ve tekrar komutlarını yanıt olarak almaz", async () => {
+  const onFinish = vi.fn();
+  h.fetch.mockResolvedValueOnce(Response.json({ reply: "Bir yarım kaç çeyrek eder?" }));
+  render(<ExamVoiceTutor {...props} kind="oral" onFinish={onFinish} />);
+  await screen.findByText("Bir yarım kaç çeyrek eder?");
+  h.fetch.mockResolvedValueOnce(Response.json({ reply: "İki yarım kaç eder?", skipped: true, creditsUsed: 0 }));
+  send("Bilge, atla");
+  await screen.findByText("İki yarım kaç eder?");
+  h.fetch.mockResolvedValueOnce(Response.json({ reply: "İki yarım kaç eder?", repeated: true, creditsUsed: 0 }));
+  send("Soruyu tekrarlar mısın?");
+  await waitFor(() => expect(screen.getAllByText("İki yarım kaç eder?")).toHaveLength(2));
+  fireEvent.click(screen.getByRole("button", { name: "Sınavı bitir" }));
+  fireEvent.click(screen.getByRole("button", { name: "Evet, gönder" }));
+  expect(onFinish).toHaveBeenCalledWith(0, [
+    expect.objectContaining({ content: "Bir yarım kaç çeyrek eder?" }),
+    expect.objectContaining({ content: "İki yarım kaç eder?" }),
+  ]);
+});

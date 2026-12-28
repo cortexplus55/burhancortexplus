@@ -52,6 +52,44 @@ async function commit(token: unknown, rows = review) {
 }
 
 describe("9.4 gerçek SQL ile cihaz seçimi, son tarih ve tek değerlendirme", () => {
+  it.each(["claim", "paper", "release"])("21. bölüm %s sonrasında not beklerken durur, notlandırma bitince sonucu korur", async mode => {
+    const sections = readFileSync("supabase/rollback/20261217_bekleyen_gocler_geri_al.sql", "utf8").split(/^-- ── /m);
+    const rollback = sections.find(section => section.startsWith("21) 20261228183000_exam_handoff"))?.split("\n").slice(1).join("\n");
+    if (!rollback?.trim()) throw new Error("Deneme geri alma bölümü bulunamadı");
+    const grants = async () => (await db.query(`SELECT
+      has_function_privilege('service_role','exam_session_transition(uuid,uuid,text,jsonb)','EXECUTE') AS session,
+      has_function_privilege('service_role','commit_exam_submission(uuid,uuid,uuid,jsonb,jsonb)','EXECUTE') AS grade,
+      has_table_privilege('authenticated','practice_exam_attempts','UPDATE') AS direct`)).rows[0];
+    const grades = async () => (await db.query(`SELECT a.id,score::int,answers,completed_at,is_correct
+      FROM practice_exam_attempts a JOIN practice_exam_item_reviews r ON r.attempt_id=a.id`)).rows;
+    await db.exec("BEGIN");
+    try {
+      const { lease } = await step("start");
+      const submitted = await step(mode === "paper" ? "paper" : "claim", { lease, sequence: 1, answers: original });
+      expect(submitted.frozen).toBe(true);
+      if (mode === "release") expect((await step("release", { token: submitted.token })).code).toBe("released");
+      await db.exec("SAVEPOINT grading");
+      await expect(db.exec(rollback)).rejects.toThrow("Önce bekleyen notlandırmaları tamamlayın");
+      await db.exec("ROLLBACK TO SAVEPOINT grading; SET LOCAL ROLE service_role");
+      const current = mode === "claim" ? submitted : await step("claim", { lease, sequence: 2, answers: late });
+      expect(current.answers).toEqual(original);
+      const id = await commit(current.token);
+      expect(id).toBeTruthy();
+      await db.exec("RESET ROLE");
+      const result = await grades();
+      expect(result).toMatchObject([{ id, score: 80, answers: { [question]: "B" }, is_correct: true }]);
+      await db.exec(rollback);
+      expect(await grants()).toEqual({ session: false, grade: false, direct: false });
+      expect(await grades()).toEqual(result);
+      await db.exec(readFileSync("supabase/migrations/20261228183000_exam_handoff.sql", "utf8"));
+      expect(await grants()).toEqual({ session: true, grade: true, direct: false });
+      expect(await commit(current.token)).toBeNull();
+      expect(await grades()).toEqual(result);
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
+
   it("başka öğrenci başlatamaz, uygulama dışından süre ve puan değiştirilemez", async () => {
     expect((await step("start", {}, other)).code).toBe("missing");
     await db.exec("SET ROLE authenticated");

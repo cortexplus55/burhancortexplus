@@ -712,6 +712,7 @@
   align-items: center;
   gap: .6rem;
   min-height: 44px;
+  min-width: 0;
   font-size: .875rem;
 }
 
@@ -740,6 +741,8 @@
   body:has(.cp-cram-sheet) .cp-inapp-banner,
   body:has(.cp-cram-sheet) .cp-plus-limit-banner,
   body:has(.cp-cram-sheet) [data-sonner-toaster],
+  /* Tarayıcının doğrudan yazdırma komutu A4 önizlemesinden geçmeyebilir. */
+  .cp-cram:not([data-print-personal="yes"]) [data-cram-personal],
   .cp-cram-sheet:not([data-print-invite="yes"]) .cp-cram-sign-qr,
   .cp-cram-sheet .cp-cram-actions,
   .cp-cram-sheet .cp-cram-toolbar {

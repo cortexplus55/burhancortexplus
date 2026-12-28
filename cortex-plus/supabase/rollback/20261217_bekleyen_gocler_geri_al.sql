@@ -12,8 +12,10 @@ REVOKE EXECUTE ON FUNCTION public.store_voice_history(uuid,uuid,uuid,jsonb,text,
 
 -- ── 21) 20261228183000_exam_handoff
 -- Önce yeni sınavları durdurun. Kayıtlar ve doğrudan yazma yasağı korunur.
+-- Kâğıttan okunan ve başarısız notlandırmadan sonra yeniden denenecek sınavlarda
+-- işlem anahtarı bulunmayabilir. Teslim anı, yanıtların kilitlendiğini gösterir.
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM public.exam_handoffs WHERE submission IS NOT NULL) THEN
+  IF EXISTS (SELECT 1 FROM public.exam_handoffs WHERE submission IS NOT NULL OR submitted_at IS NOT NULL) THEN
     RAISE EXCEPTION 'Önce bekleyen notlandırmaları tamamlayın.';
   END IF;
 END $$;

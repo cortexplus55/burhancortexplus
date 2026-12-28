@@ -191,3 +191,29 @@ it("tekrar isteğinde aynı rezervasyon anahtarını kullanır, teyit edilemeyen
   expect(keys[0]).toBe(keys[1]);
   expect(keys[0]).toContain(op);
 });
+
+it.each(["qa", "oral"])("%s hitaplı geçişleri, tekrarı ve molayı ücretlendirmez", async kind => {
+  for (const [content, flag] of [
+    ["Bilge, devam et.", "skipped"], ["Sürdür", "skipped"], ["Bilge, atla", "skipped"],
+    ["Soruyu tekrarlar mısın?", "repeated"], ["Hocam, soruyu bir daha sorar mısın?", "repeated"],
+    ["Bilge, lütfen dur.", "pause"],
+  ]) {
+    const result = await submit([prompt, { ...student, content }], kind);
+    expect(await result.json(), content).toMatchObject({ [flag]: true, creditsUsed: 0, done: false });
+  }
+  const resumed = await submit([prompt, { ...student, content: "Bilge, devam et." }], kind, undefined, true);
+  expect(await resumed.json()).toMatchObject({ resumed: true, creditsUsed: 0, done: false });
+  expect(h.reserve).not.toHaveBeenCalled();
+  expect(h.model).not.toHaveBeenCalled();
+  expect(h.commit).not.toHaveBeenCalled();
+});
+
+it("sözlüde atlama ve tekrarla sınav erken bitmez, dördüncü gerçek yanıtta biter", async () => {
+  const history = ["Bilge, atla", "İki çeyrek.", "Soruyu tekrarlar mısın?", "Dört çeyrek.", "Bir yarım."].flatMap(
+    content => [prompt, { ...student, content }],
+  );
+  expect(await (await submit(history, "oral")).json()).toMatchObject({ done: false });
+  expect(await (await submit([...history, prompt, { ...student, content: "Sekiz çeyrek." }], "oral")).json())
+    .toMatchObject({ done: true });
+  expect(h.reserve).toHaveBeenCalledTimes(2);
+});

@@ -183,6 +183,20 @@ it("mikrofon iptalinde bekleyen işlem serbest kalır", async () => {
   expect(raw.close).toHaveBeenCalledTimes(1);
 });
 
+it("etkin süreli bağlantı düşünme boşluğunda ücretli üretim isteği göndermez", async () => {
+  const { raw, ws } = socket();
+  const turn = beginListening(ws, { ...options, draft: vi.fn(), metered: true });
+  await Promise.resolve();
+  for (let i = 0; i < 25; i++) turn.audio(pcm, i > 20 ? 400 : 0);
+  expect(raw.send).not.toHaveBeenCalledWith("seal");
+  turn.audio(pcm, 0);
+  const response = turn.response(new AbortController().signal);
+  expect(raw.send.mock.calls.filter(([data]) => data === "seal")).toHaveLength(1);
+  raw.receive({ t: "stt", text: "Dur." });
+  raw.receive({ t: "done", text: "" });
+  expect(await (await response)?.text()).toContain("Dur.");
+});
+
 it("canlı dökümde yalnız doğru ses kimliğinin kesin metni geçerlidir", async () => {
   const { raw, ws } = socket();
   const draft = vi.fn();
@@ -308,4 +322,34 @@ it("Bilge etkin sürede erken bağlantı yalnız dinler, üretim öncesi durakla
   expect(llm).not.toHaveBeenCalled();
   expect(peer.send).not.toHaveBeenCalled();
   expect(peer.close).toHaveBeenCalled();
+});
+
+it.each(["Dur.", "Alan nasıl hesaplanır?"])("canlı çözümleme komutu ücretsiz işler ve izinsiz yanıtı durdurur • %s", async transcript => {
+  const peer = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, close: vi.fn(), send: vi.fn() });
+  const session = vi.fn(async () => ({
+    connectedAt: Date.now(), minutes: [], voice:"marin", activity:{elapsedMs:0,since:null,sequence:0},
+  } as unknown as RealtimeSessionState));
+  const { raw, ws } = socket();
+  const authorizeReply = vi.fn(async () => ({ok:false as const,code:"spend_limit" as const,message:"Sınır"}));
+  const deps = { now:Date.now, llm:vi.fn(), tts:vi.fn(), usage:vi.fn(), log:vi.fn() } as unknown as VoiceTurnDeps;
+  const done = serveLiveVoice(peer as unknown as Peer, {
+    session, authorizeReply, engine:async () => ({deps, flushUsage:async () => {}}),
+    transcribe:(partial,signal) => transcribeLive(partial,signal,() => ws),
+  });
+  peer.emit("message", Buffer.from(options.sessionId), false);
+  peer.emit("message", Buffer.from(JSON.stringify({ ...options, opus:false, metered:true })), false);
+  peer.emit("message", Buffer.alloc(PCM_BYTES_PER_SECOND), true);
+  await vi.waitFor(() => expect(raw.onopen).toBeTypeOf("function"));
+  raw.onopen?.();
+  raw.receive({type:"session.updated"});
+  peer.emit("message", Buffer.from("seal"), false);
+  raw.receive({type:"input_audio_buffer.committed", item_id:"one"});
+  raw.receive({type:"conversation.item.input_audio_transcription.completed", item_id:"one", transcript});
+  await done;
+  expect(authorizeReply).toHaveBeenCalledTimes(transcript === "Dur." ? 0 : 1);
+  expect(deps.llm).not.toHaveBeenCalled();
+  expect(deps.tts).not.toHaveBeenCalled();
+  const events = peer.send.mock.calls.map(([data]) => JSON.parse(data));
+  expect(events.map(e => e.t)).toEqual(["stt", transcript === "Dur." ? "done" : "error"]);
+  if (transcript !== "Dur.") expect(events.at(-1).code).toBe("spend_limit");
 });

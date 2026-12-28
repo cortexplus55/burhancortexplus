@@ -19,6 +19,8 @@ export function remainingTalk(input: {
   /** Ödenmiş dakika sayısı (0: bağlantı henüz bildirilmedi). */
   paidMinutes: number;
   elapsedSeconds: number;
+  /** Öğrencinin bu oturumda izin verdiği toplam ücretli dakika. */
+  maxPaidMinutes?: number;
   minuteSeconds?: number;
   minuteCredits?: number;
 }): RemainingTalk {
@@ -26,7 +28,9 @@ export function remainingTalk(input: {
   if (input.credits === null || !Number.isFinite(input.credits)) return { kind: "unknown" };
   const minuteSeconds = input.minuteSeconds && input.minuteSeconds > 0 ? input.minuteSeconds : REALTIME_MINUTE_SECONDS;
   const minuteCredits = input.minuteCredits && input.minuteCredits > 0 ? input.minuteCredits : REALTIME_MINUTE_CREDITS;
-  const affordable = Math.floor(Math.max(0, input.credits) / minuteCredits);
+  const available = Math.floor(Math.max(0, input.credits) / minuteCredits);
+  const affordable = input.maxPaidMinutes === undefined ? available :
+    Math.min(available, Math.max(0, input.maxPaidMinutes - input.paidMinutes));
   if (input.paidMinutes <= 0) return { kind: "minutes", minutes: affordable };
   const inPaidMinute = Math.max(0, input.paidMinutes * minuteSeconds - Math.max(0, input.elapsedSeconds));
   const seconds = inPaidMinute + affordable * minuteSeconds;

@@ -23,7 +23,7 @@ import {
 } from "@/lib/learning/oral-exam-chrome";
 import { ArrowUp, Mic, Square, X } from "lucide-react";
 import { speechCheck, type SpeechCheck } from "@/lib/learning/speech-confirmation";
-import { pendingQuestion, qaAnswerCount, spokenReply } from "@/lib/learning/exam-voice-qa";
+import { oralAssessment, pendingQuestion, qaAnswerCount, spokenReply } from "@/lib/learning/exam-voice-qa";
 import { readVoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
 import { splitTutorChrome } from "@/lib/learning/tutor-reply";
 import { CortexMark } from "@/components/brand/cortex-mark";
@@ -286,9 +286,9 @@ function VoiceSession({
       }
       const source = typeof payload.source === "string" ? payload.source : undefined;
       const previous = history.at(-1);
-      const didSkip = kind === "qa" && payload.skipped === true &&
+      const didSkip = payload.skipped === true &&
         previous?.role === "assistant" && previous.content.endsWith("?");
-      if (didSkip) {
+      if (didSkip && kind === "qa") {
         const question = pendingQuestion(previous.content, topicLabel, false);
         setSkipped(items => items.some(m => m.content === question) ? items : [...items, { ...previous, content: question }]);
       }
@@ -616,7 +616,8 @@ function VoiceSession({
     stopped.current = true;
     paused.current = true;
     cutSpeech();
-    onFinish(messages.filter((message) => message.role === "user").length, messages);
+    const assessment = oralAssessment(messages);
+    onFinish(assessment.answers, assessment.transcript);
   }
 
   const status = (

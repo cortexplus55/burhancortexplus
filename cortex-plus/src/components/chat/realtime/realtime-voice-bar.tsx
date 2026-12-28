@@ -525,15 +525,15 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   // Kalan süre: bağlanmadan cüzdanın toplamı, bağlandıktan sonra sunucunun her dakika bildirdiği bakiye.
   const wallet = useSyncExternalStore(subscribeCredits, getCreditState, getCreditState).summary;
   const unlimited = tutor.access === "founder" || wallet?.unlimited === true;
-  const remaining = remainingTalkLabel(
-    remainingTalk({
-      unlimited,
-      credits: tutor.paidMinutes > 0 ? tutor.credits : (tutor.credits ?? wallet?.totalCredits ?? null),
-      paidMinutes: tutor.paidMinutes,
-      elapsedSeconds: tutor.elapsed,
-      minuteSeconds: tutor.minuteSeconds,
-    }),
-  );
+  const timeLeft = remainingTalk({
+    unlimited,
+    credits: tutor.paidMinutes > 0 ? tutor.credits : (tutor.credits ?? wallet?.totalCredits ?? null),
+    paidMinutes: tutor.paidMinutes,
+    elapsedSeconds: tutor.elapsed,
+    minuteSeconds: tutor.minuteSeconds,
+    maxPaidMinutes: props.confirmStart && !props.lessonVoice && tutor.activeBilling ? maxPaidMinutes : undefined,
+  });
+  const remaining = remainingTalkLabel(timeLeft);
   const infoStatus: SessionBadgeStatus | null = tutor.reconnecting
     ? "reconnecting"
     : tutor.researching && tutor.status === "thinking"
@@ -586,16 +586,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     tutor.giftEnding ? VOICE_GIFT_ENDING_NOTICE : tutor.lowCredit ? LOW_CREDIT_WARNING : null,
     tutor.idleWarning ? REALTIME_IDLE_WARNING : null,
   ].filter(Boolean).join(" ") || notice || tutor.notice;
-  const remainingMinutes = (() => {
-    const value = remainingTalk({
-      unlimited,
-      credits: tutor.paidMinutes > 0 ? tutor.credits : (tutor.credits ?? wallet?.totalCredits ?? null),
-      paidMinutes: tutor.paidMinutes,
-      elapsedSeconds: tutor.elapsed,
-      minuteSeconds: tutor.minuteSeconds,
-    });
-    return value.kind === "minutes" ? value.minutes : null;
-  })();
+  const remainingMinutes = timeLeft.kind === "minutes" ? timeLeft.minutes : null;
   const clockLine = callClockLine({ elapsed: tutor.elapsed, unlimited, remainingMinutes, giftSeconds: tutor.giftSeconds });
   const callActive =
     tutor.status === "connecting" || tutor.status === "listening" || tutor.status === "thinking" || tutor.status === "speaking";
@@ -621,7 +612,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         preview={{
           cost: gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
           detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." :
-            (gift ? "Bittiğinde sana sorulur." : unlimited ? "Kredi düşmez." : "Ücret ilk soruyu gönderince başlar. Düşünürken süre işlemez.") +
+            (gift ? "Bittiğinde sana sorulur." : unlimited ? "Kredi düşmez." : "İlk yanıt hazır olunca ücret başlar. Düşünürken ve beklerken süre işlemez.") +
             (props.onDeckRequest && !unlimited ? ` İstediğin her kart seti ayrıca ${CREDIT_COSTS.flashcards} Kredi.` : ""),
           budget: gift || unlimited || props.lessonVoice ? undefined : {
             minutes: maxPaidMinutes, credits: REALTIME_MINUTE_CREDITS, onChange: setMaxPaidMinutes,

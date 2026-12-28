@@ -10,6 +10,7 @@ const celebrate = vi.fn();
 vi.mock("@/lib/ui/confetti", () => ({ celebrate: (...args: unknown[]) => celebrate(...args) }));
 
 import { PaymentActivation, PAYMENT_STATUS_URL } from "@/components/billing/payment-activation";
+import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
 import {
   ACTIVATION_POLL_INTERVAL_MS,
   ACTIVATION_POLL_WINDOW_MS,
@@ -162,7 +163,7 @@ describe("ödeme dönüşü: Plus tanımlanana kadar yoklama", () => {
   });
 
   it("ders ödemesi doğrulanınca seçimi bekler, süre dolunca ders veya harcama başlamaz", async () => {
-    const href = "/deneme-sinavlari/prep/dugum/node?adim=4";
+    const href = examPrepNodeHref("prep", "node");
     mockStatus(() => ({ status: 200, body: paid }));
     render(<PaymentActivation orderId={orderId} signedIn homeHref={href} />);
     await advance(ACTIVATION_REDIRECT_MS * 2);

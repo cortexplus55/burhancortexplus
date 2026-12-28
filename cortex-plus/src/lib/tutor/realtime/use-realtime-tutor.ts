@@ -1128,6 +1128,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       setBillingPaused(true);
       currentSession.meter = new ActiveVoiceClock({
         endpoint, sessionId: answer.sessionId, now: d.now, fetch: d.fetch,
+        onRenewal: waiting => {
+          if (sessionRef.current === currentSession && !finishingRef.current) conversationRef.current?.waitForCredit(waiting);
+        },
         onSnapshot: (snapshot) => {
           if (sessionRef.current !== currentSession || finishingRef.current) return;
           currentSession.paidMinutes = snapshot.minute;
@@ -1157,9 +1160,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       speed: () => speedRef.current,
       pointedStep: () => optionsRef.current.pointedStep,
       boardCardMax: answer.boardCardMax,
-      beforeTurn: currentSession.meter ? async () => {
-        if (sessionRef.current !== currentSession || finishingRef.current) return false;
-        return await currentSession.meter!.setActive(true);
+      onPrepared: currentSession.meter ? snapshot => {
+        if (sessionRef.current === currentSession && !finishingRef.current) currentSession.meter?.prepared(snapshot);
       } : undefined,
       sleep: d.sleep,
       callbacks: {
@@ -1191,7 +1193,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         },
         notice: (text) => setNotice(text),
         fatal: (code) => {
-          void finishRef.current(code === "quota" ? "quota" : code === "max_duration" ? "max_duration" : "watchdog", { code });
+          void finishRef.current(code === "quota" ? "quota" : code === "max_duration" || code === "spend_limit"
+            ? "max_duration" : "watchdog", { code });
         },
         echo: (on) => captureRef.current?.core.setEcho(on),
         falseTrigger: () => {

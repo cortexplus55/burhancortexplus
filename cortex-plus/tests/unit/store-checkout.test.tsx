@@ -351,3 +351,31 @@ it.each(["pass", "subscription", "credits", "refunded", "pending"])("Go geri yü
   expect(h.toast.success).toHaveBeenCalledTimes(state === "pass" ? 1 : 0);
   expect(h.credit).toHaveBeenCalledTimes(state === "pass" ? 1 : 0);
 });
+
+it("geciken kredi onayı ilk dersin seçimini bekler ve başka hesaba taşınmaz", async () => {
+  const lesson = "/deneme-sinavlari/prep-1/dugum/node-1";
+  const store = (userId: string, returnTo: string | null) => (
+    <NativeSubscriptionScreen platform="android" offers={offers} consumables={consumables}
+      billing={{ live: true, apiKey: "test" }} userId={userId} currentPlan="Sigma" returnTo={returnTo} />
+  );
+  const first = render(store(student, lesson));
+  await act(async () => { fireEvent.click(first.container.querySelector("[data-product]")!); });
+  await advance();
+  expect(first.queryByText("Derse devam et")).toBeNull();
+  first.unmount();
+  const second = render(store(student, "/deneme-sinavlari/prep-2/dugum/node-2"));
+  h.status.mockImplementation(() => Response.json({ state: "credits" }));
+  const retry = second.getByRole("button", { name: "Tekrar kontrol et" });
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  await advance();
+  const link = second.getByRole("link", { name: "Derse devam et" });
+  expect(link.getAttribute("href")).toBe(lesson);
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.toast.success).toHaveBeenCalledOnce();
+  expect(h.credit).toHaveBeenCalledOnce();
+  expect(request.mock.calls.every(([url]) => url === "/api/payments/store-status")).toBe(true);
+  second.rerender(store("other-student", lesson));
+  expect(second.queryByText("Derse devam et")).toBeNull();
+  expect(second.queryByText("Ödemen onaylandı")).toBeNull();
+});

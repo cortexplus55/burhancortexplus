@@ -8,6 +8,7 @@ vi.mock("next/server", async (importOriginal) => ({
 }));
 
 import {
+  authorizeVoiceReply,
   connectRealtimeSession,
   createVoiceSession,
   endRealtimeSession,
@@ -576,6 +577,49 @@ describe("Bilge etkin süre • sunucu saati ve gerçek dakika defteri", () => {
     setRealtimeActivity(service, h.deps, { userId, body: { sessionId, sequence, active } });
   const turn = (h: Harness, sessionId: string, purpose: "greeting" | "listen" | "reply" = "reply", userId = USER) =>
     loadVoiceTurnState(h.deps, { sessionId, userId, purpose });
+
+  it("üretim izni kesinti yapmaz, yanıt hazır olduğunda sınır ve bakiye tekrar denetlenir", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true, maxPaidMinutes: 1 }));
+    const controller = new AbortController();
+    const authorize = (phase: "check" | "deliver", userId = USER) =>
+      authorizeVoiceReply(service, h.deps, userId, id, controller.signal, phase);
+    expect((await authorize("check")).ok).toBe(false);
+    await connect(h, id);
+    expect((await authorize("deliver", OTHER)).ok).toBe(false);
+    expect(await authorize("check")).toMatchObject({ok:true, minute:0, active:false, activeMs:0});
+    h.clock.now += 55_000;
+    expect(h.deps.charge).not.toHaveBeenCalled();
+    for (const response of await Promise.all([authorize("deliver"), authorize("deliver")])) {
+      expect(response).toMatchObject({ok:true, minute:1, active:false, activeMs:0, sequence:0});
+    }
+    expect(h.deps.charge).toHaveBeenCalledTimes(1);
+    expect((await turn(h, id)).ok).toBe(false);
+    h.clock.now += 40_000;
+    expect((await activity(h, id, 1, true)).body).toMatchObject({minute:1, activeMs:0});
+    h.clock.now += 59_999;
+    expect((await authorize("check")).ok).toBe(true);
+    h.clock.now += 1;
+    expect(await authorize("deliver")).toMatchObject({ok:false,code:"spend_limit"});
+    expect(await authorize("check")).toMatchObject({ok:false,code:"spend_limit"});
+    expect(h.deps.charge).toHaveBeenCalledTimes(1);
+    expect((await end(h, id)).body).toMatchObject({chargedMinutes:1,seconds:60});
+  });
+
+  it("geç gelen yanıt iptal veya bakiye kaybından sonra yeni dakika açamaz", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    const controller = new AbortController();
+    expect((await authorizeVoiceReply(service,h.deps,USER,id,controller.signal,"check")).ok).toBe(true);
+    controller.abort();
+    expect((await authorizeVoiceReply(service,h.deps,USER,id,controller.signal,"deliver")).ok).toBe(false);
+    expect(h.deps.charge).not.toHaveBeenCalled();
+    h.wallet.balance = 0;
+    expect(await authorizeVoiceReply(service,h.deps,USER,id,new AbortController().signal,"deliver"))
+      .toMatchObject({ok:false,code:"INSUFFICIENT_CREDITS"});
+    expect(spent(h.wallet)).toBe(0);
+  });
 
   it("ilk soruya kadar bağlantı ve bir selam ücretsiz, süre veya sıra uydurulamaz", async () => {
     const h = harness();

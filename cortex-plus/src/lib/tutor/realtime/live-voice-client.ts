@@ -26,6 +26,7 @@ export function openListener(endpoint: string, sessionId: string): WebSocket | n
 }
 
 type ListenOptions = {
+  metered?: boolean;
   sessionId: string;
   history: VoiceHistoryTurn[];
   pointedStep?: string;
@@ -95,7 +96,8 @@ export function beginListening(peer: WebSocket, options: ListenOptions): Listeni
   void Promise.resolve(acceptsOpus()).then(opus => {
     if (closed) return;
     initialized = true;
-    waiting.unshift(JSON.stringify({ sessionId: options.sessionId, history: options.history, pointedStep: options.pointedStep, speed: options.speed, opus }));
+    waiting.unshift(JSON.stringify({ sessionId: options.sessionId, history: options.history, pointedStep: options.pointedStep,
+      speed: options.speed, opus, metered: options.metered || undefined }));
     flush();
   }).catch(cancel);
   const seal = () => {
@@ -121,7 +123,9 @@ export function beginListening(peer: WebSocket, options: ListenOptions): Listeni
       // Give a short opening phrase time to continue. The rolling buffer
       // includes ~450 ms of pre-roll. This never shortens the VAD window.
       const voicedMs = sentBytes / 48 - quietMs - 450;
-      if (quietMs >= (voicedMs < 550 ? 380 : 165)) seal();
+      // A tentative gap can still be cancelled while the learner continues.
+      // Only the final response() may submit a question for paid generation.
+      if (!options.metered && quietMs >= (voicedMs < 550 ? 380 : 165)) seal();
     },
     async response(signal) {
       if (superseded || signal.aborted) { cancel(); return null; }

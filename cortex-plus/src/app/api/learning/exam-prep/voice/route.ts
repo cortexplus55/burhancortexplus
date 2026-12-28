@@ -4,7 +4,6 @@ import { z } from "zod";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
 import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
 import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
-import { voiceCommand } from "@/lib/tutor/realtime/voice-command";
 import { characterShortLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { contentModel } from "@/lib/ai/model-router";
 import { runTeacherTutor } from "@/lib/ai/teacher-tutor-run";
@@ -16,7 +15,7 @@ import { env } from "@/lib/env";
 import { corePageRun } from "@/lib/learning/core-pages";
 import { oralTeacherStyleLine } from "@/lib/learning/oral-exam-chrome";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
-import { nextRecallQuestion, pendingQuestion, qaAction, qaDirections, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
+import { nextRecallQuestion, oralAssessment, pendingQuestion, qaAction, qaContinue, qaDirections, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { loadStudentMemory, studentMemoryLines } from "@/lib/learning/student-memory";
 import { parseSessionMeta } from "@/lib/learning/teaching-standards";
@@ -47,8 +46,8 @@ const bodySchema = z.object({
 
 /** Konuşma dilinde kısa tur; ekran okuyucu ve ses için düz metin. */
 const VOICE_REPLY_MAX = 700;
-/** Sözlü sınav bu kadar öğretmen turundan sonra kapanır. */
-const ORAL_TURNS = 5;
+/** Açılıştan sonraki dört gerçek yanıt sınavı tamamlar. */
+const ORAL_ANSWERS = 4;
 
 /**
  * Sesli çalışma (3 Ekim 2026): hazırlık sohbetinin öğretmen motoru —
@@ -99,7 +98,7 @@ export async function POST(request: Request) {
       reply: language === "en" ? "Take your time." : "Hazır olduğunda devam edebilirsin.",
     });
   }
-  if (parsed.data.afterPause && last && (dialogue?.cue === "resume" || voiceCommand(last.content) === "resume")) {
+  if (parsed.data.afterPause && last && (dialogue?.cue === "resume" || qaContinue(last.content))) {
     return NextResponse.json({
       ok: true, done: false, resumed: true, creditsUsed: 0,
       reply: language === "en" ? "Your turn." : "Sıra sende.",
@@ -107,7 +106,7 @@ export async function POST(request: Request) {
   }
   // Skip only a pending question. A navigation command after an explanation
   // resumes the exercise without marking the explanation as skipped.
-  if (!oral && action === "next") {
+  if (action === "next") {
     const meta = parseSessionMeta(node.session_meta);
     const skipped = previous?.trim().endsWith("?") === true;
     return NextResponse.json({
@@ -116,11 +115,12 @@ export async function POST(request: Request) {
         meta?.lessonSubtopics ?? [], language === "en"),
     });
   }
-  if (!oral && action === "repeat") {
+  if (action === "repeat") {
     const prompt = history.slice().reverse().find(m => m.role === "assistant" && m.content.endsWith("?"));
     return NextResponse.json({
       ok: true, done: false, repeated: true, creditsUsed: 0,
-      reply: pendingQuestion(prompt?.content, parsed.data.topicLabel, language === "en"),
+      reply: oral && previous && !previous.endsWith("?") ? previous :
+        pendingQuestion(prompt?.content, parsed.data.topicLabel, language === "en"),
     });
   }
   if (!env.OPENAI_API_KEY) return errorResponse(503, "generation_failed");
@@ -161,7 +161,7 @@ export async function POST(request: Request) {
   const message = last?.content ?? opening;
 
   const turnLines = [
-    oral || (action !== "next" && action !== "hint") ? dialogue?.instruction : undefined,
+    oral || action !== "hint" ? dialogue?.instruction : undefined,
     oral ? undefined : qaDirections(action),
     language === "en"
       ? "Reply only in spoken English. There is no visual board in this mode. Describe the relation aloud, without markup."
@@ -213,7 +213,7 @@ export async function POST(request: Request) {
       console.error("voice_tutor_rejected", { reasons: outcome.reasons.slice(0, 4) });
       return errorResponse(503, "generation_failed", { settlement, refunded: settlement === "refunded" });
     }
-    const teacherTurns = parsed.data.messages.filter((m) => m.role === "assistant").length + 1;
+    const oralDone = oral && oralAssessment(parsed.data.messages).answers >= ORAL_ANSWERS;
     const reply = (oral
       ? spokenReply(outcome.content)
       : qaReply(outcome.content, action, parsed.data.topicLabel, language === "en", previous)
@@ -237,7 +237,7 @@ export async function POST(request: Request) {
       ok: true,
       reply,
       ...(source ? { source } : {}),
-      done: oral && teacherTurns >= ORAL_TURNS,
+      done: oralDone,
     });
   } catch (error) {
     const settlement = await releaseVerifiedCredits(service, userId, reservation.reservationId);

@@ -719,6 +719,29 @@ export async function setRealtimeActivity(
   deps: RealtimeDeps,
   input: { userId: string; body: z.infer<typeof activityBodySchema> },
 ): Promise<Outcome<RealtimeActivityResponse>> {
+  return updateActivity(service, deps, input);
+}
+
+/** Only the server can authorize generation. Reuse the normal ledger lock and
+ * budget, but do not start the playback clock or advance the browser sequence. */
+export async function authorizeVoiceReply(
+  service: SupabaseClient,
+  deps: RealtimeDeps,
+  userId: string,
+  sessionId: string,
+  signal: AbortSignal,
+  phase: "check" | "deliver",
+): Promise<RealtimeActivityResponse> {
+  const result = await updateActivity(service, deps, { userId, body: { sessionId, active: true, sequence: 0 } }, { signal, phase });
+  return result.body;
+}
+
+async function updateActivity(
+  service: SupabaseClient,
+  deps: RealtimeDeps,
+  input: { userId: string; body: z.infer<typeof activityBodySchema> },
+  preparing?: { signal: AbortSignal; phase: "check" | "deliver" },
+): Promise<Outcome<RealtimeActivityResponse>> {
   const { userId, body } = input;
   return withLock<Outcome<RealtimeActivityResponse>>(
     deps,
@@ -738,13 +761,25 @@ export async function setRealtimeActivity(
         await deps.store.put(state);
         return refusal(409, "max_duration");
       }
-      if (body.sequence <= clock.sequence) return activityOk(state, now);
+      if (preparing?.signal.aborted) return refusal(409, "failed");
+      if (!preparing && body.sequence <= clock.sequence) return activityOk(state, now);
       const { activeMs } = voiceActivity(clock, state.minutes.length, now);
       const nextMinute = body.active && activeMs >= state.minutes.length * MINUTE_MS;
+      if (preparing && !nextMinute) return activityOk(state, now);
       // Server-side cap. Even a retried or concurrent activity request cannot
       // buy another minute in this session. Continuation requires a new consent.
       if (nextMinute && state.maxPaidMinutes && state.minutes.length >= state.maxPaidMinutes) {
         return refusal(409, "spend_limit");
+      }
+      if (preparing?.phase === "check") {
+        // Check before generation, then atomically recheck and debit only
+        // when the server has actual output. Failed generation stays free.
+        if (!state.exempt) {
+          const balance = await deps.balance(service, userId).catch(() => null);
+          if (balance === null) return refusal(503, "busy");
+          if (balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
+        }
+        return activityOk(state, now);
       }
       if (nextMinute) {
         const charged = await chargeMinute(service, deps, state, state.minutes.length + 1);
@@ -757,9 +792,9 @@ export async function setRealtimeActivity(
       }
       // Ödeme hizmetini beklerken öğrencinin etkin süresinden harcama.
       const effectiveNow = nextMinute ? deps.now() : now;
-      clock.sequence = body.sequence;
+      if (!preparing) clock.sequence = body.sequence;
       clock.elapsedMs = activeMs;
-      clock.since = body.active ? effectiveNow : null;
+      clock.since = body.active && !preparing ? effectiveNow : null;
       // Kayıt doğrulanmadan üretime izin yok. Ağ hatasında aynı dakika ve sıra ile güvenle tekrarlanır.
       if (!await deps.store.put(state)) return refusal(503, "busy");
       return activityOk(state, effectiveNow);

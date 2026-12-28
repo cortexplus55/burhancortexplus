@@ -98,6 +98,8 @@ export type CramItem = { kind: CramKind; title: string | null; text: string };
 export type CramWeakReason = "low" | "wrongs";
 export type CramSection = {
   topic: string;
+  /** Öğrencinin eklediği tahta notları baskıya yalnız açık seçimle girer. */
+  source?: "board";
   percent: number | null;
   weak: boolean;
   reason: CramWeakReason | null;
@@ -179,6 +181,11 @@ export type CramSheetInput = {
 
 /** Tahta notunun bölüm başlığının öneki. */
 export const CRAM_BOARD_PREFIX = "Tahta notu · ";
+
+export function isBoardNote(section: CramSection): boolean {
+  // Önceden derlenen kâğıtlarda kaynak alanı yerine yalnız başlık öneki vardı.
+  return section.source === "board" || section.topic.startsWith(CRAM_BOARD_PREFIX);
+}
 
 /** Öğretmen analizinin "Sınavda sorulur" maddesi kayıtta bu uzunlukta kesilir (`teacher-brain.ts` textList). */
 export const EXAM_POINT_STORED_MAX = 220;
@@ -519,7 +526,7 @@ function rankOf(kind: CramKind): number {
   return index < 0 ? KIND_ORDER.length : index;
 }
 
-type Bucket = { topic: string; key: string | null; candidates: CramItem[] };
+type Bucket = { topic: string; key: string | null; candidates: CramItem[]; source?: "board" };
 
 /**
  * Aynı satır iki kez yazılmaz: birebir anahtar ya da ilk 60 karakteri aynı. Formülde anahtar matematiksel
@@ -847,13 +854,14 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
   }
 
   // Tahta notları (11 Aralık 2026): her tahta kendi bölümünde, maddeleri "Akılda tut" satırı; aynı bilgi kâğıtta bir kez.
+  const boards = new Map<string, Bucket>();
   for (const note of input.boardNotes ?? []) {
     const name = `${CRAM_BOARD_PREFIX}${clean(note.title) || "Tahta"}`;
-    const key = `board:${name.toLocaleLowerCase("tr")}`;
-    let bucket = extra.get(key);
+    const key = name.toLocaleLowerCase("tr");
+    let bucket = boards.get(key);
     if (!bucket) {
-      bucket = { topic: name, key: null, candidates: [] };
-      extra.set(key, bucket);
+      bucket = { topic: name, key: null, candidates: [], source: "board" };
+      boards.set(key, bucket);
     }
     for (const line of note.lines) {
       const row = item("remember", null, line);
@@ -862,7 +870,7 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
     }
   }
 
-  const ordered = [...buckets, ...extra.values()];
+  const ordered = [...buckets, ...extra.values(), ...boards.values()];
   for (const bucket of ordered) {
     bucket.candidates = bucket.candidates
       .map((row, index) => ({ row, index }))
@@ -947,6 +955,7 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
       const focus = focusByKey.get(bucket.topic.toLocaleLowerCase("tr"));
       return {
         topic: bucket.topic,
+        ...(bucket.source ? { source: bucket.source } : {}),
         percent: focus?.reason === "low" ? (focus.percent ?? null) : null,
         weak: Boolean(focus),
         reason: focus?.reason ?? null,

@@ -28,7 +28,8 @@ export async function PackageReport({ service, selected }: { service: SupabaseCl
           {plans === null ? <p>Paket gelirleri veya gider kayıtları okunamadı.</p> : !plans.length ? <p>Dönemde paket işlemi yok.</p> :
             plans.map(plan => (
               <div key={plan.id + period} className="space-y-1 border-t py-3">
-                <strong>{plan.name} · Net tahsilat {formatTry(plan.net)}</strong>
+                <strong>{plan.name} · {plan.estimatedRevenue ? "Tahmini net tahsilat" : "Net tahsilat"} {formatTry(plan.net)}</strong>
+                {plan.estimatedRevenue && <p>Mağaza işlemlerinde katalog fiyatı kullanıldı.{plan.cost !== null && " Kâr ve marj da tahminidir."}</p>}
                 {plan.cost === null || plan.profit === null ? <p>Giderler eksik. Net marj hesaplanmadı.</p> :
                   <p>{plan.estimated ? "Tahmin · eksik fatura" : "Doğrulanmış giderler"} · {formatTry(plan.cost)} gider · {formatTry(plan.profit)} net kâr
                     {plan.margin == null ? " · Oran hesaplanamadı" : " · Net marj %" + plan.margin.toLocaleString("tr-TR",{maximumFractionDigits:2})}</p>}
@@ -39,7 +40,9 @@ export async function PackageReport({ service, selected }: { service: SupabaseCl
           <h3 className="font-medium">Özellik başına tahmini API gideri</h3>
           {features == null ? <p>Kullanım verisi eksik veya çok büyük. Daha kısa dönem seç.</p> :
             !features.length ? <p>Dönemde kullanım yok.</p> :
-            features.map(([name,value]) => <p key={name}>{name} · {value.calls} çağrı · {value.unknown ? "Fiyat eksik" : formatUsd(value.usd)}</p>)}
+            features.map(([name,value]) => <p key={name}>{name} · {value.calls} çağrı · {value.unknown
+              ? (value.usd > 0 ? "Bilinen tutar " + formatUsd(value.usd) + " · Bazı fiyatlar eksik" : "Fiyat eksik")
+              : formatUsd(value.usd)}</p>)}
           <p>Bu döküm tüm paketlerin model kullanımını kapsar. Giderlere otomatik eklenmez.</p>
         </>}
       </div>

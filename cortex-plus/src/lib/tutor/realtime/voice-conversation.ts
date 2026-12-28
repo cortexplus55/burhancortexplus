@@ -116,7 +116,7 @@ export type VoiceConversationCallbacks = {
   retrying: (on: boolean) => void;
   notice: (text: string | null) => void;
   /** Oturum sunucuda bitti ya da kredi yetmedi: kanca görüşmeyi kapatır. */
-  fatal: (code: "session_gone" | "quota" | "max_duration") => void;
+  fatal: (code: "session_gone" | "quota" | "max_duration" | "spend_limit") => void;
   /** Öğretmenin sesi çalıyor mu (yakalama eşiği yükselir). */
   echo: (active: boolean) => void;
   /** Öğretmen boşuna bekletildi (yankı ya da gürültü): yakalama yankı eşiğini yükseltsin. */
@@ -145,8 +145,8 @@ export type VoiceConversationOptions = {
   streamAudio?: boolean;
   liveInput?: boolean;
   pointedStep?: () => string | null | undefined;
-  /** Wait for the server to approve this active interval before requesting a paid answer. */
-  beforeTurn?: () => Promise<boolean>;
+  /** Server authorizes actual answers after recognition. Playback drives elapsed time. */
+  onPrepared?: (snapshot: Extract<VoiceTurnEvent, { t: "prepared" }>["snapshot"]) => void;
   boardCardMax?: number;
   sleep?: (ms: number) => Promise<void>;
   callbacks: VoiceConversationCallbacks;
@@ -167,6 +167,7 @@ export class VoiceConversation {
   /** Öğretmen bekletiliyor (ses durdu, kesilmedi). */
   private held: { at: number; duringPlayback: boolean } | null = null;
   private pausedByUser = false;
+  private waitingForCredit = false;
   private generatedSpeed = 1;
   private deferredCards: { card: BoardCard; replyId: string }[] = [];
   private pending: Pending | null = null;
@@ -186,6 +187,7 @@ export class VoiceConversation {
 
   constructor(private readonly options: VoiceConversationOptions) {
     this.queue = new SentenceAudioQueue(options.sink, {
+      onBuffering: () => this.options.callbacks.wake(),
       onStart: (key, durationMs) => this.audioStarted(key, durationMs),
       onEnd: (key) => {
         const now = this.options.now();
@@ -216,10 +218,23 @@ export class VoiceConversation {
     return this.userSpeaking || this.probe !== null || (!this.pausedByUser && this.responding);
   }
 
-  /** Local replay, greeting, waiting for the learner and holding an answer are free. */
+  /** Recognition, retries, model latency and gaps between sentences are free. */
   get billable(): boolean {
-    return !this.closed && (this.probe !== null ||
-      (!this.held && !this.queue.replaying && !!this.active && this.active.kind !== "greeting"));
+    return !this.closed && (!this.held || this.waitingForCredit) && !this.pausedByUser &&
+      !this.userSpeaking && !this.probe && !this.queue.replaying && !this.queue.buffering && !!this.active &&
+      this.active.kind !== "greeting" && this.active.audioStarted && this.queue.playingKey === this.active.lastStartedKey;
+  }
+
+  /** Stop sound and text at the paid boundary until the ledger approves more. */
+  waitForCredit(waiting: boolean): void {
+    if (this.closed || this.waitingForCredit === waiting) return;
+    this.waitingForCredit = waiting;
+    if (waiting) {
+      if (!this.options.sink.pause || !this.options.sink.resume) this.interruptNow();
+      else if (!this.held) this.hold(true);
+    } else if (!this.probe && !this.userSpeaking) {
+      this.releaseHold();
+    }
   }
 
   get paused(): boolean {
@@ -359,6 +374,7 @@ export class VoiceConversation {
       this.listener = null;
       if (!peer) return;
       this.hearing = beginListening(peer, {
+        metered: Boolean(this.options.onPrepared),
         sessionId: this.options.sessionId, history: this.historyFor([]), pointedStep: this.selectedStep(), speed: this.options.speed(),
         draft: text => this.options.callbacks.hearing?.(text),
       });
@@ -389,7 +405,7 @@ export class VoiceConversation {
   }
 
   private releaseHold(): void {
-    if (!this.held) return;
+    if (!this.held || this.waitingForCredit) return;
     if (this.pausedByUser || (this.pushToTalk && this.userSpeaking)) {
       this.setStatus("listening");
       return;
@@ -554,6 +570,7 @@ export class VoiceConversation {
     this.userSpeaking = false;
     const command = voiceCommand(clean);
     if (command && this.localCommand(command)) return true;
+    if (command && this.options.onPrepared) return true;
     const pointedStep = this.selectedStep();
     if (this.active || this.probe || this.held || this.queue.playing) this.cut("barge");
     const id = this.nextId("u");
@@ -589,6 +606,7 @@ export class VoiceConversation {
     this.dropProbe();
     this.held = null;
     this.pausedByUser = false;
+    this.waitingForCredit = false;
     this.deferredCards = [];
     this.queue.clear();
     const now = this.options.now();
@@ -673,6 +691,7 @@ export class VoiceConversation {
       const form = new FormData();
       form.set("sessionId", this.options.sessionId);
       form.set("kind", kind);
+      if (kind !== "greeting" && this.options.onPrepared) form.set("metered", "1");
       form.set("speed", String(speed));
       if (!attach && this.options.callbacks.speechCheck) form.set("supportsSpeechCheck", "1");
       if (!attach && pending?.deckOperationId) {
@@ -705,18 +724,13 @@ export class VoiceConversation {
         else this.failTurn(active, VOICE_TURN_ERROR_MESSAGE.busy);
       }, 62_000);
       try {
-        if (kind !== "greeting" && this.options.beforeTurn) {
+        if (kind !== "greeting" && this.options.onPrepared) {
           // A press or pause can overtake an upload. A delayed retry must not
           // restart the credit clock while the learner is still thinking.
           while (this.active === active && this.held && !active.controller.signal.aborted) {
             await defaultSleep(100);
           }
           if (!this.owns(active) || active.controller.signal.aborted) return;
-          const approved = await this.options.beforeTurn();
-          if (!approved || !this.owns(active) || active.controller.signal.aborted) {
-            hearing?.cancel();
-            return;
-          }
         }
         const prepared = attempt === 1 && hearing ? await hearing.response(active.controller.signal) : null;
         if (!this.owns(active) || active.controller.signal.aborted) return;
@@ -894,6 +908,11 @@ export class VoiceConversation {
     if (event.t === "stt" && !event.ignored && !event.uncertain?.length && !event.deckUncertain && !active.audioStarted && active.kind === "speech") {
       const command = voiceCommand(event.text);
       if (command && this.localCommand(command, active)) return;
+      if (command && this.options.onPrepared) {
+        if (this.probe === active) this.resumeAfterProbe(active, "noise");
+        else this.ignoreTurn(active);
+        return;
+      }
     }
     if (this.probe === active) {
       if (event.t === "done") return this.resumeAfterProbe(active, "noise");
@@ -913,6 +932,9 @@ export class VoiceConversation {
     if (this.active !== active) return;
     const now = this.options.now();
     switch (event.t) {
+      case "prepared":
+        this.options.onPrepared?.(event.snapshot);
+        break;
       case "stt": {
         if (event.ignored) {
           this.ignoreTurn(active);
@@ -1020,7 +1042,8 @@ export class VoiceConversation {
         break;
       case "error": {
         this.options.callbacks.researching(false);
-        if (event.code === "session_gone" || event.code === "quota") {
+        if (event.code === "session_gone" || event.code === "quota" ||
+            event.code === "spend_limit" || event.code === "max_duration") {
           this.options.callbacks.fatal(event.code);
           return;
         }

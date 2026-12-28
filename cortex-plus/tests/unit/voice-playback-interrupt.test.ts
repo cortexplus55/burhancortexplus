@@ -7,6 +7,7 @@ function events() {
   const log: string[] = [];
   return {
     log,
+    onBuffering: vi.fn<(waiting:boolean) => void>(),
     onStart: (ms: number | null) => { log.push("start:" + ms); },
     onEnd: () => { log.push("end"); },
     onError: () => { log.push("error"); },
@@ -92,6 +93,18 @@ async function playback(state = "running", resume = () => Promise.resolve()) {
   const stop = sink.playStream!(stream, handlers);
   return { stream, handlers, stop, sink, sources, buffers, context };
 }
+
+it("akışta son örnek bitince beklemeyi, sonraki örnek gelince yeniden çalmayı bildirir", async () => {
+  const { stream, handlers, sources } = await playback();
+  stream.push(Int16Array.of(512));
+  sources[0]!.onended?.();
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(true);
+  stream.push(Int16Array.of(256));
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(false);
+  stream.end();
+  sources[1]!.onended?.();
+  expect(handlers.log).toEqual(["start:null", "end"]);
+});
 
 it("arka plandan dönünce kesilen çıkışı uyandırır, ilk heceyi yinelemez ve öğrenci konuşurken başlatmaz", async () => {
   const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });

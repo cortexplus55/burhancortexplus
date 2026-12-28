@@ -5,6 +5,7 @@ type Options = {
   endpoint: string;
   now: () => number;
   fetch: typeof fetch;
+  onRenewal: (waiting: boolean) => void;
   onSnapshot: (snapshot: Extract<RealtimeActivityResponse, { ok: true }>) => void;
   onFailure: (code: string) => void;
 };
@@ -24,6 +25,7 @@ export class ActiveVoiceClock {
   private inFlight = false;
   private chain = Promise.resolve(true);
   private controller?: AbortController;
+  private boundary?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly options: Options) {}
 
@@ -38,10 +40,19 @@ export class ActiveVoiceClock {
 
   close() {
     this.closed = true;
+    clearTimeout(this.boundary);
     this.controller?.abort();
     this.accumulated = this.elapsedMs;
     this.since = null;
     this.wanted = false;
+  }
+
+  prepared(snapshot: Extract<RealtimeActivityResponse, { ok: true }>) {
+    if (this.closed || snapshot.sequence !== this.sequence || snapshot.active || this.wanted ||
+        snapshot.paidSeconds * 1000 < this.paidUntil) return;
+    this.accumulated = snapshot.activeMs;
+    this.paidUntil = snapshot.paidSeconds * 1000;
+    this.options.onSnapshot(snapshot);
   }
 
   setActive(active: boolean): Promise<boolean> {
@@ -49,6 +60,7 @@ export class ActiveVoiceClock {
     const renew = active && !this.inFlight && this.elapsedMs >= this.paidUntil;
     if (this.wanted === active && !renew) return this.chain;
     this.wanted = active;
+    clearTimeout(this.boundary);
     if (!active) {
       this.accumulated = this.elapsedMs;
       this.since = null;
@@ -58,9 +70,20 @@ export class ActiveVoiceClock {
     this.chain = this.chain.then(async () => {
       if (this.closed) return false;
       const ok = await this.send(sequence, active);
-      if (sequence === this.sequence) this.inFlight = false;
+      if (sequence === this.sequence) {
+        this.inFlight = false;
+        if (ok && !this.closed) {
+          if (this.wanted) {
+            this.boundary = setTimeout(() => {
+              if (!this.closed && this.wanted && this.sequence === sequence) void this.setActive(true);
+            }, Math.max(0, this.paidUntil - this.elapsedMs));
+          }
+          this.options.onRenewal(false);
+        }
+      }
       return ok;
     });
+    if (renew && this.paidUntil > 0) this.options.onRenewal(true);
     return this.chain;
   }
 
