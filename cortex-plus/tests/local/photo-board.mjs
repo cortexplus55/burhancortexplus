@@ -35,6 +35,9 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
   const { SOLVE_UNREADABLE_PHOTO } = await tsImport("../../src/lib/solve/solve-image.ts", import.meta.url);
   for (const width of [360, 390, 430]) {
     const unreadable = width === 430;
+    // Deliberately supply a giveaway in the same data used for direct solving.
+    const guided = width === 360;
+    const output = guided ? {...solution, intro:"Doğru cevap B."} : solution;
     const row = fresh(args, 1300 + width);
     const ctx = await browser.newContext({ viewport: {width, height:800}, hasTouch:true, isMobile:true,
       reducedMotion:"reduce", serviceWorkers:"block" });
@@ -64,7 +67,7 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
         type:"error",code:"unreadable",status:422,message:SOLVE_UNREADABLE_PHOTO,
       })+"\n"};
       return {type:"application/x-ndjson",body:[
-        {type:"solution",solution,status:"checked",ms:340}, {type:"verified",confirmed:true,ms:380},
+        {type:"solution",solution:output,status:"checked",ms:340}, {type:"verified",confirmed:true,ms:380},
       ].map(item=>JSON.stringify(item)+"\n").join("")};
     };
     await ctx.route("**/*", async route => {
@@ -101,6 +104,7 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
       const solve = page.locator(".cp-solver-go");
       await page.locator(".cp-solver-go:enabled").waitFor();
       assert.deepEqual(calls, []);
+      if (guided) await page.getByRole("radio",{name:/Sokratik/}).tap();
       await shot("fotograf");
       assert.match(await solve.innerText(), /2 Kredi/i);
       await solve.tap();
@@ -116,6 +120,23 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
         await shot("yeniden-cek");
         console.log("PASS real PNG, simulated unreadable response, retake prompt and no board", width);
         continue;
+      }
+      if (guided) {
+        const hint = page.locator(".cp-solver-hintline");
+        await hint.waitFor();
+        const answer = page.locator(".cp-solver-answer-value");
+        const next = page.locator(".cp-solver-next");
+        assert.doesNotMatch(await hint.textContent(), /doğru cevap|sonuç dokuz/iu);
+        assert.equal(await answer.textContent(),"");
+        assert.equal(await page.locator(".cp-solver-step").count(),0);
+        await shot("ipucu");
+        await next.tap();
+        await page.locator(".cp-solver-step").first().waitFor();
+        assert.equal(await answer.textContent(),"");
+        await next.tap();
+        await page.locator(".cp-solver-answer:not(.cp-solver-answer--locked)").waitFor();
+        assert.match(await answer.innerText(),/9/);
+        console.log("PASS guided photo answer hidden until second reveal, no extra solve");
       }
       await link.waitFor();
       await shot("cozum");

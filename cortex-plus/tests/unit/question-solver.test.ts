@@ -314,3 +314,26 @@ describe("bağlantılar", () => {
     expect(read("src/lib/ai/vision.ts")).toContain('detail: "high"');
   });
 });
+
+describe("K045 · Sokratik ilk ipucu", () => {
+  it.each(["Doğru cevap C.", "İlk olarak x = 4 buluruz.", "C şıkkını işaretle."])(
+    "girişteki sonucu göstermeden ilk güvenli açıklamayı seçer · %s", intro => {
+      const solution = mcq({ intro });
+      expect(socraticHint(solution)).toBe(solution.steps[0].say);
+      expect(solution.answer.value).toBe("4");
+    });
+  it("giriş ve ilk işlem sonucu veriyorsa güvenli istenene döner", () => {
+    const solution = mcq({intro:"Doğru cevap C.", steps:[{say:"x = 4"}]});
+    expect(socraticHint(solution)).toContain("ne istediğini");
+  });
+  it("istenen alanındaki doğru cevabı da gizler", () => {
+    const solution = mcq({intro:"",steps:[{say:"Doğru cevap C."}],asked:"Cevap: 4"});
+    expect(socraticHint(solution)).not.toMatch(/4|cevap|doğru/iu);
+  });
+  it("sözel şıkkı açık eden girişte ilk güvenli adımı korur", () => {
+    const solution = mcq({question:"Bu olay hangi kavrama örnektir?", intro:"Bu olay buharlaşmadır.",
+      options:[{letter:"A",text:"Buharlaşma"},{letter:"B",text:"Donma"}],
+      answer:{letter:"A",text:"Buharlaşma"},steps:[{say:"Maddenin son hâlini düşün."}]});
+    expect(socraticHint(solution)).toBe("Maddenin son hâlini düşün.");
+  });
+});

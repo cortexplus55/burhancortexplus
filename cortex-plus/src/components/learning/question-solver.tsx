@@ -692,7 +692,7 @@ function FullSolutionView({
   const steps = solution.steps;
   const allShown = shown >= steps.length;
   const locked = view === "socratic" && !allShown;
-  const hint = socraticHint(solution);
+  const hint = view === "socratic" ? socraticHint(solution) : "";
 
   const writeKey = solutionWriteKey(solution, embedded);
   const [live] = useState(() => shouldWriteSolution(writeKey));
@@ -870,7 +870,7 @@ function FullSolutionView({
           <p className="cp-solver-answer-label">Doğru cevap</p>
           {!locked ? <TrustBadge status={phase.status} verifying={phase.verifying} agreed={phase.agreed} /> : null}
         </div>
-        <p className="cp-solver-answer-value">{answerLine}</p>
+        <p className="cp-solver-answer-value">{locked ? null : answerLine}</p>
         {!locked && solution.answer.text && solution.answer.text !== answerLine ? (
           <p className="cp-solver-answer-text">{solution.answer.text}</p>
         ) : null}

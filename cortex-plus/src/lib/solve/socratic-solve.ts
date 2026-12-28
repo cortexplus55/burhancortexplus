@@ -1,3 +1,4 @@
+import { revealsAnswer } from "@/lib/solve/student-work";
 import type { Solution } from "@/lib/solve/question-solver";
 
 /**
@@ -5,12 +6,15 @@ import type { Solution } from "@/lib/solve/question-solver";
  * Motor çıktısı (çift çözüm + denetim) değişmez; ekran önce ipucu ve kavramı
  * gösterir, adımları ve cevabı öğrenci açınca açar.
  */
-export function socraticHint(solution: Pick<Solution, "intro" | "asked" | "steps">): string {
+export function socraticHint(solution: Solution): string {
+  // Aynı üretilmiş çözüm iki görünümde de kullanılır. Giriş, ilk adım ve
+  // istenen alanlarından herhangi biri sonucu söylüyorsa ipucuna taşıma.
+  const safe = (text: string) => text && !revealsAnswer(text, solution, []);
   const intro = solution.intro.trim();
-  if (intro) return intro;
-  const first = solution.steps[0]?.say.trim();
-  if (first) return first;
-  return solution.asked.trim()
+  if (safe(intro)) return intro;
+  const first = solution.steps[0]?.say.trim() ?? "";
+  if (safe(first)) return first;
+  return safe(solution.asked.trim())
     ? `Önce sorunun ne istediğini netleştir: ${solution.asked.trim()}.`
     : "Sorunun hangi kavramı yokladığını düşün; cevabı henüz açma.";
 }

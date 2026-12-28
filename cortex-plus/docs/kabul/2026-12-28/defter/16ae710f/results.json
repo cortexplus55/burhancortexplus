@@ -1,0 +1,88 @@
+{
+  "sha": "16ae710f678d10ebec9de1ee01e50ec6a6170333",
+  "synthetic": true,
+  "started": "2026-12-28T21:10:03.753Z",
+  "tests": [
+    {
+      "name": "worker",
+      "state": "passed",
+      "started": "2026-12-28T21:10:14.223Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:10:14.285Z"
+    },
+    {
+      "name": "build",
+      "state": "passed",
+      "started": "2026-12-28T21:10:14.286Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:15:50.061Z"
+    },
+    {
+      "name": "postgres",
+      "state": "passed",
+      "started": "2026-12-28T21:15:50.062Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:15:54.901Z"
+    },
+    {
+      "name": "photo",
+      "state": "passed",
+      "started": "2026-12-28T21:15:54.904Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:16:14.009Z"
+    },
+    {
+      "name": "pdf",
+      "state": "passed",
+      "started": "2026-12-28T21:16:14.011Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:19:28.042Z"
+    },
+    {
+      "name": "resume",
+      "state": "passed",
+      "started": "2026-12-28T21:19:28.043Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:20:05.432Z"
+    },
+    {
+      "name": "devices",
+      "state": "passed",
+      "started": "2026-12-28T21:20:05.433Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:20:29.776Z"
+    },
+    {
+      "name": "cards",
+      "state": "passed",
+      "started": "2026-12-28T21:20:29.777Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:20:43.001Z"
+    },
+    {
+      "name": "dated",
+      "state": "passed",
+      "started": "2026-12-28T21:20:43.002Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:21:15.078Z"
+    },
+    {
+      "name": "practice-db",
+      "state": "passed",
+      "started": "2026-12-28T21:21:15.078Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:22:00.602Z"
+    }
+  ],
+  "ended": "2026-12-28T21:22:00.602Z"
+}
