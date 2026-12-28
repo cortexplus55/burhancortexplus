@@ -92,8 +92,8 @@ async def main():
             if channel == "PAYTR":
                 order = "cp" + key[:28]
                 receipt = "{}"
-                await sql("INSERT INTO public.payments(user_id,plan_id,merchant_oid,amount_try) "
-                          f"VALUES ('{user}', {plan_id}, '{order}', 19900)")
+                await sql("INSERT INTO public.payments(user_id,beneficiary_user_id,plan_id,merchant_oid,amount_try) "
+                          f"VALUES ('{user}', '{user}', {plan_id}, '{order}', 19900)")
                 decline = f"SELECT public.finalize_paytr_payment('{order}','decline-{key}','failed')->>'result'"
                 if await sql(decline) != ["failed"]:
                     raise RuntimeError("Önceki ret kaydedilmedi.")
@@ -119,7 +119,7 @@ async def main():
                   AND l.idempotency_key='paytr:'||p.merchant_oid AND l.metadata->>'payment_id'=p.id::text
                 JOIN public.payment_webhook_events e ON e.merchant_oid=p.merchant_oid
                   AND e.status='success' AND e.processed_at IS NOT NULL
-               WHERE p.user_id='{user}' AND p.merchant_oid='{order}'""")
+               WHERE p.user_id='{user}' AND p.beneficiary_user_id='{user}' AND p.merchant_oid='{order}'""")
             if proof != [f"paid|{before + 200}|200|{event_hash}"]:
                 raise RuntimeError("Sipariş, fiş ve cüzdan uyuşmuyor.")
             print(f"payment_trial channel={channel} requests={POOL_SIZE} deliveries=1 credits=200", flush=True)

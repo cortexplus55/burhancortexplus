@@ -76,7 +76,7 @@ describe("merkezi kredi göçü (PGlite)", () => {
         status text, current_period_start timestamptz, current_period_end timestamptz, billing_period text,
         cancel_at_period_end boolean, renewal_reminder_sent_at timestamptz, expired_notified_at timestamptz,
         trial_until timestamptz, updated_at timestamptz DEFAULT now());
-      CREATE TABLE payments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, beneficiary_user_id uuid,
+      CREATE TABLE payments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, beneficiary_user_id uuid NOT NULL,
         plan_id uuid, merchant_oid text UNIQUE, amount_try integer, status text DEFAULT 'pending',
         created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
       CREATE TABLE payment_webhook_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), merchant_oid text,
@@ -331,7 +331,7 @@ describe("merkezi kredi göçü (PGlite)", () => {
 
   it("PayTR: Ek Kredi süresiz havuza; abonelik Paket Kredisi'ni yeniler (Ek Kredi'ye dokunmaz); aynı sipariş ikinci kez yazmaz", async () => {
     const topup = await db.query<{ id: string }>("SELECT id FROM plans WHERE slug = 'ek-kredi-200'");
-    await db.query("INSERT INTO payments(user_id, plan_id, merchant_oid, amount_try) VALUES ($1, $2, 'oid-topup', 19900)", [buyer, topup.rows[0]!.id]);
+    await db.query("INSERT INTO payments(user_id, beneficiary_user_id, plan_id, merchant_oid, amount_try) VALUES ($1, $1, $2, 'oid-topup', 19900)", [buyer, topup.rows[0]!.id]);
     const finalize = (oid: string, hash: string) =>
       json("finalize_paytr_payment($1, $2, 'success', '{}'::jsonb)", [oid, hash]);
     expect(await finalize("oid-topup", "hash-1")).toMatchObject({ result: "completed", credits: 200 });
@@ -339,7 +339,7 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect(await finalize("oid-topup", "hash-2")).toMatchObject({ result: "already_processed" });
     expect((await wallet(buyer)).bonus_topup_credits).toBe(200);
 
-    await db.query("INSERT INTO payments(user_id, plan_id, merchant_oid, amount_try) VALUES ($1, $2, 'oid-plus', 59900)", [buyer, PLUS]);
+    await db.query("INSERT INTO payments(user_id, beneficiary_user_id, plan_id, merchant_oid, amount_try) VALUES ($1, $1, $2, 'oid-plus', 59900)", [buyer, PLUS]);
     expect(await finalize("oid-plus", "hash-3")).toMatchObject({ result: "completed", period_credits: 600 });
     const w = await wallet(buyer);
     expect(w).toMatchObject({ period_credits: 600, period_credits_total: 600, bonus_topup_credits: 200 });
@@ -350,9 +350,15 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect((await wallet(buyer)).period_credits).toBe(600);
   });
 
+  it("K069 · ödemeyi alacak hesap eksikse temiz veritabanı gibi reddeder", async () => {
+    const uid = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
+    await expect(db.query("INSERT INTO payments(user_id,plan_id,merchant_oid,amount_try) VALUES ($1,$2,'missing-beneficiary',59900)", [uid,PLUS]))
+      .rejects.toMatchObject({ code: "23502", column: "beneficiary_user_id" });
+  });
+
   it("PayTR ret sonrası doğrulanmış başarıyı tek kez teslim eder, geç ret ve tekrar başarı durumu bozmaz", async () => {
     const uid = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
-    await db.query("INSERT INTO payments(user_id, plan_id, merchant_oid, amount_try) SELECT $1, id, 'oid-late', price_try FROM plans WHERE slug='ek-kredi-200'", [uid]);
+    await db.query("INSERT INTO payments(user_id, beneficiary_user_id, plan_id, merchant_oid, amount_try) SELECT $1, $1, id, 'oid-late', price_try FROM plans WHERE slug='ek-kredi-200'", [uid]);
     const send = (status: string, key: string) => json("finalize_paytr_payment('oid-late',$1,$2)", [key, status]);
     expect(await send("failed", "first-decline")).toMatchObject({ result: "failed" });
     expect(await send("failed", "first-decline")).toMatchObject({ result: "already_processed" });
@@ -414,7 +420,7 @@ describe("merkezi kredi göçü (PGlite)", () => {
         type:"INITIAL_PURCHASE", environment:"PRODUCTION", store,
       });
       if (web) {
-        await db.query("INSERT INTO payments(user_id,plan_id,merchant_oid,amount_try) VALUES($1,$2,$3,59900)",[invitee,PLUS,order]);
+        await db.query("INSERT INTO payments(user_id, beneficiary_user_id, plan_id, merchant_oid, amount_try) VALUES($1, $1,$2,$3,59900)",[invitee,PLUS,order]);
       } else {
         expect(await json("reserve_store_purchase($1,$2,$3,$4,$5::jsonb)",[invitee,PLUS,order,hash,raw])).toMatchObject({result:"reserved"});
       }
@@ -442,7 +448,7 @@ describe("merkezi kredi göçü (PGlite)", () => {
     const roles = await db.query("SELECT role FROM unnest(ARRAY['anon','authenticated','service_role']) role WHERE has_function_privilege(role,$1,'EXECUTE')", [fn]);
     expect(roles.rows).toEqual([{ role: "service_role" }]);
     const uid = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
-    await db.query("INSERT INTO payments(user_id,plan_id,merchant_oid,amount_try) VALUES ($1,$2,'oid-collision',59900)", [uid, PLUS]);
+    await db.query("INSERT INTO payments(user_id, beneficiary_user_id, plan_id, merchant_oid, amount_try) VALUES ($1, $1,$2,'oid-collision',59900)", [uid, PLUS]);
     await json("grant_topup_credits($1,3,'paytr:oid-collision')", [uid]);
     await expect(json("finalize_paytr_payment('oid-collision','declined-grant','success')", [])).rejects.toThrow(/payment_grant_unconfirmed/);
     expect((await db.query("SELECT status FROM payments WHERE merchant_oid='oid-collision'")).rows).toEqual([{ status: "pending" }]);
@@ -539,7 +545,7 @@ describe("merkezi kredi göçü (PGlite)", () => {
     const user = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
     await db.query("INSERT INTO credit_wallets(user_id) VALUES ($1)", [user]);
     const payment = await db.query<{ id: string }>(
-      "INSERT INTO payments(user_id, plan_id, merchant_oid, amount_try) SELECT $1, id, $2, 19900 FROM plans WHERE slug = 'ek-kredi-200' RETURNING id",
+      "INSERT INTO payments(user_id, beneficiary_user_id, plan_id, merchant_oid, amount_try) SELECT $1, $1, id, $2, 19900 FROM plans WHERE slug = 'ek-kredi-200' RETURNING id",
       [user, oid],
     );
     const finalize = (hash: string) => json("finalize_paytr_payment($1, $2, 'success')", [oid, hash]);
