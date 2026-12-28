@@ -1,3 +1,4 @@
+import { hasFalseArithmetic } from "@/lib/learning/answer-key-consistency";
 import type { VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 import type { runBilgeTurn } from "./bilge-harness";
 
@@ -18,10 +19,34 @@ function normalize(text: string) {
     .replace(/[^\p{L}\d?]+/gu, " ").trim();
 }
 
+// İşaretler normalleştirmede silinmeden önce, bu beş sabit turun
+// söylenmiş işlemlerini de uygulamanın aritmetik denetimine ver.
+const digit: Record<string, string> = { dört: "4", altı: "6", yedi: "7", sekiz: "8" };
+function arithmetic(raw: string) {
+  return raw.normalize("NFC").toLocaleLowerCase("tr")
+    .replace(/kırk\s+iki/gu, "42").replace(/otuz\s+iki/gu, "32").replace(/on\s+üç/gu, "13")
+    .replace(/(?<!\p{L})(dört|altı|yedi|sekiz)(?!\p{L})/gu,
+      word => digit[word] ?? word)
+    .replace(/(?<!\p{L})(?:çarpı|kere|x)(?!\p{L})|[⋅·*×]/gu, "×")
+    .replace(/(?<!\p{L})artı(?!\p{L})/gu, "+").replace(/eşittir/gu, "=")
+    .replace(/(\d)\s*([+×])\s*(\d)\s+(?=\d)/gu, "$1$2$3 = ");
+}
+
+function repeatedSum(raw: string) {
+  const terms = arithmetic(raw).replace(/\s+/gu, "");
+  return /(?:^|[^+\d])(?:6(?:\+6){6}|7(?:\+7){5})(?![+\d])/u.test(terms);
+}
+
+function factors(text: string) {
+  return /(?:^| )(?:7|yedi)(?:şer|yi|nin)?(?: |$)/u.test(text)
+    && /(?:^| )(?:6|altı)(?:şar|yı|nın)?(?: |$)/u.test(text);
+}
+
 // Beş sabit örneğin sayılarını sınırla. Aynı cümlede doğru ve yanlış
 // sonuçlar birlikte geçiyorsa sözcük benzerliği yeterli kanıt değildir.
 function consistentNumbers(raw: string, index: number) {
   if (/(?:[-−]|eksi)\s*(?:\d|kırk|otuz)|\d[.,]\d/iu.test(raw)) return false;
+  if (hasFalseArithmetic(arithmetic(raw))) return false;
   const text = normalize(raw);
   const allowed = index === 4 ? [8, 4, 32] : index === 2 ? [7, 6, 13, 42] : [7, 6, 42];
   if (Array.from(text.matchAll(/\d+/gu)).some(m => !allowed.includes(Number(m[0])))) return false;
@@ -35,8 +60,7 @@ export function shortMultiplicationAnswer(raw: string) {
   const text = normalize(raw);
   return consistentNumbers(raw, 0) && !/(?:yanlış|hatalı|değil|olmaz|etmez|çıkmaz|\?)/u.test(text)
     && /(?:^| )42(?:dir)?(?: |$)/u.test(text)
-    && /(?:^| )(?:7|yedi)(?:şer|yi|nin)?(?: |$)/u.test(text)
-    && /(?:^| )(?:6|altı)(?:şar|yı|nın)?(?: |$)/u.test(text)
+    && factors(text)
     && /(?:grup|küme|sıra|tane|topla|ekle|katı|defa)/u.test(text);
 }
 
@@ -49,8 +73,8 @@ function multiplicationCard(body: string) {
 export function topicChecks(index: number, answer: string) {
   const text = normalize(answer);
   if (index === 3) {
-    const standalone = /^(?:peki |şimdi )?8 (?:çarpı |kere |ile )?4 (?:kaç(?:tır)?(?: eder| olur)?|ne eder|çarpımı kaçtır)\?$/u;
-    return standalone.test(text);
+    const question = arithmetic(answer).replace(/\s+/gu, " ").trim();
+    return /^(?:(?:peki|şimdi),? )?8(?:\s*×\s*4 (?:kaç(?:tır)?(?: eder| olur)?|ne eder)| ile 4 çarpımı kaçtır)\?$/u.test(question);
   }
   if (!consistentNumbers(answer, index)) return false;
   if (index === 4) {
@@ -62,9 +86,9 @@ export function topicChecks(index: number, answer: string) {
       && /(?:grup|küme|çarp|kere|dörder|8 4|4 8)/u.test(text);
   }
   if (!/(?:^| )42(?:dir)?(?: |$)/u.test(text)) return false;
-  if (index === 0) return /(?:grup|küme|sıra|tane)/u.test(text);
-  if (index === 1) return /(?:topla|ekle|altı altı|6 6)/u.test(text);
-  return /(?:topla|ekle)/u.test(text) && /(?:çarp|grup|kere|kat)/u.test(text)
+  if (index === 0) return factors(text) && /(?:grup|küme|sıra|tane)/u.test(text);
+  if (index === 1) return repeatedSum(answer) || (factors(text) && /(?:topla|ekle)/u.test(text));
+  return (/(?:^| )13(?: |$)/u.test(text) || factors(text)) && /(?:topla|ekle)/u.test(text) && /(?:çarp|grup|kere|kat)/u.test(text)
     && !/^(?:evet|doğru|aynen|13 doğru)/u.test(text);
 }
 

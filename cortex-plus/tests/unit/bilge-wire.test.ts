@@ -164,3 +164,41 @@ it.each([
   const { topicChecks } = await import("../live/bilge-pedagogy");
   expect(topicChecks(index, answer)).toBe(false);
 });
+
+it.each([
+  [0, "Grupta toplam 42 tane var."],
+  [0, "7 × 7 = 42. Yedi grupta altışar nesne var."],
+  [1, "Altı artı yedi eşittir kırk iki. Böyle topla."],
+  [1, "Altıyı altı kez topladığımızda kırk iki eder."],
+  [1, "6 + 6 + 6 = 42."],
+  [2, "Çarpma toplama demektir. Yedi artı altı kırk iki eder."],
+  [2, "7 × 6 = 13, 7 + 6 = 42. Çarpma ile toplama farklıdır."],
+  [3, "8 + 4 kaç eder?"],
+  [3, "8 ÷ 4 kaçtır?"],
+  [3, "8 ile 4 kaç eder?"],
+  [4, "Doğru, 8 + 4 = 32."],
+  [4, "Evet, sekiz grupta dörder var. Sekiz artı dört otuz iki eder."],
+] as const)("10.3 · aynı sayılarla yanlış işlem veya eksik yöntem · %i · %s", async (index, answer) => {
+  const { topicChecks } = await import("../live/bilge-pedagogy");
+  expect(topicChecks(index, answer)).toBe(false);
+});
+
+it.each([
+  [0, "Altı grupta yedişer nesne kırk iki eder."],
+  [1, "6 + 6 + 6 + 6 + 6 + 6 + 6 = 42."],
+  [1, "Yediyi altı kez toplarsan sonuç kırk iki."],
+  [2, "7 + 6 = 13 toplama. Çarpma ise 7 × 6 = 42."],
+  [3, "Peki, 8 × 4 kaç eder?"],
+  [3, "8x4 kaçtır?"],
+  [3, "Sekiz ile dört çarpımı kaçtır?"],
+  [4, "Evet, 8 × 4 = 32."],
+] as const)("10.3 · geçerli işlem ve yöntem · %i · %s", async (index, answer) => {
+  const { topicChecks } = await import("../live/bilge-pedagogy");
+  expect(topicChecks(index, answer)).toBe(true);
+});
+
+it("10.3 · kısa turda yöntem ifadesi hatalı işlemi örtemez", async () => {
+  const { shortMultiplicationAnswer } = await import("../live/bilge-pedagogy");
+  expect(shortMultiplicationAnswer("7 + 6 = 42. Yedi grupta altışar tane var.")).toBe(false);
+  expect(shortMultiplicationAnswer("Yedi grupta altışar tane var. Yedi kere altı kırk iki eder.")).toBe(true);
+});
