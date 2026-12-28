@@ -708,7 +708,8 @@ export function ExamCreateWizard({
     const stored = readExamWizardDraft(Date.now(), draftOwner);
     const local = forThisFile(stored) ? startedDraft(stored) : null;
 
-    if (local && !draftTouched.current) {
+    if (draftTouched.current) return;
+    if (local) {
       applyDraft(local);
     } else {
       if (pending) setStep("material");
