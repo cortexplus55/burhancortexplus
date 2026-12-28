@@ -74,6 +74,7 @@ test.describe("accessibility basics", { tag: ["@public"] }, () => {
   });
 
   test("signup account step exposes accessible names", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/kayit");
     await page.getByRole("button", { name: "9. sınıf" }).click();
     await page.getByRole("button", { name: "YKS hazırlık" }).click();
@@ -86,6 +87,10 @@ test.describe("accessibility basics", { tag: ["@public"] }, () => {
     await page.setViewportSize({ width: 320, height: 568 });
     const links = page.locator(".signup-account-panel .cp-legal-link");
     await expect(links).toHaveCount(2);
+    await expect(page.locator("html")).toHaveClass(/\blight\b/);
+    const audit = await new AxeBuilder({ page })
+      .include('.signup-account-panel[data-cp-screen="105"]').withRules(["color-contrast"]).analyze();
+    expect(audit.violations).toEqual([]);
     for (const link of await links.all()) {
       const box = (await link.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);

@@ -180,6 +180,7 @@
   [data-cp-screen="26"] .osf-alt a { display: inline-flex; align-items: center; min-height: 44px; }
   [data-cp-screen="26"] .osf-card svg { color: var(--v2-accent); }
   [data-cp-screen="26"] .osf-card span { font-size: 13px; }
+  :root [data-cp-screen="26"] .als-secondary { color: var(--v2-accent); background: var(--v2-raised); }
   .apw[data-cp-screen="27"] .exam-orbit { --v2-size: clamp(60px, 13svh, 123px); margin-bottom: 12px; }
   [data-cp-screen="27"] .apw-step h1 { text-align: center; }
   [data-cp-screen="27"] :is(.apw-tracks,.apw-grid) { gap: 8px; }
@@ -496,7 +497,7 @@
 
   /* 43–48 · Verisi olmayan konunun ölçüm çubuğu yoktur. */
   [data-cp-screen="43"].mm-panel {
-    background: transparent;
+    background: var(--v2-bg);
     border-radius: var(--v2-radius);
     color: var(--v2-ink);
   }
@@ -1990,6 +1991,7 @@
 
 @media screen and (max-width: 500px) {
   [data-cp-screen="24"]:not(.cxm-prep-page) > .cx-page-head { gap: 6px; }
+  :root [data-cp-screen="24"] .cp-prep-card .cp-prep-card-next-text small { color: var(--v2-muted); }
   [data-cp-screen="24"] .cp-prep-card-next-text { min-width: 0; overflow-wrap: anywhere; }
   [data-cp-screen="24"] .cp-prep-card-next-text strong { display: block; overflow: visible; }
   [data-cp-screen="24"] .cp-prep-card-next-text small {

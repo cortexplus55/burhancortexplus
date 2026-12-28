@@ -58,6 +58,8 @@ import { countOpenMisconceptions, withOpenMisconceptions } from "@/lib/learning/
 import { parseLearningPreferences } from "@/lib/learning/exam-prep-ui-path";
 import { examTimeFromPreferences } from "@/lib/learning/exam-time";
 import { istanbulDay } from "@/lib/istanbul-day";
+import { daysBetween, isIsoDay } from "@/lib/learning/path-dates";
+import { savedPlanPrice } from "@/lib/learning/saved-plan-price";
 import { prepDailyMinutes, prepStudyDays } from "@/lib/learning/exam-schedule-v2";
 import { shouldShowLevelNode } from "@/lib/learning/path-level";
 import { materialKindLabel, prepSourceDocumentIds } from "@/lib/learning/prep-source";
@@ -682,6 +684,7 @@ export default async function ExamPrepDetailPage({
     prep.schedule_v2 && typeof prep.schedule_v2 === "object"
       ? (prep.schedule_v2 as {
           summary?: string;
+          requiredMinutes?: number;
           fits?: boolean;
           optionsIfTight?: string[];
         })
@@ -733,7 +736,12 @@ export default async function ExamPrepDetailPage({
   // Dalga 4: kilit + havuz önizlemesi, sınav sonrası başlangıç, ünite kontrolü, hakimiyet haritası ve kamp kartı
   // birbirini beklemez (kilit, dalga 3'teki yol açma yazımından sonra okunur).
   // Faz 2: bekleyen materyal ve tekrar sayıları da bu turda (eskiden sayfanın sonunda iki ayrı sıralı turdu).
-  const [{ previewNode, lessonPreview }, lateBaseline, unitCheck, { mapUnits, prepNet }, camp, pendingMaterials, dueReviews, expressOn] =
+  const firstTopicId = ready?.sessionMeta?.topicId ?? activeTopicId;
+  const firstTopic = firstTopicId && ready?.kind === "lesson" && trackingV2 && !examPassed &&
+    scheduleV2?.requiredMinutes && !openedNodeIds.length && !attemptRows.length &&
+    !nodes.some(n => n.status === "done" || n.status === "skipped")
+    ? prepTopics.find(t => t.id === firstTopicId || t.documentTopicNodeId === firstTopicId) : null;
+  const [{ previewNode, lessonPreview }, lateBaseline, unitCheck, { mapUnits, prepNet }, camp, pendingMaterials, dueReviews, expressOn, firstPrice] =
     await Promise.all([
       (async () => {
         // Merkezi Kredi (3 Aralık 2026): ücretsiz hesabın konu kilidi kalktı; yolda kilitli (🔒) adım yok.
@@ -793,9 +801,14 @@ export default async function ExamPrepDetailPage({
       // K5 Ekspres mod (bayrak express_mode, öğrencinin hesabında): yalnız pencerede okunur; pencere dışında sorgu yok
       // (sayfanın sorgu bütçesi değişmez).
       expressWin ? isFeatureEnabled(service, EXPRESS_MODE_FLAG, user.id).catch(() => false) : Promise.resolve(false),
+      firstTopic ? savedPlanPrice(service, {
+        userId: user.id, prepId, topicId: firstTopic.id, preferences: prep.learning_preferences,
+        topicLabel: ready?.sessionMeta?.topicTitle?.trim() || firstTopic.label,
+      }).catch(() => null) : Promise.resolve(null),
     ]);
   const radioItems = await radioRead;
-  const pathNodes = homeNodes;
+  const pathNodes = firstPrice == null ? homeNodes : homeNodes.map(node =>
+    node.id === ready?.id ? { ...node, firstLessonCredits: firstPrice } : node);
 
   const examResultView = examPassed
     ? {
@@ -886,6 +899,14 @@ export default async function ExamPrepDetailPage({
         canShare={Boolean(profile?.school_id)}
         initialShared={shareRow?.visibility === "school"}
         scheduleSummary={scheduleV2?.summary ?? null}
+        // Planın süresi, kurulumda takvime kaydedilen ihtiyaç. Günlük bütçeyi gün sayısıyla çarpmıyoruz.
+        initialPlan={trackingV2 && !examPassed && isIsoDay(prep.exam_date) && typeof prep.daily_minutes === "number" &&
+          typeof scheduleV2?.requiredMinutes === "number" ? {
+            requiredMinutes: scheduleV2.requiredMinutes,
+            dailyMinutes: prep.daily_minutes,
+            // daysUntilExam takvim kurmak için en az 1 döndürür. Bugünkü sınavı yarın gibi göstermeyelim.
+            daysLeft: daysBetween(resultToday, prep.exam_date),
+          } : null}
         learningTracking={learningTrackingView}
         uiV2={trackingV2}
         openMisconceptions={openMisconceptions}

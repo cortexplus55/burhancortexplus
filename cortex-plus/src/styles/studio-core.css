@@ -236,6 +236,7 @@
   .als-preface[data-cp-design] .als-preface-kicker {color:var(--v2-accent);font-family:var(--v2-mono);}
   .als-preface[data-cp-design] .als-preface-badges {gap:8px;flex-wrap:wrap;}
   .als[data-cp-screen="14"] .als-stars {color:#704700;}
+  :root .als[data-cp-screen="15"][data-cp-design="A"] .als-stars { color: #ffdb80; background: #30271c; }
   .als[data-cp-screen="14"] .als-preface-caution-label {color:#912037;}
   .als[data-cp-screen="15"] .als-kicker {color:var(--v2-accent);letter-spacing:.08em;}
   .als[data-cp-screen="15"] .als-example {background:var(--v2-surface);border-radius:var(--v2-radius);padding:14px;}

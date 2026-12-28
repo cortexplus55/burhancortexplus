@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { DeckPlan, LibraryRating } from "@/lib/learning/library-card-reviews";
 import { finalRetries, spacedRetry } from "@/lib/learning/flashcard-round";
 import { Listen } from "@/components/parity/lesson-listen";
 import { StudyPrint } from "@/components/learning/study-print";
@@ -23,9 +24,11 @@ const GRADE_LABEL: Record<Grade, string> = {
  * Kütüphanedeki hazır deste.
  *
  * Kayıtlı kartlar ücretsiz. Tekrar turu ilk yanıtı değiştirmez.
- * Oturum sayacı yeter; kartların defteri yanlışlar defteri değil.
+ * Yalnız ilk turdaki yanıt takvime gider. Kısa tekrar ikinci değerlendirme değildir.
  */
-export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }) {
+export function FlashcardDeck({ title, cards, onGrade, dates }: {
+  title: string; cards: Card[]; onGrade?: (id: string, knew: boolean) => void; dates?: Record<string,string>;
+}) {
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [answers, setAnswers] = useState<Record<string, boolean>>({});
@@ -55,6 +58,7 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
         if (retries.length === 1 && index >= count) setFinished(true);
         return;
       }
+      onGrade?.(cards[index].id, grade === "good");
       const next = { ...answers, [index]: grade === "good" };
       setAnswers(next);
       setIndex(index + 1);
@@ -67,7 +71,7 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
         if (due !== null) setRetries([due]);
       }
     },
-    [answers, count, finished, index, retries, revealed],
+    [answers, cards, count, finished, index, onGrade, retries, revealed],
   );
 
   useEffect(() => {
@@ -192,6 +196,7 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
         </div>
       </button>
 
+      {dates?.[card.id] && <p className="mt-2 text-center text-sm">Bu kartın tekrarı · <Day value={dates[card.id]} /></p>}
       <Listen key={card.id + String(revealed)} className="mt-1 min-h-11 w-full text-sm" text={revealed ? card.back : card.front} />
       <div className="mt-1 grid grid-cols-2 gap-2">
         {(Object.keys(GRADE_LABEL) as Grade[]).map((grade) => (
@@ -220,13 +225,51 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
   );
 }
 
-export type FlashcardDeckSummary = { id: string; title: string; cards: Card[] };
+export type FlashcardDeckSummary = { id: string; title: string; cards: Card[]; plan?: DeckPlan };
+type GradeState = { input: LibraryRating; status:"saving" | "failed" | "saved"; due?:string };
+const trDay = (value:string) => new Date(value + "T12:00:00+03:00")
+  .toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric",timeZone:"Europe/Istanbul"});
+const Day = ({value}:{value:string}) => <time dateTime={value}>{trDay(value)}</time>;
+
+function schedule(deck: FlashcardDeckSummary, changes: Record<string, GradeState>) {
+  const dates = {...deck.plan?.dates};
+  for (const card of deck.cards) {
+    const change = changes[card.id];
+    if (change?.input.setId === deck.id && change.due) dates[card.id] = change.due;
+  }
+  const days = Array.from(new Set(Object.values(dates))).sort();
+  return {dates, days};
+}
 
 /** Desteler alt alta açılmaz; biri seçilince o deste çalışılır. */
 export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
   const [openId, setOpenId] = useState<string | null>(decks.length === 1 ? decks[0]?.id ?? null : null);
+  const [selections, setSelections] = useState<Record<string,string>>({});
+  const [grades, setGrades] = useState<Record<string, GradeState>>({});
+  async function persist(input: LibraryRating) {
+    const change = (status:GradeState["status"], due?:string) => setGrades(previous => ({
+      ...previous, [input.cardId]: {input, status, due},
+    }));
+    change("saving");
+    try {
+      const res = await fetch("/api/learning/flashcards/review", {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(input),
+      });
+      if (!res.ok) throw new Error();
+      const result = await res.json();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(result?.dueOn)) throw new Error();
+      change("saved",result.dueOn);
+    } catch {
+      change("failed");
+    }
+  }
   const open = decks.find((deck) => deck.id === openId) ?? null;
   if (open) {
+    const plan = open.plan;
+    const examId = selections[open.id] ?? plan?.suggested ?? "";
+    const {dates,days} = schedule(open,grades);
+    const current = Object.values(grades).filter(row => row.input.setId === open.id);
+    const failed = current.filter(row=>row.status === "failed");
     return (
       <div className="space-y-3">
         {decks.length > 1 ? (
@@ -239,7 +282,35 @@ export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
             Destelere dön
           </button>
         ) : null}
-        <FlashcardDeck title={open.title} cards={open.cards} />
+        {plan && <div className="grid gap-1 text-sm text-[var(--cs-text)]">
+          {plan.exams.length > 0 && <label className="grid gap-1">Tekrarı sınavdan önce planla
+            <select className="min-h-11 min-w-0 max-w-full rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface)] px-2 text-base"
+              disabled={current.length > 0} value={examId}
+              onChange={event=>setSelections({...selections,[open.id]:event.currentTarget.value})}>
+              <option value="">Sınava bağlama</option>
+              {plan.exams.map(exam=><option key={exam.id} value={exam.id}>{exam.label} · {trDay(exam.date)}</option>)}
+            </select>
+          </label>}
+          <p className="text-xs text-[var(--cs-muted)]">Her kartın günlük ilk yanıtı takvime işlenir. Tekrar ücretsizdir.</p>
+          {plan.incomplete && <p role="status">Önceki takvimin bir kısmı yüklenemedi.</p>}
+        </div>}
+        <FlashcardDeck key={open.id} title={open.title} cards={open.cards} dates={dates}
+          onGrade={plan ? (cardId,knew) => {
+            if (!grades[cardId]) void persist({setId:open.id, cardId, knew, examId:examId || null});
+          } : undefined} />
+        {plan && <div className="grid gap-2 text-sm text-[var(--cs-text)]">
+          {current.some(row=>row.status === "saving") && <p role="status">Tekrar tarihi kaydediliyor…</p>}
+          {failed.length > 0 && <div role="alert">
+            <p>{failed.length} kartın tekrar tarihi kaydedilemedi.</p>
+            <button type="button" className="min-h-11 font-semibold" onClick={()=>{
+              for (const row of failed) void persist(row.input);
+            }}>Kaydı yeniden dene</button>
+          </div>}
+          {days.length > 0 && <details>
+            <summary className="min-h-11 cursor-pointer py-2 font-semibold">Sonraki tekrar · <Day value={days[0]} /></summary>
+            {days.map(day=><p key={day}><Day value={day} /> · Kart {open.cards.flatMap((card,i)=>dates[card.id] === day ? [i+1] : []).join(", ")}</p>)}
+          </details>}
+        </div>}
         <StudyPrint key={open.id} title={open.title} items={open.cards.map((item, i) => ({
           id: item.id, title: "Kart " + (i + 1), text: item.front, answer: item.back,
         }))} />
@@ -258,6 +329,7 @@ export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
           >
             <span className="w-full truncate font-semibold text-[var(--cs-text)]">{deck.title}</span>
             <span className="text-sm text-[var(--cs-muted)]">{deck.cards.length} kart</span>
+            {schedule(deck,grades).days.slice(0,1).map(day=><span className="text-sm" key={day}>Sonraki tekrar · <Day value={day} /></span>)}
           </button>
         </li>
       ))}

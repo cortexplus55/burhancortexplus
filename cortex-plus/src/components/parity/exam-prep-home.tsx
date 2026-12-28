@@ -158,6 +158,7 @@ export type HomeNode = {
   status: NodeStatus;
   /** Ücretsiz hesapta 1. konunun dışında (Paket J takip #1): tıklayınca Plus kartı anında açılır. */
   planLocked?: boolean;
+  firstLessonCredits?: number;
   sessionMeta?: {
     adaptiveReason?: string;
     mockReview?: { examId: string; firstQuestionId: string };
@@ -175,6 +176,13 @@ export type HomeNode = {
     checkpoint?: string;
   } | null;
 };
+
+function planDuration(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  if (!hours) return `${minutes} dakika`;
+  return remainder ? `${hours} saat ${remainder} dakika` : `${hours} saat`;
+}
 
 /**
  * Düğümün simgesi — kıyas ürünündeki gibi etkinlik türünü söylüyor, sıra numarasını
@@ -330,6 +338,7 @@ export function ExamPrepHome({
   canShare = false,
   initialShared = false,
   scheduleSummary = null,
+  initialPlan = null,
   learningTracking = null,
   uiV2 = false,
   openMisconceptions = 0,
@@ -435,6 +444,7 @@ export function ExamPrepHome({
   canShare?: boolean;
   initialShared?: boolean;
   scheduleSummary?: string | null;
+  initialPlan?: { requiredMinutes: number; dailyMinutes: number; daysLeft: number } | null;
   /** Stage 6 — three separate indicators when pdf_learning_v2 is on. */
   learningTracking?: LearningTrackingView | null;
   /** Stage 9 — daily path, settings, reviews, assessment chrome. */
@@ -525,6 +535,8 @@ export function ExamPrepHome({
   const doneCardRef = useRef<HTMLDivElement | null>(null);
   const lockedCardRef = useRef<HTMLDivElement | null>(null);
   const nextCardRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [planChoice, setPlanChoice] = useState<{ prepId: string; target: "lesson" | "path" } | null>(null);
   const ready = activeNode;
   const hasProgress = nodes.some((node) => node.status === "done" || node.status === "skipped");
   const beginHref =
@@ -659,6 +671,27 @@ export function ExamPrepHome({
   const nextMinutes = nextNode
     ? activityDurationMinutes(nextNode.kind, { known: nextNode.sessionMeta?.activityMinutes })
     : LESSON_MIN_MINUTES;
+  // İlk bakışta yalnız kayıtlı, henüz başlanmamış bir plan ve gerçekten açılabilir ilk ders.
+  // Örn. önce test varsa kilitli derse kestirme vermeyiz. Eksik takvimde mevcut yol aynen kalır.
+  const overview = initialPlan && uiV2 && view === "yol" && planChoice?.prepId !== prepId &&
+    !hasProgress && !openedIds.size && !lockedPick && !pendingMaterials && stepAction &&
+    nextNode?.kind === "lesson" && !nextNode.planLocked && nextNode.title?.trim() &&
+    nextNode.firstLessonCredits != null && Number.isSafeInteger(nextNode.firstLessonCredits) && nextNode.firstLessonCredits >= 0 &&
+    Number.isSafeInteger(initialPlan.requiredMinutes) && initialPlan.requiredMinutes > 0 &&
+    Number.isSafeInteger(initialPlan.dailyMinutes) && initialPlan.dailyMinutes >= 5 && initialPlan.dailyMinutes <= 480 &&
+    Number.isSafeInteger(initialPlan.daysLeft) && initialPlan.daysLeft >= 0
+    ? { ...initialPlan, first: nextNode, lessons: nodes.filter(n => n.kind === "lesson" && (n.status === "ready" || n.status === "locked")).length }
+    : null;
+
+  useEffect(() => {
+    if (planChoice?.prepId !== prepId) return;
+    // Dersin düz bağlantısı da bazı havuzlarda üretimi başlatır. Öğrenci fiyatı görüp Aç'ı kendisi seçer.
+    const target = planChoice.target === "lesson"
+      ? nextCardRef.current?.querySelector<HTMLElement>('[data-testid="path-open-step"]')
+      : panelRef.current?.querySelector<HTMLElement>(".cp-path-sections button");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "nearest" });
+  }, [planChoice, prepId]);
   const reviewStep = nextNode && isExamReview(nextNode);
   const nextStars = nextNode ? prepStars(nextNode.kind, null, null) : 10;
 
@@ -982,7 +1015,7 @@ export function ExamPrepHome({
       </header>
       </aside>
 
-      <div className="cp-prep-main" id="cp-prep-panel" role="tabpanel" aria-labelledby={`cp-prep-tab-${view}`}>
+      <div ref={panelRef} className="cp-prep-main" id="cp-prep-panel" role="tabpanel" aria-labelledby={`cp-prep-tab-${view}`}>
       {/* Hızlı başlatma (31 Ekim 2026): kurulumdan sonra okunmakta olan belgeler arkada okunup yoluna eklenir. */}
       {/* Her zaman bağlı: ekleme bitince sayfa yenilense de "eklendi" bildirimi görünür kalsın; bekleyen yoksa çizmez. */}
       <PendingMaterialsBanner prepId={prepId} initialPending={pendingMaterials} />
@@ -1030,7 +1063,26 @@ export function ExamPrepHome({
         />
       ) : null}
 
-      {view === "yol" && !nodes.length ? (
+      {overview ? (
+        <section className="cp-exam-start-card cp-path-next cp-path-next--focus" aria-label="Çalışma planın" data-testid="saved-plan-overview">
+          <div className="cp-prep-badges">
+            <span className="cp-prep-badge cp-prep-badge--next">Planın hazır</span>
+            {topicCount > 0 ? <span className="cp-prep-badge">{topicCount} konu</span> : null}
+            <span className="cp-prep-badge">{overview.lessons} ders</span>
+          </div>
+          <h2 className="cp-path-next-title">İlk dersin · {nodeHeading(overview.first)}</h2>
+          <p className="cp-path-next-note">
+            İlk ders · {creditLabel(overview.first.firstLessonCredits!)}. Tahmini toplam süre {planDuration(overview.requiredMinutes)}. Günde {overview.dailyMinutes} dakika.
+            {" "}{overview.daysLeft === 0 ? "Sınav bugün." : `Sınava ${overview.daysLeft} gün kaldı.`}
+          </p>
+          <div className="cp-path-next-actions cp-path-next-actions--stack !grid">
+            <button type="button" className="cp-exam-continue cp-exam-continue--primary"
+              onClick={() => setPlanChoice({ prepId, target: "lesson" })}>İlk derse başla</button>
+            <button type="button" className="cp-exam-continue"
+              onClick={() => setPlanChoice({ prepId, target: "path" })}>Planımı gör</button>
+          </div>
+        </section>
+      ) : view === "yol" && !nodes.length ? (
         <div className="cp-exam-empty cp-exam-empty--discover" role="status">
           <p>
             <strong>Çalışma yolu henüz kurulmadı</strong>
@@ -1088,7 +1140,7 @@ export function ExamPrepHome({
 
       {/* kıyas ürününün alt kartı (18 Ekim 2026, yan yana bakıldı): kilitli adım seçiliyse neden
           açılmadığı; değilse "SIRADAKİ" + tür etiketi, başlık, "Başka birini seç" ve "Devam et". */}
-      {view === "yol" && nodes.length && donePick ? (
+      {overview ? null : view === "yol" && nodes.length && donePick ? (
         <div
           ref={doneCardRef}
           className="cp-exam-start-card cp-path-next cp-path-next--focus"
@@ -1194,7 +1246,8 @@ export function ExamPrepHome({
                 // "Aç" ve "Atla"da uygulamada hafif titreşim (4 Aralık 2026); web'de hiçbir şey yapmaz.
                 <span className="cp-step-actions" data-testid="path-step-actions" onClickCapture={() => void triggerHaptic("light")}>
                   <Link href={openStepHref(nextNode)} className="cp-exam-continue cp-exam-continue--primary" data-testid="path-open-step">
-                    {openedIds.has(nextNode.id) ? `Devam et (${creditLabel(stepChargeNow(nextNode.kind, true))})` : openStepLabel(nextNode.kind, Boolean(reviewStep))}
+                    {openedIds.has(nextNode.id) ? `Devam et (${creditLabel(stepChargeNow(nextNode.kind, true))})` :
+                      nextNode.firstLessonCredits != null ? `Aç (${creditLabel(nextNode.firstLessonCredits)})` : openStepLabel(nextNode.kind, Boolean(reviewStep))}
                   </Link>
                   {openedIds.has(nextNode.id) && !reviewStep ? null : (
                     <button
@@ -2104,7 +2157,7 @@ function StudyPath({
                     {dayLabel ? `${dayLabel} · ` : null}
                     {isExamReview(node) ? <>Tek soru · {creditLabel(0)}</> : <>~
                       {activityDurationMinutes(node.kind, { known: node.sessionMeta?.activityMinutes })} dk · +
-                      {prepStars(node.kind, null, null)} YILDIZ · {creditLabel(stepChargeNow(node.kind, openedIds?.has(node.id) ?? false))}
+                      {prepStars(node.kind, null, null)} YILDIZ · {creditLabel(openedIds?.has(node.id) ? 0 : node.firstLessonCredits ?? stepChargeNow(node.kind, false))}
                     </>}
                   </span>
                 </span>

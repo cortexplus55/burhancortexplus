@@ -1895,6 +1895,7 @@ export function ExamLessonSteps({
           {voice.controls}
           {!guided && <p
             className="als-stars"
+            role="img"
             title={`Dersi bitirince ${lessonStars} yıldız kazanırsın`}
             aria-label={`Dersi bitirince ${lessonStars} yıldız kazanırsın`}
           >

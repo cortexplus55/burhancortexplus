@@ -218,6 +218,8 @@ describe("kutlama katmanı", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.getByText(CELEBRATION_COPY.levelUpTitle(2))).toBeTruthy();
+    const close = screen.getByRole("button", { name: /Seviye 2.*Kutlamayı kapat/ });
+    expect(screen.getByRole("status").contains(close)).toBe(true);
     expect(FakeAudioContext.oscillators).toBe(FEEDBACK_TONES.levelUp.length);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000);

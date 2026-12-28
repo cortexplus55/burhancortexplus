@@ -86,18 +86,19 @@ export function GamificationHost() {
 
   if (!shown) return dialog;
   const level = shown.kind === "levelUp";
+  const title = level ? CELEBRATION_COPY.levelUpTitle(shown.level) : CELEBRATION_COPY.goalTitle;
+  const body = level ? CELEBRATION_COPY.levelUpBody : CELEBRATION_COPY.goalBody(shown.today, shown.bonus);
   const levelCard = shown.kind === "levelUp" ? shareCardFor({ kind: "level", level: shown.level, stars: shown.stars }) : null;
   return (
     <>
     {dialog}
-    <div className="cp-celebrate-layer">
+    <div className="cp-celebrate-layer" role="status" aria-live="polite" aria-atomic="true">
       <button
         key={shown.id}
         type="button"
         {...studioScreen(119)} className="cp-celebrate"
         data-kind={shown.kind}
-        role="status"
-        aria-live="polite"
+        aria-label={`${title}. ${body} Kutlamayı kapat`}
         onClick={() => setShown(null)}
       >
         <span className="v2-gem v2-gem-6" aria-hidden />
@@ -105,8 +106,8 @@ export function GamificationHost() {
           {level ? <Sparkles className="h-5 w-5" /> : <Target className="h-5 w-5" />}
         </span>
         <span className="cp-celebrate-text">
-          <strong>{level ? CELEBRATION_COPY.levelUpTitle(shown.level) : CELEBRATION_COPY.goalTitle}</strong>
-          <span>{level ? CELEBRATION_COPY.levelUpBody : CELEBRATION_COPY.goalBody(shown.today, shown.bonus)}</span>
+          <strong>{title}</strong>
+          <span>{body}</span>
           {level ? (
             <span className="cp-celebrate-bar" aria-hidden>
               <span style={{ ["--to" as string]: `${Math.max(4, shown.pct)}%` }} />

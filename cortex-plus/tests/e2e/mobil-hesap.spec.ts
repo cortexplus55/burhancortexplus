@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { studioChoices } from "../../src/lib/studio-screen";
 
 type AccountScreen = 122 | 124 | 125 | 127 | 128 | 136 | 139 | 140 | 148;
@@ -54,6 +55,15 @@ for (const [width, height] of [[320, 640], [390, 844]]) {
       await toggle.click();
       await expect(root.locator("#ses h2")).toHaveText("Bas konuş");
       await checkWidth(page);
+    });
+
+    test("122 · açık temada e-posta izni ve açıklaması okunabilir", async ({ page }) => {
+      await page.emulateMedia({ colorScheme: "light" });
+      const root = await openScreen(page, 122);
+      await expect(page.locator("html")).toHaveClass(/\blight\b/);
+      await expect(root.locator("#bildirimler p.text-muted-foreground")).toHaveCount(2);
+      const audit = await new AxeBuilder({ page }).include("#bildirimler").withRules(["color-contrast"]).analyze();
+      expect(audit.violations).toEqual([]);
     });
 
     test("125 · Gizlilik belgeleri ve veri talebi aynı bölümden erişilir", async ({ page }) => {

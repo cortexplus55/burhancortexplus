@@ -31,7 +31,7 @@ type BoardResponse =
 type ViewState =
   | { kind: "compose"; shortfall: boolean }
   | { kind: "waiting"; question: string }
-  | { kind: "error"; question: string; refunded: boolean }
+  | { kind: "error"; question: string; refunded: boolean; requestId: string }
   | { kind: "ready"; data: BoardResponse; question: string };
 
 export type BoardLauncherProps = {
@@ -101,9 +101,10 @@ function BoardSession({
   const busyRef = useRef(false);
 
   const start = useCallback(
-    async (question: string) => {
+    async (question: string, previousId?: string) => {
       const text = question.trim();
       if (text.length < 2 || busyRef.current) return;
+      const requestId = previousId ?? crypto.randomUUID();
       busyRef.current = true;
       primeBoardAudio();
       dropQuestionFromUrl();
@@ -118,7 +119,7 @@ function BoardSession({
             question: text,
             ...(prepId ? { prepId } : {}),
             ...(solutionRef.current ? { solution: solutionRef.current } : {}),
-            requestId: crypto.randomUUID(),
+            requestId,
           }),
         });
         if (response.status === 402) {
@@ -128,13 +129,17 @@ function BoardSession({
           return;
         }
         if (!response.ok) {
-          setView({ kind: "error", question: text, refunded: response.status >= 500 });
+          const payload = await response.json().catch(() => null);
+          setView({ kind: "error", question: text, requestId, refunded: payload?.refunded === true });
           return;
         }
         const data = (await response.json()) as BoardResponse;
+        if (!data?.boardId || (data.mode === "board" ? !data.model : data.mode !== "notebook" || !data.text)) {
+          throw new Error("incomplete_board");
+        }
         setView({ kind: "ready", data, question: text });
       } catch {
-        setView({ kind: "error", question: text, refunded: true });
+        setView({ kind: "error", question: text, requestId, refunded: false });
       } finally {
         busyRef.current = false;
       }
@@ -225,8 +230,8 @@ function BoardSession({
         ) : view.kind === "error" ? (
           <>
             <p className="cx-board-wait-question">{BOARD_COPY.failed}</p>
-            {view.refunded ? <p className="cx-board-wait-line">{BOARD_COPY.refunded}</p> : null}
-            <button type="button" className="cx-board-primary" onClick={() => void start(view.question)} data-board-retry>
+            <p className="cx-board-wait-line">{view.refunded ? BOARD_COPY.refunded : BOARD_COPY.unconfirmed}</p>
+            <button type="button" className="cx-board-primary" onClick={() => void start(view.question, view.requestId)} data-board-retry>
               {BOARD_COPY.retry}
             </button>
             <Link href={demoHref} className="cx-board-link">

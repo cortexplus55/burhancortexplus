@@ -1196,9 +1196,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             <span className="mono" id="cpfr-subjects">
               {COPY.subjectsLabel}
             </span>
-            <span className="mono" style={{ color: "#6F6F79" }}>
-              {COPY.subjectsHint}
-            </span>
+            <span className="mono">{COPY.subjectsHint}</span>
           </div>
           <div className="pills">
             {subjectsFor(answers.goal, answers.detail).map((item) => {

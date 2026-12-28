@@ -346,6 +346,90 @@ describe("uçlar", () => {
     expect(saveBoardLesson).not.toHaveBeenCalled();
   });
 
+  describe("aynı istekte tahtayı kurtarma", () => {
+    const requestId = "a4b97a9f-045a-4854-84a6-319d070a1231";
+    const id = "5b50d0c6-9bc4-4dcd-84ab-a660ba05a333";
+    const held = { id, action_code: "BOARD_LESSON_GENERATE", idempotency_key: `board:${USER}:${requestId}`, user_id: USER };
+    const lesson = { mode: "board", model: boardSampleModel("newton") };
+    type Tables = Record<string, Record<string, unknown>>;
+    function database(tables: Tables, broken = false) {
+      withUser.mockResolvedValue(ctx({ from(table: string) {
+        const criteria: Record<string, unknown> = {};
+        const query = {
+          select: () => query,
+          eq: (k: string, v: unknown) => { criteria[k] = v; return query; },
+          maybeSingle: async () => {
+            const row = tables[table];
+            if (broken || criteria.user_id !== USER) return { data: null, error: { code: "denied" } };
+            return { data: row && Object.entries(criteria).every(([k,v]) => row[k] === v) ? row : null, error: null };
+          },
+        };
+        return query;
+      } }));
+    }
+    async function launch(question = "Newton?", solution?: string) {
+      const { POST } = await import("@/app/api/learning/board/route");
+      return POST(new Request("http://localhost/api/learning/board", {
+        method: "POST", body: JSON.stringify({ question, solution, requestId }),
+      }));
+    }
+    it.each([lesson, { mode: "notebook", title: "Kuvvet", text: "İvme" }])("tahta ya da yazı önce kaydedilir, kayıp yanıtta tek üretim yapılır ($mode)", async result => {
+      const tables: Tables = {};
+      database(tables);
+      saveBoardLesson.mockImplementationOnce(async (_s, row) => {
+        tables.board_lessons = { ...row, user_id: row.userId, exam_prep_id: row.prepId, teacher_character: row.teacherCharacter };
+        return true;
+      });
+      runWithTeacherModel.mockImplementationOnce(async (_s, opts) => {
+        expect(opts.idempotencyKey).toBe(held.idempotency_key);
+        await opts.beforeCommit(result, id);
+        expect(tables.board_lessons.id).toBeTruthy();
+        tables.credit_reservations = { ...held, status: "committed" };
+        return { ok: false, status: 409, error: "operation_in_progress" };
+      });
+      const a = await launch();
+      expect(a.status).toBe(200);
+      const b = await launch();
+      expect(b.status).toBe(200);
+      const first = await a.json();
+      expect(await b.json()).toMatchObject({ mode: result.mode, boardId: first.boardId, saved: true, teacherName: "Duru" });
+      expect((await launch("Başka soru")).status).toBe(409);
+      expect((await launch("Newton?", "Başka çözüm")).status).toBe(409);
+      tables.board_lessons.user_id = "other";
+      expect((await launch()).status).toBe(409);
+      expect(saveBoardLesson).toHaveBeenCalledTimes(1);
+      expect(runWithTeacherModel).toHaveBeenCalledTimes(1);
+    });
+    it.each([false, true])("süren veya okunamayan işlemde yeni ücret başlatılmaz (%s)", async broken => {
+      database({ credit_reservations: { ...held, status: "reserved" } }, broken);
+      const response = await launch();
+      expect(response.status).toBe(409);
+      expect(await response.json()).not.toHaveProperty("refunded");
+      expect(runWithTeacherModel).not.toHaveBeenCalled();
+    });
+    it.each([0, 4, 5])("iade için aynı öğrenci ve tam tutara ait hareket gerekir (%i)", async delta => {
+      const tables: Tables = {};
+      database(tables);
+      runWithTeacherModel.mockImplementationOnce(async () => {
+        tables.credit_reservations = { ...held, status: "refunded", amount: 5, ledger_key: "tahta1" };
+        tables.credit_ledger = { user_id: USER, delta, entry_type: "refund", idempotency_key: "refund:tahta1" };
+        return { ok: false, status: 503, error: "generation_failed", refunded: true };
+      });
+      const response = await launch();
+      expect(response.status).toBe(delta === 5 ? 503 : 409);
+      expect((await response.json()).refunded).toBe(delta === 5 ? true : undefined);
+    });
+    it("kaydedilmeyen sonuç teslim edilemez", async () => {
+      database({});
+      saveBoardLesson.mockResolvedValueOnce(false);
+      runWithTeacherModel.mockImplementationOnce(async (_s, opts) => {
+        await expect(opts.beforeCommit(lesson, id)).rejects.toThrow("board_not_saved");
+        return { ok: false, status: 503, error: "delivery_failed" };
+      });
+      expect((await launch()).status).toBe(409);
+    });
+  });
+
   it("ses: yalnız imzalı satırlar seslendirilir; belirteç yoksa 403", async () => {
     withUser.mockResolvedValue(ctx({}));
     const model = boardSampleModel("hucre");

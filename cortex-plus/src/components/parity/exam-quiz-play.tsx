@@ -216,6 +216,7 @@ export function ExamQuizPlay({
       <div
         className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--cp-surface-2)]"
         role="progressbar"
+        aria-label="Soru ilerlemesi"
         aria-valuenow={Math.round(progress)}
         aria-valuemin={0}
         aria-valuemax={100}

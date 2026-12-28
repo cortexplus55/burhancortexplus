@@ -348,6 +348,10 @@
     background: var(--v2-accent); border-color: var(--v2-accent); color: white;
   }
   .signup-account-panel[data-cp-design] { background: var(--v2-surface); border-radius: 18px; padding: 14px; }
+  .signup-account-panel[data-cp-screen="105"] {
+    --c-text-subtle: var(--v2-muted);
+    --mk-muted: var(--v2-muted);
+  }
   .signup-account-panel[data-cp-screen="105"] .cp-age-choices {
     grid-template-columns: repeat(auto-fit,minmax(min(100%,7.5rem),1fr));
   }
@@ -543,6 +547,7 @@
     font-size: 14px; font-weight: 600; color: var(--v2-ink);
   }
   .v2-settings-tabs a:is(:focus-visible,:hover) { text-decoration: underline; text-underline-offset: 4px; }
+  [data-cp-screen="122"] #bildirimler .text-muted-foreground { color: var(--v2-muted); }
   .v2-conversation { border: 1px solid var(--v2-line); grid-template-columns: auto minmax(0,1fr); }
   .v2-conversation > .v2-gem { --v2-size: clamp(44px,14vw,62px); }
   .v2-conversation > .v2-gem + div { grid-column: 2; }

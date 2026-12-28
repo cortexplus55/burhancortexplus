@@ -319,7 +319,7 @@ export function CramSheetView({
                   <h2><EmojiLabel text={CRAM_WEAK_HEADING} /></h2>
                   <ul className="cp-cram-list">
                     {sheet.weakSpots.map((spot, index) => (
-                      <li key={`spot-${index}`} className="cp-cram-item cp-cram-item--trap">
+                      <li key={`spot-${index}`} className="cp-cram-item cp-cram-item--trap" tabIndex={0}>
                         <RichBody text={spot.text} topicHint={spot.topic ?? ""} />
                         {spot.topic ? (
                           <span className="cp-cram-spot-topic">

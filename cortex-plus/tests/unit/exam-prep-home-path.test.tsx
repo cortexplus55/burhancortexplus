@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ExamPrepHome, type HomeNode } from "@/components/parity/exam-prep-home";
 import { creditLabel } from "@/lib/credits/config";
+import { buildExamScheduleV2, scheduleSessionsToNodeDrafts } from "@/lib/learning/exam-schedule-v2";
+import { mergeStudyPathTemplate } from "@/lib/learning/exam-prep-plan";
+import { daysBetween } from "@/lib/learning/path-dates";
 import { PATH_STEP_COPY, openStepLabel, stepChargeNow, stepCreditChip, stepCreditCost } from "@/lib/learning/path-step-access";
 import { PrepDueReviewCard } from "@/components/parity/prep-review-card";
 
@@ -66,6 +69,92 @@ function renderHome(overrides: Partial<Parameters<typeof ExamPrepHome>[0]> = {})
 function openOptions() {
   fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
 }
+
+describe("K011 · kayıtlı planın ilk görünümü", () => {
+  const initialPlan = { requiredMinutes: 125, dailyMinutes: 35, daysLeft: 9 };
+  const first = { ...lesson, title: "Isı ve sıcaklık", firstLessonCredits: 5 };
+  const later = { ...lesson, id: "lesson-2", sortOrder: 2, title: "Denge", status: "locked" as const };
+  const fresh = { initialPlan, uiV2: true, topicCount: 1, nodes: [later, podcast, first] };
+
+  it("kayıtlı süreyi, ders sayısını ve ilk etkin dersi gösterir, Aç onayını atlamaz", () => {
+    renderHome(fresh);
+    const summary = screen.getByTestId("saved-plan-overview");
+    expect(summary.textContent).toContain("1 konu");
+    expect(summary.textContent).toContain("2 ders");
+    expect(summary.textContent).toContain("İlk dersin · Isı ve sıcaklık");
+    expect(summary.textContent).toContain("2 saat 5 dakika");
+    expect(summary.textContent).toContain("Günde 35 dakika");
+    expect(summary.textContent).toContain("9 gün kaldı");
+    expect(screen.queryByTestId("path-open-step")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "İlk derse başla" }));
+    const open = screen.getByTestId("path-open-step");
+    expect(document.activeElement).toBe(open);
+    expect(open.textContent).toBe(openStepLabel("lesson"));
+    expect(open.getAttribute("href")).toBe("/deneme-sinavlari/prep-1/dugum/lesson-1?ac=1");
+    expect(screen.getByTestId("path-skip-step")).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("üretilen takvimde şablonun eklediği testleri ders, kullanılabilir bütçeyi çalışma süresi saymaz", () => {
+    const daysLeft = daysBetween("2026-11-02", "2026-11-11");
+    const dailyMinutes = 45;
+    const schedule = buildExamScheduleV2({
+      daysToExam: daysLeft, fromDate: new Date("2026-11-02T09:00:00Z"), dailyMinutes,
+      topics: [{ id: "t1", title: "Isı ve sıcaklık" }, { id: "t2", title: "Basınç" }],
+      studyDays: [1, 2, 3, 4, 5, 6, 7],
+    });
+    const steps = mergeStudyPathTemplate(scheduleSessionsToNodeDrafts(schedule.sessions));
+    const nodes = steps.map((step, i): HomeNode => ({
+      id: `step-${i}`, firstLessonCredits: i === 0 ? 5 : undefined, kind: step.kind, title: step.title, sortOrder: step.sortOrder,
+      dayIndex: step.dayIndex, status: i === 0 ? "ready" : "locked", sessionMeta: step.meta,
+    }));
+    const { requiredMinutes } = schedule;
+    expect(requiredMinutes).not.toBe(schedule.availableMinutes);
+    expect(steps.length).toBeGreaterThan(2);
+    renderHome({ nodes, uiV2: true, initialPlan: { requiredMinutes, daysLeft, dailyMinutes } });
+    const summary = screen.getByTestId("saved-plan-overview").textContent;
+    expect(summary).toContain("2 ders");
+    expect(summary).toContain("İlk dersin · Isı ve sıcaklık");
+    expect(summary).toContain("9 gün kaldı");
+    expect(summary).toContain(`${Math.floor(requiredMinutes / 60)} saat`);
+    if (requiredMinutes % 60) expect(summary).toContain(`${requiredMinutes % 60} dakika`);
+  });
+
+  it.each([0, 6])("ilk dersin sunucu fiyatı hem özette hem açılış onayında %i kredidir", firstLessonCredits => {
+    renderHome({ ...fresh, nodes: [{ ...first, firstLessonCredits }, later] });
+    expect(screen.getByTestId("saved-plan-overview").textContent).toContain(creditLabel(firstLessonCredits));
+    fireEvent.click(screen.getByRole("button", { name: "İlk derse başla" }));
+    expect(screen.getByTestId("path-open-step").textContent).toBe(`Aç (${creditLabel(firstLessonCredits)})`);
+  });
+
+  it("bugün sınav varsa yarın demez ve Planımı gör tam çalışma yoluna odaklanır", () => {
+    const { container } = renderHome({ ...fresh, initialPlan: { ...initialPlan, requiredMinutes: 60, daysLeft: 0 } });
+    const summary = screen.getByTestId("saved-plan-overview");
+    expect(summary.textContent).toContain("1 saat.");
+    expect(summary.textContent).toContain("Sınav bugün.");
+    fireEvent.click(screen.getByRole("button", { name: "Planımı gör" }));
+    expect(screen.queryByTestId("saved-plan-overview")).toBeNull();
+    const sections = container.querySelector(".cp-path-sections");
+    expect(sections?.querySelectorAll("button").length).toBeGreaterThan(1);
+    expect(sections?.contains(document.activeElement)).toBe(true);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("eski veya eksik takvim, devam eden çalışma ve kilitli derste yolu değiştirmez", () => {
+    for (const overrides of [
+      { nodes: [lesson] }, { uiV2: false }, { initialPlan: null }, { initialPlan: { ...initialPlan, requiredMinutes: 0 } },
+      { initialPlan: { ...initialPlan, dailyMinutes: Number.NaN } }, { openedNodeIds: [first.id] },
+      { nodes: [podcast, later] }, { nodes: [{ ...first, planLocked: true }, later] },
+      { nodes: [{ ...first, status: "skipped" as const }, later] }, { pendingMaterials: 1 },
+      { lockedPickId: later.id },
+    ]) {
+      const { container } = renderHome({ ...fresh, ...overrides });
+      expect(screen.queryByTestId("saved-plan-overview")).toBeNull();
+      expect(container.querySelector(".cp-path-sections")).toBeTruthy();
+      cleanup();
+    }
+  });
+});
 
 describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => {
   it("draws the path and the next-activity card before any progress", () => {

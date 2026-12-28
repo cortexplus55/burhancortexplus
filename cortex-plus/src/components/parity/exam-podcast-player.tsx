@@ -879,6 +879,7 @@ function PodcastBody({
         ) : <span aria-hidden />}
       </header>
       <div className="cp-pod-body" ref={bodyRef} data-view={panel ?? "player"}
+        tabIndex={panel === "transcript" ? 0 : undefined}
         onWheel={stopFollowing}
         onTouchMove={stopFollowing}
         onKeyDown={(event) => {

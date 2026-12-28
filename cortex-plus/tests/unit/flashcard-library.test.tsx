@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { FlashcardLibrary } from "@/components/learning/flashcard-deck";
 
-afterEach(cleanup);
+import { POST } from "@/app/api/learning/flashcards/review/route";
+import { makeFakeDb } from "./helpers/fake-supabase";
+
+const auth = vi.hoisted(()=>vi.fn());
+vi.mock("@/lib/api/guards",()=>({
+  withUser:auth, errorResponse:(status:number,code:string)=>Response.json({code},{status}),
+}));
+afterEach(()=>{ cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); auth.mockReset(); });
 
 const decks = [
   { id: "a", title: "Hücre", cards: [{ id: "1", front: "Mitokondri", back: "Enerji" }] },
@@ -57,4 +64,59 @@ it("6.10 · yalnız seçilen kartı önizler, cevapları açık seçimle ekler",
   expect(contents()).toContain("Örtü");
   fireEvent.click(screen.getByLabelText("Cevapları ekle"));
   expect(contents()).not.toContain("Örtü");
+});
+
+it("6.6 · Tekrar iki kart sonra geri gelir, takvimde yalnız ilk yanıt kullanılır ve deste değişince tarih korunur",async()=>{
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(new Date("2026-12-27T22:00:00Z"));
+  const uuid = (n:number) => "00000000-0000-4000-8000-00000000000" + n;
+  const userId = uuid(1), setId = uuid(2), examId = uuid(3);
+  const cards = Array.from({length:4},(_,i)=>({id:uuid(i+4),front:"Soru "+i,back:"Yanıt "+i}));
+  const database = makeFakeDb({
+    exam_preps:[{id:examId,user_id:userId,exam_date:"2026-12-31"}],
+    // Simulate the joined set/card rows returned by PostgREST.
+    flashcard_sets:cards.map(card=>({id:setId,user_id:userId,"flashcards.id":card.id,flashcards:[{id:card.id}]})),
+    flashcard_reviews:[],
+  });
+  auth.mockResolvedValue({ok:true,ctx:{userId,service:database.client}});
+  const save = vi.fn((url:string, init:RequestInit)=>POST(new Request("https://test.invalid"+url,init)));
+  vi.stubGlobal("fetch",save);
+  const plan = {exams:[{id:examId,date:"2026-12-31",label:"Yazılı"}],suggested:"",dates:{},incomplete:false};
+  render(<FlashcardLibrary decks={[{id:setId,title:"Fizik",cards,plan},decks[1]]} />);
+  fireEvent.click(screen.getByRole("button",{name:/Fizik/}));
+  fireEvent.change(screen.getByRole("combobox"),{target:{value:examId}});
+  function grade(knew:boolean) {
+    fireEvent.click(screen.getByRole("button",{name:"Kartı cevaba çevir"}));
+    fireEvent.click(screen.getByRole("button",{name:knew ? "Hatırladım" : "Tekrar"}));
+  }
+  grade(false); grade(true); grade(true);
+  expect(screen.getByText("Soru 0")).toBeTruthy();
+  grade(true); grade(true);
+  const summary = await screen.findByText(/Sonraki tekrar/);
+  expect(summary.textContent).toContain("29 Aralık 2026");
+  expect(screen.getByText(/Kart 2, 3, 4/).textContent).toContain("30 Aralık 2026");
+  expect(save).toHaveBeenCalledTimes(4);
+  expect(save.mock.calls.every(([url])=>url==="/api/learning/flashcards/review")).toBe(true);
+  expect(JSON.parse(String(save.mock.calls[0][1].body))).toEqual({setId,cardId:cards[0].id,examId,knew:false});
+  expect(database.db.tables.flashcard_reviews).toHaveLength(4);
+  expect(database.db.tables.flashcard_reviews.find(row=>row.card_key.endsWith(cards[0].id))).toMatchObject({
+    last_rating:"missed", lapses:1, interval_days:1, reps:0,
+  });
+  expect(database.db.tables.credit_reservations ?? []).toEqual([]);
+  fireEvent.click(screen.getByText("Destelere dön"));
+  expect(screen.getByRole("button",{name:/Fizik/}).textContent).toContain("29 Aralık 2026");
+  expect(screen.getByRole("button",{name:/Doku/}).textContent).not.toContain("Aralık");
+});
+
+it("6.6 · bağlantı hatasında tarih uydurmaz ve kaydı ilk seçimle yeniden dener",async()=>{
+  const save = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(Response.json({dueOn:"2026-12-30"}));
+  vi.stubGlobal("fetch",save);
+  render(<FlashcardLibrary decks={[{...decks[0],plan:{exams:[],suggested:"",dates:{},incomplete:false}}]} />);
+  fireEvent.click(screen.getByRole("button",{name:"Kartı cevaba çevir"}));
+  fireEvent.click(screen.getByRole("button",{name:"Hatırladım"}));
+  await screen.findByRole("alert");
+  expect(screen.queryByText(/Sonraki tekrar/)).toBeNull();
+  fireEvent.click(screen.getByText("Kaydı yeniden dene"));
+  expect((await screen.findByText(/Sonraki tekrar/)).textContent).toContain("30 Aralık 2026");
+  expect(save.mock.calls[0][1].body).toEqual(save.mock.calls[1][1].body);
 });

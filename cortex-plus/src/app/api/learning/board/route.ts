@@ -11,6 +11,7 @@ import { BOARD_ACTION_CODE } from "@/lib/board/copy";
 import { createBoardToken } from "@/lib/board/token";
 import { creditTariff } from "@/lib/credits/tariff";
 import { BOARD_AUDIO_MAX_LINES_V2 } from "@/lib/credits/config";
+import { boardDelivery, type BoardContent } from "@/lib/board/delivery";
 import { saveBoardLesson } from "@/lib/board/store";
 import { boardAnchorsBlock, boardAnchorsHaveContent, loadBoardAnchors, PREP_BOARD_ANCHORS_FLAG, recordBoardAnchor } from "@/lib/board/board-anchors";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
@@ -144,10 +145,55 @@ export async function POST(request: Request) {
   const character = teacherCharacter(characterId);
   const allowedFigures = new Set((prep?.figures ?? []).map((figure) => `${figure.documentId}:${figure.page}`));
 
+  const key = `board:${userId}:${requestId ?? crypto.randomUUID()}`;
+  // İstek kimliği göndermeyen eski istemciler için eski tek gönderim yolu.
+  const delivery = requestId ? boardDelivery(service, { userId, key, question, solution, prepId }) : null;
+  async function respond(
+    boardId: string,
+    result: BoardContent,
+    name: string,
+    saved: boolean,
+  ) {
+    if (result.mode === "notebook") {
+      return NextResponse.json({
+        boardId,
+        mode: "notebook",
+        title: result.title,
+        text: result.text,
+        teacherName: name,
+        saved,
+      });
+    }
+    return NextResponse.json({
+      boardId,
+      mode: "board",
+      model: result.model,
+      token: createBoardToken(
+        userId,
+        boardId,
+        result.model.speech,
+        Date.now(),
+        (await creditTariff(service, userId)) === "v2" ? BOARD_AUDIO_MAX_LINES_V2 : undefined,
+      ),
+      teacherName: name,
+      saved,
+    });
+  }
+  if (delivery) {
+    const previous = await delivery.read();
+    if (previous.state === "ready") return respond(previous.boardId, previous.result, teacherCharacter(previous.character).name, true);
+    if (previous.state === "conflict") return errorResponse(409, "operation_completed");
+    if (previous.state === "pending") return errorResponse(409, "operation_in_progress");
+  }
+
   const outcome = await runWithTeacherModel(service, {
     userId,
     actionCode: BOARD_ACTION_CODE,
-    idempotencyKey: `board:${userId}:${requestId ?? crypto.randomUUID()}`,
+    idempotencyKey: key,
+    ...(delivery ? {
+      hardDeadlineMs: 225_000,
+      beforeCommit: (result: BoardResult, reservation: string) => delivery.save(result, reservation, characterId),
+    } : {}),
     label: "teacher_board",
     topic: question,
     prepTitle: prep?.title ?? null,
@@ -166,6 +212,17 @@ export async function POST(request: Request) {
         allowedFigures,
       }),
   });
+  if (!outcome.ok && outcome.status === 402) return errorResponse(402, outcome.error, outcome.credit ?? {});
+  if (delivery) {
+    const current = await delivery.read();
+    if (current.state === "ready") {
+      if (outcome.ok) markFirstTitle(current.result);
+      return respond(current.boardId, current.result, teacherCharacter(current.character).name, true);
+    }
+    if (current.state === "conflict") return errorResponse(409, "operation_completed");
+    if (current.state === "refunded") return errorResponse(503, "generation_failed", { refunded: true });
+    if (current.state === "pending" || outcome.ok) return errorResponse(409, "operation_in_progress");
+  }
   if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
 
   const result = outcome.result;
@@ -181,35 +238,15 @@ export async function POST(request: Request) {
     teacherCharacter: characterId,
   });
 
-  // İlk başlık öğretim hafızasına (bayrak açıksa; ilk tahtada paket boş olsa da yazılır ki sonraki tahta bilsin).
-  if (prepId && anchors && result.mode === "board") {
-    const title = result.model.title;
-    const unitKey = anchors.unitKey;
-    after(() => recordBoardAnchor(service, { prepId, userId, unitKey, title }));
-  }
+  markFirstTitle(result);
+  return respond(boardId, result, character.name, saved);
 
-  if (result.mode === "notebook") {
-    return NextResponse.json({
-      boardId,
-      mode: "notebook",
-      title: result.title,
-      text: result.text,
-      teacherName: character.name,
-      saved,
-    });
+  function markFirstTitle(result: BoardContent) {
+    // İlk başlık öğretim hafızasına (bayrak açıksa; ilk tahtada paket boş olsa da yazılır ki sonraki tahta bilsin).
+    if (prepId && anchors && result.mode === "board") {
+      const title = result.model.title;
+      const unitKey = anchors.unitKey;
+      after(() => recordBoardAnchor(service, { prepId, userId, unitKey, title }));
+    }
   }
-  return NextResponse.json({
-    boardId,
-    mode: "board",
-    model: result.model,
-    token: createBoardToken(
-      userId,
-      boardId,
-      result.model.speech,
-      Date.now(),
-      (await creditTariff(service, userId)) === "v2" ? BOARD_AUDIO_MAX_LINES_V2 : undefined,
-    ),
-    teacherName: character.name,
-    saved,
-  });
 }

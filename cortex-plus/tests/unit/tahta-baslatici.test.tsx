@@ -101,7 +101,7 @@ describe("tahta başlatıcısı", () => {
   });
 
   it("sunucu hatası: dürüst cümle, iade notu ve Tekrar dene aynı soruyu yeniden gönderir", async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(json({ code: "generation_failed" }, 503)).mockResolvedValueOnce(json(BOARD_BODY));
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ code: "generation_failed", refunded: true }, 503)).mockResolvedValueOnce(json(BOARD_BODY));
     vi.stubGlobal("fetch", fetchMock);
     await act(async () => {
       render(<BoardLauncher initialQuestion="Hücre" prepId={null} fromSolution={false} teacherName="Bilge" closeHref="/ogretmen" />);
@@ -113,6 +113,29 @@ describe("tahta başlatıcısı", () => {
     });
     expect(boardCalls(fetchMock)).toHaveLength(2);
     expect(document.querySelector(".cx-board")?.getAttribute("data-status")).toBe("playing");
+  });
+
+  it("ağ kopması, 503 ve bozuk yanıttan sonra aynı işlem izlenir, doğrulanmamış iade gösterilmez", async () => {
+    const send = vi.fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(json({ code: "generation_failed" }, 503))
+      .mockResolvedValueOnce(json({ refunded: "true" }, 409))
+      .mockResolvedValueOnce(json({}))
+      .mockResolvedValueOnce(json(BOARD_BODY));
+    vi.stubGlobal("fetch", send);
+    await act(async () => {
+      render(<BoardLauncher initialQuestion="Türev nedir?" prepId={null} fromSolution={false} teacherName="Bilge" closeHref="/ogretmen" />);
+    });
+    for (let i = 0; i < 4; i++) {
+      expect(screen.queryByText(BOARD_COPY.refunded)).toBeNull();
+      expect(screen.getByText(BOARD_COPY.unconfirmed)).toBeTruthy();
+      await act(async () => { fireEvent.click(document.querySelector("[data-board-retry]")!); });
+    }
+    const ids = boardCalls(send).map(call => JSON.parse(call[1].body).requestId);
+    expect(ids).toHaveLength(5);
+    expect(ids[0]).toBeTruthy();
+    expect(new Set(ids).size).toBe(1);
+    expect(screen.getByText("Aras")).toBeTruthy();
   });
 
   it("düz anlatım yedeği: Canlı Defter yazısı ve takip sorusu", async () => {
@@ -131,6 +154,7 @@ describe("tahta başlatıcısı", () => {
       fireEvent.click(screen.getByLabelText(BOARD_COPY.followSend()));
     });
     expect(boardCalls(fetchMock)).toHaveLength(2);
+    expect(new Set(boardCalls(fetchMock).map(call => JSON.parse(call[1].body).requestId)).size).toBe(2);
   });
 });
 
