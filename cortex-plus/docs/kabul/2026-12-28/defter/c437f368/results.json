@@ -1,0 +1,96 @@
+{
+  "sha": "c437f36890d683fb5adeddaebb05b98fae644c2a",
+  "synthetic": true,
+  "started": "2026-12-28T21:22:32.941Z",
+  "tests": [
+    {
+      "name": "worker",
+      "state": "passed",
+      "started": "2026-12-28T21:22:46.809Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:22:46.871Z"
+    },
+    {
+      "name": "build",
+      "state": "passed",
+      "started": "2026-12-28T21:22:46.871Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:28:18.905Z"
+    },
+    {
+      "name": "postgres",
+      "state": "passed",
+      "started": "2026-12-28T21:28:18.906Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:28:23.901Z"
+    },
+    {
+      "name": "wallet",
+      "state": "passed",
+      "started": "2026-12-28T21:28:23.902Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:28:48.844Z"
+    },
+    {
+      "name": "photo",
+      "state": "passed",
+      "started": "2026-12-28T21:28:48.844Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:29:09.886Z"
+    },
+    {
+      "name": "pdf",
+      "state": "passed",
+      "started": "2026-12-28T21:29:09.887Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:32:19.918Z"
+    },
+    {
+      "name": "resume",
+      "state": "passed",
+      "started": "2026-12-28T21:32:19.919Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:32:57.417Z"
+    },
+    {
+      "name": "devices",
+      "state": "passed",
+      "started": "2026-12-28T21:32:57.418Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:33:22.535Z"
+    },
+    {
+      "name": "cards",
+      "state": "passed",
+      "started": "2026-12-28T21:33:22.535Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:33:36.474Z"
+    },
+    {
+      "name": "dated",
+      "state": "passed",
+      "started": "2026-12-28T21:33:36.475Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:34:12.127Z"
+    },
+    {
+      "name": "practice-db",
+      "state": "passed",
+      "started": "2026-12-28T21:34:12.128Z",
+      "code": 0,
+      "signal": null,
+      "ended": "2026-12-28T21:35:12.447Z"
+    }
+  ],
+  "ended": "2026-12-28T21:35:12.447Z"
+}

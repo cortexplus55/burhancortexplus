@@ -70,6 +70,10 @@ try {
 } finally {
   await new Promise(done => storage.close(done));
 }
+await run("quiz", [
+  "node_modules/vitest/vitest.mjs", "run", "--maxWorkers=1",
+  "tests/unit/pdf-quiz-independent.test.ts", "tests/unit/soru-itiraz-odulu.test.ts",
+], { NODE_OPTIONS: "--import=" + pathToFileURL(local).href });
 await run("postgres", ["tests/local/practice-db.test.mjs"]);
 await run("wallet", ["--conditions=react-server", "--import", local, "tests/local/voice-wallet-db.mjs"]);
 for (const [name, ...flags] of [
