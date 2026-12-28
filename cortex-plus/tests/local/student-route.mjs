@@ -176,6 +176,11 @@ const mock = createServer(async (req, res) => {
     for await (const part of req) raw += part;
     return state.reviewWrite(table, JSON.parse(raw), url.searchParams, send);
   }
+  if (resumePdf && state.advance && req.method === "POST" && table === "complete_chat_operation") {
+    let raw = "";
+    for await (const part of req) raw += part;
+    return state.advance(table, JSON.parse(raw), send);
+  }
   if (resumePdf && table === "chat_operations" && req.method === "POST") {
     let raw = "";
     for await (const part of req) raw += part;
@@ -225,6 +230,9 @@ const mock = createServer(async (req, res) => {
     )) {
       console.log("Synthetic schema probe rejected", table);
       return send({ message: "invalid_credit_request" }, 400);
+    }
+    if (resumePdf && state.advance && ["credit_reserve_amount", "credit_claim_operation"].includes(table)) {
+      return state.advance(table, p, send);
     }
     state.billingWrites.push(table);
     return send(null, 403);
@@ -567,9 +575,11 @@ await once(mock, "listening");
 const probe = ".next/static/chunks/local-output-meter.js";
 if (voice) await writeFile(probe, (await import("./voice-levels.mjs")).meterModule, { flag: "wx" });
 const startNext = (enabled = integrated) => spawn(process.execPath, ["--import", fileURLToPath(new URL("./loopback-only.mjs", import.meta.url)),
+  ...(resumePdf ? ["--import", fileURLToPath(new URL("./pdf-chat-model.mjs", import.meta.url))] : []),
   "node_modules/next/dist/bin/next", "start", "-H", host, "-p", "3178"], {
   stdio: "inherit",
   env: { PATH: process.env.PATH, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1",
+    ...(resumePdf ? { OPENAI_API_KEY: key } : {}),
     ...(enabled ? { CORTEX_LOCAL_PRACTICE: runId } : {}),
     ...(postgres ? { CORTEX_LOCAL_PRACTICE_DB: "postgres" } : {}),
     NEXT_PUBLIC_SUPABASE_URL: api, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: key, SUPABASE_SECRET_KEY: key },

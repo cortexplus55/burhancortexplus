@@ -74,6 +74,20 @@ await run("quiz", [
   "node_modules/vitest/vitest.mjs", "run", "--maxWorkers=1",
   "tests/unit/pdf-quiz-independent.test.ts", "tests/unit/soru-itiraz-odulu.test.ts",
 ], { NODE_OPTIONS: "--import=" + pathToFileURL(local).href });
+await run("learning", [
+  "node_modules/vitest/vitest.mjs", "run", "--maxWorkers=1",
+  "tests/unit/bilge-pdf-deck.test.ts",
+  "tests/unit/bilge-source-disagreement.test.ts",
+  "tests/unit/bilge-wire.test.ts",
+  "tests/unit/document-revision.test.ts",
+  "tests/unit/pdf-intro-chat.test.ts",
+  "tests/unit/sesli-ogretmen-yazi-motoru-sunucu.test.ts",
+  "tests/unit/bilge-podcast-command.test.ts",
+  "tests/unit/official-plan-priority.test.ts",
+  "tests/unit/tahta-sunucu.test.ts",
+  "tests/unit/canli-ses-ogretmen-sunucu.test.ts",
+  "tests/unit/document-deletion-db.test.ts",
+], { NODE_OPTIONS: "--import=" + pathToFileURL(local).href });
 await run("postgres", ["tests/local/practice-db.test.mjs"]);
 await run("wallet", ["--conditions=react-server", "--import", local, "tests/local/voice-wallet-db.mjs"]);
 for (const [name, ...flags] of [

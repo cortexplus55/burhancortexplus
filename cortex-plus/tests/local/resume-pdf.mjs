@@ -100,9 +100,75 @@ export async function checkResume({ base, api, fixture, browser, restart, activa
       assert.equal(row.tables.chat_operations.length, 1);
       if (process.env.CP_CAPTURE) await page.screenshot({ path: join(process.env.CP_CAPTURE, "devam-" + width + ".png") });
       console.log("PASS", width, "65 pages, stored gap", messages.length - 1, "context and Next restart, same source, page 6 and message, zero debit");
+      // Only a new section can reserve a single chat turn. Never bill for
+      // re-reading the PDF or replaying the last stored example.
+      const reservation = randomUUID(), messageId = randomUUID();
+      const calls = [];
+      const settle = (table, args, send) => {
+        calls.push(table);
+        if (table === "credit_reserve_amount") {
+          assert.equal(args.p_user_id, userId);
+          assert.equal(args.p_action_code, "AI_CHAT_STANDARD");
+          assert.equal(args.p_amount, 1);
+          return send(reservation);
+        }
+        assert.equal(args.p_reservation_id, reservation);
+        if (table === "credit_claim_operation") return send({ state: "claimed", amount: 1 });
+        assert.equal(table, "complete_chat_operation");
+        assert.equal(args.p_user_id, userId);
+        assert.equal(args.p_charge, true);
+        assert.match(args.p_content, /Beyincik/u);
+        assert.ok(args.p_citations.some(c => c.documentId === documentId && c.pageNumber === 11));
+        assert.ok(args.p_citations.some(c => c.documentId === documentId && c.pdfSection === 2));
+        const op = row.tables.chat_operations.find(v => v.id === args.p_operation_id);
+        assert.ok(op && !op.result);
+        op.result = { content: args.p_content, conversationId, messageId, model: "local", creditsUsed: 1, citations: args.p_citations };
+        row.tables.messages.unshift({ ...common, id: messageId, created_at: new Date(1798759999000).toISOString(),
+          content: args.p_content, citations: args.p_citations });
+        return send(op.result);
+      };
+      row.advance = (...args) => {
+        try { return settle(...args); }
+        catch (error) {
+          row.pdfFailure ??= error;
+          return args[2]({ message: "unexpected_pdf_operation" }, 400);
+        }
+      };
+      const sendTurn = async (chat, text) => {
+        const input = chat.locator("textarea:visible").last();
+        await input.fill(text);
+        const answer = chat.waitForResponse(r => r.url() === base + "/api/ai/chat");
+        await input.press("Enter");
+        const result = await answer;
+        assert.equal(result.status(), 200);
+        const request = result.request().postDataJSON();
+        assert.equal(request.imageDocumentId, documentId);
+        assert.equal(request.pdfIntro, true);
+        assert.equal(request.conversationId, conversationId);
+        return result;
+      };
+      await sendTurn(page, "Sonraki bölüme geç");
+      await page.getByText(/Beyincik vücudun dengesini/).last().waitFor();
+      await page.getByText("Kaynak: Fizyoloji.pdf · s.11", { exact: true }).last().waitFor();
+      if (process.env.CP_CAPTURE) await page.screenshot({ path: join(process.env.CP_CAPTURE, "sonraki-" + width + ".png") });
+      await page.context().close();
+      await restart(true);
+      const again = await open();
+      try {
+        const replay = await sendTurn(again, "Kaldığımız yerden devam et");
+        assert.equal(replay.headers()["x-source-page"], "11");
+        assert.equal(replay.headers()["x-credits-used"], "0");
+        assert.equal(replay.headers()["x-message-id"], messageId);
+        await again.getByText("Kaynak: Fizyoloji.pdf · s.11", { exact: true }).nth(1).waitFor();
+        if (process.env.CP_CAPTURE) await again.screenshot({ path: join(process.env.CP_CAPTURE, "donus-11-" + width + ".png") });
+        assert.deepEqual(calls, ["credit_reserve_amount", "credit_claim_operation", "complete_chat_operation"]);
+        assert.deepEqual(row.billingWrites, []);
+        assert.deepEqual(row.writes, []);
+        console.log("PASS", width, "next 11-15, one simulated chat charge, reopened page 11 free");
+      } finally { await again.context().close(); }
     } catch (error) {
-      console.log("STOP", width, (await page.locator("body").innerText()).slice(-550));
-      throw error;
+      if (!page.isClosed()) console.log("STOP", width, (await page.locator("body").innerText()).slice(-550));
+      throw row.pdfFailure ?? error;
     } finally {
       await page.context().close();
     }
