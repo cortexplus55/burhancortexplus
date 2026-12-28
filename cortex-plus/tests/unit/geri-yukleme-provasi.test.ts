@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -179,5 +180,28 @@ describe("göç sonrası doğrulama dosyası", () => {
     expect(script).toContain("Göç sonrası doğrulama tutmadı");
     expect(read("scripts/prova-yerel.sh")).toContain("scripts/goc-sonrasi-dogrulama.sql");
     expect(read("../.github/workflows/goc-temiz.yml")).toContain("cortex-plus/scripts/goc-sonrasi-dogrulama.sql");
+  });
+});
+
+describe("9.9 · yedek işinin başlangıç uyarısı", () => {
+  const workflow = read("../.github/workflows/veritabani-yedek.yml");
+  // Sadece ilk kontrol. Veritabanına bağlanan veya dosya oluşturan adımlar çalıştırılmaz.
+  const step = workflow.split("      - name: Sır var mı\n")[1]?.split("\n      - name:")[0];
+  const script = step?.split("        run: |\n")[1] ?? "";
+  const sample = "yalniz-sentetik-kontrol";
+  it.each([
+    ["", sample, "SUPABASE_DB_URL"],
+    [sample, "", "BACKUP_PASSPHRASE"],
+    ["", "", "SUPABASE_DB_URL BACKUP_PASSPHRASE"],
+  ])("eksik ayarda durur ve yalnız ayar adını gösterir (%s, %s)", (DB_URL, PASSPHRASE, missing) => {
+    expect(script).toContain("::error::");
+    expect(script).not.toMatch(/docker|pg_dump|curl|wget|\$\{\{/);
+    const run = spawnSync("/bin/bash", ["--noprofile", "--norc", "-e", "-c", script], {
+      env: { DB_URL, PASSPHRASE, PATH: "", NODE_ENV: "test" }, encoding: "utf8", timeout: 3000,
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("::error::Depo sırrı eksik: " + missing);
+    expect(run.stdout).toContain("Yedek ALINMADI");
+    expect(run.stdout + run.stderr).not.toContain(sample);
   });
 });

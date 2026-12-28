@@ -54,3 +54,22 @@ Bu liste bir çalışma izni vermez. Her kayıt sınanan tam commit kimliğini, 
 | Maliyet | Harcama yapmadan yetkili kişinin doğruladığı fatura ve tahsilat toplamları. | Gerçek net marj en az yüzde 25 olmalı. Eksik fatura, tahmini maliyet ve yuvarlama bu koşulu karşılamaz. |
 
 Gerçek modelle PDF okuma kalitesi, fotoğraf çözümü, podcast, sınav üretimi ve kapsamlı ses kesintileri yukarıdaki altı turluk öneriye dahil değildir. Bu çalışmaların harcama izni sıfırdır. Yeni maliyetli aşama için ayrı izin ve teknik sınır gerekir.
+
+### İki özel dosya deposu ile ayrı geri yükleme provası
+
+Bu deneme Docker kullandığı için yukarıdaki tarayıcı komutundan ayrı çalışır. Yerel Docker soketi, Linux ve aşağıdaki iki sabit imaj yeterlidir. Betik yalnız bu imajları kabul eder ve kendisi indirme yapmaz. Komutlar `cortex-plus` içinden çalışır.
+
+```sh
+docker pull postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+docker pull supabase/storage-api@sha256:7f7f2b14b0e47b30fecc79fc46603f56d411c930a474109429c68b7da5ed4ba4
+node tests/local/storage-recovery.mjs
+```
+
+[Deneme](../../../tests/local/storage-recovery.mjs) dışarıya kapalı bir ağda iki PostgreSQL 17.12 ve iki Supabase Storage API v1.112.8 sunucusu başlatır. Canlı anahtar, konak dosyası bağlama, açık bağlantı noktası ve dış veritabanı adresi kullanılmaz. Kapanışta yalnız kendi oluşturduğu kapsayıcıları, geçici disklerini ve ağı kaldırır. [İstemci](../../../tests/local/storage-recovery-client.mjs) gerçek Storage API isteklerini kullanır. Yerel yönlendirici yalnız `/storage/v1` önekini kaldırır.
+
+1. İki sentetik kullanıcıya ait üç nesne oluşturulur. 214.184 baytlık anonim PDF’nin tüm baytları karşılaştırılır. Başka hesaptan ve herkese açık adresten okuma engellenmelidir.
+2. Uygulamanın çöp kutusu işlemiyle bir belge kaldırılır. Kayıttaki süre 29 güne ilerletildikten sonra geri alma, sonraki silmede 30. gün dolduğunda kalıcı kaldırma denenir. Yedek için ayrı saklama süresi sınanır.
+3. Yedek alındıktan sonra Yanlışlar Defteri kaydı değiştirilir. `pg_dump` çıktısı ayrı bir geçici veritabanına `pg_restore` ile açılır. Son durum kontrolünden geçen tek hesabın etkin belgesi ve önceki defter kaydı temiz hedefe aktarılır. İkinci hesabın güncel kaydı değişmemelidir.
+4. [Uygulamanın dosya geri yüklemesi](../../../scripts/dosya-yedegi.mjs) güncel listeyle eski yedeği karşılaştırır. Silinen belgenin tekrar oluşmadığı ve yeniden denemenin var olan dosyayı ezmediği kontrol edilir.
+
+Kapsam, gerçek Storage sunucuları ve uygulamanın ilgili SQL kurallarıyla sınırlı. Dosya sistemi depolaması, asgari uygulama tabloları, yerelde imzalanan kısa süreli oturumlar ve örnek veriler kullanılıyor. Kimlik sağlayıcısı, zamanlanmış üretim işi, canlı yedeğin tamamı ve fiziksel cihazdaki öğrenci oturumu denenmiyor. Deneme içindeki günler kayıt zamanıyla ilerletiliyor.
