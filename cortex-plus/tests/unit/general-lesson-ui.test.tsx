@@ -177,3 +177,28 @@ it("kısmi cevabın taslağını korur ve ertesi gün yardım taşımaz", async 
     page.unmount();
   }
 });
+
+it("mobil PDF dersi yazımı başlatmadan 16/C Defter ile açılır, Gece seçilirse yeniden açılış onu korur", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width: 900px"), media: query,
+    addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {},
+  }));
+  const look = "cp:ders:gorunum";
+  localStorage.removeItem(look);
+  try {
+    const view = mount({ uploaded: true, openBoard: false });
+    await waitFor(() => expect(localStorage.getItem(look)).toBe("defter"));
+    const paper = document.querySelector('.als[data-cp-screen="16"][data-cp-design="C"][data-gorunum="defter"]');
+    expect(paper).toBeTruthy();
+    expect(body(".als-slide .als-body")).toContain(intro);
+    expect(screen.queryByText("Hepsini göster")).toBeNull();
+    fireEvent.click(screen.getByTitle("Gece"));
+    view.unmount();
+    mount({ uploaded: true, phase: "example", openBoard: false });
+    expect(localStorage.getItem(look)).toBe("gece");
+    expect(document.querySelector('.als[data-gorunum="gece"]')).toBeTruthy();
+    expect(fake).not.toHaveBeenCalled();
+  } finally {
+    localStorage.removeItem(look);
+  }
+});

@@ -916,6 +916,8 @@ export type LessonBriefOptions = {
 export type LiveNotebookOptions = {
   /** true: adım bu oturumda ilk girişte kendiliğinden yazılır. false: ders başlanmış; metin tam açık gelir. */
   autoplay: boolean;
+  /** Sınavsız PDF, yazımı oynatmadan da yeni mobil dersin kâğıdını kullanır. */
+  preferPaper?: boolean;
 };
 
 /**
@@ -1354,7 +1356,7 @@ export function ExamLessonSteps({
   const reduceMotion = useReducedMotion();
   // Canlı Defter (28 Kasım 2026): tercihler hep okunur (kanca sırası sabit), yalnız canlı modda kullanılır.
   const liveOn = Boolean(live);
-  const livePrefs = useLivePrefs(live?.autoplay);
+  const livePrefs = useLivePrefs(live?.preferPaper ?? live?.autoplay);
   const night = liveOn && livePrefs.look === "gece";
   const liveScopeRef = useRef<HTMLDivElement | null>(null);
   useStepEnter(() => [liveScopeRef.current], index, stepMotion);

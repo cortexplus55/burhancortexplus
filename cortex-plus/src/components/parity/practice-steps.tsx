@@ -349,7 +349,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   </>;
   return (
     <div ref={panel} className="lp-step" onClickCapture={dismissPendingBoard} onKeyDownCapture={dismissPendingBoard}>
-      <ExamLessonSteps key={phase} lesson={screen} stepMotion live={block ? { autoplay: false } : null}
+      <ExamLessonSteps key={phase} lesson={screen} stepMotion live={block ? { autoplay: false, preferPaper: step.uploaded } : null}
         closeHref={"/deneme-sinavlari/" + prepId}
         toolbar={<>{toolbar}{!step.prompt && !result && !choosing && options}</>}
         guided={{current, total, lead, tools, action: <>
