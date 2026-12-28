@@ -72,6 +72,7 @@ try {
 }
 await run("postgres", ["tests/local/practice-db.test.mjs"]);
 for (const [name, ...flags] of [
+  ["photo", "--upload", "--photo-board"],
   ["pdf", "--upload", "--sample-pdfs", "--lesson-design"],
   ["resume", "--resume-pdf"],
   ["devices", "--review-devices"],
