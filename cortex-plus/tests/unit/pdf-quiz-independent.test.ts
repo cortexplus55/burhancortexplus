@@ -131,3 +131,12 @@ it("K042 · net kuvvet ara sonuçtur, yanlış kütle anahtarını desteklemez",
   expect(mcqAnswerMismatch({...check,answerIndex:2})).toBeNull();
   expect(mcqAnswerMismatch({...check,answerIndex:1})).toMatchObject({expected:"6",expectedIndex:2});
 });
+
+it("K042 · kaydedilmiş soruyu açınca kütle yerine net kuvveti işaretlemez", async () => {
+  const { normalizeQuizQuestion } = await import("@/lib/learning/exam-quiz");
+  for (const key of ["6", "48"]) {
+    const { text, options, explanation } = bank[2];
+    const restored = normalizeQuizQuestion({ text, options, explanation, correct: [key] });
+    expect(restored?.correct).toEqual(["6"]);
+  }
+});

@@ -1959,7 +1959,7 @@ export function settleCheckKeys(screens: readonly LessonScreen[], options: { con
           void _dropped;
           next = rest;
         } else if (next.type === "mcq" && review.options && typeof review.answerIndex === "number") {
-          const mismatch = explanationAnswerMismatch({ options: review.options, keyed: [review.answerIndex], explanation: review.explanation });
+          const mismatch = explanationAnswerMismatch({ prompt: review.prompt, options: review.options, keyed: [review.answerIndex], explanation: review.explanation });
           if (mismatch) {
             console.info("lesson_check_key_realigned", {
               concept,

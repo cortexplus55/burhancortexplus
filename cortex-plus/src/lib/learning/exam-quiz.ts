@@ -168,6 +168,7 @@ export function auditStoredQuizKey(question: QuizQuestion): QuizQuestion {
   const reasoning = [question.explanation ?? "", ...(question.optionWhy ?? []), ...(question.steps ?? [])].join("\n");
   if (hasFalseArithmetic(reasoning)) return { ...question, voided: true, voidNote: STORED_KEY_VOID_NOTE };
   const mismatch = explanationAnswerMismatch({
+    prompt: question.text,
     options: question.options,
     keyed: [keyed],
     steps: question.steps,
