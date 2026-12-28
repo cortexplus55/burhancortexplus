@@ -9,7 +9,6 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 export async function studentPdf(args, fresh) {
   const { base, api, browser, restart } = args;
-  await restart(false);
   const bytes = await readFile("tests/fixtures/sinav-seti/AYT-Biyoloji-Insan-Fizyolojisi.pdf");
   const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: true, isEvalSupported: false });
   let pageCount;
@@ -28,7 +27,10 @@ export async function studentPdf(args, fresh) {
       ...(width === 360 ? {} : { userAgent: "Mozilla/5.0 (Linux; Android 14) Chrome/129 Mobile CortexPlusApp/1 (android)" }),
     });
     const calls = [], errors = [];
+    // Next caches a flag row for 30 seconds. Each synthetic configuration
+    // gets a fresh process, with the local practice pilot still disabled.
     row.chat = width === 390;
+    await restart(false);
     row.pdfRequest = async (target, form) => {
       assert.equal(target, "/storage/v1/object/upload/sign/documents/" + path);
       const file = [...form.values()].find(value => typeof value !== "string");
