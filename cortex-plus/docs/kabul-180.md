@@ -25,6 +25,10 @@
 
 - [3cc8f495](https://github.com/cortexplus55/burhancortexplus/commit/3cc8f4952cd7b32fc795ac0fa8aaf00cc5717b9d) · **K051** uzun sesli konuşmalarda seçim sorgusu yalnız kimlik, rol ve kaynak alanlarını okuyor. Aynı sorgu açık genel sohbet değişimini de uyguluyor. İlgili 37 test tekrar geçti.
 
+- [6317a798](https://github.com/cortexplus55/burhancortexplus/commit/6317a79892b1715babd94fc8726e25e687e5eb7d) sonrasında kayda geçen **K051** ekran denemesi · [Öğretmen girişinden yükleme](../tests/local/upload-route.mjs) yerel Next derlemesinde yapıldı. Gerçek örnek PDF, Chromium, taklit hesap, depolama ve öğretim hizmeti. 390 pikselde alt menü düğmenin altını örtüyordu. Ortak yapışkan düğmeye geçince üst, orta ve alt dokunma noktaları 360/390/430 pikselde geçti. Çerez seçimi, sınavı atlama, bozuk dosya reddi, ilk sayfa ve bayt eşitliği, otomatik ve elle tahta, iki yenileme, kapat/aç, sunucu yeniden başlatma ve ileri saatle 24 saat kontrolü dahil 16 kontrol kaydı. Sınavlı yol ayrıca 1 ay ve 75 hedefini korudu. Eski boş yolun +14 gün eklemesi demo verisinde ayrıca yeniden üretildi. Sınavsız seçimde tarih ve puan yazılmadı. Bu test sürümünde eski pilotun örnek dosya kısıtı geçerli. Fiziksel cihaz, tam erişilebilirlik ve ücretli ses kabulü açık. Görüntüler üretim tasarımı onayı veya yeni görsel referans olarak kullanılmaz.
+
+[360 px · Kaynaklı ders](kabul/2026-12-28/ders-360.png) · [390 px · Sessiz tahta](kabul/2026-12-28/tahta-390.png) · [430 px · Çözümlü örneğe dönüş](kabul/2026-12-28/donus-430.png)
+
 ## Bilge ve ders akışı · 28 Aralık ek denetimi
 
 [0f291da sürümünün kontrollerinde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295561) 14.143 birim ve bileşen testi geçti, biri atlandı. Genel tarayıcı grubunda 1.115 senaryo geçti, 380 senaryo atlandı. [Mobil deneme](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295621) Android emülatörü ve iOS simülatöründe örnek veriyle ikinci karta ulaştı. Bunlar aşağıdaki düzeltmelerden **önceki** sonuçlardır. Yeni sürüm için [#942 kontrollerine](https://github.com/cortexplus55/burhancortexplus/pull/942/checks) bakılmalıdır.

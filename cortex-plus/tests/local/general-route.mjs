@@ -162,12 +162,17 @@ export async function runGeneral({ base, nodeApi, record, time, setTime, activat
   if (p.upload) {
     assert.equal((await http(sourcePath)).status,404);
     assert.equal((await http("/api/learning/general-lesson", {})).status,404);
-    for (const suffix of ["", "?mod=sinavsiz"]) {
-      const wizard = await page("/deneme-sinavlari/olustur" + suffix);
-      assert.match(visible(wizard),/Hangi sınava, hangi derse/);
-      assert.doesNotMatch(visible(wizard),/Sınavsız öğren/);
-    }
-    console.log("PASS closed upload/source 404, default and forced query both show original wizard");
+    const wizard = await page("/deneme-sinavlari/olustur");
+    assert.match(visible(wizard),/Hangi sınava, hangi derse/);
+    assert.doesNotMatch(visible(wizard),/Sınavsız öğren/);
+    // Yerel pilot kapalıyken bu adres normal öğretmenin PDF kontrolüne gider.
+    // Yerel yükleme hizmeti gizli kalır, öğrenciye tarih sorulmaz.
+    const study = await page("/deneme-sinavlari/olustur?mod=sinavsiz");
+    assert.match(visible(study), /Sınavsız öğren/);
+    assert.match(visible(study), /PDF’yi kontrol et/);
+    assert.doesNotMatch(visible(study), /Hangi sınava, hangi derse|Sınav tarihi seç|PDF ile öğren/);
+    assert.equal(study.querySelectorAll('input[type=date],input[type=range]').length, 0);
+    console.log("PASS closed pilot 404, dated wizard and no-date teacher PDF preflight stay separate");
   }
   console.log("PASS restart with local gate removed: no legacy fallback or date update");
 }

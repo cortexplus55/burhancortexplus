@@ -142,11 +142,10 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
         Örnekten sonra soru sorma
       </label>
       {error && <p role="alert" className="mt-3">{error}</p>}
-      <div>
-        <button type="button" className="apw-cta" disabled={!selection || busy || !Number.isInteger(+page) || +page < 1 || +page > 100} onClick={start}>
-          {busy ? "Dosya doğrulanıyor…" : "PDF ile öğren"}
-        </button>
-      </div>
+      {/* Alt menünün üzerindeki ortak yapışkan düğme kuralı yalnız doğrudan çocukta çalışır. */}
+      <button type="button" className="apw-cta" disabled={!selection || busy || !Number.isInteger(+page) || +page < 1 || +page > 100} onClick={start}>
+        {busy ? "Dosya doğrulanıyor…" : "PDF ile öğren"}
+      </button>
       {!busy && (close ? <button type="button" className="min-h-11 w-full" onClick={close}>Sohbete dön</button> : <Link className="apw-back min-h-11" href="/deneme-sinavlari/olustur"><CtaArrow direction="back" />Geri dön</Link>)}
     </section>
   );

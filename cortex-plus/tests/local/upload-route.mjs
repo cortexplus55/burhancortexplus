@@ -47,7 +47,7 @@ async function mobile(args, width) {
   const row = fresh(args, width);
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true,
     userAgent: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/158.0.0.0 Mobile Safari/537.36" +
-      (width === 390 ? " CortexPlusApp/1 (android)" : ""),
+      (width !== 360 ? " CortexPlusApp/1 (android)" : ""),
     hasTouch: true, serviceWorkers: "block", reducedMotion: "reduce" });
   const errors = [];
   const submits = [];
@@ -81,10 +81,17 @@ async function mobile(args, width) {
       const box = await control.boundingBox();
       assert.ok(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width, JSON.stringify(box));
     }
-    if (process.env.CP_CAPTURE) await page.screenshot({ path: join(process.env.CP_CAPTURE, label + "-" + width + ".png") });
+    if (process.env.CP_CAPTURE) {
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.screenshot({ path: join(process.env.CP_CAPTURE, label + "-" + width + ".png"), animations: "disabled" });
+    }
   };
   try {
     await page.goto(base + "/ogretmen");
+    if (width === 360) {
+      // Web tarayıcısında ilk açılışta çerez seçimini kullanıcı gibi tamamla.
+      await button("Reddet").tap();
+    }
     const fileName = "Öğrenme " + width + ".pdf";
     if (width === 360) {
       const toUpload = page.locator('.cp-first-step a[href="' + entry + '"]:visible').first();
@@ -141,6 +148,13 @@ async function mobile(args, width) {
     }
     await see(fileName);
     await fit("secili", submit);
+    // Merkezine dokunulabilmesi yetmez. Alt gezinti düğmenin bir kısmını kapatmamalı.
+    const exposed = await submit.evaluate(el => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      return [top + 3, top + height / 2, top + height - 3].every(y =>
+        el.contains(document.elementFromPoint(left + width / 2, y)));
+    });
+    assert.equal(exposed, true, "PDF ile öğren düğmesi tam görünür olmalı");
     await submit.tap();
     await link("Derse başla").waitFor();
     assert.equal(row.uploads.size, 1);
@@ -168,6 +182,7 @@ async function mobile(args, width) {
     await fit("ders", button("Tahtada anlat"));
     await button("Tahtada anlat").tap();
     await board.waitFor();
+    await fit("tahta");
     await page.keyboard.press("Escape");
     await button("Örneği gör").tap();
     await see("Çözümlü örnek");
@@ -180,13 +195,18 @@ async function mobile(args, width) {
     await link("Derse başla").tap();
     await see("Çözümlü örnek");
     assert.equal(page.url(), base + row.lessonPath);
+    await fit("donus");
     if (width === 360) {
       await button("Devam et").tap();
       await see("Şimdi sen açıkla");
       await page.locator(".lp-step textarea").fill("Işık enerji sağlar.");
       await button("Yanıtı kontrol et").tap();
       await see("İlk uygulamayı doğru çözdün.");
-      await page.locator(".lp-step summary").tap();
+      const review = button("Doğru yaptım ama emin değilim");
+      await review.tap();
+      assert.equal(await review.count(), 0);
+      await button("Tekrarı kapat").waitFor();
+      await see("Bu tekrar puanını değiştirmez ve kredi harcamaz.");
       await see("Bir serada günler kısalınca üretici lambaları neden açar?");
       await fit("tekrar");
       console.log("PASS first open answer, early voluntary review through lesson UI");
@@ -657,7 +677,7 @@ export async function runUploads(args) {
   if (process.env.CP_PDF_CORPUS) for (const width of [360,390]) await corpusMobile(args,width);
   const pdf = await readFile("public/ornek/fotosentez-ders-notu.pdf");
   const other = await readFile("tests/fixtures/ccitt-scan-3page.pdf");
-  for (const width of [390, 360]) await mobile({ ...args, pdf, other }, width);
+  for (const width of [390, 360, 430]) await mobile({ ...args, pdf, other }, width);
 
   const row = fresh(args, 43);
   const http = (owner, path, data, extra) => fetch(base + path, {
