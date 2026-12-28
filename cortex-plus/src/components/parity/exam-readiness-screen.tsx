@@ -10,15 +10,15 @@ import "@/styles/session-simplify.css";
 
 type ReportAction = { label: string; href?: string; onClick?: () => void; disabled?: boolean };
 
-/** İkincil (sakin) düğme sayısı (#751 standardı): ekranda 1 ana + en çok 2 ikincil; kalanlar "Diğer seçenekler"de. */
-export const REPORT_SECONDARY_MAX = 2;
+/** K033 · Bir ana işlemin yanında en çok bir doğrudan işlem gösterilir. */
+export const REPORT_SECONDARY_MAX = 1;
 
 /**
  * Alt eylemlerin sırası (29 Kasım 2026): ana düğme adımı bitiren "Devam et" (yoksa ilk
  * öneri), sonra öneriler ("Çalışma yoluna dön", "Odaklı pratik: …") ve ücretsiz tekrarlar; hiçbir seçenek kalkmaz.
  */
 export function reportActionPlan(
-  screen: Pick<ReadinessScreen, "actions" | "bar">,
+  screen: Pick<ReadinessScreen, "actions" | "bar" | "trap">,
   options: { onContinue?: () => void; continuing?: boolean; nextHref?: string },
 ): { primary: ReportAction | null; secondary: ReportAction[]; more: ReportAction[] } {
   const suggestions: ReportAction[] = [...(screen.actions ?? []), ...(screen.bar ?? [])];
@@ -30,7 +30,9 @@ export function reportActionPlan(
   } else {
     primary = suggestions.shift() ?? null;
   }
-  return { primary, secondary: suggestions.slice(0, REPORT_SECONDARY_MAX), more: suggestions.slice(REPORT_SECONDARY_MAX) };
+  // Yanılgı kartının kendi eylemi varsa ikinci yeri o kullanır.
+  const limit = screen.trap ? 0 : REPORT_SECONDARY_MAX;
+  return { primary, secondary: suggestions.slice(0, limit), more: suggestions.slice(limit) };
 }
 
 /** Konu haritasının grup sırası: önce çalışılacaklar, en sonda öğrenilenler. */
@@ -139,7 +141,7 @@ function ActionControl({ action, className }: { action: ReportAction; className:
   );
 }
 
-/** 1 baskın ana düğme + en çok 2 sakin ikincil + "Diğer seçenekler" (yerleşik details; bileşen durum tutmaz). */
+/** 1 baskın ana düğme + en çok 1 sakin ikincil + "Diğer seçenekler" (yerleşik details; bileşen durum tutmaz). */
 function ReportActions({ plan }: { plan: ReturnType<typeof reportActionPlan> }) {
   return (
     <nav className="cp-report-bar" aria-label="Sonraki adımlar" data-testid="report-actions">

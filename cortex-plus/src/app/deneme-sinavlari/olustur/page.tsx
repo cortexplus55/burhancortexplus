@@ -1,5 +1,6 @@
 import { sampleSetup } from "@/lib/platform/guest-plan-transfer";
 import { ParitySorShell } from "@/components/parity/sor-shell";
+import { TeacherPdfStudy } from "@/components/parity/teacher-pdf-study";
 import { GeneralPdfUpload } from "@/components/parity/general-pdf-upload";
 import { uploadRoot } from "@/lib/learning/local-practice/uploads";
 import { ExamCreateEntry } from "@/components/parity/exam-create-entry";
@@ -13,8 +14,9 @@ import "@/styles/ui-v2-kurulum.css";
 type SetupParams = { ilk?: string; documentId?: string; ders?: string; istem?: string; mod?: string };
 
 function offerGeneral(params: SetupParams) {
+  if (params.mod === "sinavsiz") return true;
   return !!uploadRoot() && !params.documentId && !params.ders && !params.istem &&
-    (!params.mod || params.mod === "sinavsiz");
+    !params.mod;
 }
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<SetupParams> }) {
@@ -51,7 +53,10 @@ export default async function ExamCreatePage({
     return (
       <ParitySorShell {...shell}>
         <div className="apw">
-          {params.mod === "sinavsiz" ? <GeneralPdfUpload /> : (
+          {params.mod === "sinavsiz" ? (
+            uploadRoot() && !params.documentId ? <GeneralPdfUpload /> :
+              <TeacherPdfStudy attached={documentId ? { documentId, fileName: "Seçili PDF" } : undefined} />
+          ) : (
             <section className="apw-step">
               <h1>Nasıl çalışmak istersin?</h1>
               <a className="apw-cta text-center" href="?mod=sinav">Sınava hazırlan</a>

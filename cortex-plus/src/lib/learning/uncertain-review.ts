@@ -53,21 +53,41 @@ export function confidenceSource(payload: unknown, savedAnswers: unknown, index:
 }
 
 export async function differentPoolReview(service: SupabaseClient, userId: string, prefs: unknown, topic: string, prompt: string | string[]) {
+  const selection = await poolReviewSelection(service, userId, prefs, topic, prompt);
+  return selection && selection !== "unavailable" ? selection.exercise : null;
+}
+
+/**
+ * Geçmiş yalnız ilk seçimde kullanılır. Yanıt geldiğinde başka cihazın geçmişi
+ * farklı olsa bile aynı kaydı, hâlâ doğrulanmış ve kapsamdaysa geri getir.
+ * İstemcinin o soruyu gerçekten görüp görmediğini çağıran uç imzadan denetler.
+ */
+export async function poolReviewSelection(
+  service: SupabaseClient, userId: string, prefs: unknown, topic: string, prompt: string | string[], itemId?: string,
+) {
   const slice = poolSliceForTopic(prefs, topic);
   if (!slice?.units.length) return null;
   const outcomes = sliceOutcomeIds(slice);
-  const {data, error} = await service.from("item_bank")
+  const query = service.from("item_bank")
     .select("id,unit_id,outcome_id,difficulty,stem,choices,answer,explanation,qa")
-    .eq("status","verified").in("unit_id", slice.units.map(u => u.unitId)).order("id").limit(80);
-  if (error || !data?.length) return null;
-  const {data:previous, error:historyError} = await service.from("item_responses").select("item_id")
-    .eq("user_id",userId).in("item_id", data.map(item => item.id));
-  if (historyError) return null;
-  const seen = new Set((previous ?? []).map(row => row.item_id));
+    .eq("status","verified").in("unit_id", slice.units.map(u => u.unitId));
+  const {data, error} = await (itemId ? query.eq("id", itemId).limit(1) : query.order("id").limit(80));
+  if (error) return "unavailable" as const;
+  if (!data?.length) return null;
+  const seen = new Set<string>();
+  if (!itemId) {
+    const {data:previous, error:historyError} = await service.from("item_responses").select("item_id")
+      .eq("user_id",userId).in("item_id", data.map(item => item.id));
+    if (historyError) return "unavailable" as const;
+    for (const row of previous ?? []) seen.add(row.item_id);
+  }
   const originals = new Set((Array.isArray(prompt) ? prompt : [prompt]).map(normalize));
-  const match = (data as PoolExamItem[]).find(item => !seen.has(item.id) && (!outcomes || outcomes.has(item.outcome_id))
+  const match = (data as PoolExamItem[]).find(item => (!itemId || item.id === itemId)
+    && !seen.has(item.id) && (!outcomes || outcomes.has(item.outcome_id))
     && item.stem && !originals.has(normalize(item.stem)) && reviewedPoolChoice(item));
-  return match ? readStoredReviewItem({
+  if (!match) return null;
+  const exercise = readStoredReviewItem({
     mode:"choice", multi:false, prompt:match.stem, options:match.choices, correct:[match.choices[match.answer]], explanation:match.explanation,
-  }) : null;
+  });
+  return exercise?.mode === "choice" && exercise.correct.length === 1 ? { itemId: match.id, exercise } : null;
 }

@@ -289,6 +289,38 @@ async function run(h: ReturnType<typeof turnHarness>, input: VoiceTurnInput, sig
 describe("sesli kart isteği", () => {
   const deckOperationId = "00000000-0000-4000-8000-000000000003";
   const message = "Fotosentez için 5 kart hazırla.";
+  it("K015 · birleşik istekte önce açıklar, sonra beş kartı tek onaya bırakır", async () => {
+    const text = "Anlamadım, bir de beş kart hazırla.";
+    const history = [{ role: "user" as const, text: "Fotosentez nedir?" }];
+    const h = turnHarness({ llm: [{ text: ["Bitki ışığı kullanarak besin üretir."] }] });
+    const events = await run(h, baseInput({ deckOperationId, audioParts: audio(text), history }));
+    expect(h.llmCalls).toHaveLength(1);
+    expect(JSON.stringify(h.llmCalls[0].messages.at(-1))).toContain("daha basit bir örnek");
+    expect(JSON.stringify(h.llmCalls[0].messages.at(-1))).not.toContain("kart hazırla");
+    expect(events.filter(e => e.t === "deck_request")).toEqual([
+      { t: "deck_request", request: { operationId: deckOperationId, message: text, history } },
+    ]);
+    const audioIndex = events.findIndex(e => e.t === "audio");
+    expect(audioIndex).toBeGreaterThan(0);
+    expect(events.findIndex(e => e.t === "deck_request")).toBeGreaterThan(audioIndex);
+    expect(events.at(-1)).toMatchObject({ t: "done", text: expect.stringContaining("Bitki") });
+  });
+
+  it("K015 · belirsiz, iptal edilen veya yanıtı üretilemeyen istek teklif vermez", async () => {
+    const history = [{ role: "user" as const, text: "Fotosentez nedir?" }];
+    const text = "Anlamadım, bir de beş kart hazırla";
+    for (const input of [
+      { priorDeckUncertain: true }, { history: [] }, { audioParts: audio(text + "ma") },
+      { audioParts: audio(text + " ve beni test et") },
+    ]) {
+      const events = await run(turnHarness(), baseInput({ deckOperationId, audioParts: audio(text), history, ...input }));
+      expect(events.some(e => e.t === "deck_request")).toBe(false);
+    }
+    const h = turnHarness({ llm: Array.from({ length: 5 }, () => ({ fail: true })) });
+    const events = await run(h, baseInput({ deckOperationId, audioParts: audio(text), history }));
+    expect(events.some(e => e.t === "deck_request")).toBe(false);
+    expect(events.some(e => e.t === "error")).toBe(true);
+  });
   const audio = (text: string) => [new File([text], "komut.wav", { type: "audio/wav" })];
 
   it("PDF kartlarına önceki dersin metnini katmadan tek doğrulanmış dosyayı iletir", async () => {

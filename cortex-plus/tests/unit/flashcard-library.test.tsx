@@ -120,3 +120,42 @@ it("6.6 · bağlantı hatasında tarih uydurmaz ve kaydı ilk seçimle yeniden d
   expect((await screen.findByText(/Sonraki tekrar/)).textContent).toContain("30 Aralık 2026");
   expect(save.mock.calls[0][1].body).toEqual(save.mock.calls[1][1].body);
 });
+
+it("K050 · yeni oturumda yalnız bugün ve geçmişte kalanları en eskiden başlatır, tarih kaydı sırayı bozmaz", async () => {
+  const save = vi.fn(async () => Response.json({dueOn:"2026-12-31"}));
+  vi.stubGlobal("fetch", save);
+  const cards = ["Yarın", "Bugün", "Dün", "Yeni"].map((front,i)=>({id:String(i),front,back:"Cevap"}));
+  const plan = {exams:[], suggested:"", dates:{"0":"2026-12-30","1":"2026-12-29","2":"2026-12-28"},incomplete:false};
+  render(<FlashcardLibrary today="2026-12-29" decks={[{id:"s",title:"Fizik",cards,plan}]} />);
+  expect(screen.getByText("Bugünkü tekrar · 2 kart")).toBeTruthy();
+  expect(screen.getByText("Dün")).toBeTruthy();
+  function grade() {
+    fireEvent.click(screen.getByRole("button",{name:"Kartı cevaba çevir"}));
+    fireEvent.click(screen.getByRole("button",{name:"Hatırladım"}));
+  }
+  grade();
+  await screen.findByText(/Kart 3$/);
+  expect(screen.getByText("Bugün")).toBeTruthy();
+  grade();
+  await screen.findByText(/Kart 2, 3$/);
+  expect(screen.getByText("Deste kapandı.")).toBeTruthy();
+  expect(screen.queryByText("Yarın")).toBeNull();
+  expect(save.mock.calls).toHaveLength(2);
+  fireEvent.click(screen.getByText("Tüm desteyi aç"));
+  expect(screen.getByText("Yarın")).toBeTruthy();
+  expect(save.mock.calls).toHaveLength(2);
+});
+
+it("K050 · İstanbul gece yarısında vadesi gelen deste önce açılır, diğer deste karışmaz", () => {
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(new Date("2026-12-28T21:00:00Z"));
+  const sets = decks.map((deck,i)=>({...deck, plan:{exams:[],suggested:"",incomplete:false,
+    dates:{[deck.cards[0].id]: i ? "2026-12-29" : "2026-12-30"}}}));
+  render(<FlashcardLibrary decks={sets} />);
+  const first = screen.getAllByRole("listitem")[0];
+  expect(first.textContent).toContain("Doku");
+  expect(first.textContent).toContain("Bugünkü tekrar · 1 kart");
+  fireEvent.click(screen.getByRole("button",{name:/Doku/}));
+  expect(screen.getByText("Epitel")).toBeTruthy();
+  expect(screen.queryByText("Mitokondri")).toBeNull();
+});

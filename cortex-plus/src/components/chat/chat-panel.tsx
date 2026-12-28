@@ -105,6 +105,7 @@ import { TeacherDeck } from "@/components/chat/realtime/teacher-deck";
 import { useTeacherDeck } from "@/lib/tutor/use-teacher-deck";
 import { asksForPdfDeck, deckIssue, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
+import { VoiceDeckOffer } from "./realtime/voice-deck-offer";
 import { CREDIT_COSTS } from "@/lib/credits/config";
 import { asksForExplanation } from "@/lib/tutor/realtime/live-board";
 import { VoiceRecapChips } from "@/components/chat/realtime/voice-recap-chips";
@@ -172,7 +173,7 @@ import { V3_COMPOSER_PLACEHOLDER } from "@/components/chat/teacher-v3/teacher-v3
 import type { PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
 import { AttachmentLessonDialog } from "./attachment-lesson-dialog";
 import type { PdfAttachment } from "@/components/parity/general-pdf-upload";
-import { lessonPathAction, lessonPathCardText, lessonPathRequested } from "@/lib/teacher/lesson-path";
+import { GENERAL_PDF_PROMPT, noExamRequested, lessonPathAction, lessonPathCardText, lessonPathRequested } from "@/lib/teacher/lesson-path";
 import {
   looksLikeQuestionSet,
   namedQuestionNumber,
@@ -429,6 +430,7 @@ function ChatPanelSession({
   initialDocumentUnavailable = false,
   initialMessages = [],
   initialStudyPrompt = "",
+  initialPdfIntro = false,
   hasDocuments,
   variant = "default",
   greetingLine,
@@ -508,6 +510,7 @@ function ChatPanelSession({
   initialDocumentUnavailable?: boolean;
   initialMessages?: Message[];
   initialStudyPrompt?: string;
+  initialPdfIntro?: boolean;
   hasDocuments: boolean;
   variant?: "default" | "parity";
   greetingLine?: string;
@@ -517,7 +520,7 @@ function ChatPanelSession({
   /** Verilirse "Başla" öğrenci adına mesaj göndermez; öğretmen bu cümleyle ilk sözü söyler (model çağrısı yok). */
   startGreeting?: string;
   startLabel?: string;
-  generalUpload?: boolean;
+  generalUpload?: boolean | "teacher";
   /** Selam ve Başla düğmesinin altında (ana sayfada ilk hazırlık kartı). */
   heroFooter?: React.ReactNode;
   /**
@@ -680,6 +683,7 @@ function ChatPanelSession({
   const liveOn = liveSource !== null;
   const decks = useTeacherDeck();
   const [voiceDeck, setVoiceDeck] = useState(false);
+  const [voiceOffer, setVoiceOffer] = useState<DeckRequest | null>(null);
   const [deckMinimized, setDeckMinimized] = useState(false);
   const allowDecks = v3 && audience === "student" && !liveTalkSlot;
   /** Canlı sesli dersin üst bilgi şeridinin yuvası (ses çubuğu şeridi buraya çizer). */
@@ -733,6 +737,7 @@ function ChatPanelSession({
   const [status, setStatus] = useState<string | null>(null);
   const conversationId = useRef<string | undefined>(initialConversationId);
   const activeDocumentId = useRef<string | undefined>(initialDocumentId);
+  const introDocumentId = useRef(initialPdfIntro ? initialDocumentId : undefined);
   const activeDocumentTitle = useRef(initialDocumentTitle);
   /** Yüklenen ek sayısı: yükleme sürerken ekran kararmasın (31 Ekim 2026). */
   const [attaching, setAttaching] = useState(0);
@@ -1399,6 +1404,7 @@ function ChatPanelSession({
 
   function chooseGeneral() {
     activeDocumentId.current = undefined;
+    introDocumentId.current = undefined;
     activeDocumentTitle.current = undefined;
     setUseDocuments(false);
     setDocumentsOnly(false);
@@ -1416,11 +1422,13 @@ function ChatPanelSession({
     typedRef.current = null;
     setVoiceRecap(null);
     decks.reset();
+    setVoiceOffer(null);
     setVoiceDeck(false);
     setLoading(false);
     setSolveStage(null);
     spokenIndexRef.current = -1;
     activeDocumentId.current = undefined;
+    introDocumentId.current = undefined;
     activeDocumentTitle.current = undefined;
     setUseDocuments(Boolean(prepId));
     setDocumentsOnly(false);
@@ -1458,6 +1466,11 @@ function ChatPanelSession({
       return;
     }
     typedRef.current = text;
+    // Sınavsız PDF'de fiyat onayı öğretmenin görünüm bayrağına bağlı değildir.
+    if (generalUpload && /\.pdf$/i.test(file?.name ?? remote?.fileName ?? "") && noExamRequested(text)) {
+      await attachToPath();
+      return;
+    }
     // Sor ekranı orkestrasyonu (30 Kasım 2026, yalnız öğretmen v3): yazılan istek eklenen dosyayla ne yapılacağını
     // söylüyorsa ilgili yola gider; ek yoksa iki ya da daha çok numaralı soru teklif kartını açar.
     if (v3 && (file || remote) && text) {
@@ -1466,8 +1479,7 @@ function ChatPanelSession({
         toast.info(pdfDeckQuestion(readPdfDeckCommand(text)));
         return;
       }
-      if (lessonPathRequested(text) || (generalUpload && /\.pdf$/i.test(file?.name ?? remote?.fileName ?? "") &&
-        /s[ıi]navs[ıi]z|testsiz|test istemiyorum|no (?:test|quiz)/u.test(text.toLocaleLowerCase("tr")))) {
+      if (lessonPathRequested(text)) {
         await attachToPath();
         return;
       }
@@ -1959,7 +1971,7 @@ function ChatPanelSession({
 
   /** "Ders yoluna dönüştür": dosya bir kez yüklenir, kurulum dosya ekli açılır (model çağrısı yok). */
   async function attachToPath() {
-    if (generalUpload && v3 && /\.pdf$/i.test(pendingFile?.name ?? pendingRemote?.fileName ?? "")) {
+    if (generalUpload && /\.pdf$/i.test(pendingFile?.name ?? pendingRemote?.fileName ?? "")) {
       setLessonAttachment(pendingFile ? { file: pendingFile, fileName: pendingFile.name } : pendingRemote);
       return;
     }
@@ -2111,6 +2123,7 @@ function ChatPanelSession({
     const requestDocumentId = imageDocumentId ?? activeDocumentId.current;
     if (imageDocumentId && !options?.singleImage) {
       activeDocumentId.current = imageDocumentId;
+      introDocumentId.current = undefined;
       activeDocumentTitle.current = pendingRemote?.documentId === imageDocumentId ? pendingRemote.fileName : pendingFile?.name;
       setUseDocuments(true);
       setDocumentsOnly(false);
@@ -2168,6 +2181,8 @@ function ChatPanelSession({
         documentsOnly: useDocuments ? documentsOnly : false,
         audience,
         imageDocumentId: requestDocumentId,
+        ...(requestDocumentId && requestDocumentId === introDocumentId.current && useDocuments && !documentsOnly &&
+          !prepId && !contextPrepId ? { pdfIntro: true } : {}),
         prepId,
         contextPrepId: prepId ? undefined : (contextPrepId ?? undefined),
         mood: chatMood === DEFAULT_MOOD ? undefined : chatMood,
@@ -2725,6 +2740,7 @@ function ChatPanelSession({
     void loadRealtimeParts().catch(() => undefined);
     liveEntriesRef.current = [];
     setLiveEntries([]);
+    setVoiceOffer(null);
     setVoiceDeck(false);
     setLiveSource(resolveVoiceSource({
       prepId,
@@ -2738,6 +2754,7 @@ function ChatPanelSession({
 
   /** Sesli ders bitti: kaydedilen konuşma sohbetin mesajlarına eklenir, yazma kapsülü geri gelir. */
   function endLiveTalk(result: RealtimeEndResult) {
+    setVoiceOffer(null);
     const saved = result.conversationId && result.transcriptSaved !== false ? liveEntriesToMessages(liveEntriesRef.current) : [];
     if (result.conversationId) conversationId.current = result.conversationId;
     if (saved.length) {
@@ -3104,6 +3121,20 @@ function ChatPanelSession({
 
   /** Öğretmen v3: eklenen dosyanın önizlemesi ve niyet çipleri (ana ekranda ve sohbette aynı). */
   const attachmentChoice = lessonAttachment && <AttachmentLessonDialog attached={lessonAttachment} request={input.trim()}
+    onReady={generalUpload === "teacher" ? documentId => {
+      activeDocumentId.current = documentId;
+      introDocumentId.current = documentId;
+      activeDocumentTitle.current = lessonAttachment.fileName;
+      setContextGeneral(true);
+      setUseDocuments(true);
+      setDocumentsOnly(false);
+      setDocumentUnavailable(false);
+      clearPending();
+      setLessonAttachment(null);
+      typedRef.current = null;
+      setInput(value => !value.trim() ? GENERAL_PDF_PROMPT : noExamRequested(value) ? value : "Sınavsız öğrenmek istiyorum. " + value);
+      requestAnimationFrame(() => composerRef.current?.focus());
+    } : undefined}
     onClose={() => setLessonAttachment(null)} onExam={() => {
       setLessonAttachment(null);
       void runIntent(attachToExam);
@@ -3412,13 +3443,17 @@ function ChatPanelSession({
                 ) : (
                 <realtimeParts.RealtimeVoiceBar
                   confirmStart
-                  onDeckRequest={allowDecks ? (request) => {
-                    setVoiceDeck(true);
-                    setDeckMinimized(false);
-                    void decks.start(request);
-                  } : undefined}
+                  onDeckRequest={allowDecks ? (request) => setVoiceOffer(request) : undefined}
                   deckPanel={voiceDeck ? deckPanel : null}
-                  deckShortcut={voiceDeck && decks.state && deckMinimized ? (
+                  deckShortcut={allowDecks && voiceOffer ? (
+                    <VoiceDeckOffer key={voiceOffer.operationId} request={voiceOffer} onDecision={(request) => {
+                      setVoiceOffer(null);
+                      if (!request) return;
+                      setVoiceDeck(true);
+                      setDeckMinimized(false);
+                      void decks.start(request);
+                    }} />
+                  ) : voiceDeck && decks.state && deckMinimized ? (
                     <button type="button" className="cx-deck-retry" onClick={() => setDeckMinimized(false)}>
                       {decks.state.status === "ready" ? "Kartlara dön" : decks.state.status === "loading"
                         ? "Kartlar hazırlanıyor…" : "Kart isteğini kontrol et"}
@@ -3431,6 +3466,7 @@ function ChatPanelSession({
                   {...liveSource}
                   teacherFace={teacherFace}
                   onTranscript={(turn) => {
+                    if (turn.role === "user" && turn.final) setVoiceOffer(null);
                     if (turn.role === "user" && turn.final && asksForExplanation(turn.text)) {
                       setDeckMinimized(true);
                     }
@@ -5018,6 +5054,6 @@ function ChatPanelSession({
  * ayrışır. Konuşma kimliği değişince oturum baştan kurulur.
  */
 export function ChatPanel(props: ComponentProps<typeof ChatPanelSession>) {
-  const key = [props.initialConversationId, props.initialDocumentId, props.initialDocumentUnavailable].join(":");
+  const key = [props.initialConversationId, props.initialDocumentId, props.initialDocumentUnavailable, props.initialPdfIntro].join(":");
   return <ChatPanelSession key={key} {...props} />;
 }

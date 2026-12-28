@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { act, cleanup, fireEvent, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { loadStoreIntent, saveStoreIntent } from "@/lib/billing/pending-store";
+import { loadStoreIntent, loadStoreReturn, saveStoreIntent } from "@/lib/billing/pending-store";
 import { useStoreCheckout } from "@/components/billing/use-store-checkout";
 import { NativeSubscriptionScreen } from "@/components/billing/native-subscription-screen";
 import { storeConsumableOffers, storeOffersFromPlans } from "@/lib/billing/store-products";
@@ -413,4 +413,100 @@ it("yerel sipariş kaydı makbuz içermez, dış adresi ve eski siparişi geri g
   expect(JSON.stringify(localStorage)).not.toContain(transactionId);
   vi.advanceTimersByTime(7200001);
   expect(loadStoreIntent(student)).toBeNull();
+});
+
+it("mağaza dönüşü yalnız tahta hazırlığı ve düğümünü tutar, ikinci üretimi tetikleyecek soru saklanmaz", () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  const prep = "22222222-2222-4222-8222-222222222222";
+  const node = "33333333-3333-4333-8333-333333333333";
+  const path = `/tahta?hazirlik=${prep}&dugum=${node}`;
+  const intent = { productId: "ek_kredi_200", kind: "consumable" as const, startedAt: Date.now() };
+  saveStoreIntent(student, { ...intent, returnTo: path + "&soru=gizli-soru&kaynak=cozum#ek" });
+  expect(loadStoreIntent(student)?.returnTo).toBe(path);
+  expect(JSON.stringify(localStorage)).not.toContain("gizli-soru");
+  saveStoreIntent(student, { ...intent, returnTo: path + "&hazirlik=" + prep });
+  expect(loadStoreIntent(student)?.returnTo).toBe("/tahta");
+  saveStoreIntent(student, { ...intent, returnTo: "/tahta?soru=gizli-soru" });
+  expect(loadStoreIntent(student)?.returnTo).toBe("/tahta");
+  saveStoreIntent(student, null);
+});
+
+it("telefonda sipariş kalıcı kaydedilemiyorsa ödeme penceresini açmaz", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "ios" });
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+  try {
+    await start("topup");
+    expect(h.buy).not.toHaveBeenCalled();
+    expect(h.toast.error).toHaveBeenCalledWith(expect.stringContaining("Ödeme başlatılmadı"));
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it("mağaza çağrısında kesinti olursa önceden yazılan işlemi geri yükler", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  h.buy.mockRejectedValueOnce(new Error("interrupted"));
+  const view = await start("topup");
+  expect(loadStoreIntent(student)?.productId).toBe("ek_kredi_200");
+  h.recover.mockResolvedValueOnce(transactionId);
+  h.status.mockResolvedValueOnce(Response.json({ state: "credits" }));
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Tekrar kontrol et" })); });
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.credit).toHaveBeenCalledOnce();
+  expect(loadStoreIntent(student)).toBeNull();
+});
+
+it.each(["ios", "android"] as const)("onaydan sonra kapanışta ders seçimi korunur, işlem ve özel soru geri gelmez · %s", async platform => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => platform });
+  const path = "/tahta?hazirlik=22222222-2222-4222-8222-222222222222&dugum=33333333-3333-4333-8333-333333333333";
+  const view = render(<NativeSubscriptionScreen platform={platform} offers={offers} consumables={consumables}
+    billing={{ live: true, apiKey: "test" }} userId={student} currentPlan="Sigma" returnTo={path + "&soru=gizli-soru&kaynak=cozum"} />);
+  h.status.mockResolvedValueOnce(Response.json({ state: "pending" }))
+    .mockResolvedValueOnce(Response.json({ state: "credits" }));
+  await act(async () => { fireEvent.click(view.container.querySelector("[data-product]")!); });
+  expect(loadStoreReturn(student)).toBeNull();
+  await advance();
+  expect(view.getByText("Ödemen onaylandı")).toBeTruthy();
+  expect(view.getByRole("link", { name: "Derse devam et" }).getAttribute("href")).toBe(path);
+  expect(loadStoreIntent(student)).toBeNull();
+  expect(loadStoreReturn(student)).toBe(path);
+  expect(JSON.stringify(localStorage)).not.toContain("gizli-soru");
+  expect(JSON.stringify(localStorage)).not.toContain(transactionId);
+  view.unmount();
+  const other = mount(null, "other-" + student);
+  expect(other.queryByText("Derse devam et")).toBeNull();
+  other.unmount();
+  const opened = mount();
+  expect(opened.queryByText("Ödemen onaylandı")).toBeNull();
+  expect(opened.queryByText("Tekrar kontrol et")).toBeNull();
+  expect(opened.queryByText("Kaldığın ders")).toBeTruthy();
+  const resume = opened.getByRole("link", { name: "Derse devam et" });
+  expect(resume.getAttribute("href")).toBe(path);
+  resume.addEventListener("click", event => event.preventDefault());
+  fireEvent.click(resume);
+  expect(loadStoreReturn(student)).toBeNull();
+  opened.unmount();
+  expect(mount().queryByText("Derse devam et")).toBeNull();
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.credit).toHaveBeenCalledOnce();
+  expect(h.status).toHaveBeenCalledTimes(2);
+  expect(h.recover).not.toHaveBeenCalled();
+});
+
+it.each(["refunded", "cancelled", "expired"])("iade, iptal ve süresi dolmuş dönüş yeni bir derse bağlanmaz · %s", async outcome => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  const view = render(<NativeSubscriptionScreen platform="android" offers={offers} consumables={consumables}
+    billing={{ live: true, apiKey: "test" }} userId={student} currentPlan="Sigma" returnTo="/deneme-sinavlari/p/dugum/n" />);
+  if (outcome === "cancelled") h.buy.mockResolvedValueOnce("cancelled");
+  h.status.mockResolvedValueOnce(Response.json({ state: outcome === "expired" ? "credits" : "refunded" }));
+  await act(async () => { fireEvent.click(view.container.querySelector("[data-product]")!); });
+  view.unmount();
+  if (outcome === "expired") {
+    expect(loadStoreReturn(student)).toBe("/deneme-sinavlari/p/dugum/n");
+    vi.advanceTimersByTime(7_200_001);
+  }
+  expect(loadStoreReturn(student)).toBeNull();
+  expect(loadStoreIntent(student)).toBeNull();
+  expect(mount().queryByText("Derse devam et")).toBeNull();
+  expect(h.credit).toHaveBeenCalledTimes(outcome === "expired" ? 1 : 0);
 });

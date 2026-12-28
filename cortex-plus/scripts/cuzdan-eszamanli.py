@@ -81,6 +81,48 @@ async def main():
                   p95_ms=round(sorted(x[1] for x in results)[(n*95+99)//100-1]),
                   elapsed_ms=round((time.monotonic()-start)*1000),
                   charged=n-n//5, refunded=n//5, double_charges=0)), flush=True)
+        # K069 / 10.6. Sağlayıcı çağrısı yok. Üç farklı siparişte bağımsız
+        # bağlantılar aynı ödemeyi yazmaya çalışır. Yalnız biri teslim etmeli.
+        for i, channel in enumerate(("PAYTR", "PLAY_STORE", "APP_STORE")):
+            user = ids[i]
+            before = int((await sql(f"SELECT bonus_topup_credits FROM credit_wallets WHERE user_id='{user}'"))[0])
+            key = uuid.uuid4().hex
+            event_hash = key + key
+            plan_id = "(SELECT id FROM public.plans WHERE slug='ek-kredi-200')"
+            if channel == "PAYTR":
+                order = "cp" + key[:28]
+                receipt = "{}"
+                await sql("INSERT INTO public.payments(user_id,plan_id,merchant_oid,amount_try) "
+                          f"VALUES ('{user}', {plan_id}, '{order}', 19900)")
+                decline = f"SELECT public.finalize_paytr_payment('{order}','decline-{key}','failed')->>'result'"
+                if await sql(decline) != ["failed"]:
+                    raise RuntimeError("Önceki ret kaydedilmedi.")
+            else:
+                order = "RC" + key
+                receipt = json.dumps(dict(provider="revenuecat", event_id=key, transaction_id=key, store=channel,
+                                          environment="SANDBOX", product_id="ek_kredi_200", type="NON_RENEWING_PURCHASE"))
+                reserve = (f"SELECT public.reserve_store_purchase('{user}', {plan_id}, '{order}',"
+                           f"'{event_hash}', '{receipt}'::jsonb)->>'result'")
+                reserved = await asyncio.gather(*(sql(reserve) for _ in processes))
+                if reserved.count(["reserved"]) != 1 or reserved.count(["existing"]) != POOL_SIZE - 1:
+                    raise RuntimeError("Mağaza siparişi veya fişi birden fazla kez açıldı.")
+            deliver = (f"SELECT public.finalize_paytr_payment('{order}',"
+                       f"'{event_hash}', 'success', '{receipt}'::jsonb)->>'result'")
+            results = await asyncio.gather(*(sql(deliver) for _ in processes))
+            if results.count(["completed"]) != 1 or results.count(["already_processed"]) != POOL_SIZE - 1:
+                raise RuntimeError("Aynı sipariş için tek teslim doğrulanamadı.")
+            proof = await sql(f"""
+              SELECT p.status, w.bonus_topup_credits, l.amount, e.payload_hash
+                FROM public.payments p
+                JOIN public.credit_wallets w ON w.user_id=p.user_id
+                JOIN public.credit_ledger l ON l.user_id=p.user_id AND l.entry_type='topup_grant'
+                  AND l.idempotency_key='paytr:'||p.merchant_oid AND l.metadata->>'payment_id'=p.id::text
+                JOIN public.payment_webhook_events e ON e.merchant_oid=p.merchant_oid
+                  AND e.status='success' AND e.processed_at IS NOT NULL
+               WHERE p.user_id='{user}' AND p.merchant_oid='{order}'""")
+            if proof != [f"paid|{before + 200}|200|{event_hash}"]:
+                raise RuntimeError("Sipariş, fiş ve cüzdan uyuşmuyor.")
+            print(f"payment_trial channel={channel} requests={POOL_SIZE} deliveries=1 credits=200", flush=True)
         # K030. İki telefondan ve tekrar denemelerinden gelen aynı isteği ayrı bağlantılarda çalıştır.
         prep = uuid.uuid4()
         await sql(f"INSERT INTO public.exam_preps(id,user_id,exam_type,title) VALUES ('{prep}','{ids[0]}','TYT','Tekrar')")

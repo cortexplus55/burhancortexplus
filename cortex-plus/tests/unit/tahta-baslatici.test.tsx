@@ -2,6 +2,8 @@
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { boardIntentKey, boardRequestTag, readBoardIntent, writeBoardIntent } from "@/lib/board/pending-board";
+import TahtaPage from "@/app/tahta/page";
 import { BoardLauncher } from "@/components/board/board-launcher";
 import { boardSampleModel } from "@/lib/board/samples";
 import { BOARD_COPY, BOARD_SOLUTION_KEY } from "@/lib/board/copy";
@@ -23,6 +25,20 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
+const lookup = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/session", () => ({
+  requireStudentArea: async () => {
+    const query = { select: () => query, eq: () => query, maybeSingle: lookup };
+    return { user: { id: "student" }, supabase: { from: () => query } };
+  },
+}));
+vi.mock("@/lib/student/parity-shell-props", () => ({ loadParityShellProps: async () => ({}) }));
+vi.mock("@/lib/admin/feature-flags", () => ({ isFeatureEnabled: async () => false }));
+vi.mock("@/lib/ai/teacher-v2", () => ({ TEACHER_V2_FLAG: "v2" }));
+vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({}) }));
+vi.mock("@/components/parity/sor-shell", () => ({ ParitySorShell: ({ children }: { children: React.ReactNode }) => children }));
+const account = vi.hoisted(() => ({ draftScope: undefined as string | undefined }));
+vi.mock("@/lib/student/student-shell-context", () => ({ useStudentShellAccount: () => account }));
 vi.mock("@/lib/board/export", () => ({ exportBoardImage: vi.fn() }));
 
 beforeEach(() => {
@@ -31,6 +47,8 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
   window.sessionStorage.clear();
+  window.localStorage.clear();
+  account.draftScope = undefined;
 });
 
 afterEach(() => {
@@ -155,6 +173,151 @@ describe("tahta başlatıcısı", () => {
     });
     expect(boardCalls(fetchMock)).toHaveLength(2);
     expect(new Set(boardCalls(fetchMock).map(call => JSON.parse(call[1].body).requestId)).size).toBe(2);
+  });
+});
+
+describe("K066 · 8.5 · Tahta işlemi uygulama kapatıldıktan sonra", () => {
+  const owner = "a".repeat(32);
+  const prep = "22222222-2222-4222-8222-222222222222";
+  const key = boardIntentKey(owner, prep);
+  const question = "Bana bu hücreyi anlat";
+  const solution = "Öğrencinin özel çözümü";
+  const page = (initialQuestion = "", prepId: string | null = prep) =>
+    <StrictMode><BoardLauncher initialQuestion={initialQuestion} prepId={prepId} fromSolution teacherName="Bilge" closeHref="/ogretmen" /></StrictMode>;
+  const control = () => screen.getByRole("button", { name: BOARD_COPY.checkPrevious });
+  const paid = () => document.querySelector<HTMLButtonElement>("[data-board-start]")!;
+  function pending() {
+    account.draftScope = owner;
+    const requestId = crypto.randomUUID();
+    const intent = { requestId, tag: boardRequestTag(requestId, question, solution), startedAt: Date.now() };
+    expect(writeBoardIntent(key, intent)).toBe(true);
+    return intent;
+  }
+
+  it("hazırlık okunamazsa eski bağlantı genel tahtada işlem başlatmaz, erişim dönünce aynı işlemi bulur", async () => {
+    const original = pending();
+    const fetchMock = vi.fn().mockResolvedValue(json({ ...BOARD_BODY, question }));
+    vi.stubGlobal("fetch", fetchMock);
+    const open = (hazirlik: string) => TahtaPage({ searchParams: Promise.resolve({ hazirlik, soru: question, kaynak: "cozum" }) });
+    lookup.mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ data: { id: prep }, error: { message: "unavailable" } })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: { id: prep }, error: null });
+    for (const hazirlik of [prep, prep, prep, "bozuk"]) {
+      const view = render(await open(hazirlik));
+      expect(screen.getByText("Yeni bir tahta başlatılmadı.")).toBeTruthy();
+      expect(screen.getByRole("button", { name: BOARD_COPY.retry })).toBeTruthy();
+      expect(view.container.textContent).not.toContain(question);
+      expect(view.container.querySelector("[data-board-start]")).toBeNull();
+      expect(readBoardIntent(boardIntentKey(owner, null))).toBeNull();
+      expect(readBoardIntent(key)?.requestId).toBe(original.requestId);
+      view.unmount();
+    }
+    render(await open(prep));
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(control()); });
+    const calls = boardCalls(fetchMock);
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0][1].body)).toMatchObject({ recoverOnly: true, requestId: original.requestId, prepId: prep });
+  });
+
+  it("daha ilk istek çıkmadan kimliği saklar, kapanıştan sonra tek bir ücretsiz sorguyla aynı tahtayı açar", async () => {
+    account.draftScope = owner;
+    sessionStorage.setItem(BOARD_SOLUTION_KEY, solution);
+    let sent: { requestId: string; question: string; solution: string };
+    const fetchMock = vi.fn().mockImplementationOnce((_url, opts) => {
+      sent = JSON.parse(opts.body);
+      expect(readBoardIntent(key)?.requestId).toBe(sent.requestId);
+      return new Promise(() => {});
+    }).mockResolvedValueOnce(json({ ...BOARD_BODY, question }));
+    vi.stubGlobal("fetch", fetchMock);
+    const first = render(page(question));
+    expect(sent!).toMatchObject({ question, solution, account: owner, prepId: prep });
+    expect(JSON.stringify(localStorage)).not.toContain(question);
+    expect(JSON.stringify(localStorage)).not.toContain(solution);
+    first.unmount();
+    sessionStorage.clear();
+    const second = render(page(question));
+    expect(paid().disabled).toBe(true);
+    expect(boardCalls(fetchMock)).toHaveLength(1);
+    const check = control();
+    await act(async () => { fireEvent.click(check); fireEvent.click(check); });
+    const calls = boardCalls(fetchMock);
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(calls[1][1].body)).toEqual({ requestId: sent!.requestId, account: owner, prepId: prep,
+      tag: boardRequestTag(sent!.requestId, question, solution), recoverOnly: true });
+    expect(screen.getByText("Aras")).toBeTruthy();
+    expect(readBoardIntent(key)?.delivered).toBe(true);
+    expect(JSON.stringify(localStorage)).not.toContain("token");
+    second.unmount();
+    render(page("Başka soru"));
+    expect(screen.getByText(BOARD_COPY.openPrevious)).toBeTruthy();
+    expect(paid().disabled).toBe(false);
+    expect(boardCalls(fetchMock)).toHaveLength(2);
+  });
+
+  it("süresi dolan, başka hazırlıktaki, başka hesaptaki veya bozuk kayıtla işlem yapmaz", () => {
+    const stored = pending();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const view = render(page());
+    expect(control()).toBeTruthy();
+    view.rerender(page("", null));
+    expect(screen.queryByText(BOARD_COPY.checkPrevious)).toBeNull();
+    account.draftScope = "b".repeat(32);
+    view.rerender(page());
+    expect(screen.queryByText(BOARD_COPY.checkPrevious)).toBeNull();
+    expect(readBoardIntent(key)?.requestId).toBe(stored.requestId);
+    localStorage.setItem(key, JSON.stringify({ ...stored, startedAt: Date.now() - 86_400_001 }));
+    expect(readBoardIntent(key)).toBeNull();
+    localStorage.setItem(key, JSON.stringify({ ...stored, requestId: "broken" }));
+    expect(readBoardIntent(key)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("belirsiz iade, çevrimdışı durum ve bozuk yanıt yeni üretim başlatmaz, teyitle yeni soruyu öğrenci seçer", async () => {
+    const stored = pending();
+    const send = vi.fn().mockResolvedValueOnce(json({ refunded: true }, 409))
+      .mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(json({}))
+      .mockResolvedValueOnce(json({ code: "board_refunded", refunded: true }, 409));
+    vi.stubGlobal("fetch", send);
+    render(page(question));
+    for (let i = 0; i < 3; i++) {
+      await act(async () => { fireEvent.click(control()); });
+      expect(screen.getByText(BOARD_COPY.pending)).toBeTruthy();
+      expect(screen.queryByText(BOARD_COPY.refunded)).toBeNull();
+      expect(paid().disabled).toBe(true);
+      expect(readBoardIntent(key)?.requestId).toBe(stored.requestId);
+    }
+    await act(async () => { fireEvent.click(control()); });
+    expect(screen.getByText(BOARD_COPY.refunded)).toBeTruthy();
+    expect(readBoardIntent(key)).toBeNull();
+    expect(paid().disabled).toBe(false);
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(boardCalls(send).every(call => JSON.parse(call[1].body).recoverOnly === true)).toBe(true);
+  });
+
+  it("ilk isteğin sunucuya ulaştığı bilinmiyorsa açık seçimle aynı anahtarı kullanır", async () => {
+    const original = pending();
+    sessionStorage.setItem(BOARD_SOLUTION_KEY, solution);
+    const send = vi.fn().mockResolvedValueOnce(json({ code: "board_not_found" }, 404)).mockResolvedValueOnce(json(BOARD_BODY));
+    vi.stubGlobal("fetch", send);
+    render(page(question));
+    await act(async () => { fireEvent.click(control()); });
+    expect(screen.getByText(BOARD_COPY.missing)).toBeTruthy();
+    expect(send).toHaveBeenCalledOnce();
+    await act(async () => { fireEvent.click(paid()); });
+    expect(JSON.parse(boardCalls(send)[1][1].body)).toMatchObject({ question, solution, requestId: original.requestId });
+  });
+
+  it("kalıcı kayıt yapılamıyorsa ücretli isteği göndermez", () => {
+    account.draftScope = owner;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+    const send = vi.fn();
+    vi.stubGlobal("fetch", send);
+    render(page(question));
+    expect(screen.getByText(BOARD_COPY.storageError)).toBeTruthy();
+    expect(send).not.toHaveBeenCalled();
   });
 });
 

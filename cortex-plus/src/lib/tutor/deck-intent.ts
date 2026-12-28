@@ -41,6 +41,17 @@ function subject(raw: string): string | null | undefined {
   return topic;
 }
 
+// K015: sadece mevcut derse dönük tek bir açıklama ve tek bir kart isteği.
+// Normal üretim ucu birleşik cümleyi kabul etmez. Ayrılan komut da ücret
+// gösterildikten sonra öğrencinin dokunuşuyla gönderilebilir.
+export function explanationDeckMessage(message: string): string | null {
+  if (typeof message !== "string" || message.length > 480) return null;
+  const m = /^anlamad[ıi]m[,.!?]?\s+bir de\s+(.+)$/iu.exec(message.normalize("NFC").trim());
+  if (!m) return null;
+  const command = readDeckCommand(m[1]);
+  return command && !command.topic ? m[1] : null;
+}
+
 /** Yalnız tamamı tek, olumlu, sayılı bir emir olan iletileri kabul et. Tahminî adetle işlem başlatma. */
 export function readDeckCommand(message: string): DeckCommand | null {
   if (typeof message !== "string" || message.length > 480) return null;

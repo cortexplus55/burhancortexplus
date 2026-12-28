@@ -1,3 +1,4 @@
+import { GENERAL_PDF_PROMPT } from "@/lib/teacher/lesson-path";
 import { samplePrompt } from "@/lib/platform/guest-plan-transfer";
 import { isVoiceConversationTitle } from "@/lib/tutor/realtime/voice-recap";
 import { randomUUID } from "node:crypto";
@@ -60,7 +61,7 @@ export const metadata = { title: "Sor" };
 export default async function OgretmenPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sohbet?: string; belge?: string; ilk?: string }>;
+  searchParams: Promise<{ sohbet?: string; belge?: string; mod?: string; ilk?: string }>;
 }) {
   const { supabase, user } = await requireStudentArea();
   const params = await searchParams;
@@ -299,7 +300,7 @@ export default async function OgretmenPage({
   const panel = (
       <ChatPanel
         mobileHome={mobileHome}
-        generalUpload={!!uploadRoot()}
+        generalUpload={uploadRoot() ? true : "teacher"}
         homeCockpit={cockpit.length ? <HomeCockpit aside={inviteStrip} /> : undefined}
         homeTools={cockpit.length ? <HomeToolsTray /> : undefined}
         variant="parity"
@@ -319,9 +320,12 @@ export default async function OgretmenPage({
         initialDocumentId={document?.status === "selected" ? document.documentId : undefined}
         initialDocumentTitle={document?.status === "selected" ? document.documentTitle : undefined}
         initialDocumentsOnly={document?.status === "selected" && document.documentsOnly}
+        initialPdfIntro={document?.status === "selected" &&
+          (document.pdfIntro || Boolean(params.mod === "sinavsiz" && params.belge && !params.sohbet))}
         initialDocumentUnavailable={document?.status === "unavailable"}
         initialMessages={initialMessages}
-        initialStudyPrompt={!params.sohbet && !params.belge ? samplePrompt(params.ilk) : ""}
+        initialStudyPrompt={params.mod === "sinavsiz" && params.belge && !params.sohbet && document?.status === "selected"
+          ? GENERAL_PDF_PROMPT : !params.sohbet && !params.belge ? samplePrompt(params.ilk) : ""}
         hasDocuments={(count ?? 0) > 0}
         chatCreditCost={chatCost ?? undefined}
         isPremium={isPremium}
@@ -357,8 +361,8 @@ export default async function OgretmenPage({
     <ParitySorShell
       home
       homePreps={mobilePreps.map(row => row.prepId)}
-      generalUpload={!!uploadRoot()}
-      offerGeneralStudy={nativeApp && prepCount === 0 && !!uploadRoot()}
+      generalUpload
+      offerGeneralStudy={nativeApp && prepCount === 0}
       homeGreeting={nativeApp ? (companionSignals.firstName ? `Merhaba ${companionSignals.firstName}` : "Merhaba") : undefined}
       renderId={randomUUID()}
       userInitial={parityUserInitial(profile?.full_name, user.email)}

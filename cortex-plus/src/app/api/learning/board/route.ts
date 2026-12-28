@@ -11,6 +11,7 @@ import { BOARD_ACTION_CODE } from "@/lib/board/copy";
 import { createBoardToken } from "@/lib/board/token";
 import { creditTariff } from "@/lib/credits/tariff";
 import { BOARD_AUDIO_MAX_LINES_V2 } from "@/lib/credits/config";
+import { draftScope } from "@/lib/student/draft-scope";
 import { boardDelivery, type BoardContent } from "@/lib/board/delivery";
 import { saveBoardLesson } from "@/lib/board/store";
 import { boardAnchorsBlock, boardAnchorsHaveContent, loadBoardAnchors, PREP_BOARD_ANCHORS_FLAG, recordBoardAnchor } from "@/lib/board/board-anchors";
@@ -32,14 +33,22 @@ import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input
 
 export const maxDuration = 300;
 
-const bodySchema = z.object({
+const bodySchema = z.union([z.object({
+  recoverOnly: z.literal(true),
+  account: z.string().length(32),
+  requestId: z.string().uuid(),
+  tag: z.string().uuid(),
+  prepId: z.string().uuid().optional(),
+}).strict(), z.object({
+  recoverOnly: z.literal(false).optional(),
+  account: z.string().length(32).optional(),
   question: z.string().trim().min(2).max(400),
   prepId: z.string().uuid().optional(),
   /** Çözüm kartından açıldıysa çözücünün çözümü (düz metin). */
   solution: z.string().max(4000).optional(),
   /** Aynı isteğin iki kez gönderilmesinde tek ücret. */
   requestId: z.string().uuid().optional(),
-});
+})]);
 
 /** Yazara giden not parçalarının toplam bütçesi (karakter). */
 const NOTES_BUDGET = 6000;
@@ -124,7 +133,23 @@ export async function POST(request: Request) {
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
-  const { question, prepId, solution, requestId } = parsed.data;
+  if (parsed.data.account && parsed.data.account !== draftScope(userId)) return errorResponse(409, "account_changed");
+  const { prepId, requestId } = parsed.data;
+  const key = `board:${userId}:${requestId ?? crypto.randomUUID()}`;
+  // Kapanıştan dönüş salt okuma. Kayıt bulunmasa veya iade edilmiş olsa
+  // bile bu yol model çağırmaz ve yeni bir kredi ayırmaz.
+  if (parsed.data.recoverOnly) {
+    const previous = await boardDelivery(service, {
+      userId, key, prepId, requestId: parsed.data.requestId, tag: parsed.data.tag,
+    }).read();
+    if (previous.state === "ready") {
+      return respond(previous.boardId, previous.result, teacherCharacter(previous.character).name, true, previous.question);
+    }
+    if (previous.state === "refunded") return errorResponse(409, "board_refunded", { refunded: true });
+    if (previous.state === "new") return errorResponse(404, "board_not_found");
+    return errorResponse(409, "operation_in_progress");
+  }
+  const { question, solution } = parsed.data;
 
   // G3 (bayrak moderation_v2): kriz ya da zararlı istekte tahta yazılmaz, kredi düşmez.
   const screen = await screenStudentInput(service, { userId, text: question, scope: "board", request });
@@ -145,19 +170,20 @@ export async function POST(request: Request) {
   const character = teacherCharacter(characterId);
   const allowedFigures = new Set((prep?.figures ?? []).map((figure) => `${figure.documentId}:${figure.page}`));
 
-  const key = `board:${userId}:${requestId ?? crypto.randomUUID()}`;
   // İstek kimliği göndermeyen eski istemciler için eski tek gönderim yolu.
-  const delivery = requestId ? boardDelivery(service, { userId, key, question, solution, prepId }) : null;
+  const delivery = requestId ? boardDelivery(service, { userId, key, question, solution, prepId, requestId }) : null;
   async function respond(
     boardId: string,
     result: BoardContent,
     name: string,
     saved: boolean,
+    restoredQuestion?: string,
   ) {
     if (result.mode === "notebook") {
       return NextResponse.json({
         boardId,
         mode: "notebook",
+        question: restoredQuestion,
         title: result.title,
         text: result.text,
         teacherName: name,
@@ -167,6 +193,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       boardId,
       mode: "board",
+      question: restoredQuestion,
       model: result.model,
       token: createBoardToken(
         userId,

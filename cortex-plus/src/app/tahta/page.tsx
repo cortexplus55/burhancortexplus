@@ -1,5 +1,5 @@
 import { ParitySorShell } from "@/components/parity/sor-shell";
-import { BoardLauncher } from "@/components/board/board-launcher";
+import { BoardLauncher, BoardPrepUnavailable } from "@/components/board/board-launcher";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -27,7 +27,7 @@ export default async function TahtaPage({
 }) {
   const params = await searchParams;
   const { supabase, user } = await requireStudentArea();
-  const prepCandidate = typeof params.hazirlik === "string" && UUID.test(params.hazirlik) ? params.hazirlik : null;
+  const prepCandidate = typeof params.hazirlik === "string" && UUID.test(params.hazirlik) ? params.hazirlik.toLowerCase() : null;
   const [shell, prep, teacherV2] = await Promise.all([
     loadParityShellProps(supabase, user.id, user.email),
     prepCandidate
@@ -37,12 +37,17 @@ export default async function TahtaPage({
           .eq("id", prepCandidate)
           .eq("user_id", user.id)
           .maybeSingle()
-          .then(({ data }) => (data ? (data.id as string) : null), () => null)
+          .then(({ data, error }) => (!error && data?.id === prepCandidate ? prepCandidate : null), () => null)
       : Promise.resolve(null),
     process.env.NEXT_PUBLIC_BILGE_LABS === "on"
       ? isFeatureEnabled(createServiceClient(), TEACHER_V2_FLAG, user.id).catch(() => false)
       : false,
   ]);
+  // Hazırlık doğrulanamazsa aynı soru genel tahtada yeni bir ücretli
+  // işlem başlatmamalı. Yeniden denemede aynı dersin kaydını ararız.
+  if (params.hazirlik !== undefined && !prep) {
+    return <ParitySorShell {...shell} chrome="session"><BoardPrepUnavailable /></ParitySorShell>;
+  }
   const teacherName = teacherCharacter(teacherCharacterFromMetadata(user.user_metadata)).name;
   const question = typeof params.soru === "string" ? params.soru.slice(0, 400) : "";
   return (

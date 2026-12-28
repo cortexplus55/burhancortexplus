@@ -280,6 +280,10 @@ test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta ge
   await say();
   await expect(call.locator(".cx-call-board-title")).toHaveText(HEARD, { timeout: 12_000 });
   await say();
+  const offer = call.getByRole("group", { name: "Kart üretimi onayı" });
+  await expect(offer).toBeVisible({ timeout: 12_000 });
+  expect(requests).toHaveLength(0);
+  await offer.getByRole("button", { name: /5 doğru yanlış sorusu hazırla · \d+ Kredi/ }).click();
   const deck = call.getByRole("region", { name: "Doğru / Yanlış" });
   await expect(deck).toContainText("Kart 1 / 5", { timeout: 12_000 });
   expect(operationId).toHaveLength(36);

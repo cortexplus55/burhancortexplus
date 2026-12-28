@@ -95,6 +95,13 @@ export function DocumentCompare({ pdfs }: { pdfs: SavedPdf[] }) {
               {report.pages.slice(batch * 5, (batch + 1) * 5).map(page => (
                 <div key={page.number}>
                   <strong>s. {page.number} · {states[page.state]}</strong>
+                  {page.formula && <>
+                    <div className="grid min-w-0 grid-cols-2 gap-2">
+                      <div>Önceki formül<code dir="ltr" className="block">{page.formula.left}<mark>{page.formula.previous}</mark>{page.formula.right}</code></div>
+                      <div>Yeni formül<code dir="ltr" className="block">{page.formula.left}<mark>{page.formula.current}</mark>{page.formula.right}</code></div>
+                    </div>
+                    <small>İşaret farkı yazımdan veya tanım seçiminden kaynaklanabilir. Nedeni doğrulanamadı.</small>
+                  </>}
                   {page.state !== "added" ? <div>Önceki PDF <SourcePageButton documentId={oldFile.id} page={page.number} fileName={oldFile.name} compact /></div> : null}
                   {page.state !== "removed" ? <div>Yeni PDF <SourcePageButton documentId={newFile.id} page={page.number} fileName={newFile.name} compact /></div> : null}
                 </div>

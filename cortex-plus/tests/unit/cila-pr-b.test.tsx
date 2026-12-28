@@ -128,7 +128,7 @@ describe("A — Hazırsın ekranı", () => {
     expect(count(text, "Mitoz bölünme")).toBe(1);
   });
 
-  it("1 baskın ana düğme + en çok 2 sakin ikincil; kalanlar Diğer seçenekler'de, hiçbiri kaybolmaz", () => {
+  it("1 baskın ana düğme + en çok 1 sakin ikincil, kalanlar Diğer seçenekler'de, hiçbiri kaybolmaz", () => {
     const screenData = readyScreen();
     const { container } = render(<ExamReadinessScreen screen={screenData} nextHref="/sonraki" />);
     const bar = screen.getByTestId("report-actions");
@@ -138,6 +138,7 @@ describe("A — Hazırsın ekranı", () => {
     expect(primaries[0]!.getAttribute("href")).toBe("/sonraki");
     const secondary = bar.querySelectorAll(".cp-report-secondary > .cp-report-btn");
     expect(secondary.length).toBeLessThanOrEqual(REPORT_SECONDARY_MAX);
+    expect(container.querySelectorAll(".cp-report-btn--primary, .cp-report-secondary > a, .cp-report-btn--trap").length).toBeLessThanOrEqual(2);
     const more = screen.getByTestId("report-more");
     expect(more.tagName).toBe("DETAILS");
     expect(more.querySelector("summary")!.textContent).toBe("Diğer seçenekler");

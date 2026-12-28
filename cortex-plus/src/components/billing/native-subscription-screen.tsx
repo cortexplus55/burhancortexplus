@@ -5,6 +5,7 @@ import { activityEstimates, recommendPlan, type CreditForecast } from "@/lib/cre
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { storeReturnPath } from "@/lib/billing/pending-store";
 import { useStoreCheckout } from "./use-store-checkout";
 import { formatTryWhole } from "@/lib/format";
 import {
@@ -89,10 +90,10 @@ export function NativeSubscriptionScreen({
   const [selected, setSelected] = useState(fit?.slug ?? offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
   const live = billing.live && Boolean(billing.apiKey) && Boolean(userId);
   const [verified, setVerified] = useState<{ userId: string; path: string } | null>(null);
-  const { buy: purchase, restore, buying, restoring, pending } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId, returnTo);
+  const { buy: purchase, restore, buying, restoring, pending, savedReturn, clearReturn } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId, returnTo);
   const buy = async (...args: Parameters<typeof purchase>) => {
     // Bekleyen işlemi başka bir dersten kontrol etsek de ilk dersin bağlantısını koru.
-    const path = pending ? pending.returnTo : returnTo;
+    const path = storeReturnPath(pending ? pending.returnTo : returnTo);
     if (await purchase(...args) && userId && path) setVerified({ userId, path });
   };
   const pendingLabel = pending && (pending.kind === "pass" ? PLAN_DISPLAY_NAMES.week :
@@ -143,13 +144,16 @@ export function NativeSubscriptionScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ürün listesi anahtarla izlenir (her çizimde yeni dizi gelse de bir kez)
   }, [live, billing.apiKey, userId, productKey]);
 
-  if (verified && verified.userId === userId) return (
+  const confirmedPath = verified?.userId === userId ? verified.path : null;
+  const resume = confirmedPath ?? (!pending && !buying ? savedReturn : null);
+  if (resume) return (
     <section {...studioScreen(134)} className="cx-store" aria-labelledby="cx-store-title">
       <header className="cx-store-head">
-        <h1 id="cx-store-title">Ödemen onaylandı</h1>
+        <h1 id="cx-store-title">{confirmedPath ? "Ödemen onaylandı" : "Kaldığın ders"}</h1>
         <p role="status">Hazır olduğunda çalışmana devam edebilirsin.</p>
       </header>
-      <Link href={verified.path} prefetch={false} replace className="cx-store-buy">Derse devam et</Link>
+      <Link href={resume} prefetch={false} replace className="cx-store-buy" onClick={clearReturn}>Derse devam et</Link>
+      {!confirmedPath && <button type="button" className="cx-store-restore" onClick={clearReturn}>Paketlere dön</button>}
     </section>
   );
 

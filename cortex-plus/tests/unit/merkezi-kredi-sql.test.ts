@@ -24,6 +24,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const migration = (name: string) => read(`supabase/migrations/${name}.sql`);
 const MERKEZI = "20261203120000_merkezi_kredi_sistemi";
 const PARTIAL_REFUND = "20261220120000_kismi_iade_kredi";
+const DELIVERY = "20261228162000_payment_delivery";
 const PARENT_MATCH = "20261220121000_veli_odeme_istegi";
 
 const plusUser = "11111111-1111-4111-8111-111111111111";
@@ -49,6 +50,7 @@ describe("merkezi kredi göçü (PGlite)", () => {
     `SELECT pg_get_functiondef(oid) AS definition, proacl::text AS acl FROM pg_proc
      WHERE oid = 'public.finalize_paytr_payment(text,text,text,jsonb)'::regprocedure`,
   )).rows[0]!;
+  let parentCallback: Awaited<ReturnType<typeof callback>>;
   let previousCallback: Awaited<ReturnType<typeof callback>>;
   const refundFunction = async () => (await db.query<{ definition: string; acl: string }>(
     `SELECT pg_get_functiondef(oid) AS definition, proacl::text AS acl FROM pg_proc
@@ -122,7 +124,16 @@ describe("merkezi kredi göçü (PGlite)", () => {
     await db.exec(migration(PARTIAL_REFUND));
     previousCallback = await callback();
     await db.exec(migration(PARENT_MATCH));
+    parentCallback = await callback();
+    await db.exec(migration(DELIVERY));
     await db.exec(migration("20261228200000_credit_reservation_scope"));
+    await db.exec(`ALTER TABLE auth.users ADD COLUMN raw_app_meta_data jsonb;
+      CREATE OR REPLACE FUNCTION normalize_email(text) RETURNS text LANGUAGE sql AS $$ SELECT lower($1) $$;
+      CREATE TABLE feature_flags(key text PRIMARY KEY, enabled boolean, metadata jsonb);
+      INSERT INTO feature_flags VALUES ('referral_v2',true,'{}');`);
+    await db.exec(migration("20261217120000_device_rewards"));
+    await db.exec(migration("20261217140000_referral_v2"));
+    await db.exec(migration("20261228220000_referral_payment_guard"));
   }, 120_000);
   afterAll(() => db.close());
 
@@ -154,6 +165,7 @@ describe("merkezi kredi göçü (PGlite)", () => {
     await db.exec(migration(MERKEZI));
     await db.exec(migration(PARTIAL_REFUND));
     await db.exec(migration(PARENT_MATCH));
+    await db.exec(migration(DELIVERY));
     const after = await Promise.all([plusUser, weekUser, sigmaUser, freeVerified].map(async (u) => [await wallet(u), await ledgerCount(u)]));
     expect(after).toEqual(before);
   });
@@ -338,6 +350,107 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect((await wallet(buyer)).period_credits).toBe(600);
   });
 
+  it("PayTR ret sonrası doğrulanmış başarıyı tek kez teslim eder, geç ret ve tekrar başarı durumu bozmaz", async () => {
+    const uid = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
+    await db.query("INSERT INTO payments(user_id, plan_id, merchant_oid, amount_try) SELECT $1, id, 'oid-late', price_try FROM plans WHERE slug='ek-kredi-200'", [uid]);
+    const send = (status: string, key: string) => json("finalize_paytr_payment('oid-late',$1,$2)", [key, status]);
+    expect(await send("failed", "first-decline")).toMatchObject({ result: "failed" });
+    expect(await send("failed", "first-decline")).toMatchObject({ result: "already_processed" });
+    expect(await ledgerCount(uid)).toBe(0);
+    // Başka siparişin bildirim anahtarı bu siparişi sonuçlandıramaz.
+    await db.exec("INSERT INTO payment_webhook_events(merchant_oid,payload_hash,status) VALUES('other','other-payload','success')");
+    await expect(send("success", "other-payload")).rejects.toThrow(/webhook_event_mismatch/);
+    expect(await send("success", "verified")).toMatchObject({ result: "completed", credits: 200 });
+    expect(await send("failed", "second-decline")).toMatchObject({ result: "already_processed" });
+    expect(await send("success", "verified-again")).toMatchObject({ result: "already_processed" });
+    expect((await db.query("SELECT status FROM payments WHERE merchant_oid='oid-late'")).rows).toEqual([{ status: "paid" }]);
+    expect((await wallet(uid)).bonus_topup_credits).toBe(200);
+    expect(await ledgerCount(uid)).toBe(1);
+    expect((await db.query("SELECT id FROM notifications WHERE user_id=$1", [uid])).rows).toHaveLength(1);
+  });
+
+  it.each(["PLAY_STORE", "APP_STORE"])("%s sipariş ve ilk fişi birlikte açar, kesintide tek dönem yazar", async store => {
+    const user = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
+    const hash = (store === "PLAY_STORE" ? "a" : "b").repeat(64);
+    const order = "RC" + store.replace("_", "");
+    const payload = { event_id: "event-" + store, provider: "revenuecat", type: "INITIAL_PURCHASE", product_id: "plus_monthly",
+      transaction_id: store, store, environment: "SANDBOX" };
+    const reserve = (other = "") => json("reserve_store_purchase($1,$2,$3,$4,$5::jsonb)",
+      [user, PLUS, order + other, hash, JSON.stringify({ ...payload, transaction_id: store + other })]);
+    const finalize = (raw = payload) => json("finalize_paytr_payment($1,$2,'success',$3::jsonb)", [order, hash, JSON.stringify(raw)]);
+    const start = await reserve();
+    expect(start).toMatchObject({ result: "reserved" });
+    // Fiş yazılamadıysa sahipsiz sipariş kalmaz.
+    await expect(reserve("2")).rejects.toThrow(/duplicate key/);
+    expect((await db.query("SELECT id FROM payments WHERE user_id=$1", [user])).rows).toEqual([{ id: start.id }]);
+    expect(await reserve()).toEqual({ result: "existing" });
+    await expect(finalize({ ...payload, store: "OTHER" })).rejects.toThrow(/webhook_event_mismatch/);
+    expect(await ledgerCount(user)).toBe(0);
+    expect(await finalize()).toMatchObject({ result: "completed", payment_id: start.id, period_credits: 600 });
+    const first = await wallet(user);
+    expect(first.period_credits).toBe(600);
+    expect(await reserve()).toEqual({ result: "existing" });
+    expect(await finalize()).toEqual({ result: "already_processed" });
+    expect(await wallet(user)).toEqual(first);
+    expect(await ledgerCount(user)).toBe(1);
+    expect((await db.query("SELECT id FROM payment_webhook_events WHERE merchant_oid=$1 AND processed_at IS NOT NULL", [order])).rows).toHaveLength(1);
+    expect((await db.query("SELECT id FROM subscriptions WHERE user_id=$1 AND current_period_end=(SELECT period_expires_at FROM credit_wallets WHERE user_id=$1)", [user])).rows).toHaveLength(1);
+  });
+
+  it.each(["PayTR", "APP_STORE", "PLAY_STORE", "kuyruk hatası"])(
+    "%s kesinleştirme yanıtı kaybolduğunda ana kredi korunur, tekrar yalnız bekleyen daveti işler", async store => {
+      const start = (await db.query<{id: string}>("INSERT INTO profiles(id) VALUES(gen_random_uuid()) RETURNING id")).rows[0]!.id;
+      const invitee = (await db.query<{id: string}>("INSERT INTO profiles(id,referred_by) VALUES(gen_random_uuid(),$1) RETURNING id",[start])).rows[0]!.id;
+      await db.query("INSERT INTO verified_accounts(user_id) VALUES ($1)",[invitee]);
+      await db.query("INSERT INTO auth.users(id) VALUES ($1),($2)",[start,invitee]);
+      await db.query("SELECT claim_device_reward(replace($1::text,'-','')||repeat('a',32),'referral',$1::uuid)",[invitee]);
+      expect(await json("grant_referral_v2_lesson($1,15)",[invitee])).toMatchObject({ status:"granted" });
+      const failure = store === "kuyruk hatası";
+      const web = store === "PayTR" || failure;
+      const hash = invitee.replaceAll("-","").repeat(2);
+      const order = web ? "cp"+hash.slice(0,28) : "RC"+hash.slice(0,32);
+      const raw = JSON.stringify(web ? { merchant_oid: order, status: "success" } : {
+        provider:"revenuecat", event_id:hash, product_id:"plus_monthly", transaction_id:order.slice(2),
+        type:"INITIAL_PURCHASE", environment:"PRODUCTION", store,
+      });
+      if (web) {
+        await db.query("INSERT INTO payments(user_id,plan_id,merchant_oid,amount_try) VALUES($1,$2,$3,59900)",[invitee,PLUS,order]);
+      } else {
+        expect(await json("reserve_store_purchase($1,$2,$3,$4,$5::jsonb)",[invitee,PLUS,order,hash,raw])).toMatchObject({result:"reserved"});
+      }
+      if (failure) await db.exec("ALTER TABLE pending_referral_payments RENAME TO temporarily_unavailable");
+      const finish = () => json("finalize_paytr_payment($1,$2,'success',$3::jsonb)",[order,hash,raw]);
+      try {
+        expect(await finish()).toMatchObject({result:"completed"});
+      } finally {
+        if (failure) await db.exec("ALTER TABLE temporarily_unavailable RENAME TO pending_referral_payments");
+      }
+      // Yanıt alınamadı. Normal callback ödül işlevi hiç çağrılmadı.
+      expect((await wallet(start)).bonus_topup_credits).toBe(15);
+      expect(await finish()).toEqual({result:"already_processed"});
+      const retry = () => json("resume_referral_v2_order($1,300,10)",[order]);
+      expect(await retry()).toMatchObject({status: failure ? "none" : "granted"});
+      expect(await retry()).toEqual({status:"none"});
+      expect((await wallet(start)).bonus_topup_credits).toBe(failure ? 15 : 315);
+      expect((await wallet(invitee)).period_credits).toBe(600);
+      expect((await db.query("SELECT id FROM credit_ledger WHERE idempotency_key=$1",["paytr:"+order])).rows).toHaveLength(1);
+    },
+  );
+
+  it("yalnız hizmet rolü fiş ayırabilir, kredi çakışması aboneliği ve fişi geri alır", async () => {
+    const fn = "public.reserve_store_purchase(uuid,uuid,text,text,jsonb)";
+    const roles = await db.query("SELECT role FROM unnest(ARRAY['anon','authenticated','service_role']) role WHERE has_function_privilege(role,$1,'EXECUTE')", [fn]);
+    expect(roles.rows).toEqual([{ role: "service_role" }]);
+    const uid = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
+    await db.query("INSERT INTO payments(user_id,plan_id,merchant_oid,amount_try) VALUES ($1,$2,'oid-collision',59900)", [uid, PLUS]);
+    await json("grant_topup_credits($1,3,'paytr:oid-collision')", [uid]);
+    await expect(json("finalize_paytr_payment('oid-collision','declined-grant','success')", [])).rejects.toThrow(/payment_grant_unconfirmed/);
+    expect((await db.query("SELECT status FROM payments WHERE merchant_oid='oid-collision'")).rows).toEqual([{ status: "pending" }]);
+    expect((await db.query("SELECT id FROM payment_webhook_events WHERE merchant_oid='oid-collision'")).rows).toHaveLength(0);
+    expect((await db.query("SELECT id FROM subscriptions WHERE user_id=$1", [uid])).rows).toHaveLength(0);
+    expect(await wallet(uid)).toMatchObject({ period_credits: 0, bonus_topup_credits: 3 });
+  });
+
   it.each([0, 1, 2])("velinin ödemesi yalnız tek bir uygun isteği kapatır (aday sayısı %i)", async count => {
     const oid = `parent-${count}`;
     const student = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
@@ -383,10 +496,15 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect(current.acl).toBe(previousCallback.acl);
     expect(current.definition).not.toBe(previousCallback.definition);
     try {
+      await db.exec(read(`supabase/rollback/${DELIVERY}.sql`));
+      expect(await callback()).toEqual(parentCallback);
+      const reserved = await db.query("SELECT to_regprocedure('public.reserve_store_purchase(uuid,uuid,text,text,jsonb)') AS fn");
+      expect(reserved.rows).toEqual([{ fn: null }]);
       await db.exec(read("supabase/rollback/20261220_veli_odeme_istegi_geri_al.sql"));
       expect(await callback()).toEqual(previousCallback);
     } finally {
       await db.exec(migration(PARENT_MATCH));
+      await db.exec(migration(DELIVERY));
     }
     expect(await callback()).toEqual(current);
   });

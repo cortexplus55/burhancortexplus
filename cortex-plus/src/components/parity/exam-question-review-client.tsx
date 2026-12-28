@@ -29,7 +29,7 @@ import { KEY_TERMS_TITLE } from "@/lib/learning/mock-exam/key-terms";
 import { firstErrorSentence, isUnansweredStep, type WorkStepKind, type WorkStepVerdict } from "@/lib/learning/mock-exam/work-steps";
 import type { RedPen } from "@/lib/learning/mock-exam/red-pen";
 import { RedPenSheet } from "@/components/parity/red-pen-sheet";
-import { NewPractice, type PracticeExample } from "./exam-review-practice";
+import { NewPractice, isPracticeExample, type PracticeExample } from "./exam-review-practice";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 
 type ReviewFeedback = {
@@ -286,10 +286,20 @@ export function ExamQuestionReviewClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(action === "time"
-          ? { action, examId, questionIds: [...(timeSelection ?? [])] }
+          ? { action, examId, questionIds: [...(timeSelection ?? [])], previousQuestionIds: [...outOfTime] }
           : { action, examId, firstQuestionId: focus?.ids[0] }),
       });
       if (!response.ok) {
+        if (action === "time" && response.status === 409) {
+          const conflict = await response.json().catch(() => null);
+          if (Array.isArray(conflict?.savedQuestionIds)) {
+            const saved = new Set<string>(conflict.savedQuestionIds);
+            setOutOfTime(saved);
+            setTimeSelection(saved);
+            setNotice("Başka bir cihazda kaydedilen işaretler açıldı. Kaydetmeden önce kontrol et.");
+            return;
+          }
+        }
         setNotice(response.status === 409 ? "Denemen güncellendi. Sayfayı yenileyip tekrar dene." : "Kaydedilemedi. Tekrar dene.");
         return;
       }
@@ -320,7 +330,7 @@ export function ExamQuestionReviewClient({
       });
       if (response.ok) {
         const data = await response.json();
-        if (typeof data.prompt === "string" && Array.isArray(data.options) && data.options.length > 1) example = data;
+        if (isPracticeExample(data)) example = data;
       }
     } catch { /* Çevrimdışıysa daha önce kaydedilmiş soruyla çalışılabilir. */ }
     setSaving(false);
@@ -456,7 +466,9 @@ export function ExamQuestionReviewClient({
             </section>
           ) : item && practiceIds ? (
             alternate && item.question.id === practiceIds[0] ? (
-              <NewPractice examId={examId} firstQuestionId={item.question.id} lesson={item.review?.explanation} example={alternate} />
+              <NewPractice key={alternate.proof} examId={examId} firstQuestionId={item.question.id}
+                replace={next => setAlternate(current => current === alternate ? next : current)}
+                lesson={item.review?.explanation} example={alternate} />
             ) : <>
               {!alternate && item.question.id === practiceIds[0] && <p className="er-notice">Farklı soru bulunamadı. Kayıtlı soruyu yeniden çözebilirsin.</p>}
               <ReviewPractice key={item.question.id} question={item.question} review={item.review} />

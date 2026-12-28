@@ -49,7 +49,22 @@ export async function awardReferralLesson(
     if (shared) return { status: "same_device" };
     const { data, error } = await service.rpc("grant_referral_v2_lesson", { p_invitee: input.inviteeId, p_amount: REFERRAL_V2.lessonEach });
     if (error) return { status: "unavailable" };
-    return { status: String((data as { status?: string } | null)?.status ?? "unknown") };
+    const status = String((data as { status?: string } | null)?.status ?? "unknown");
+    // Ödeme önce geldiyse, doğrulanmış dersin ardından birikmiş siparişi dene.
+    // Ödül ayrı bir işlemdir. Ağ hatasında ilk ders ödülünü geri alma.
+    if (status === "granted" || status === "already") {
+      try {
+        const { error: retryError } = await service.rpc("resume_referral_v2_payment", {
+          p_invitee: input.inviteeId,
+          p_amount: REFERRAL_V2.firstPayment,
+          p_monthly_cap: REFERRAL_V2.monthlyPaidCap,
+        });
+        if (retryError) console.warn("referral_payment_pending");
+      } catch {
+        console.warn("referral_payment_pending");
+      }
+    }
+    return { status };
   } catch {
     return { status: "error" };
   }
@@ -82,6 +97,21 @@ export async function awardReferralPayment(
     return { status: String((data as { status?: string } | null)?.status ?? "unknown") };
   } catch {
     return { status: "error" };
+  }
+}
+
+/** Kesinleşmiş fişin tekrarı yalnız teslim sırasında kuyruğa alınan daveti
+ * sürdürür. Sipariş sahibi, pilot ve cihaz kuralları veritabanında denetlenir. */
+export async function resumeReferralOrder(service: SupabaseClient, orderId: string): Promise<void> {
+  try {
+    const { error } = await service.rpc("resume_referral_v2_order", {
+      p_order: orderId,
+      p_amount: REFERRAL_V2.firstPayment,
+      p_monthly_cap: REFERRAL_V2.monthlyPaidCap,
+    });
+    if (error) console.warn("referral_payment_pending");
+  } catch {
+    console.warn("referral_payment_pending");
   }
 }
 

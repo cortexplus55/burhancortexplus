@@ -715,12 +715,13 @@ export default async function ExamPrepDetailPage({
   // (`/api/learning/exam-prep/share-code`: paylaşım kodu, göç yoksa imzalı sınıf daveti; ikisi de mutlak adres).
   // Sınav günü geçince not sorusu / başarı kartı; not göçsüz `learning_preferences`'ta.
   const resultPrefs = parseLearningPreferences(prep.learning_preferences);
-  const resultToday = istanbulDay();
+  const resultNow = new Date();
+  const resultToday = istanbulDay(resultNow);
   const examPassed = examDatePassed(prep.exam_date as string | null, resultToday);
   // Kaydedilmiş notun başlangıcı boşsa (eski kural ya da sonradan gelen kayıt) okurken yeniden hesaplanır (Paket J takip #2).
   const storedResult = resultPrefs.examResult;
-  // K5 Ekspres mod: pencere (tarih var, geçmemiş, en çok 2 gün) saf hesap; bayrak yalnız pencerede okunur (dalga 4).
-  const expressWin = expressWindow(prep.exam_date as string | null, resultToday);
+  // K034 · Bayrağı yalnız sınavın son tekrar aralığında oku.
+  const expressWin = expressWindow(prep.exam_date as string | null, resultNow, prep.learning_preferences);
 
   // Sınav Radyosu (Faz 7, 20 Kasım 2026): sesi tamamen önbellekte olan kayıtlı podcast'ler, konu ve yol sırasıyla.
   // Dalga 4 ile aynı anda okunur; düşerse boş liste (düğme yok). Hiçbir şey üretilmez, kredi düşmez.

@@ -1,5 +1,5 @@
 import {
-  asksForPdfDeck, deckIssue, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest,
+  asksForPdfDeck, deckIssue, explanationDeckMessage, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest,
 } from "@/lib/tutor/deck-intent";
 import type { VoiceSource } from "./voice-source";
 import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./voice-note-selection";
@@ -287,9 +287,11 @@ export async function runVoiceTurn(
     );
   };
 
+  let afterExplanation: Extract<VoiceTurnEvent, { t: "deck_request" }> | undefined;
   const finish = async (text: string) => {
     await Promise.all(ttsJobs);
     if (approval && !await approval) return;
+    if (afterExplanation && sentenceCount > 0 && text.trim()) send(afterExplanation);
     timing.totalMs = since();
     send({ t: "timing", timing });
     send({ t: "done", text, ...(deps.usedBackup?.() ? { backup:true } : {}) });
@@ -443,7 +445,8 @@ export async function runVoiceTurn(
   // İstemci desteği açıkça bildirir. Modelin cevabı ve geçmiş tek başına işlem başlatamaz.
   if (input.kind === "speech" && input.deckOperationId && !input.imageDataUrl) {
     const pdf = readPdfDeckCommand(userText);
-    const command = pdf ?? readDeckCommand(userText);
+    const combined = !pdf && explanationDeckMessage(userText);
+    const command = pdf ?? readDeckCommand(combined || userText);
     const unclearPdf = !command && asksForPdfDeck(userText);
     if (!command && (unclearPdf || unclearDeckRequest(userText))) {
       const question = unclearPdf ? pdfDeckQuestion(null)
@@ -469,15 +472,21 @@ export async function runVoiceTurn(
         : deckUncertain
           ? "Tam duyamadım. Konuyu, kart türünü ve sayısını tekrar söyler misin?"
           : deckIssue(command) ?? missingSource;
-      if (!clarification) {
-        send({ t: "deck_request", request: { operationId: input.deckOperationId, message: userText, history, ...selected } });
+      const request = { operationId: input.deckOperationId, message: userText, history, ...selected };
+      if (combined && !clarification && !uncertain.length) {
+        // Eşleştirmede tam ses dökümü kalır. Model sadece ders açıklamasını
+        // yapar. Üretim için ayrı onay teklifi yanıtın sonunda gösterilir.
+        afterExplanation = { t: "deck_request", request };
+        userText = "Anlamadım. Son anlattığın adımı daha basit bir örnekle açıklar mısın?";
+      } else {
+        if (!clarification && !combined) send({ t: "deck_request", request });
+        const reply = clarification ?? (combined ? "Tekrar söyler misin?" : command.kind === "true_false"
+          ? `${command.count} doğru yanlış sorusu istediğini anladım.`
+          : `${command.count} çalışma kartı istediğini anladım.`);
+        speak(reply);
+        await finish(reply);
+        return;
       }
-      const reply = clarification ?? (command.kind === "true_false"
-        ? `${command.count} doğru yanlış sorusu istediğini anladım.`
-        : `${command.count} çalışma kartı istediğini anladım.`);
-      speak(reply);
-      await finish(reply);
-      return;
     }
   }
 

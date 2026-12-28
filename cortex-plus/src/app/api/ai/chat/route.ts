@@ -142,7 +142,8 @@ import {
   quickCheckAnswerText,
 } from "@/lib/teacher/mistake-run";
 import { loadNotebookForTutor } from "@/lib/teacher/mistake-run-load";
-import { lessonPathAction, lessonPathRequested, lessonPathTurnLine } from "@/lib/teacher/lesson-path";
+import { lessonPathAction, lessonPathRequested, lessonPathTurnLine, noExamRequested } from "@/lib/teacher/lesson-path";
+import { pdfIntroPages } from "@/lib/teacher/pdf-intro";
 import { welcomeAnswerApplies } from "@/lib/teacher/welcome-turn";
 import { reviewMistake } from "@/lib/learning/mistake-notebook";
 import { maybeWriteTutorNotes } from "@/lib/tutor/memory-notes";
@@ -175,6 +176,7 @@ const bodySchema = z.object({
   documentsOnly: z.boolean().default(true),
   audience: z.enum(["student"]).default("student"),
   imageDocumentId: z.string().uuid().optional(),
+  pdfIntro: z.literal(true).optional(),
   prepId: z.string().uuid().optional(),
   /**
    * Ana ekranda seçili hazırlık (15 Kasım 2026): sohbeti hazırlık yoluna (öğretmen JSON yolu) geçirmez; ana sohbet o
@@ -308,6 +310,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     let evidence: ChatEvidence[] = [];
     let documentPages = 0;
     let documentAttached = false;
+    let introNote = "";
     if (rest.imageDocumentId) {
       const { data: doc, error } = await service.from("documents")
         .select("storage_path,mime_type,file_name,status").eq("id", rest.imageDocumentId)
@@ -360,10 +363,19 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             sourcePages = extracted.pages.map((text, i) => ({ page: i + 1, text }));
           }
         }
-        documentPages = sourcePages.length;
-        if (sourcePages.reduce((n, p) => n + p.text.length, 0) > 80000) {
+        const tooLong = sourcePages.reduce((n, p) => n + p.text.length, 0) > 80000;
+        if (tooLong && rest.pdfIntro && processed && doc.mime_type === "application/pdf" &&
+            !rest.prepId && !rest.contextPrepId && useDocuments && !documentsOnly) {
+          const intro = pdfIntroPages(sourcePages);
+          if (intro) {
+            sourcePages = intro.pages;
+            introNote = intro.note;
+          }
+        }
+        if (tooLong && !introNote) {
           return errorResponse(413, "Bu sohbet için belge çok uzun. Daha kısa bir bölüm seçebilirsin.");
         }
+        documentPages = sourcePages.length;
         evidence = sourcePages.filter((p) => p.text.trim()).map((p, i) => ({
           reference: i + 1, documentId: rest.imageDocumentId!, documentName: doc.file_name,
           pageNumber: p.page, chunkId: null, content: p.text,
@@ -621,7 +633,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       }
       // Full page context is used for an attachment; RAG supplies selected chunks.
       const contextBlock = grounded ? chatSourceBlock(evidence, { documentsOnly: strict, maxCharsPerChunk: documentAttached ? 80000 : 3000 }) : "";
-      const attachedRaw = !rest.prepId && rest.imageDocumentId
+      const attachedRaw = !introNote && !rest.prepId && rest.imageDocumentId
         ? await loadTeacherBrief(service, rest.imageDocumentId, message.slice(0, 120))
         : "";
       const attachedBrief = teacherNoteGroundedInSource(attachedRaw, contextBlock);
@@ -761,6 +773,13 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         }
       }
       if (dialogue && !turn.crisis && !turn.feelingOnly) turnLines.push(dialogue.instruction);
+      if (!rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly && noExamRequested(message)) {
+        chatActions = chatActions.filter(action => action.kind !== "path");
+        turnLines.push("Sınavsız öğrenme. Sınav, tarih veya puan isteme. Tek soruyu doğrudan yanıtla. Ders isteğinde kaynağa bağlı kal, ilk fikri açıkla, bir örnek göster ve öğrencinin seçimini bekle. Test başlatma.");
+      }
+      if (introNote && !turn.crisis && !turn.feelingOnly) {
+        turnLines.push(introNote + " Yalnız bu alıntılara dayan. Diğer sayfalar hakkında çıkarım yapma. Kapsam bilgisini uygulama gösterir.");
+      }
       const moodLine = turn.mood === "neutral" ? "" : ` ${moodPrompt(turn.mood)}`;
       // Dosya bloğu tur satırlarından önce (son söz turun kuralı); kriz ve yalnız duygu turunda yok. Faz 11: öğrenci
       // bağlamı dosya bloğunun YERİNE geçer (dosyanın satırlarını içerir; çift blok yok); kurulamazsa dosya bloğu.
@@ -1166,7 +1185,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         // "Bu notta neler var?" denetimden geçmezse öğrenci "emin olamadım" görmesin: belgenin
         // doğrulanmış konu haritasından cevap kurulur (19 Ekim 2026; konu başlıkları belgeyle
         // temellendirilmiş veri, yeni bilgi yazılmaz).
-        const outline = documentAttached && rest.imageDocumentId && isOverviewQuestion(message)
+        const outline = !introNote && documentAttached && rest.imageDocumentId && isOverviewQuestion(message)
           ? await documentOutlineAnswer(service, rest.imageDocumentId)
           : null;
         content = outline ?? (strict
@@ -1235,6 +1254,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     // Sahipsiz atıf (15 Kasım 2026, canlı): metindeki `[n]` ancak n numaralı kaynak aşağıda listelenirse kalır. Kaynak
     // denetimi bir kaynağı düşürünce öğrenci karşılığı olmayan `[2]` görüyordu. Kod bloğuna dokunulmaz.
     content = stripOrphanCitations(content, citations.map((item) => item.reference));
+    if (introNote && charge && !direct) content = introNote + "\n\n" + content;
     // Only server-verified metadata becomes a navigable source, never model URLs.
     if (rest.prepId && prepGrounding && charge) {
       const markers = citations.length
@@ -1277,7 +1297,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     if (direct?.remaining) content = direct.reply + "\n\n" + content;
     if (request.signal.aborted) throw new Error("request_cancelled");
     const storedCitations = withTypedSource(citations, {
-      documentAttached, documentId: rest.imageDocumentId, prepId: rest.prepId, strict,
+      documentAttached, documentId: rest.imageDocumentId, prepId: rest.prepId, strict, pdfIntro: Boolean(introNote),
     });
     const { data: stored, error: saveError } = await service.rpc("complete_chat_operation", {
       p_user_id: userId, p_operation_id: operationId, p_reservation_id: reservationId,

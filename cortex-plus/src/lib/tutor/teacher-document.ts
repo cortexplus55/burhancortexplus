@@ -5,7 +5,7 @@ import { z } from "zod";
 type MessageSource = { role: string; citations: unknown };
 
 type TeacherDocument =
-  | { status: "selected"; documentId: string; documentTitle?: string; documentsOnly: boolean }
+  | { status: "selected"; documentId: string; documentTitle?: string; documentsOnly: boolean; pdfIntro?: true }
   | { status: "unavailable" }
   | null;
 
@@ -21,6 +21,7 @@ export async function loadTeacherDocument(
 ): Promise<TeacherDocument> {
   let documentId = directId;
   let documentsOnly = false;
+  let pdfIntro = false;
   if (documentId === undefined) {
     if (!latest || !Array.isArray(latest.citations)) return null;
     const markers = latest.citations.filter(value =>
@@ -33,6 +34,7 @@ export async function loadTeacherDocument(
       (marker.sourceMode !== "mixed" && marker.sourceMode !== "only")) return { status: "unavailable" };
     documentId = marker.documentId;
     documentsOnly = marker.sourceMode === "only";
+    pdfIntro = marker.kind === "typed_source" && !documentsOnly && marker.pdfIntro === true;
   }
   const parsed = z.string().uuid().safeParse(documentId);
   if (!parsed.success) return { status: "unavailable" };
@@ -43,5 +45,5 @@ export async function loadTeacherDocument(
   const name = typeof data.file_name === "string"
     ? data.file_name.split(/[\\/]/).at(-1)?.replace(/[\p{Cc}\p{Cf}]/gu, "").trim() : undefined;
   const documentTitle = name && name.length > 60 ? name.slice(0, 46) + "…" + name.slice(-12) : name;
-  return { status: "selected", documentId: id, documentTitle, documentsOnly };
+  return { status: "selected", documentId: id, documentTitle, documentsOnly, ...(pdfIntro ? { pdfIntro: true } : {}) };
 }

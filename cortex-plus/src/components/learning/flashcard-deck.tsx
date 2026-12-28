@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { istanbulDay } from "@/lib/istanbul-day";
 import type { DeckPlan, LibraryRating } from "@/lib/learning/library-card-reviews";
 import { finalRetries, spacedRetry } from "@/lib/learning/flashcard-round";
 import { Listen } from "@/components/parity/lesson-listen";
@@ -234,7 +235,7 @@ const Day = ({value}:{value:string}) => <time dateTime={value}>{trDay(value)}</t
 function schedule(deck: FlashcardDeckSummary, changes: Record<string, GradeState>) {
   const dates = {...deck.plan?.dates};
   for (const card of deck.cards) {
-    const change = changes[card.id];
+    const change = changes[deck.id + ":" + card.id];
     if (change?.input.setId === deck.id && change.due) dates[card.id] = change.due;
   }
   const days = Array.from(new Set(Object.values(dates))).sort();
@@ -242,13 +243,21 @@ function schedule(deck: FlashcardDeckSummary, changes: Record<string, GradeState
 }
 
 /** Desteler alt alta açılmaz; biri seçilince o deste çalışılır. */
-export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
-  const [openId, setOpenId] = useState<string | null>(decks.length === 1 ? decks[0]?.id ?? null : null);
+export function FlashcardLibrary({ decks, today = istanbulDay() }: { decks: FlashcardDeckSummary[]; today?: string }) {
+  // Freeze the selection at the start of the round. Saving a grade changes its
+  // date, which must not remove a card mid-swipe or skip the next one.
+  function round(deck: FlashcardDeckSummary, changes: Record<string, GradeState>) {
+    const { dates } = schedule(deck, changes);
+    const due = deck.cards.filter(card => dates[card.id] && dates[card.id] <= today)
+      .sort((a,b) => dates[a.id].localeCompare(dates[b.id])).map(card => card.id);
+    return { id: deck.id, due, all: !due.length };
+  }
+  const [selection, setSelection] = useState(() => decks.length === 1 ? round(decks[0], {}) : null);
   const [selections, setSelections] = useState<Record<string,string>>({});
   const [grades, setGrades] = useState<Record<string, GradeState>>({});
   async function persist(input: LibraryRating) {
     const change = (status:GradeState["status"], due?:string) => setGrades(previous => ({
-      ...previous, [input.cardId]: {input, status, due},
+      ...previous, [input.setId + ":" + input.cardId]: {input, status, due},
     }));
     change("saving");
     try {
@@ -263,8 +272,11 @@ export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
       change("failed");
     }
   }
-  const open = decks.find((deck) => deck.id === openId) ?? null;
-  if (open) {
+  const open = decks.find((deck) => deck.id === selection?.id) ?? null;
+  if (open && selection) {
+    const byId = new Map(open.cards.map(card => [card.id,card]));
+    const dueCards = selection.due.flatMap(id => byId.get(id) ?? []);
+    const scheduled = !selection.all && dueCards.length > 0;
     const plan = open.plan;
     const examId = selections[open.id] ?? plan?.suggested ?? "";
     const {dates,days} = schedule(open,grades);
@@ -276,7 +288,7 @@ export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
           <button
             type="button"
             className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--cs-muted)]"
-            onClick={() => setOpenId(null)}
+            onClick={() => setSelection(null)}
           >
             <CtaArrow direction="back" />
             Destelere dön
@@ -294,9 +306,16 @@ export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
           <p className="text-xs text-[var(--cs-muted)]">Her kartın günlük ilk yanıtı takvime işlenir. Tekrar ücretsizdir.</p>
           {plan.incomplete && <p role="status">Önceki takvimin bir kısmı yüklenemedi.</p>}
         </div>}
-        <FlashcardDeck key={open.id} title={open.title} cards={open.cards} dates={dates}
+        {dueCards.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <strong>{scheduled ? "Bugünkü tekrar" : "Tüm deste"} · {scheduled ? dueCards.length : open.cards.length} kart</strong>
+          {dueCards.length !== open.cards.length && <button type="button" className="min-h-11 font-semibold"
+            onClick={() => setSelection({...selection, all: !selection.all})}>
+            {scheduled ? "Tüm desteyi aç" : "Bugünkü tekrara dön"}
+          </button>}
+        </div>}
+        <FlashcardDeck key={open.id + String(scheduled)} title={open.title} cards={scheduled ? dueCards : open.cards} dates={dates}
           onGrade={plan ? (cardId,knew) => {
-            if (!grades[cardId]) void persist({setId:open.id, cardId, knew, examId:examId || null});
+            if (!grades[open.id + ":" + cardId]) void persist({setId:open.id, cardId, knew, examId:examId || null});
           } : undefined} />
         {plan && <div className="grid gap-2 text-sm text-[var(--cs-text)]">
           {current.some(row=>row.status === "saving") && <p role="status">Tekrar tarihi kaydediliyor…</p>}
@@ -320,16 +339,18 @@ export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
   }
   return (
     <ul className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2">
-      {decks.map((deck) => (
+      {decks.map(deck => ({ deck, start: round(deck, grades), days: schedule(deck, grades).days }))
+        .sort((a,b) => (a.start.due.length ? a.days[0] : "z").localeCompare(b.start.due.length ? b.days[0] : "z"))
+        .map(({deck, start, days}) => (
         <li key={deck.id} className="min-w-0">
           <button
             type="button"
             className="flex min-h-16 w-full min-w-0 flex-col items-start gap-1 rounded-2xl border border-[var(--cs-border)] bg-[var(--cs-surface,transparent)] p-4 text-left"
-            onClick={() => setOpenId(deck.id)}
+            onClick={() => setSelection(start)}
           >
             <span className="w-full truncate font-semibold text-[var(--cs-text)]">{deck.title}</span>
             <span className="text-sm text-[var(--cs-muted)]">{deck.cards.length} kart</span>
-            {schedule(deck,grades).days.slice(0,1).map(day=><span className="text-sm" key={day}>Sonraki tekrar · <Day value={day} /></span>)}
+            {start.due.length > 0 ? <span className="text-sm">Bugünkü tekrar · {start.due.length} kart</span> : days.slice(0,1).map(day=><span className="text-sm" key={day}>Sonraki tekrar · <Day value={day} /></span>)}
           </button>
         </li>
       ))}

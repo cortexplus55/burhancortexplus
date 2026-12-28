@@ -70,9 +70,34 @@ describe("Deneme sonrası kararlar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kontrol et" }));
     expect(screen.getByText("Doğru yanıt")).toBeTruthy();
   });
+  it("5.10 · üç konuda 12 yanlışla tek önerinin gerekçesini ve süresini gösterir, plana ekler ve hemen çalıştırır", async () => {
+    const post = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ok: true, saved: "added" }))
+      .mockResolvedValueOnce(Response.json({ itemId: "abc", proof: "ticket", prompt: "Farklı örnek nedir?", options: ["Bir", "İki"] }));
+    vi.stubGlobal("fetch", post);
+    const { container } = render(<ExamQuestionReviewClient {...props} initialFilter="wrong" />);
+    expect(container.querySelectorAll(".er-proposal")).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Konum" })).toBeTruthy();
+    expect(screen.getByText(/Bu konuda 6 yanlış yanıtın var/)).toBeTruthy();
+    expect(screen.getByText(/Yaklaşık 6 dk/)).toBeTruthy();
+    expect(screen.queryByText("Hız")).toBeNull();
+    expect(screen.queryByText("İvme")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Planıma ekle" }));
+    await screen.findByText("Bu konu çalışma planında.");
+    expect(screen.getByRole("button", { name: "Planında" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Şimdi çalış" }));
+    await screen.findByText("Kısa hatırlatma");
+    expect(screen.getByRole("heading", { name: /Farklı örnek/ })).toBeTruthy();
+    expect(post.mock.calls.map(([url, init]) => [url, JSON.parse(init.body)])).toEqual([
+      ["/api/learning/exam/review-actions", { action: "plan", firstQuestionId: "0", examId: "e1" }],
+      ["/api/learning/exam/review-actions", { action: "practice", firstQuestionId: "0", examId: "e1" }],
+    ]);
+  });
+
   it("K030 · açıklamadan sonra farklı örneği gösterir, yalnız kontrolden sonra çözümü açar", async () => {
     const post = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ prompt: "Farklı örnek nedir?", options: ["Bir", "İki"] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ itemId: "abc", proof: "ticket", prompt: "Farklı örnek nedir?", options: ["Bir", "İki"] }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ correct: true, explanation: "Yeni örneğin çözümü." }) });
     vi.stubGlobal("fetch", post);
     render(<ExamQuestionReviewClient {...props} initialFilter="wrong" />);
@@ -84,18 +109,36 @@ describe("Deneme sonrası kararlar", () => {
     fireEvent.click(screen.getByRole("button", { name: /İki/ }));
     fireEvent.click(screen.getByRole("button", { name: "Kontrol et" }));
     await screen.findByText("Yeni örneğin çözümü.");
-    expect(JSON.parse(post.mock.calls[1][1].body).answer).toEqual({ prompt: "Farklı örnek nedir?", choice: "İki" });
+    expect(JSON.parse(post.mock.calls[1][1].body).answer).toEqual({ itemId: "abc", proof: "ticket", choice: "İki" });
   });
 
   it("K030 · plandan açılan konu yalnız işaret edilen soru için ücretsiz örnek ister", async () => {
     const post = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
-      prompt: "Yeni örnek?", options: ["Bir", "İki"], lesson: "Kayıtlı açıklama",
+      itemId: "abc", proof: "ticket", prompt: "Yeni örnek?", options: ["Bir", "İki"], lesson: "Kayıtlı açıklama",
     }) });
     vi.stubGlobal("fetch", post);
     render(<DeferredPractice prepId="prep" review={{ examId:"e", firstQuestionId:"q2" }} />);
     await screen.findByText("Kayıtlı açıklama");
     expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ action: "practice", examId: "e", firstQuestionId: "q2" });
     expect(screen.getByRole("heading", { name: /Yeni örnek/ })).toBeTruthy();
+  });
+  it("K030 · içerik değişince eski yanıtı başka soruya taşımaz, öğrenci isterse güncel örneği açar", async () => {
+    const post = vi.fn()
+      .mockResolvedValueOnce(Response.json({ itemId: "one", proof: "v1", prompt: "İlk örnek?", options: ["Bir", "İki"] }))
+      .mockResolvedValueOnce(Response.json({}, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ itemId: "two", proof: "v2", prompt: "Güncel örnek?", options: ["Bir", "Üç"] }));
+    vi.stubGlobal("fetch", post);
+    render(<DeferredPractice prepId="prep" review={{ examId: "e", firstQuestionId: "q" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Bir/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Kontrol et" }));
+    const refresh = await screen.findByRole("button", { name: "Güncel örneği aç" });
+    expect(screen.getByRole("status").textContent).toContain("değerlendirilmedi");
+    expect(post).toHaveBeenCalledTimes(2);
+    fireEvent.click(refresh);
+    await screen.findByText("Güncel örnek?");
+    expect(JSON.parse(post.mock.calls[2][1].body)).toEqual({ action: "practice", examId: "e", firstQuestionId: "q" });
+    expect(screen.getByRole("button", { name: "Kontrol et" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: /Bir/ }).getAttribute("aria-pressed")).toBe("false");
   });
   it("K030 · havuz kapalıysa ücret veya üretim çağrısı olmadan kayıtlı sorulara döner", async () => {
     const post = vi.fn().mockResolvedValue({ ok: false, status: 409 });
@@ -145,6 +188,21 @@ describe("Deneme sonrası kararlar", () => {
     expect(screen.queryByRole("button", { name: "Sonraki soru" })).toBeNull();
   });
 
+  it("K030 · eski sayfada süre işareti kaydedilirken diğer cihazın yeni işaretlerini denetim için açar", async () => {
+    const blanks = reviews.map(r => ({ ...r, verdict: "bos", user_answer: "" }));
+    const post = vi.fn().mockResolvedValueOnce(Response.json({ savedQuestionIds: ["1"] }, { status: 409 }));
+    vi.stubGlobal("fetch", post);
+    render(<ExamQuestionReviewClient {...props} reviews={blanks} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sorular" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sürem yetmedi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Soru 1, Boş" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kaydet · 1 soru" }));
+    await screen.findByText(/Başka bir cihazda kaydedilen/);
+    expect(screen.getByRole("button", { name: "Soru 1, Boş" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: /Soru 2, Boş/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it("sekiz boştan yalnız seçilen üçüne süre nedeni kaydeder", async () => {
     const blanks = reviews.map((r, i) => i < 8 ? { ...r, verdict: "bos", user_answer: "" } : r);
     const post = vi.fn().mockResolvedValue({ ok: true });
@@ -156,7 +214,7 @@ describe("Deneme sonrası kararlar", () => {
     for (const n of [1, 3, 7]) fireEvent.click(screen.getByRole("button", { name: `Soru ${n}, Boş` }));
     fireEvent.click(screen.getByRole("button", { name: "Kaydet · 3 soru" }));
     await waitFor(() => expect(screen.getByText(/3 soruyu süre nedeniyle/)).toBeTruthy());
-    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ action: "time", questionIds: ["0", "2", "6"], examId: "e1" });
+    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ action: "time", previousQuestionIds: [], questionIds: ["0", "2", "6"], examId: "e1" });
     expect(reviewNotes('{"outOfTime":["0",false,"2","6"]}').outOfTime).toEqual(["0", "2", "6"]);
   });
 });

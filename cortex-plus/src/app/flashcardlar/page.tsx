@@ -1,3 +1,4 @@
+import { istanbulDay } from "@/lib/istanbul-day";
 import { Layers } from "lucide-react";
 import { OfflineOpen } from "@/components/native/offline-study";
 import { AppShell } from "@/components/layout/app-shell";
@@ -39,6 +40,7 @@ export default async function FlashcardlarPage() {
         {sets?.length ? <p className="text-sm text-[var(--cp-muted)]">{SAVED_LIST_NOTE}</p> : null}
         {sets?.length ? (
           <FlashcardLibrary
+            today={istanbulDay()}
             decks={sets.map((set) => ({
               id: set.id,
               title: set.title,

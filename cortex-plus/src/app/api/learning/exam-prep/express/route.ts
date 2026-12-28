@@ -3,7 +3,6 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
-import { istanbulDay } from "@/lib/istanbul-day";
 import { decideNext } from "@/lib/learning/decide-next";
 import { loadDecisionFacts } from "@/lib/learning/decide-next-store";
 import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
@@ -27,7 +26,7 @@ import {
 
 /**
  * K5 Ekspres mod (18 Aralık 2026, bayrak `express_mode`): "Ekspres modu aç" ve "Sıradaki adıma geç". Oturum, sahiplik,
- * bayrak (öğrencinin hesabında) ve pencere (sınava en çok 2 gün) denetlenir. Sıradaki ünite A7 `decideNext`'ten (yalnız
+ * bayrak (öğrencinin hesabında) ve pencere (son 24 saat) denetlenir. Sıradaki ünite A7 `decideNext`'ten (yalnız
  * çağrılır; karar kaydedilmez): ünitenin ekspres dersi geçilmediyse yaklaşık 5 dakikalık kısa ders, geçildiyse soru seti
  * (konu testi; planın kendi testi etkin adımsa o kullanılır); hazır olmayan ünite kalmadıysa Sınav Sabahı Kağıdı. Yeni
  * düğüm etkin adımın bölümünün başına eklenir (sıralı yolda etkin adım, açık; konu bölümü bölünmez). Tercih göçsüz
@@ -101,7 +100,7 @@ export async function POST(request: Request) {
   if (!(await isFeatureEnabled(service, EXPRESS_MODE_FLAG, userId).catch(() => false))) return errorResponse(404, "not_found");
 
   const now = new Date();
-  const window = expressWindow((prep.exam_date as string | null) ?? null, istanbulDay(now));
+  const window = expressWindow(prep.exam_date as string | null, now, prep.learning_preferences);
   if (!window) return NextResponse.json({ error: EXPRESS_COPY.closed, code: "express_window_closed" }, { status: 409 });
 
   // Tercih (göçsüz): yalnız adım hazır olunca, bir kez yazılır; tercihlerin geri kalanı olduğu gibi kalır. Yazılamazsa

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 const state = vi.hoisted(() => ({
   flag: false,
-  rpc: vi.fn(async (_name: string, _args?: Record<string, unknown>) => ({ data: null as unknown, error: null as unknown })),
+  rpc: vi.fn<(name: string, args?: Record<string, unknown>) => Promise<{data: unknown; error: unknown}>>(async () => ({data:null, error:null})),
   inviter: "inv" as string | null,
   inviterDevice: false,
 }));
@@ -78,6 +78,7 @@ describe("tetikler ve kapılar", () => {
     state.flag = true;
     expect(await awardReferralLesson(service(), { inviteeId: "u1", deviceHash: "a".repeat(64) })).toEqual({ status: "granted" });
     expect(state.rpc).toHaveBeenCalledWith("grant_referral_v2_lesson", { p_invitee: "u1", p_amount: 15 });
+    expect(state.rpc).toHaveBeenCalledWith("resume_referral_v2_payment", { p_invitee: "u1", p_amount: 300, p_monthly_cap: 10 });
   });
 
   it("aynı cihaz (davet edenin cihazı) ve cihazsız istek ödül almaz", async () => {
@@ -139,17 +140,34 @@ describe("davet göçü (gerçek Postgres)", () => {
         entry_type text, idempotency_key text, amount int, metadata jsonb, created_at timestamptz DEFAULT now());
       CREATE FUNCTION public.account_verified(p uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
       CREATE FUNCTION public.normalize_email(e text) RETURNS text LANGUAGE sql AS $$ SELECT lower(e) $$;
-      CREATE FUNCTION public.credit_gift(p_user uuid, p_amount int, p_key text, p_meta jsonb) RETURNS void LANGUAGE plpgsql AS $$
+      CREATE FUNCTION public.credit_gift(p_user uuid, p_amount int, p_key text, p_meta jsonb) RETURNS boolean LANGUAGE plpgsql AS $$
       BEGIN
         INSERT INTO public.credit_wallets (user_id) VALUES (p_user) ON CONFLICT DO NOTHING;
         UPDATE public.credit_wallets SET bonus_topup_credits = bonus_topup_credits + p_amount WHERE user_id = p_user;
         INSERT INTO public.credit_ledger (user_id, delta, entry_type, idempotency_key, amount) VALUES (p_user, p_amount, 'topup_grant', p_key, p_amount);
+        RETURN true;
       END $$;
     `);
     await pg.query("INSERT INTO auth.users VALUES ($1, 'davet@x.com'), ($2, 'a@x.com'), ($3, 'b@x.com')", [INV, A, B]);
     await pg.query("INSERT INTO public.profiles VALUES ($1, null), ($2, $1), ($3, $1)", [INV, A, B]);
     await pg.query("INSERT INTO public.credit_wallets (user_id) VALUES ($1), ($2), ($3)", [INV, A, B]);
+    await pg.exec(readFileSync("supabase/migrations/20261217120000_device_rewards.sql", "utf8"));
     await pg.exec(readFileSync("supabase/migrations/20261217140000_referral_v2.sql", "utf8"));
+    await pg.exec(`
+      ALTER TABLE auth.users ADD COLUMN raw_app_meta_data jsonb;
+      CREATE TABLE public.plans(id int PRIMARY KEY,is_premium boolean,tier text);
+      INSERT INTO public.plans VALUES (1,true,'plus'), (2,false,null);
+      CREATE TABLE public.payments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),merchant_oid text UNIQUE,
+        user_id uuid, beneficiary_user_id uuid, plan_id int, status text, amount_try int);
+      CREATE TABLE public.refunds(payment_id uuid);
+      CREATE TABLE public.feature_flags(key text PRIMARY KEY, enabled boolean, metadata jsonb);
+      INSERT INTO public.feature_flags VALUES ('referral_v2',true,'{}');
+      CREATE TABLE public.payment_webhook_events(merchant_oid text,raw_payload jsonb,status text,processed_at timestamptz);
+      INSERT INTO public.payments(merchant_oid,user_id,plan_id,status,amount_try)
+        VALUES ('CP1','${A}',1,'paid',59900),('CP2','${B}',1,'paid',59900),
+               ('EXTRA','${A}',2,'paid',19900),('WAIT','${A}',1,'pending',59900);
+    `);
+    await pg.exec(readFileSync("supabase/migrations/20261228220000_referral_payment_guard.sql", "utf8"));
   });
   afterAll(async () => {
     await pg.close();
@@ -158,6 +176,25 @@ describe("davet göçü (gerçek Postgres)", () => {
   const call = async (sql: string, params: unknown[]) => (await pg.query<{ r: { status: string } }>(sql, params)).rows[0]!.r;
   const bonus = async (id: string) => (await pg.query<{ b: number }>("SELECT bonus_topup_credits b FROM public.credit_wallets WHERE user_id = $1", [id])).rows[0]!.b;
 
+  it("cihaz ve ilk ders öncesinde yalnız geçerli aboneliği bekletir, aynı cihazda ödeme ödülü vermez", async () => {
+    const claim = (order: string) => call("SELECT public.grant_referral_v2_payment($1,$2,300,10) r", [A,order]);
+    for (const order of ["EXTRA","WAIT","CP2"]) expect((await claim(order)).status).toBe("not_eligible");
+    await pg.query(`UPDATE auth.users SET raw_app_meta_data='{"reward_hold":"ip_signup_limit"}' WHERE id=$1`, [A]);
+    expect((await claim("CP1")).status).toBe("held");
+    await pg.query("UPDATE auth.users SET raw_app_meta_data=null WHERE id=$1", [A]);
+    for (let n=0;n<2;n++) expect((await claim("CP1")).status).toBe("unverified_device");
+    expect((await pg.query("SELECT order_id FROM pending_referral_payments")).rows).toEqual([{order_id:"CP1"}]);
+    expect(await bonus(INV)).toBe(0);
+    await pg.query("SELECT claim_device_reward(repeat('a',64),'referral',$1)", [A]);
+    expect((await claim("CP1")).status).toBe("unverified_device");
+    await pg.exec("BEGIN");
+    try {
+      await pg.query("SELECT claim_device_reward(repeat('a',64),'welcome',$1)", [INV]);
+      expect((await claim("CP1")).status).toBe("same_device");
+      expect(await bonus(INV)).toBe(0);
+    } finally { await pg.exec("ROLLBACK"); }
+  });
+
   it("ilk ders iki tarafa 15, bir kez", async () => {
     expect((await call("SELECT public.grant_referral_v2_lesson($1, 15) r", [A])).status).toBe("granted");
     expect((await call("SELECT public.grant_referral_v2_lesson($1, 15) r", [A])).status).toBe("already");
@@ -165,8 +202,53 @@ describe("davet göçü (gerçek Postgres)", () => {
     expect(await bonus(INV)).toBe(15);
   });
 
+  it("teslim sırasında kapalı, pilot dışı, test ve ek kredi fişleri sonradan ödül kazanmaz", async () => {
+    await pg.exec("BEGIN");
+    try {
+      const finish = async (id: string, store: boolean, test = false, extra = false) => {
+        const oid = store ? "RC" + id : "cp" + id.repeat(28);
+        const raw = store ? { provider: "revenuecat", environment: test ? "SANDBOX" : "PRODUCTION" }
+          : { merchant_oid: oid, status: "success", test_mode: test ? "1" : "0" };
+        await pg.query("INSERT INTO payments(merchant_oid,user_id,plan_id,status,amount_try) VALUES ($1,$2,$3,'paid',59900)",
+          [oid, A, extra ? 2 : 1]);
+        await pg.query("INSERT INTO payment_webhook_events VALUES ($1,$2,'success',null)", [oid,JSON.stringify(raw)]);
+        await pg.query("UPDATE payment_webhook_events SET processed_at=now() WHERE merchant_oid=$1",[oid]);
+        return oid;
+      };
+      const pilot = async (user: string) => pg.query("UPDATE feature_flags SET enabled=false, metadata=$1",
+        [JSON.stringify({ pilot_user_ids: [user] })]);
+      const retry = (id: string) => call("SELECT public.resume_referral_v2_order($1,300,10) r",[id]);
+      await pg.exec("UPDATE feature_flags SET enabled=false");
+      const excluded = [await finish("a",false)];
+      await pilot(B);
+      excluded.push(await finish("outside",true));
+      await pilot(A);
+      excluded.push(await finish("b",false,true), await finish("sandbox",true,true), await finish("c",false,false,true));
+      for (const oid of excluded) expect((await retry(oid)).status).toBe("none");
+      const order = await finish("d",false);
+      await pilot(B);
+      expect((await retry(order)).status).toBe("flag_off");
+      expect(await bonus(INV)).toBe(15);
+      await pilot(A);
+      expect((await retry(order)).status).toBe("granted");
+      expect((await retry(order)).status).toBe("none");
+      expect(await bonus(INV)).toBe(315);
+    } finally { await pg.exec("ROLLBACK"); }
+  });
+
   it("ilk ödeme 300; aylık tavan; iade harcanmışsa kalanını geri alır", async () => {
-    expect((await call("SELECT public.grant_referral_v2_payment($1, 'CP1', 300, 1) r", [A])).status).toBe("granted");
+    const resume = () => call("SELECT public.resume_referral_v2_payment($1, 300, 1) r", [A]);
+    await pg.exec("BEGIN");
+    try {
+      await pg.exec("INSERT INTO refunds SELECT id FROM payments WHERE merchant_oid='CP1'");
+      expect((await resume()).status).toBe("none");
+      expect(await bonus(INV)).toBe(15);
+    } finally { await pg.exec("ROLLBACK"); }
+    expect((await resume()).status).toBe("granted");
+    expect((await resume()).status).toBe("none");
+    expect((await call("SELECT public.grant_referral_v2_payment($1, 'CP1', 300, 1) r", [A])).status).toBe("already");
+    await pg.query("SELECT claim_device_reward(repeat('b',64),'referral',$1)", [B]);
+    await pg.query("INSERT INTO referral_rewards_v2(invitee_id,inviter_id,kind,amount) VALUES($1,$2,'lesson',15)", [B,INV]);
     expect((await call("SELECT public.grant_referral_v2_payment($1, 'CP2', 300, 1) r", [B])).status).toBe("monthly_cap");
     expect(await bonus(INV)).toBe(315);
     await pg.query("UPDATE public.credit_wallets SET bonus_topup_credits = 100 WHERE user_id = $1", [INV]);
@@ -184,5 +266,12 @@ describe("davet göçü (gerçek Postgres)", () => {
       "SELECT has_function_privilege('authenticated', 'public.grant_referral_v2_payment(uuid, text, integer, integer)', 'EXECUTE') AS ok",
     );
     expect(roles.rows[0]!.ok).toBe(false);
+    expect((await pg.query("SELECT has_function_privilege('anon','public.resume_referral_v2_payment(uuid,integer,integer)','EXECUTE') ok")).rows).toEqual([{ok:false}]);
+    expect((await pg.query("SELECT has_function_privilege('authenticated','public.resume_referral_v2_order(text,integer,integer)','EXECUTE') ok")).rows).toEqual([{ok:false}]);
+    await pg.exec(readFileSync("supabase/rollback/20261228220000_referral_payment_guard.sql", "utf8"));
+    expect((await pg.query("SELECT to_regprocedure('public.resume_referral_v2_order(text,integer,integer)') fn")).rows).toEqual([{fn:null}]);
+    expect((await pg.query("SELECT tgname FROM pg_trigger WHERE tgname='queue_referral_payment'")).rows).toEqual([]);
+    expect((await pg.query("SELECT to_regprocedure('public.resume_referral_v2_payment(uuid,integer,integer)') fn")).rows).toEqual([{fn:null}]);
+    expect(await bonus(A)).toBe(15);
   });
 });

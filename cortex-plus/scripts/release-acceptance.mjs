@@ -4,8 +4,19 @@ import { pathToFileURL } from "node:url";
 const controls = [
   "gallery", "physicalAndroid", "physicalIOS", "realTutor", "payments", "privacy",
   "learning", "restore", "load", "retryReview", "database", "rollback",
+  "realPdf", "sameRevisionTests", "costReview",
+];
+// A sample passing, a partial decision, or a duplicate ID is not acceptance.
+// This list belongs to the owner's SHA-bound record, never to the CI test totals.
+const decisionIds = [
+  ...Array.from({ length: 100 }, (_, i) => "K" + String(i + 1).padStart(3, "0")),
+  ...Array.from({ length: 80 }, (_, i) => (3 + Math.floor(i / 10)) + "." + (i % 10 + 1)),
 ];
 export function accepted(approval, sha, rollout) {
+  const ids = approval?.acceptedDecisions;
+  if (!Array.isArray(ids) || ids.length !== decisionIds.length) return false;
+  const confirmed = new Set(ids);
+  if (!decisionIds.every(id => confirmed.has(id))) return false;
   if (!/^[a-f0-9]{40}$/.test(sha) || approval?.sha !== sha || approval.ownerApproved !== true ||
       approval.critical !== 0 || approval.high !== 0 || approval.journeys !== 10 ||
       approval.light !== 150 || approval.dark !== 150 ||

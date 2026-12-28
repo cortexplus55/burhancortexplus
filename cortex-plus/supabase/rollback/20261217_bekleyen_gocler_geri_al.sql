@@ -2,8 +2,12 @@
 -- bölüm kopyalanarak ve yalnız Burhan'ın onayıyla çalıştırılır. Bütün dosyayı çalıştırmayı aşağıdaki satır durdurur.
 -- Her bölümden ÖNCE ilgili özellik bayrağı kapatılır (bayrak açıkken tablo silinirse kod hata günlüğü yazar).
 -- V2 erişim kuralları için ayrı dosya: 20261217_v2_rls_geri_al.sql.
--- Sıra: son uygulanandan ilke doğru (24 → 1). Bağımlılıklar ilgili bölümde belirtilir.
+-- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
+
+-- ── 20261228220000_referral_payment_guard
+-- Önce referral_v2 bayrağını kapatın. 20261228220000_referral_payment_guard.sql
+-- önceki davet ödeme işlevini geri getirir, geçmiş hakları değiştirmez.
 
 -- ── 24) 20261228210000_unique_exam_review
 -- Önce denemeden plana yeni tekrar eklenmesini durdurun. Sonra ayrı dosyayı çalıştırın.
@@ -36,6 +40,11 @@ REVOKE EXECUTE ON FUNCTION public.exam_session_transition(uuid,uuid,text,jsonb),
 -- Önce uygulamada alıntı yazmayı kapatın. Öğrenci kayıtlarını koruyun.
 REVOKE INSERT, DELETE ON TABLE public.topic_quotes FROM service_role;
 REVOKE UPDATE(notebook_page) ON TABLE public.topic_quotes FROM service_role;
+
+-- ── 20261228162000_payment_delivery
+-- Önce mağaza bildirimlerini durdurup eski uygulamaya dönün. Açık işlemleri karşılaştırın.
+-- Ayrı dosya 20261228162000_payment_delivery.sql eski ödeme işlevini geri yükler.
+-- Satış, fiş ve kredi satırları korunur. Başarısız bildirimden sonra gelen başarılı ödemeleri izleyin.
 
 -- ── 19) 20261228100000_student_devices
 -- Kapatılan oturumlar yeniden açılmaz, ortak cihazın süre sınırı kaldırılmaz.

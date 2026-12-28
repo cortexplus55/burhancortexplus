@@ -1,5 +1,5 @@
 -- Göç sonrası doğrulama (17 Aralık 2026). SALT OKUNUR: yalnız katalog ve sayım okur, hiçbir satır içeriği döndürmez.
--- İzlenen 24 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
+-- İzlenen göçlerin her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
 -- sonra bütünüyle çalıştırılır; o göçün satırları `tamam` olmalı. Henüz uygulanmamış göçün satırı `EKSIK` görünür.
 -- Aynı dosya her PR'da sentetik provada koşar: göçlerden sonra bütün satırlar `tamam` değilse CI düşer.
 -- Sonuç sütunları: goc | kontrol | durum | deger (deger yalnız sayı ya da nesne adı).
@@ -168,7 +168,24 @@ satir(sira, goc, kontrol, tamam, deger) AS (
      EXISTS (SELECT 1 FROM pg_index i
        WHERE i.indexrelid = to_regclass('public.exam_nodes_open_mock_review_key')
          AND i.indrelid = to_regclass('public.exam_prep_nodes')
-         AND i.indisvalid AND i.indisunique AND i.indpred IS NOT NULL), NULL)
+         AND i.indisvalid AND i.indisunique AND i.indpred IS NOT NULL), NULL),
+  (50, 'payment_delivery', 'mağaza fişini ayırma ve tek teslim yalnız hizmet rolüne açık',
+     (SELECT count(*) FROM pg_proc p
+       WHERE p.oid IN (to_regprocedure('public.reserve_store_purchase(uuid,uuid,text,text,jsonb)'),
+                       to_regprocedure('public.finalize_paytr_payment(text,text,text,jsonb)'))
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+         AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 2
+     AND EXISTS (SELECT 1 FROM islev WHERE ad='finalize_paytr_payment'
+          AND strpos(govde,'payment_grant_unconfirmed') > 0), NULL),
+  (51, 'referral_payment_guard', 'davet ödemesinde ilk ders ve cihaz denetimi hizmet rolüyle sınırlı',
+     EXISTS (SELECT 1 FROM pg_proc p
+       WHERE p.oid=to_regprocedure('public.grant_referral_v2_payment(uuid,text,integer,integer)')
+         AND strpos(p.prosrc,'unverified_device') > 0 AND strpos(p.prosrc,'same_device') > 0
+         AND has_function_privilege('service_role',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('anon',p.oid,'EXECUTE')), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

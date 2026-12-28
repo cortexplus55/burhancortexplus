@@ -6,7 +6,12 @@ import { it, expect } from "vitest";
 import { accepted } from "../../scripts/release-acceptance.mjs";
 
 const sha = "a".repeat(40);
+const acceptedDecisions = [
+  ...Array.from({length:100},(_, i) => "K" + String(i+1).padStart(3,"0")),
+  ...[3,4,5,6,7,8,9,10].flatMap(section => Array.from({length:10},(_,i)=>section + "." + (i+1))),
+];
 const record = {
+  acceptedDecisions, sameRevisionTests:true, realPdf:true, costReview:true,
   sha, ownerApproved: true, critical: 0, high: 0, journeys: 10, light: 150, dark: 150,
   gallery: true, physicalAndroid: true, physicalIOS: true, realTutor: true, payments: true,
   privacy: true, learning: true, restore: true, load: true, retryReview: true, database: true, rollback: true,
@@ -52,4 +57,16 @@ it("gerçek galeri komutu temiz ölçümü geçirir, taşmayı ve yarım ölçü
       expect(readFileSync(join(dir,"RAPOR.md"),"utf8").includes("Açılmayan, hatalı")).toBe(expected===1);
     }
   } finally { rmSync(dir,{recursive:true,force:true}); }
+});
+
+it("K100 · 180 farklı karar, aynı sürüm ve PDF kabulü olmadan yayın açılamaz", () => {
+  const matrix = readFileSync("docs/kabul-180.md","utf8");
+  const ids = Array.from(matrix.matchAll(/^\| (K\d{3}|\d+\.\d+) · /gm), match => match[1]);
+  expect(ids.sort()).toEqual([...acceptedDecisions].sort());
+  for (const changed of [ids.slice(1), [...ids.slice(1),ids[1]], [...ids,"ek"], ids.map(id=>id==="K051"?"K000":id)]) {
+    expect(accepted({...record,acceptedDecisions:changed},sha,rollout)).toBe(false);
+  }
+  for (const field of ["sameRevisionTests", "realPdf", "costReview"]) {
+    expect(accepted({...record,[field]:false},sha,rollout)).toBe(false);
+  }
 });

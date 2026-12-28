@@ -4,7 +4,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { restoreAccountPurchases, restoreMessage, type RestoreOutcome } from "@/lib/billing/store-billing";
-import { loadStoreIntent, saveStoreIntent } from "@/lib/billing/pending-store";
+import { finishStoreIntent, loadStoreIntent, loadStoreReturn, saveStoreIntent, storeReturnPath } from "@/lib/billing/pending-store";
 import { GO_PASS } from "@/lib/billing/store-products";
 import { refreshCredits } from "@/lib/credits/wallet-store";
 import {
@@ -104,6 +104,13 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null, r
   const lock = useRef<AbortController | null>(null);
   const checkout = useSyncExternalStore(subscribe, () => current(userId), () => idle);
   const { buying, restoring, pending } = checkout;
+  const savedReturn = useSyncExternalStore(subscribe, () => userId ? loadStoreReturn(userId) : null, () => null);
+  function clearReturn() {
+    if (userId && savedReturn && loadStoreReturn(userId) === savedReturn) {
+      saveStoreIntent(userId, null);
+      for (const notify of listeners) notify();
+    }
+  }
   // Eski bir "Tekrar kontrol et" olayı, başka ekranda sonuçlanan işlemden sonra satın alma başlatamaz.
   function occupied() {
     return checkout !== current(userId) || !!buying || restoring;
@@ -120,13 +127,18 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null, r
     lock.current = task;
     update(userId, { ...checkout, buying: productId });
     let order = pending;
+    let confirmedReturn: string | null = null;
     try {
       if (!order) {
         const ready = await ensureStorePurchases(apiKey, userId);
         if (task.signal.aborted) return false;
         const startedAt = Date.now();
-        if (ready) saveStoreIntent(userId, { productId, kind, returnTo, startedAt });
-        const outcome = ready ? await buyStoreProduct(productId, kind) : "unavailable";
+        if (ready && saveStoreIntent(userId, { productId, kind, returnTo, startedAt }) === false) {
+          toast.error("Siparişi güvenle kaydedemedik. Ödeme başlatılmadı. Cihazın depolama iznini kontrol et.");
+          return false;
+        }
+        // Mağaza çağrısındaki beklenmedik kesilmeyi kesin ret sayıp kaydı silme.
+        const outcome = ready ? await buyStoreProduct(productId, kind).catch(() => ({ transactionId: null })) : "unavailable";
         if (typeof outcome === "string") {
           if (task.signal.aborted) return false;
           if (outcome === "cancelled" || outcome === "owned") toast(STORE_PURCHASE_COPY[outcome]);
@@ -134,7 +146,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null, r
           return false;
         }
         // Kapanmış ekranın mesajını bastır ama mağazanın sonradan döndürdüğü işlemi koru.
-        order = { productId, kind, userId, transactionId: outcome.transactionId, returnTo,
+        order = { productId, kind, userId, transactionId: outcome.transactionId, returnTo: storeReturnPath(returnTo),
           startedAt: loadStoreIntent(userId)?.startedAt };
         if (task.signal.aborted) return false;
       } else if (!order.transactionId && order.startedAt) {
@@ -155,6 +167,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null, r
         toast(order.transactionId ? STORE_PURCHASE_COPY.pending : "Mağaza işlem numarası alınamadı.");
         return false;
       }
+      if (state !== "refunded") confirmedReturn = order.returnTo;
       order = null;
       if (state === "refunded") {
         toast("Bu işlem iade edilmiş.");
@@ -167,7 +180,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null, r
       return true;
     } finally {
       if (lock.current === task) lock.current = null;
-      if (!order) saveStoreIntent(userId, null);
+      if (!order) finishStoreIntent(userId, confirmedReturn);
       update(userId, { ...idle, pending: order });
     }
   }
@@ -196,5 +209,5 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null, r
       update(userId, checkout);
     }
   }
-  return { buy, restore, buying, restoring, pending };
+  return { buy, restore, buying, restoring, pending, savedReturn, clearReturn };
 }

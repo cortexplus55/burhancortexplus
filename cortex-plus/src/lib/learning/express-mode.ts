@@ -1,5 +1,5 @@
 /**
- * K5 Ekspres mod (18 Aralık 2026). Sınava 2 gün ya da daha az kaldığında hazırlık sayfasında "Ekspres modu aç" kartı:
+ * K5 Ekspres mod (18 Aralık 2026). Son 24 saatte hazırlık sayfasında "Ekspres modu aç" kartı:
  * henüz hazır olmadığın her konu için yaklaşık 5 dakikalık kısa ders ve soru seti (A6 puanı varsa en zayıftan), en sonda
  * Sınav Sabahı Kağıdı. Sırayı A7 `decideNext` belirler (bu modül yalnız sonucunu okur). Kredi normal tarifeyle, adım
  * açılınca.
@@ -8,12 +8,13 @@
  * istem ve davranış değişmez (`expressLessonLine(undefined) === ""`). Tercih göçsüz: `learning_preferences.expressMode`.
  * Ekleme yeri (yolun bölümlerine bağlı) ayrı modülde: `express-path.ts`.
  */
+import { istanbulDay } from "@/lib/istanbul-day";
+import { examTimeFromPreferences } from "./exam-time";
 import { activePathNode, isPassedStatus } from "@/lib/learning/path-step-access";
 import type { Decision } from "@/lib/learning/decide-next";
 
 export const EXPRESS_MODE_FLAG = "express_mode";
-/** Kart sınava bu kadar gün ya da daha az kalınca görünür (sınav günü dahil). A7'nin "sınav yakın" eşiği (3) içinde. */
-export const EXPRESS_DAYS = 2;
+export const EXPRESS_HOURS = 24;
 /** Kısa dersin hedef süresi (yolda "~5 dk"). */
 export const EXPRESS_LESSON_MINUTES = 5;
 /** Kısa dersin ekran ve kavram tavanı (yapı denetimi ve yazar istemi aynı sayıyı okur). */
@@ -28,16 +29,21 @@ const DAY_MS = 86_400_000;
 export type ExpressWindow = { days: number; examDay: boolean };
 
 /**
- * Ekspres penceresi: sınav tarihi var, geçmemiş ve en çok `EXPRESS_DAYS` gün kaldı. Gün farkı İstanbul günleriyle
- * (`today` dışarıdan, "YYYY-MM-DD"); sınav günü 0. Pencere dışında null.
+ * K034 · Saat belirtilmişse İstanbul'da sınav başlamadan önceki son 24 saat.
+ * Saat girilmemişse sınav saati uydurmadan yalnız bugün ve yarın kartını kullan.
+ * Sayfa ve açılış isteği aynı kurala tabi, istemcinin saati belirleyici değil.
  */
-export function expressWindow(examDate: string | null | undefined, today: string): ExpressWindow | null {
-  if (typeof examDate !== "string") return null;
-  const exam = examDate.slice(0, 10);
-  const day = today.slice(0, 10);
-  if (!DAY_RE.test(exam) || !DAY_RE.test(day)) return null;
-  const days = Math.round((Date.parse(`${exam}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / DAY_MS);
-  if (!Number.isFinite(days) || days < 0 || days > EXPRESS_DAYS) return null;
+export function expressWindow(examDate: string | null | undefined, now: Date, preferences?: unknown): ExpressWindow | null {
+  if (!examDate || !DAY_RE.test(examDate) || !Number.isFinite(now.getTime())) return null;
+  const midnight = Date.parse(examDate + "T00:00:00Z");
+  if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== examDate) return null;
+  const days = (midnight - Date.parse(istanbulDay(now) + "T00:00:00Z")) / DAY_MS;
+  if (days < 0 || days > 1) return null;
+  const { time } = examTimeFromPreferences(preferences);
+  if (time) {
+    const left = Date.parse(examDate + "T" + time + ":00+03:00") - now.getTime();
+    if (left <= 0 || left > EXPRESS_HOURS * 3_600_000) return null;
+  }
   return { days, examDay: days === 0 };
 }
 
@@ -193,14 +199,14 @@ export const EXPRESS_COPY = {
     "Sınav Sabahı Kağıdı. Her adım normal kredisiyle açılır.",
   activeNote: "Ekspres mod açık. Sıradaki adım, henüz hazır olmadığın konulardan seçilir.",
   failed: "Ekspres adım şu an hazırlanamadı. Biraz sonra yeniden dene.",
-  closed: `Ekspres mod yalnız sınava ${EXPRESS_DAYS} gün ya da daha az kalınca açılır.`,
+  closed: `Ekspres mod sınavdan önceki son ${EXPRESS_HOURS} saatte açılır. Saat girilmediyse sınavın bugün veya yarın olması gerekir.`,
   lessonTitle: "Ekspres ders",
   quizTitle: "Ekspres test",
 } as const;
 
-/** Kartın rozeti: "Sınava 2 gün", "Sınava 1 gün", "Sınav bugün". */
+/** Tam gün kaldığını iddia etmeden sınavın takvim gününü göster. */
 export function expressBadge(window: ExpressWindow): string {
-  return window.examDay ? "Sınav bugün" : `Sınava ${window.days} gün`;
+  return window.examDay ? "Sınav bugün" : "Sınav yarın";
 }
 
 /** Eklenen ekspres düğümün adı: "Ekspres ders · Hücre Zarı". */

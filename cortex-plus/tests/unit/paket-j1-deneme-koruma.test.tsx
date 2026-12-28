@@ -443,6 +443,52 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     expect(Array.from(cells, cell => cell.textContent)).toEqual(["2", "3"]);
   });
 
+  it("5.4 · üç boşla son iki dakikaya girince bir kez duyurur ve yalnız boşları açar", async () => {
+    useFakeClock();
+    const questions = [...PHYSICS, {
+      ...PHYSICS[0], id: "1f2e3d4c-0000-4000-8000-000000000005",
+      text: "Akımın SI birimi hangisidir?", options: ["Amper", "Ohm"],
+    }];
+    const updates: Body[] = [];
+    const service = fakeService({
+      exam: { started_at: new Date(Date.now() - 600_000).toISOString(), duration_minutes: 12,
+        deadline_at: new Date(Date.now() + 121_000).toISOString() },
+      draft: { answers: { [Q[0]]: "Pascal" } }, updates, inserts: [],
+    });
+    mocks.guard.mockResolvedValue({ ok: true, ctx: { userId: "u1", service } });
+    vi.stubGlobal("fetch", (path: string, init: RequestInit) =>
+      sessionPOST(new Request(new URL(path, "http://localhost"), init)));
+    const { container } = render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={questions} />);
+    await tick();
+    expect(screen.getByLabelText("Kalan süre 2:01")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /boş soruyu göster/ })).toBeNull();
+    const live = container.querySelector('[aria-live="assertive"]')!;
+    const announcements: string[] = [];
+    const monitor = new MutationObserver(() => {
+      if (live.textContent?.startsWith("Son iki dakika")) announcements.push(live.textContent);
+    });
+    monitor.observe(live, { childList: true, characterData: true, subtree: true });
+    try {
+      await tick(1000);
+      expect(screen.getByLabelText("Kalan süre 2:00")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "3 boş soruyu göster" }));
+      const cells = screen.getByRole("dialog").querySelectorAll(".mock-exam-cell");
+      expect(Array.from(cells, cell => cell.textContent)).toEqual(["2", "3", "4"]);
+      fireEvent.click(cells[0]);
+      fireEvent.change(screen.getByPlaceholderText("Cevabını yaz"), { target: { value: "Sürtünme" } });
+      await tick(1000);
+      fireEvent(document, new Event("visibilitychange"));
+      await tick(1000);
+      expect(updates.at(-1)?.answers).toMatchObject({ [Q[0]]: "Pascal", [Q[2]]: "Sürtünme" });
+      fireEvent.click(screen.getByRole("button", { name: "2 boş soruyu göster" }));
+      const remaining = screen.getByRole("dialog").querySelectorAll(".mock-exam-cell");
+      expect(Array.from(remaining, cell => cell.textContent)).toEqual(["3", "4"]);
+      expect(announcements).toEqual(["Son iki dakika. 3 boş soru var."]);
+    } finally {
+      monitor.disconnect();
+    }
+  });
+
   it("K025 · teslim özetinden yalnız boş ve işaretli sorulara tek turda döner", async () => {
     useFakeClock();
     const questions = Array.from({ length: 8 }, (_, i) => ({ ...PHYSICS[0], id: String(i + 1) }));

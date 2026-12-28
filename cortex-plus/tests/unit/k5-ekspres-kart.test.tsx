@@ -14,7 +14,7 @@ import { PrepExpressCard } from "@/components/parity/prep-express-card";
 import { EXPRESS_COPY } from "@/lib/learning/express-mode";
 
 /*
-  K5 Ekspres mod kartı: rozet ("Sınava 2 gün" / "Sınav bugün"), tek eylem (cam düğme; hazırlık sayfasının tek marka
+  K5 Ekspres mod kartı: rozet ("Sınav yarın" / "Sınav bugün"), tek eylem (cam düğme; hazırlık sayfasının tek marka
   düğmesi "Devam et"), uç sıradaki adımın adresini verir, sayfa oraya gider. Hata okunur, düğme yeniden açılır.
 */
 
@@ -39,9 +39,9 @@ function stubFetch(status: number, body: unknown) {
 describe("ekspres kartı", () => {
   it("kapalıyken: rozet, not ve 'Ekspres modu aç'; basınca uç çağrılır ve adrese gidilir", async () => {
     const calls = stubFetch(200, { ok: true, step: "lesson", href: "/deneme-sinavlari/p1/dugum/x1" });
-    render(<PrepExpressCard prepId="p1" days={2} examDay={false} active={false} />);
+    render(<PrepExpressCard prepId="p1" days={1} examDay={false} active={false} />);
     expect(screen.getByRole("region", { name: EXPRESS_COPY.label })).toBeTruthy();
-    expect(screen.getByText("Sınava 2 gün")).toBeTruthy();
+    expect(screen.getByText("Sınav yarın")).toBeTruthy();
     expect(screen.getByText(EXPRESS_COPY.note)).toBeTruthy();
     const button = screen.getByRole("button", { name: EXPRESS_COPY.open });
     expect(button.className).toContain("cx-glass");

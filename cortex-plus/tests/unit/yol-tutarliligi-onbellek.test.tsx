@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { act, render } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const revalidatePath = vi.fn();
 vi.mock("next/cache", () => ({ revalidatePath: (...args: unknown[]) => revalidatePath(...args) }));
@@ -30,8 +30,10 @@ import {
   takeProgressStale,
 } from "@/lib/learning/progress-freshness";
 import { progressPaths, revalidatePrepProgress } from "@/lib/learning/progress-revalidate";
+import { resetRouteFreshnessForTests } from "@/lib/ui/route-freshness";
 import { useProgressFreshness } from "@/components/parity/progress-freshness";
 
+afterEach(cleanup);
 const ROOT = path.resolve(__dirname, "../..");
 const source = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
 
@@ -303,7 +305,27 @@ describe("İlerleme önbelleği tamamlanınca anında geçersiz", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
-  it("işaret yoksa yenileme yok", () => {
+  it("K081 · başka cihazın ilerlemesi için dönüşte yerel işaret olmadan bir kez yeniler", () => {
+    resetRouteFreshnessForTests();
+    const refresh = vi.fn();
+    function Probe() {
+      useProgressFreshness(PROGRESS_SCOPE_OVERVIEW, Date.now(), { refresh });
+      return null;
+    }
+    const view = render(<Probe />);
+    expect(refresh).not.toHaveBeenCalled();
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    view.unmount();
+    resetRouteFreshnessForTests();
+    window.dispatchEvent(new Event("online"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+  it("ilk yüklemede işaret yoksa yenileme yok", () => {
     const refresh = vi.fn();
     function Probe() {
       useProgressFreshness(PROGRESS_SCOPE_OVERVIEW, Date.now(), { refresh });

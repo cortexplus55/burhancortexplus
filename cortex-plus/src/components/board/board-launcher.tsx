@@ -14,6 +14,9 @@ import { useEntitlementUi } from "@/components/entitlements/entitlement-ui";
 import { creditCostsFor, creditLabel } from "@/lib/credits/config";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { notebookKey, readNotebook, type NotebookDraft } from "@/lib/board/notebook-draft";
+import {
+  boardIntentKey, boardRequestTag, clearBoardIntent, readBoardIntent, writeBoardIntent, type BoardIntent,
+} from "@/lib/board/pending-board";
 import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 /**
@@ -29,8 +32,8 @@ type BoardResponse =
   | { boardId: string; mode: "notebook"; title: string; text: string; teacherName: string; saved: boolean };
 
 type ViewState =
-  | { kind: "compose"; shortfall: boolean }
-  | { kind: "waiting"; question: string }
+  | { kind: "compose"; shortfall: boolean; message?: string; missing?: boolean }
+  | { kind: "waiting"; question: string; checking?: boolean }
   | { kind: "error"; question: string; refunded: boolean; requestId: string }
   | { kind: "ready"; data: BoardResponse; question: string };
 
@@ -71,13 +74,32 @@ function dropQuestionFromUrl(): void {
   }
 }
 
+export function BoardPrepUnavailable() {
+  return (
+    <div className={`cx-board ${BOARD_FONT_CLASS}`} data-status="error">
+      <header className="cx-board-top">
+        <Link href="/ogretmen" className="cx-board-icon" aria-label={BOARD_COPY.close}><X aria-hidden /></Link>
+        <div className="cx-board-heading"><p className="cx-board-title">{BOARD_COPY.title}</p></div>
+        <span className="cx-board-spacer" aria-hidden />
+      </header>
+      <div className="cx-board-wait" role="status">
+        <p className="cx-board-wait-question">Hazırlığını doğrulayamadık.</p>
+        <p className="cx-board-wait-line">Yeni bir tahta başlatılmadı.</p>
+        <button type="button" className="cx-board-primary" onClick={() => window.location.reload()}>{BOARD_COPY.retry}</button>
+      </div>
+    </div>
+  );
+}
+
 export function BoardLauncher(props: BoardLauncherProps) {
-  const scope = notebookKey(useStudentShellAccount()?.draftScope, props.prepId);
-  return <BoardSession key={scope} {...props} storageKey={props.teacherV2 ? scope : ""} />;
+  const account = useStudentShellAccount()?.draftScope;
+  const scope = notebookKey(account, props.prepId);
+  return <BoardSession key={scope} {...props} storageKey={props.teacherV2 ? scope : ""} account={props.endpoint ? undefined : account} />;
 }
 
 function BoardSession({
   storageKey,
+  account,
   initialQuestion,
   teacherV2 = false,
   prepId,
@@ -86,7 +108,9 @@ function BoardSession({
   closeHref,
   endpoint = "/api/learning/board",
   demoHref = "/tahta/ornek",
-}: BoardLauncherProps & { storageKey: string }) {
+}: BoardLauncherProps & { storageKey: string; account?: string }) {
+  const intentKey = boardIntentKey(account, prepId);
+  const [last, setLast] = useState<BoardIntent | null>(null);
   const [resume, setResume] = useState<NotebookDraft | null>(null);
   const [available, setAvailable] = useState(false);
   useEffect(() => {
@@ -101,28 +125,63 @@ function BoardSession({
   const busyRef = useRef(false);
 
   const start = useCallback(
-    async (question: string, previousId?: string) => {
+    async (question: string, previousId?: string, recover?: BoardIntent) => {
       const text = question.trim();
-      if (text.length < 2 || busyRef.current) return;
-      const requestId = previousId ?? crypto.randomUUID();
+      if ((!recover && text.length < 2) || busyRef.current) return;
+      if (!recover && fromSolution && solutionRef.current === undefined) solutionRef.current = readSolution();
+      const known = readBoardIntent(intentKey);
+      // Başka sekmede başlayıp henüz gösterilmemiş bir isteği ezme.
+      if (known && known.requestId !== last?.requestId && !recover) {
+        setLast(known);
+        setDraft(text);
+        setView({ kind: "compose", shortfall: false });
+        return;
+      }
+      const same = known && known.tag === boardRequestTag(known.requestId, text, solutionRef.current);
+      const requestId = recover?.requestId ?? previousId ?? (same ? known.requestId : crypto.randomUUID());
+      if (!recover && intentKey) {
+        const intent = { requestId, tag: boardRequestTag(requestId, text, solutionRef.current), startedAt: Date.now() };
+        if (!writeBoardIntent(intentKey, intent)) {
+          setDraft(text);
+          setView({ kind: "compose", shortfall: false, message: BOARD_COPY.storageError });
+          return;
+        }
+        setLast(intent);
+      }
       busyRef.current = true;
       primeBoardAudio();
       dropQuestionFromUrl();
-      if (fromSolution && solutionRef.current === undefined) solutionRef.current = readSolution();
-      setView({ kind: "waiting", question: text });
+      setView({ kind: "waiting", question: recover ? BOARD_COPY.checking : text, checking: !!recover });
       try {
         const response = await fetch(endpoint, {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            question: text,
+            ...(recover ? { recoverOnly: true, tag: recover.tag } : {
+              question: text,
+              ...(solutionRef.current ? { solution: solutionRef.current } : {}),
+            }),
             ...(prepId ? { prepId } : {}),
-            ...(solutionRef.current ? { solution: solutionRef.current } : {}),
+            account,
             requestId,
           }),
         });
+        if (recover && !response.ok) {
+          const payload = await response.json().catch(() => null);
+          if (response.status === 409 && payload?.code === "board_refunded" && payload.refunded === true) {
+            clearBoardIntent(intentKey, requestId);
+            setLast(null);
+            setView({ kind: "compose", shortfall: false, message: BOARD_COPY.refunded });
+            return;
+          }
+          const missing = response.status === 404 && payload?.code === "board_not_found";
+          setView({ kind: "compose", shortfall: false, missing, message: missing ? BOARD_COPY.missing : BOARD_COPY.pending });
+          return;
+        }
         if (response.status === 402) {
+          clearBoardIntent(intentKey, requestId);
+          setLast(null);
           // Genel "Yetersiz Kredi" penceresi istek gözlemcisiyle açılır; burada demo öne çıkar.
           setDraft(text);
           setView({ kind: "compose", shortfall: true });
@@ -130,28 +189,44 @@ function BoardSession({
         }
         if (!response.ok) {
           const payload = await response.json().catch(() => null);
+          if (payload?.refunded === true) {
+            clearBoardIntent(intentKey, requestId);
+            setLast(null);
+          }
           setView({ kind: "error", question: text, requestId, refunded: payload?.refunded === true });
           return;
         }
-        const data = (await response.json()) as BoardResponse;
+        const data = (await response.json()) as BoardResponse & { question?: string };
         if (!data?.boardId || (data.mode === "board" ? !data.model : data.mode !== "notebook" || !data.text)) {
           throw new Error("incomplete_board");
         }
-        setView({ kind: "ready", data, question: text });
+        if (recover && (data.saved !== true || !data.question?.trim())) throw new Error("incomplete_recovery");
+        const current = readBoardIntent(intentKey);
+        if (current?.requestId === requestId) {
+          writeBoardIntent(intentKey, { ...current, delivered: true });
+        }
+        solutionRef.current = null;
+        setView({ kind: "ready", data, question: data.question ?? text });
       } catch {
-        setView({ kind: "error", question: text, requestId, refunded: false });
+        setView(recover ? { kind: "compose", shortfall: false, message: BOARD_COPY.pending }
+          : { kind: "error", question: text, requestId, refunded: false });
       } finally {
         busyRef.current = false;
       }
     },
-    [endpoint, fromSolution, prepId],
+    [account, endpoint, fromSolution, intentKey, last, prepId],
   );
 
   useEffect(() => {
-    if (startedRef.current || !initialQuestion.trim()) return;
+    if (startedRef.current) return;
     startedRef.current = true;
-    void start(initialQuestion);
-  }, [initialQuestion, start]);
+    const prior = readBoardIntent(intentKey);
+    if (prior) {
+      // Kapanıştan sonra adres eski soruyu taşısa bile ödeme otomatik başlamaz.
+      dropQuestionFromUrl();
+      setLast(prior);
+    } else if (initialQuestion.trim()) void start(initialQuestion);
+  }, [initialQuestion, intentKey, start]);
 
   const followUp = useCallback((question: string) => void start(question), [start]);
 
@@ -204,9 +279,10 @@ function BoardSession({
     );
   }
 
+  const pending = !!last && !last.delivered && view.kind === "compose" && !view.missing;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void start(draft);
+    if (!pending) void start(draft);
   };
 
   return (
@@ -224,8 +300,8 @@ function BoardSession({
         {view.kind === "waiting" ? (
           <>
             <p className="cx-board-wait-question">{view.question}</p>
-            <div className="cx-board-wait-ring" role="progressbar" aria-label={BOARD_COPY.preparing} />
-            <p className="cx-board-wait-line">{BOARD_COPY.preparing}</p>
+            <div className="cx-board-wait-ring" role="progressbar" aria-label={view.checking ? BOARD_COPY.checking : BOARD_COPY.preparing} />
+            <p className="cx-board-wait-line">{view.checking ? null : BOARD_COPY.preparing}</p>
           </>
         ) : view.kind === "error" ? (
           <>
@@ -240,6 +316,11 @@ function BoardSession({
           </>
         ) : (
           <form className="cx-board-compose" onSubmit={submit}>
+            {view.message && <p className="cx-board-wait-line">{view.message}</p>}
+            {last && <button type="button" className={pending ? "cx-board-primary" : "cx-board-link"}
+              onClick={() => void start("", undefined, last)} data-board-recover>
+              {last.delivered ? BOARD_COPY.openPrevious : BOARD_COPY.checkPrevious}
+            </button>}
             {storageKey && available && <button type="button" className="cx-board-link min-h-11" onClick={() => {
               const saved = readNotebook(storageKey);
               if (saved) setResume(saved);
@@ -257,7 +338,7 @@ function BoardSession({
               maxLength={400}
               rows={3}
             />
-            <button type="submit" className="cx-board-primary" disabled={draft.trim().length < 2} data-board-start>
+            <button type="submit" className="cx-board-primary" disabled={pending || draft.trim().length < 2} data-board-start>
               {/* K2 (bayrak ui.v2.kullanim): bedel öğrencinin tarifesinden (K1'de tahta 25). */}
               {usage ? `${BOARD_COPY.title} · ${creditLabel(creditCostsFor(usage.tariff).board_lesson)}` : BOARD_COPY.start()}
             </button>

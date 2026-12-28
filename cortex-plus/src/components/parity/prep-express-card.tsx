@@ -14,7 +14,7 @@ export type PrepExpressCardProps = ExpressWindow & {
 type ExpressReply = { ok?: boolean; href?: unknown; error?: unknown };
 
 /**
- * K5 Ekspres mod kartı (18 Aralık 2026, bayrak `express_mode`): sınava 2 gün ya da daha az kalınca hazırlık sayfasının
+ * K5 Ekspres mod kartı (18 Aralık 2026, bayrak `express_mode`): sınavdan önceki son 24 saatte hazırlık sayfasının
  * Çalışma Yolu sekmesinin başında. Tek eylem: uç sıradaki ekspres adımı seçer (kısa ders, soru seti ya da Sınav Sabahı
  * Kağıdı) ve sayfa oraya gider. Düğme cam: hazırlık sayfasının tek marka düğmesi "Devam et" kartında (ekranda tek
  * marka); kart kenarlıksız `bg-1`, köşe 24, dokunma ≥ 44 px.

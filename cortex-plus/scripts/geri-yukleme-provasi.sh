@@ -318,6 +318,7 @@ echo "Göç sonrası doğrulama dosyası: bütün satırlar tamam."
 
 if [ "${PROVA_GERI_AL:-0}" = "1" ]; then
   adim "Geri alma provası (bekleyen göçler sondan başa)"
+  sql -f supabase/rollback/20261228220000_referral_payment_guard.sql
   sql -f supabase/rollback/20261228210000_unique_exam_review.sql
   sql -f supabase/rollback/20261228200000_credit_reservation_scope.sql
   sql <<'SQL'
@@ -328,6 +329,15 @@ DO $$ BEGIN
       AND strpos(prosrc, 'mk2:') = 0) THEN
     RAISE EXCEPTION 'Önceki kredi ayırma işlevi geri yüklenmedi.';
   END IF;
+END $$;
+SQL
+  sql -f supabase/rollback/20261228162000_payment_delivery.sql
+  sql <<'SQL'
+DO $$ BEGIN
+  IF to_regprocedure('public.reserve_store_purchase(uuid,uuid,text,text,jsonb)') IS NOT NULL
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid='public.finalize_paytr_payment(text,text,text,jsonb)'::regprocedure
+        AND strpos(prosrc, 'r.parent_id = v_payment.user_id') > 0 AND strpos(prosrc, 'payment_grant_unconfirmed') = 0)
+  THEN RAISE EXCEPTION 'Önceki ödeme işlevi geri yüklenmedi.'; END IF;
 END $$;
 SQL
   sql <<'SQL'

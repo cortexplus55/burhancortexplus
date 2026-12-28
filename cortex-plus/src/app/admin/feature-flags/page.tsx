@@ -117,7 +117,7 @@ const KNOWN = [
     key: "express_mode",
     label: "Ekspres mod (K5)",
     description:
-      "Açıkken (öğrencinin hesabında) sınava 2 gün ya da daha az kalınca hazırlık sayfasında \"Ekspres modu aç\" kartı çıkar: henüz hazır olmayan konular için yaklaşık 5 dakikalık kısa ders ve soru seti, en sonda Sınav Sabahı Kağıdı. Sırayı sıradaki adım kuralı seçer (sınav yakın: hazır olmayan en düşük puanlı ünite); ünite puanı için prep_engine_state de açık olmalı, puan yoksa üniteler yol sırasıyla gelir. Ekspres adımlar yolda kendi bölümünde (\"⚡ Ekspres mod\") durur. Kısa ders aynı öğretmen hattından ve hafif doğrulayıcıdan geçer; hocanın sayı kuralı aynen. Kredi her adımda normal tarifeyle düşer. Göç yok. Kapatırsan kart kalkar ve yeni ekspres adım eklenmez; yolda kalan ekspres dersler açılınca normal uzunlukta ders olarak yazılır (adları ve yoldaki \"~5 dk\" yazısı kalır).",
+      "Açıkken (öğrencinin hesabında) sınavdan önceki son 24 saatte (saat yoksa sınav günü ve önceki gün) hazırlık sayfasında \"Ekspres modu aç\" kartı çıkar: henüz hazır olmayan konular için yaklaşık 5 dakikalık kısa ders ve soru seti, en sonda Sınav Sabahı Kağıdı. Sırayı sıradaki adım kuralı seçer (sınav yakın: hazır olmayan en düşük puanlı ünite); ünite puanı için prep_engine_state de açık olmalı, puan yoksa üniteler yol sırasıyla gelir. Ekspres adımlar yolda kendi bölümünde (\"⚡ Ekspres mod\") durur. Kısa ders aynı öğretmen hattından ve hafif doğrulayıcıdan geçer; hocanın sayı kuralı aynen. Kredi her adımda normal tarifeyle düşer. Göç yok. Kapatırsan kart kalkar ve yeni ekspres adım eklenmez; yolda kalan ekspres dersler açılınca normal uzunlukta ders olarak yazılır (adları ve yoldaki \"~5 dk\" yazısı kalır).",
   },
   {
     key: "prep_engine_state",

@@ -45,6 +45,8 @@ import { authorBoard } from "@/lib/board/generate";
 import { boardSampleScript, boardSampleModel } from "@/lib/board/samples";
 import { boardAudience } from "@/lib/board/audience";
 import { boardQuestionFromSolution, boardSolutionText } from "@/lib/board/solution";
+import { draftScope } from "@/lib/student/draft-scope";
+import { boardRequestTag } from "@/lib/board/pending-board";
 import { boardHref } from "@/lib/board/copy";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -373,6 +375,30 @@ describe("uçlar", () => {
         method: "POST", body: JSON.stringify({ question, solution, requestId }),
       }));
     }
+    async function recover(overrides: Record<string, unknown> = {}) {
+      const { POST } = await import("@/app/api/learning/board/route");
+      return POST(new Request("http://localhost/api/learning/board", {
+        method: "POST", body: JSON.stringify({
+          recoverOnly: true, requestId, account: draftScope(USER), tag: boardRequestTag(requestId, "Newton?"), ...overrides,
+        }),
+      }));
+    }
+    it("kapanıştan sonra boş, süren, iade bekleyen ya da iade edilmiş işlemde yeni tahsilat başlatmaz", async () => {
+      const tables: Tables = {};
+      database(tables);
+      expect((await recover()).status).toBe(404);
+      tables.credit_reservations = { ...held, status: "reserved" };
+      expect((await recover()).status).toBe(409);
+      tables.credit_reservations = { ...held, status: "refunded", amount: 5, ledger_key: "tahta2" };
+      expect(await (await recover()).json()).not.toHaveProperty("refunded");
+      tables.credit_ledger = { user_id: USER, delta: 5, entry_type: "refund", idempotency_key: "refund:tahta2" };
+      expect(await (await recover()).json()).toMatchObject({ code: "board_refunded", refunded: true });
+      expect((await recover({ question: "Başka soru" })).status).toBe(400);
+      expect((await recover({ account: draftScope("other") })).status).toBe(409);
+      expect(runWithTeacherModel).not.toHaveBeenCalled();
+      expect(saveBoardLesson).not.toHaveBeenCalled();
+      expect(loadPrepChatGrounding).not.toHaveBeenCalled();
+    });
     it.each([lesson, { mode: "notebook", title: "Kuvvet", text: "İvme" }])("tahta ya da yazı önce kaydedilir, kayıp yanıtta tek üretim yapılır ($mode)", async result => {
       const tables: Tables = {};
       database(tables);
@@ -393,9 +419,15 @@ describe("uçlar", () => {
       expect(b.status).toBe(200);
       const first = await a.json();
       expect(await b.json()).toMatchObject({ mode: result.mode, boardId: first.boardId, saved: true, teacherName: "Duru" });
+      const recovered = await recover();
+      expect(recovered.status).toBe(200);
+      expect(await recovered.json()).toMatchObject({ mode: result.mode, boardId: first.boardId, question: "Newton?", saved: true });
+      expect((await recover({ tag: boardRequestTag(requestId, "Başka soru") })).status).toBe(409);
+      expect((await recover({ prepId: PREP })).status).toBe(409);
       expect((await launch("Başka soru")).status).toBe(409);
       expect((await launch("Newton?", "Başka çözüm")).status).toBe(409);
       tables.board_lessons.user_id = "other";
+      expect((await recover()).status).toBe(409);
       expect((await launch()).status).toBe(409);
       expect(saveBoardLesson).toHaveBeenCalledTimes(1);
       expect(runWithTeacherModel).toHaveBeenCalledTimes(1);

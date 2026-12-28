@@ -1,5 +1,6 @@
 export type PageRow = { page_number: number; clean_text: string | null; text_content: string | null };
-export type PageDelta = { number: number; state: "changed" | "added" | "removed" | "unknown" };
+type FormulaDifference = { left: string; previous: string; current: string; right: string };
+export type PageDelta = { formula?: FormulaDifference; number: number; state: "changed" | "added" | "removed" | "unknown" };
 export type Revision = {
   identical: boolean;
   same: number;
@@ -12,6 +13,31 @@ export type Revision = {
 function pageMap(rows: PageRow[]) {
   return new Map(rows.map(row => [row.page_number, (row.text_content?.trim() || row.clean_text?.trim() || "")
     .normalize("NFC").replace(/\r\n?/g, "\n")]));
+}
+
+// Compare a standalone equation only. Avoid excerpts of prose or neighboring
+// lines. If alignment or the changed sign is ambiguous, keep page links only.
+function formulaDifference(previous: string, current: string): FormulaDifference | undefined {
+  const oldLines = previous.split("\n");
+  const newLines = current.split("\n");
+  if (oldLines.length !== newLines.length) return;
+  const operators = /^[+−×÷*/-]$/u;
+  const formula = /^[\p{L}\p{N}.,()+−×÷*/^=²³₀-₉-]+$/u;
+  let found: FormulaDifference | undefined;
+  for (let i=0; i<oldLines.length; i++) {
+    if (oldLines[i] === newLines[i]) continue;
+    const a = oldLines[i].replace(/\s+/gu,"");
+    const b = newLines[i].replace(/\s+/gu,"");
+    if (a === b) continue;
+    if (found || a.length > 80 || a.length !== b.length || !formula.test(a) || !formula.test(b)
+      || !/^[^=]+=[^=]+$/.test(a) || /\p{L}{5}/u.test(a)) return;
+    let pos = 0;
+    while (a[pos] === b[pos]) pos++;
+    if (!operators.test(a[pos]) || !operators.test(b[pos]) || a.slice(pos+1) !== b.slice(pos+1)
+      || a[pos].replace("−","-") === b[pos].replace("−","-")) return;
+    found = {left:a.slice(0,pos), previous:a[pos], current:b[pos], right:a.slice(pos+1)};
+  }
+  return found;
 }
 
 /** Compare source text at the original page numbers. Never treat blank/OCR gaps as an unchanged page. */
@@ -27,7 +53,8 @@ export function pageChanges(oldRows: PageRow[], newRows: PageRow[], oldCount: nu
     const state = previous && current ? "changed"
       : current && oldCount && number > oldCount ? "added"
       : previous && newCount && number > newCount ? "removed" : "unknown";
-    pages.push({ number, state });
+    const formula = previous && current ? formulaDifference(previous,current) : undefined;
+    pages.push(formula ? { number, state, formula } : { number, state });
   }
   return { same, pages, partial: max > 1000 || max === 0 || pages.some(page => page.state === "unknown") };
 }

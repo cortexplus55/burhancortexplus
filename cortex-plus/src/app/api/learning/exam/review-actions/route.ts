@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { env } from "@/lib/env";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
@@ -6,7 +8,7 @@ import { addMockRemediation } from "@/lib/learning/mock-exam/prep-writeback";
 import { unresolvedExamReports } from "@/lib/learning/mock-exam/pending-reports";
 import { examFocusGroups, reviewNotes } from "@/lib/learning/mock-exam/review-followup";
 import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags";
-import { differentPoolReview } from "@/lib/learning/uncertain-review";
+import { differentPoolReview, poolReviewSelection } from "@/lib/learning/uncertain-review";
 import { reviewDueOn, sm2FromStep, withSm2 } from "@/lib/learning/review-items";
 import { istanbulDay } from "@/lib/istanbul-day";
 import { rowVerdict } from "@/lib/learning/mock-exam/verdict-counts";
@@ -14,10 +16,15 @@ import { rowVerdict } from "@/lib/learning/mock-exam/verdict-counts";
 const schema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("practice"), examId: z.string().uuid(), firstQuestionId: z.string().uuid(),
-    answer: z.object({ prompt: z.string().min(1).max(12000), choice: z.string().min(1).max(4000) }).strict().optional(),
+    answer: z.object({
+      itemId: z.string().uuid(), proof: z.string().length(43), choice: z.string().min(1).max(4000),
+    }).strict().optional(),
   }).strict(),
   z.object({ action: z.literal("verify"), examId: z.string().uuid(), questionId: z.string().uuid() }).strict(),
-  z.object({ action: z.literal("time"), examId: z.string().uuid(), questionIds: z.array(z.string().uuid()).max(500) }),
+  z.object({
+    action: z.literal("time"), examId: z.string().uuid(), questionIds: z.array(z.string().uuid()).max(500),
+    previousQuestionIds: z.array(z.string().uuid()).max(500).default([]),
+  }),
   z.object({ action: z.literal("plan"), examId: z.string().uuid(), firstQuestionId: z.string().uuid() }),
 ]);
 
@@ -48,11 +55,21 @@ export async function POST(request: Request) {
     const validIds = new Set(usable.map(q => q.id));
     const blank = new Set(reviews.filter(row => validIds.has(row.question_id) && rowVerdict(row) === "bos").map(r => r.question_id));
     if (body.questionIds.some(id => !blank.has(id))) return errorResponse(409, "review_changed");
-    const analysis = JSON.stringify({ ...reviewNotes(attempt.analysis).fields, outOfTime: [...new Set(body.questionIds)] });
+    const notes = reviewNotes(attempt.analysis);
+    // İkinci cihaz daha önce kaydettiyse eski sayfa yeni işaretleri silemez.
+    // Aynı kayıt ağ kesintisinden sonra tekrar geldiyse başarılı say.
+    const current = new Set(notes.outOfTime.filter(id => blank.has(id)));
+    const same = (ids: string[]) => current.size === new Set(ids).size && ids.every(id => current.has(id));
+    if (same(body.questionIds)) return NextResponse.json({ ok: true });
+    if (!same(body.previousQuestionIds.filter(id => blank.has(id)))) {
+      return NextResponse.json({ code: "review_changed", savedQuestionIds: [...current] }, { status: 409 });
+    }
+    const analysis = JSON.stringify({ ...notes.fields, outOfTime: [...new Set(body.questionIds)] });
     const update = service.from("practice_exam_attempts").update({ analysis }).eq("id", attempt.id).eq("user_id", userId);
     const checked = attempt.analysis == null ? update.is("analysis", null) : update.eq("analysis", attempt.analysis);
     const { data, error } = await checked.select("id").maybeSingle();
-    if (error || !data) return errorResponse(409, "review_changed");
+    if (error) return errorResponse(503, "save_failed");
+    if (!data) return errorResponse(409, "review_changed");
     return NextResponse.json({ ok: true });
   }
   if (!exam.exam_prep_id) return errorResponse(404, "not_found");
@@ -90,14 +107,26 @@ export async function POST(request: Request) {
   if (body.action === "practice") {
     // Aynı sınavdaki hiçbir kökü yeniden sorma. Yeni soru ve anahtarı istemciden alınmaz.
     const prompts = questions.map(q => String(q.question_text ?? ""));
-    const exercise = await differentPoolReview(service, userId, prep.learning_preferences, target.topicTitle, prompts);
-    if (exercise?.mode !== "choice" || exercise.correct.length !== 1) return errorResponse(409, "different_example_unavailable");
+    const key = env.APP_SECRET || env.SUPABASE_SECRET_KEY;
+    if (!key) return errorResponse(503, "review_unavailable");
+    const selection = await poolReviewSelection(service, userId, prep.learning_preferences, target.topicTitle, prompts, body.answer?.itemId);
+    if (selection === "unavailable") return errorResponse(503, "review_unavailable");
+    if (!selection) return errorResponse(409, body.answer ? "review_changed" : "different_example_unavailable");
+    const { exercise, itemId } = selection;
+    // Anahtar ve çözüm tarayıcıya gitmez. Aynı metinli başka bir soru, değişen
+    // şıklar veya farklı öğrenci/deneme için bu imza geçerli olmaz.
+    const proof = createHmac("sha256", key).update(JSON.stringify([
+      "exam-practice-v1", userId, body.examId, attempt.id, body.firstQuestionId, itemId,
+      exercise.prompt, exercise.options, exercise.correct, exercise.explanation,
+    ])).digest("base64url");
     if (!body.answer) {
       const lesson = reviews.find(row => row.question_id === target.ids[0])?.explanation;
-      return NextResponse.json({ prompt: exercise.prompt, options: exercise.options,
+      return NextResponse.json({ itemId, proof, prompt: exercise.prompt, options: exercise.options,
         ...(typeof lesson === "string" && lesson.trim() ? { lesson } : {}) });
     }
-    if (body.answer.prompt !== exercise.prompt || !exercise.options.includes(body.answer.choice)) {
+    const supplied = Buffer.from(body.answer.proof);
+    if (supplied.length !== proof.length || !timingSafeEqual(supplied, Buffer.from(proof)) ||
+        itemId !== body.answer.itemId || !exercise.options.includes(body.answer.choice)) {
       return errorResponse(409, "review_changed");
     }
     return NextResponse.json({ correct: exercise.correct[0] === body.answer.choice, explanation: exercise.explanation });

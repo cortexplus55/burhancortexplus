@@ -13,7 +13,7 @@ import { awardInviteSubscribed } from "@/lib/stars/invite";
 import { confirmParentLinkPayment } from "@/lib/payments/parent-link-confirm";
 import { parseOrderId } from "@/lib/payments/activation";
 import { isProductionRuntime, paytrHoldReason } from "@/lib/payments/payment-guard";
-import { awardReferralPayment } from "@/lib/credits/referral-v2";
+import { awardReferralPayment, resumeReferralOrder } from "@/lib/credits/referral-v2";
 
 const OK = () => new Response("OK", { status: 200 });
 const RETRY = () => new Response("RETRY", { status: 500 });
@@ -62,6 +62,10 @@ export async function POST(request: Request) {
   const decision = await holdForReview(service, merchantOid, rawPayload);
   if (decision === "retry") return RETRY();
   if (decision === "stop") return OK();
+  if (decision === "paid") {
+    if (status === "success") await resumeReferralOrder(service, merchantOid);
+    return OK();
+  }
 
   const { data, error } = await service.rpc("finalize_paytr_payment", {
     p_merchant_oid: merchantOid,
@@ -78,6 +82,9 @@ export async function POST(request: Request) {
 
   if (!result.result || !["completed", "already_processed", "already_paid", "failed"].includes(result.result)) return RETRY();
 
+  if (status === "success" && (result.result === "already_processed" || result.result === "already_paid")) {
+    await resumeReferralOrder(service, merchantOid);
+  }
   if (result.result === "completed" && result.payer_id) {
     // Faz 2: ödeme onaylandı; plan ve kredi gösterimi bir sonraki açılışta taze (45 sn önbellek düşer).
     await Promise.all([
@@ -155,13 +162,14 @@ function kurus(value: string | undefined): number | null {
 /** PayTR imzası toplamı kapsar. Canlıda ayrıca sağlayıcıdan kip, ana tutar ve iadeyi doğrula. */
 async function holdForReview(
   service: ReturnType<typeof createServiceClient>, merchantOid: string, fields: Record<string, string>,
-): Promise<"continue" | "retry" | "stop"> {
+): Promise<"continue" | "retry" | "stop" | "paid"> {
   try {
     const { data: row, error } = await service.from("payments").select("user_id, status, amount_try")
       .eq("merchant_oid", merchantOid).maybeSingle();
     if (error || !row) return "retry";
-    if (row.status === "paid" || row.status === "refunded") return "stop";
-    if (row.status !== "pending" && row.status !== "failed") return "retry";
+    const delivered = row.status === "paid";
+    if (row.status === "refunded" || (delivered && fields.status !== "success")) return "stop";
+    if (!delivered && row.status !== "pending" && row.status !== "failed") return "retry";
     if (fields.status === "failed") return "continue";
     const expected = row.amount_try;
     if (!Number.isSafeInteger(expected) || expected <= 0) return "retry";
@@ -172,6 +180,9 @@ async function holdForReview(
     if (!reason && (kurus(fields.payment_amount) !== expected || !["TL", "TRY"].includes(fields.currency))) {
       reason = "amount_mismatch";
     }
+    // Önceden kesinleşmiş ve imzası geçerli tekrar yalnız bekleyen daveti sürdürür.
+    // Uyuşmayan tekrar ana satışı, daveti veya inceleme durumunu değiştiremez.
+    if (delivered) return reason ? "stop" : "paid";
     if (!reason && isProductionRuntime(process.env.VERCEL_ENV)) {
       const proof = await queryPaytrStatus(merchantOid);
       if (!proof.ok) return "retry";
