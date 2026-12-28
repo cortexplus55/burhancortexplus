@@ -259,3 +259,25 @@ test("129 · dar ekranda sayılar kullanım adındaki harfleri alt satıra itmez
     return range.getClientRects().length === 1 && count.top > top;
   })).toBe(true);
 });
+
+test("122 · hesap silme açıklamasındaki bağlantının dokunma alanı tam görünür @public", async ({ page }) => {
+  test.setTimeout(60_000);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 360, height: 800 });
+    const root = await openScreen(page, 122);
+    const link = root.getByRole("link", { name: "Hesap silme sayfasından" });
+    for (const [width, height] of [[360,800], [390,844], [430,932]]) {
+      await page.setViewportSize({ width, height });
+      for (const scale of ["", "125%"]) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, scale);
+        await link.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+        await expect(link).toBeInViewport({ ratio: 1 });
+        const box = await link.boundingBox();
+        expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(44);
+        await link.click({ trial: true });
+        await checkWidth(page);
+      }
+    }
+  }
+});

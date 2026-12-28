@@ -562,6 +562,13 @@
   }
   [data-cp-screen="122"] .cp-set-group-desc { color: var(--v2-muted); font-size: 14px; line-height: 1.5; }
   [data-cp-screen="122"] .cp-set-row { width: 100%; min-height: 56px; text-align: left; }
+  [data-cp-screen="122"] .cx-del-foot .cx-del-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    max-width: 100%;
+    vertical-align: middle;
+  }
   [data-cp-screen="122"] .cp-pp-appearance { border-radius: 18px; }
   [data-cp-screen="122"] .cp-pp-appearance-options button { min-height: 44px; }
   [data-cp-screen="122"] .cp-set-row-text strong { color: var(--v2-ink); }
