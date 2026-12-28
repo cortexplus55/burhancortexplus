@@ -52,6 +52,8 @@
 
 - [6b0a81c4](https://github.com/cortexplus55/burhancortexplus/commit/6b0a81c4b68b687a6cc1551331c337711f413632) üzerinde Bilge 45 dosyada 929/929 yerel testi geçti. **027, 031** · 360 px’te %125 yazıyla “Materyal” ve “İslamiyet Öncesi Türk Tarihi” kesiliyordu. [Aşama](kabul/2026-12-28/asama-360.png) ve [konu](kabul/2026-12-28/konu-360.png) adlarına gerçek metin genişliği ve satır kırılması sağlandı. [İki yeni test](../tests/e2e/mobil-sihirbaz-ders.spec.ts) düzeltme öncesi ikisi de kaldı. Sonra 320/360/390/430 px × açık/koyu × %100/%125 geçti. 093 ve 122 ile birlikte 4/4. Chromium mobil benzetimi, yerel örnekler. Cihaz ve resim onayı açık.
 
+- [548971ab](https://github.com/cortexplus55/burhancortexplus/commit/548971ab7faab85d1949b8f1be61506b162d6d3f) sonrası **10.2** · [37 ayrı uyarı ve açık koşullar](kabul/2026-12-28/ekranlar.md). 360/390/430 px, iki tema, %100 ve %125 yazı. Ekran 64’te 192/192 seçenek etiketi erişilebilir. Kayıt sözleşmesinde görünen kutu 22 px, dokunma alanı 44 px. 027, 031, 093, 122 için tekrarlanabilir dört düzeltme. Formun dar ekranı Chromium’da ölçüldü. Gerçek cihaz ve tek tek görsel onay bekleniyor.
+
 ## Bilge ve ders akışı · 28 Aralık ek denetimi
 
 [0f291da sürümünün kontrollerinde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295561) 14.143 birim ve bileşen testi geçti, biri atlandı. Genel tarayıcı grubunda 1.115 senaryo geçti, 380 senaryo atlandı. [Mobil deneme](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295621) Android emülatörü ve iOS simülatöründe örnek veriyle ikinci karta ulaştı. Bunlar aşağıdaki düzeltmelerden **önceki** sonuçlardır. Yeni sürüm için [#942 kontrollerine](https://github.com/cortexplus55/burhancortexplus/pull/942/checks) bakılmalıdır.
