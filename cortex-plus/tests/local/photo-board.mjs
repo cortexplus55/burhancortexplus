@@ -10,6 +10,7 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
   const dir = "tests/fixtures/photo-solve";
   const task = JSON.parse(await readFile(join(dir, "questions.json"), "utf8")).items.find(item => item.id === "matematik-bileske");
   const file = join(dir, task.id + ".png");
+  const png = await readFile(file);
   const question = task.lines.join(" ");
   const solution = { readable: true, subject: task.subject, question, kind: "mcq",
     options: task.options.map(choice => ({ letter: choice[0], text: choice.slice(3) })),
@@ -31,7 +32,9 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
         hint:"En içteki parantezi bul.",explanation:"İçte g(3) vardır. Onun sonucunu f içinde kullanırız."},
     ] });
   assert.deepEqual(severe, []);
-  for (const width of [360, 390]) {
+  const { SOLVE_UNREADABLE_PHOTO } = await tsImport("../../src/lib/solve/solve-image.ts", import.meta.url);
+  for (const width of [360, 390, 430]) {
+    const unreadable = width === 430;
     const row = fresh(args, 1300 + width);
     const ctx = await browser.newContext({ viewport: {width, height:800}, hasTouch:true, isMobile:true,
       reducedMotion:"reduce", serviceWorkers:"block" });
@@ -45,19 +48,32 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
       await page.evaluate(() => document.fonts.ready);
       if (process.env.CP_CAPTURE) await page.screenshot({path:join(process.env.CP_CAPTURE, stage+"-"+width+".png"), animations:"disabled"});
     };
+    // Chromium can omit file bytes in intercepted request metadata. Compare both
+    // multipart payloads at the loopback receiver, before returning a fixture.
+    row.photoRequest = async (path, body) => {
+      const upload = body.get("file");
+      assert.equal(upload?.type, "image/png");
+      assert.equal(upload.name, task.id + ".png");
+      assert.ok(png.equals(Buffer.from(await upload.arrayBuffer())), "PNG bytes changed");
+      calls.push(path);
+      if (path === "/api/ai/solve/detect") return {
+        type: "application/json", body: JSON.stringify(unreadable ? {state:"unreadable",numbers:[]} : {state:"ready",numbers:["1"]}),
+      };
+      assert.match(body.get("operationId"), /^[0-9a-f-]{36}$/);
+      if (unreadable) return {type:"application/x-ndjson",body: JSON.stringify({
+        type:"error",code:"unreadable",status:422,message:SOLVE_UNREADABLE_PHOTO,
+      })+"\n"};
+      return {type:"application/x-ndjson",body:[
+        {type:"solution",solution,status:"checked",ms:340}, {type:"verified",confirmed:true,ms:380},
+      ].map(item=>JSON.stringify(item)+"\n").join("")};
+    };
     await ctx.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
       if (![base, api].includes(url.origin)) return route.abort();
       if (url.pathname === "/api/consent/status") return route.fulfill({json:{ ok:true, missing:[], ageNeeded:false, safetyAsk:false }});
       if (req.method() !== "POST") return route.continue();
-      if (url.pathname.startsWith("/api/ai/solve")) {
-        const body = req.postDataBuffer();
-        if (!body?.includes(Buffer.from('name="file"')) || body.length < 1024) errors.push("missing photo");
-        calls.push(url.pathname);
-        if (url.pathname === "/api/ai/solve/detect") return route.fulfill({json:{state:"ready",numbers:["1"]}});
-        return route.fulfill({contentType:"application/x-ndjson",body:[
-          {type:"solution",solution,status:"checked",ms:340}, {type:"verified",confirmed:true,ms:380},
-        ].map(item=>JSON.stringify(item)+"\n").join("")});
+      if (["/api/ai/solve", "/api/ai/solve/detect"].includes(url.pathname)) {
+        return route.continue({ url: api + url.pathname });
       }
       if (url.pathname === "/api/learning/board") {
         calls.push(req.postDataJSON());
@@ -72,7 +88,13 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
     try {
       await page.goto(base + "/soru-coz");
       const consent = page.getByRole("button", {name:"Reddet",exact:true});
-      if (await consent.isVisible()) await consent.tap();
+      await consent.tap();
+      await consent.waitFor({state:"hidden"});
+      assert.match(await page.locator(".cp-solver-hero-quota").innerText(), /Soru başına 2 Kredi/i);
+      const note = page.locator(".cp-solver-page textarea").first();
+      await note.fill("Üç ile yedinin toplamı nedir?");
+      assert.match(await page.locator(".cp-solver-go").innerText(), /Soru başına 2 Kredi/i);
+      await note.fill("");
       const gallery = page.getByRole("button",{name:"Galeriden seç"});
       const [chooser] = await Promise.all([page.waitForEvent("filechooser"),gallery.tap()]);
       await chooser.setFiles(file);
@@ -83,6 +105,18 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
       assert.match(await solve.innerText(), /2 Kredi/i);
       await solve.tap();
       const link = page.locator("[data-board-solution]");
+      if (unreadable) {
+        const alert = page.locator(".cp-solver-error[role=alert]");
+        await alert.waitFor();
+        assert.match(await alert.innerText(), /yeniden çek/i);
+        assert.equal(await link.count(), 0);
+        assert.deepEqual(calls, ["/api/ai/solve/detect","/api/ai/solve"]);
+        assert.deepEqual(row.billingWrites, []);
+        assert.deepEqual(errors, []);
+        await shot("yeniden-cek");
+        console.log("PASS real PNG, simulated unreadable response, retake prompt and no board", width);
+        continue;
+      }
       await link.waitFor();
       await shot("cozum");
       assert.deepEqual(calls, ["/api/ai/solve/detect","/api/ai/solve"]);

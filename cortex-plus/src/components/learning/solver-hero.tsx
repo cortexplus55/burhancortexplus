@@ -1,6 +1,7 @@
 import { Icon3D } from "@/components/ui/icon-3d";
 import { STUDIOS } from "@/lib/parity/studios";
-import { FREE_PHOTO_PER_MONTH } from "@/lib/billing/free-meters";
+import { creditLabel } from "@/lib/credits/config";
+import { questionSolveCredits } from "@/lib/solve/multi-question";
 
 const STUDIO = STUDIOS.find((item) => item.id === "soru-coz")!;
 
@@ -9,7 +10,7 @@ export const SOLVER_ACCENT = STUDIO.accent;
 
 /**
  * Soru Çöz başlığı (8 Kasım 2026, ürün sahibinin onayı): Çalışma Stüdyosu'ndaki kartıyla aynı 3B simge, ad, renk.
- * Günlük fotoğraf hakkı yalnız ücretsiz hesapta yazılır (Plus ve kurucu da okuyordu).
+ * Ücretsiz hesaptaki rozet, çözücünün kullandığı soru başı tutarı gösterir.
  */
 export function SolverHero({ freeAccount }: { freeAccount: boolean }) {
   return (
@@ -24,7 +25,7 @@ export function SolverHero({ freeAccount }: { freeAccount: boolean }) {
         <span className="cp-solver-hero-facts">
           <span>Her şıkkın açıklaması</span>
           <span>Akılda kalacak kısa kural</span>
-          {freeAccount ? <span className="cp-solver-hero-quota">{`Ücretsiz: ayda ${FREE_PHOTO_PER_MONTH} fotoğraf`}</span> : null}
+          {freeAccount ? <span className="cp-solver-hero-quota">{`Soru başına ${creditLabel(questionSolveCredits())}`}</span> : null}
         </span>
       </span>
     </header>

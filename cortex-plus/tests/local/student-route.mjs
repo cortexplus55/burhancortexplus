@@ -146,6 +146,18 @@ const mock = createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(null);
   // Next açılış denetimi, test öğrencisi seçilmeden önce gelebilir.
   if (!state) return send({ error: "fixture_not_ready" }, 503);
+  if (upload && state.photoRequest && req.method === "POST" &&
+      ["/api/ai/solve", "/api/ai/solve/detect"].includes(url.pathname)) {
+    try {
+      const body = await new Request(url, { method: "POST", headers: req.headers, body: req, duplex: "half" }).formData();
+      const result = await state.photoRequest(url.pathname, body);
+      res.writeHead(200, { "content-type": result.type, "access-control-allow-origin": base });
+      return res.end(result.body);
+    } catch (error) {
+      console.error("Photo fixture rejected", error.message);
+      return send({ error: "bad_photo" }, 400);
+    }
+  }
   const { user, token, profile, wallet } = state;
   if (url.pathname === "/auth/v1/user" && req.headers.authorization === "Bearer " + token) {
     state.auth++;
