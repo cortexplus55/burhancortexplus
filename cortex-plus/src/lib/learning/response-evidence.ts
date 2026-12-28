@@ -87,6 +87,8 @@ function words(s: string): string[] {
   return tokens.map((w, i) => {
     // SI prefixes and chemical symbols are case sensitive. Preserve isolated
     // variables too, except Turkish conjunctions and sentence-initial articles.
+    // Cümle başında zamanı belirten "O", oksijen veya bir değişken değildir.
+    if (i === 0 && w === "O" && /^(?:dönem|zaman|tarih|gün|ay|yıl|çağ|sıra|an)(?:da|de|ta|te|dan|den|tan|ten)?$/u.test(tokens[1] ?? "")) return "o";
     const symbol = /^(?:[A-Za-z]\d*|[A-Z]{2,}\d*|[a-z]+[A-Z][a-zA-Z]*|[A-Z].*\d.*)$/u.test(w);
     const unit = i > 0 && /\d/u.test(tokens[i-1]) && /^[A-Za-zµμΩ]{1,4}$/u.test(w);
     return symbol || unit ? w : w.toLocaleLowerCase("tr");
@@ -135,6 +137,10 @@ export function methodHint(prompt: string, type: "explain" | "numerical" = "expl
   }
   if (/(?:emin mi|kesinlik|olasılık|ihtimal|certain|uncertain)/u.test(q)) {
     return "Olayın olup olmayacağıyla konuşanın ne kadar emin olduğunu ayır. Sözü hangi kelime yumuşatıyor ya da güçlendiriyor?";
+  }
+  if (/(?:sayım defteri|nüfus kaydı|mektup|günlük|arşiv belgesi|tutanak|birinci el kaynak)/u.test(q) &&
+      /(?:niçin|neden|ne işe|birinci el|hangi kaynak)/u.test(q)) {
+    return "İncelediğin olay ne zaman yaşandı? Elindeki belgeyi kim, ne zaman oluşturdu? Bu ikisi arasındaki bağı düşün.";
   }
   if (/(?:önce|sonra|earlier|later|first|before|after)/u.test(q) && /(?:yıl|tarih|zaman|ilan|kaldırıl|dönem|olay|year|date|event)/u.test(q)) {
     return "Olayları ayrı kartlara yaz. Tarihlerini karşılaştırıp soldan sağa diz. İkinci olay olduğunda ilki gerçekleşmiş miydi?";
