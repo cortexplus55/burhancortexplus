@@ -50,7 +50,7 @@ export const BOARD_COPY = {
   demoKicker: "Örnek tahta · 0 Kredi",
   demoLink: "Tahta demosunu izle · 0 Kredi",
   refunded: "Kredin iade edildi.",
-  failed: "Tahta şu anda açılamadı.",
+  failed: "Tahta bu sefer hazırlanamadı.",
   unconfirmed: "Kredi durumu doğrulanamadı. Tekrar denersen aynı işlem kontrol edilir.",
   retry: "Tekrar dene",
   composerPlaceholder: "Ne anlatayım? Örnek: Hücre nasıl çalışır?",
