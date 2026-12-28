@@ -616,3 +616,32 @@ describe("kompakt yol ve bitmiş adım (25 Ekim 2026)", () => {
     expect(screen.getByRole("button", { name: "Konu 10 için ders oluştur" })).toBeTruthy();
   });
 });
+
+it("K039 · aynı tarihte ilerlemeye göre haftalık ve aylık konu gerekçesi değişir, hedef şartı yok", () => {
+  vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+  try {
+    const nodes: HomeNode[] = ["Enerji", "Sistemler", "Isı"].map((topicTitle, index) => ({
+      ...lesson, id: String(index), sortOrder: index, status: index === 2 ? "done" : "ready",
+      sessionMeta: { topicTitle, calendarDate: "2026-12-29" },
+    }));
+    const props = { nodes, examType: "YKS", examDate: "2027-06-01", renderedAt: Date.parse("2026-12-28T09:00Z") };
+    const programGoal = readProgramGoal({ examTrack: "yks", officialPlan: { exam: "yks", alan: "say", singleSubject: false },
+      programGoal: { programId: "buu-2026-tip", targetRank: 8000 } });
+    const snapshot = JSON.stringify(nodes);
+    for (const weak of ["Enerji", "Sistemler"]) {
+      renderHome({ ...props, programGoal, topicBadges: {
+        enerji: weak === "Enerji" ? "weak" : "learned", sistemler: weak === "Sistemler" ? "weak" : "learned", ısı: "weak",
+      } });
+      const plan = screen.getByRole("region", { name: "YKS bölüm hedefin" }).textContent;
+      expect(plan).toContain("Haftanın önceliği " + weak);
+      expect(plan).toContain("Ayın önceliği " + weak);
+      expect(plan).toContain("zorlandığın");
+      expect(plan).not.toMatch(/Isı|%|yerleşirsin/u);
+      cleanup();
+    }
+    renderHome({ ...props, programGoal: null, topicBadges: { enerji: "weak" } });
+    expect(screen.getByText(/Haftanın önceliği Enerji/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "YKS bölüm hedefin" })).toBeNull();
+    expect(JSON.stringify(nodes)).toBe(snapshot);
+  } finally { vi.unstubAllEnvs(); }
+});

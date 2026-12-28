@@ -192,21 +192,39 @@ function planDuration(minutes: number): string {
 
 // Yolun görünüm için dağıttığı tarihlerden hedef üretme. Yalnız kayıttaki
 // bugünden itibaren kalan planlı adımlar. Hafta, ay sonunda kesilmez.
-function remainingProgramWork(nodes: readonly HomeNode[], skipKinds: ReadonlySet<string>, today: string, examDate: string | null) {
+function remainingProgramWork(nodes: readonly HomeNode[], skipKinds: ReadonlySet<string>, today: string,
+  examDate: string | null, badges: Record<string, MasteryBadge>) {
   const sunday = addDays(today, 7 - isoWeekday(today));
   const month = today.slice(0, 7);
-  let weekly = 0;
-  let monthly = 0;
+  const weekly: HomeNode[] = [];
+  const monthly: HomeNode[] = [];
   for (const node of nodes) {
     const date = node.sessionMeta?.calendarDate;
     if ((node.status !== "ready" && node.status !== "locked") || node.planLocked || node.sessionMeta?.outsideWindow ||
         !isCountedPathStep(node, skipKinds) || !isIsoDay(date) || date < today || (examDate && date > examDate)) continue;
     const time = Date.parse(date);
     if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) continue;
-    if (date <= sunday) weekly++;
-    if (date.startsWith(month)) monthly++;
+    if (date <= sunday) weekly.push(node);
+    if (date.startsWith(month)) monthly.push(node);
   }
-  return [weekly && `Bu hafta ${weekly} adım`, monthly && `Bu ay ${monthly} adım`].filter(Boolean).join(" · ");
+  function priority(steps: HomeNode[], period: string) {
+    const ordered = steps.slice().sort((a, b) => a.sortOrder - b.sortOrder);
+    for (const level of ["weak", "developing", "unmeasured", "learned"]) {
+      for (const step of ordered) {
+        const title = step.sessionMeta?.topicTitle?.trim();
+        if (!title || (badges[title.toLocaleLowerCase("tr-TR")] ?? "unmeasured") !== level) continue;
+        const reason = level === "weak" ? "Son çalışmanda zorlandığın noktaları bir örnekle tekrar et."
+          : level === "developing" ? "Gelişen becerini yeni bir örnekle pekiştir."
+          : level === "learned" ? "Öğrendiklerini kısa bir tekrarla hatırla."
+          : "Henüz ölçüm yok. Takvimindeki ilk konuyla başla.";
+        return period + " önceliği " + title + ". " + reason;
+      }
+    }
+  }
+  return {
+    count: [weekly.length && `Bu hafta ${weekly.length} adım`, monthly.length && `Bu ay ${monthly.length} adım`].filter(Boolean).join(" · "),
+    week: priority(weekly, "Haftanın"), month: priority(monthly, "Ayın"),
+  };
 }
 
 /**
@@ -542,9 +560,9 @@ export function ExamPrepHome({
   const stepLabelOf = (node: HomeNode) => stepLabels.get(node.id) ?? PLAN_NODE_META[node.kind].title;
   const skipKindSet = useMemo(() => new Set(pathSkipKinds), [pathSkipKinds]);
   const goal = process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" ? programGoal : null;
-  const remainingWork = goal ? remainingProgramWork(
-    nodes, skipKindSet, istanbulDay(renderedAt == null ? undefined : new Date(renderedAt)), examDate,
-  ) : "";
+  const remainingWork = (goal || (examType === "YKS" && process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1")) ? remainingProgramWork(
+    nodes, skipKindSet, istanbulDay(renderedAt == null ? undefined : new Date(renderedAt)), examDate, topicBadges,
+  ) : null;
   /**
    * Sıralı yol (3 Aralık 2026, Merkezi Kredi): etkin adım = sırayla ilk geçilmemiş (bitmemiş, atlanmamış) adım. Yalnız o
    * `Aç ({X} Kredi)` ya da `Atla (0 Kredi)` ile geçilir; ilerideki adımlar kilitli ama kredi etiketi şeffaf.
@@ -1036,15 +1054,17 @@ export function ExamPrepHome({
             <span style={{ width: `${Math.max(0, Math.min(100, progress.completionPct))}%` }} />
           </div>
         </div>
-        {goal && (
-          <section aria-label="YKS bölüm hedefin" className="cp-exam-source-note [overflow-wrap:anywhere]">
-            <strong>{goal.label}</strong>
+        {(goal || remainingWork?.week || remainingWork?.month) && (
+          <section aria-label={goal ? "YKS bölüm hedefin" : "Çalışma önceliklerin"} className="cp-exam-source-note [overflow-wrap:anywhere]">
+            {goal && <><strong>{goal.label}</strong>
             <p>Hedefin ilk {goal.targetRank.toLocaleString("tr-TR")} ·{" "}
               <ExternalAnchor href={goal.url} className="underline">
                 {goal.year} taban sırası {goal.rank.toLocaleString("tr-TR")}
               </ExternalAnchor>
-            </p>
-            {remainingWork && <p>Takviminde kalan · {remainingWork}</p>}
+            </p></>}
+            {remainingWork?.count && <p>Takviminde kalan · {remainingWork.count}</p>}
+            {remainingWork?.week && <p>{remainingWork.week}</p>}
+            {remainingWork?.month && <p>{remainingWork.month}</p>}
           </section>
         )}
         {/* Belgesiz hazırlıkta içerik konunun genel bilgisinden geliyor.

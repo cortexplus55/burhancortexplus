@@ -161,3 +161,17 @@ describe("K041 · Sınav payı ve kanıt yaşı", () => {
     expect(await refreshOfficialOrder(db.service, { ...input, topics: custom })).toBe(custom);
   });
 });
+
+it("K039 · aynı takvimde ölçüm değişince otomatik yol değişir, elle seçilen sıra korunur", async () => {
+  const titles = [math.topic, history.topic];
+  const topics = topicOnlyScheduleTopics(titles, titles);
+  const order = async (weak: number, manual = false) => {
+    const measured = topics.map((topic, i) => ({ ...topic, measuredLevel: i === weak ? "weak" as const : "solid" as const }));
+    const input = { prepId: "p", userId: "u", now, topics: measured };
+    const pending = await refreshOfficialOrder(database({ manual }).service, input);
+    return pending.map(t => t.title);
+  };
+  expect(await order(0)).toEqual(titles);
+  expect(await order(1)).toEqual([...titles].reverse());
+  expect(await order(1, true)).toEqual(titles);
+});

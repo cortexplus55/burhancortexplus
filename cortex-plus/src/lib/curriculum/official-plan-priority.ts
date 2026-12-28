@@ -103,9 +103,13 @@ export async function refreshOfficialOrder(
   for (const [index, topic] of topics.entries()) {
     const unit = byTopic.get(topic.title);
     if (!unit || !Array.isArray(unit.codes) || typeof unit.unitId !== "string") return topics;
-    units.push({ ...unit, schedule: { ...topic, pathIndex: topic.pathIndex ?? index } });
+    // Tanı yenilendiğinde eski öz değerlendirme önceliği sabitlemesin.
+    // Ölçülmüş bir ön koşul, iyi biliniyor diye zincirin arkasına düşmez.
+    const rating = topic.measuredLevel === "weak" ? "zayif" :
+      topic.measuredLevel === "solid" || topic.measuredLevel === "emerging" ? null : unit.rating;
+    units.push({ ...unit, rating, schedule: { ...topic, pathIndex: topic.pathIndex ?? index } });
   }
-  if (!competingChains(units)) return topics;
+  if (!competingChains(units) && !units.some(u => u.schedule.measuredLevel === "weak")) return topics;
   const priorities = await readPriorities(service, userId, { exam: plan.exam, units }, input.now ?? new Date());
   return orderOfficialUnits(units, { priorities }).map(unit => unit.schedule);
 }
