@@ -149,7 +149,11 @@ describe("Deneme bağımsız çözümü", () => {
   });
 });
 
-it.each(["Hangisi söylenemez?", "Hangisi yer almaz?", "Hangisi bulunmaz?", "Hangisi hariç diğerleri doğrudur?"])(
+it.each([
+  "Hangisi söylenemez?", "Hangisi yer almaz?", "Hangisi bulunmaz?", "Hangisi hariç diğerleri doğrudur?",
+  "Aşağıdakilerden hangisi yanlıştır?", "Yanlış olan hangisidir?", "Hangisi hatalıdır?",
+  "Hangisi doğru DEĞİLDİR?", "Aşağıdaki ifadelerden hangisi SÖYLENEMEZ?",
+])(
   "K042 · bağımsız incelemeden sonra olumsuz kökün doğru önermeleri ikinci anahtar sayılmaz · %s", text => {
     const q = { ...unique, text, explanation: "İlk seçenek kapsam dışındadır.",
       optionWhy: ["Kapsam dışı.", "Doğru.", "Doğru.", "Doğru.", "Doğru."] };
@@ -157,3 +161,14 @@ it.each(["Hangisi söylenemez?", "Hangisi yer almaz?", "Hangisi bulunmaz?", "Han
     expect(mockQuestionRows("e", [reviewed({ ...q, text: "Hangisi yer alır?" })])).toHaveLength(0);
     expect(mockQuestionRows("e", [draft(q)])).toHaveLength(0);
   });
+
+it.each([
+  "Öğrenci ilk hesabı yanlış yaptı. Aşağıdakilerden hangisi doğrudur?",
+  "Hatalı ölçüm tekrarlanıyor. Bu verilere göre hangisi söylenebilir?",
+  "Kırmızı değil mavi kart seçildi. Hangisi yer alır?",
+  "Yanlış birim kullanımını önlemek için hangisi doğrudur?",
+])("K042 · olumlu soru kökünde bağlamdaki olumsuzluk çift doğruyu gizlemez · %s", text => {
+  const q = { ...unique, text, explanation: "İlk seçeneği kullanırız.",
+    optionWhy: ["Doğru.", "Doğru.", "Bu sonuç uymaz.", "Veriye aykırı.", "İlgisiz."] };
+  expect(mockQuestionRows("e", [reviewed(q)])).toHaveLength(0);
+});

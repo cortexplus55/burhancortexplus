@@ -43,9 +43,13 @@ export function examChoiceConsistent({
   if (singleAnswerIntegrityIssues(check).length || mcqAnswerMismatch({ ...check, optionWhy })) return false;
   // Olumsuz köklerde diğer önermelerin doğru olması beklenir.
   const stem = text.normalize("NFC").toLocaleLowerCase("tr").replace(/\s+/gu, " ").trim();
-  const negative = /(?:yanlış|hatalı|değil|incorrect|false|except)/iu.test(text) ||
-    /(?:^|[^\p{L}])(?:söylenemez|yer almaz|bulunmaz)[?.!\s]*$/u.test(stem) ||
-    /(?:^|[^\p{L}])hariç(?:[?.!\s]*$|[, ]+(?:diğerleri|hepsi|tümü)\s)/u.test(stem);
+  // Öyküdeki “yanlış yaptı” veya “değil” soru yönünü belirlemez.
+  // Son cümledeki istemi oku. “Yanlış olan hangisidir?” de olumsuzdur.
+  const prompt = stem.split(/[.!?]\s+/u).at(-1) ?? "";
+  const negative = /(?:^|[^\p{L}])(?:yanlış(?:tır)?|hatalı(?:dır)?|değil(?:dir)?|söylenemez|yer almaz|bulunmaz)[?.!\s]*$/u.test(prompt) ||
+    /(?:^|[^\p{L}])(?:yanlış|hatalı|doğru olmayan) (?:olan )?(?:(?:ifade|yargı|seçenek|önerme) )?hangisidir[?.!\s]*$/u.test(prompt) ||
+    /(?:^|[^\p{L}])hariç(?:[?.!\s]*$|[, ]+(?:diğerleri|hepsi|tümü)\s)/u.test(prompt) ||
+    /\b(?:incorrect|false|except)\b/iu.test(prompt);
   if (optionWhy?.length === options.length && !negative) {
     if (optionWhy.filter(reasonAffirms).length > 1) return false;
   }
