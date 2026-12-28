@@ -71,6 +71,7 @@ try {
   await new Promise(done => storage.close(done));
 }
 await run("postgres", ["tests/local/practice-db.test.mjs"]);
+await run("wallet", ["--conditions=react-server", "--import", local, "tests/local/voice-wallet-db.mjs"]);
 for (const [name, ...flags] of [
   ["photo", "--upload", "--photo-board"],
   ["pdf", "--upload", "--sample-pdfs", "--lesson-design"],

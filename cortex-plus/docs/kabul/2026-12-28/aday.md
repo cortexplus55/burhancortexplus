@@ -23,6 +23,7 @@ Chromium kuruluysa indirme adımı atlanabilir. Bu durumda `CHROMIUM_PATH` tam y
 | --- | --- | --- |
 | worker, build | PDF işçisi ve Next üretim derlemesi | Yerel fontlar ve boş HTTP yanıtları |
 | postgres | İki sahip, erişim, eşzamanlı yanıt, yeniden başlatma, 24 saat eşiği, silme ve geri alma | Geçici PostgreSQL içinde ders tabloları ve gerekli üst tablolar. Supabase hizmeti kapsam dışı |
+| wallet | [Ses](../../../tests/local/voice-wallet-db.mjs) için ayrı Node sürecinde kesinti, teslim izni, kayıt hatası, iade ve tekrar. [Tahtada](../../../tests/local/board-wallet-db.mjs) ayırma, iade, içerik kaydı ve kesinleşme sonrası veritabanını yeniden başlatma | Her olayda ayrı geçici PostgreSQL. Cüzdan SQL’i ve uygulama işlevleri gerçek. Redis yerine süreçler arası kayıt, kimlik ve HTTP yerine yerel bağlayıcılar. Ödeme veya ses sağlayıcısı yok |
 | photo | Galeriden PNG, sayım ve çözümde birebir dosya, iki ayrı tutar, iptal, onay, tek tahta isteği, yeniden açma, yeniden çekim uyarısı | Kamera, okunabilirlik kararı, çözüm, cüzdan ve tahta senaryosu taklit |
 | pdf | Dosya seçici, PDF içeriği, yanlış dosya, tarama, kaynak, sayfa, öğretmen, yazım, isteğe bağlı kavrama ve dönüş | Kişisel verisiz belgeler. Yerel öğretim örnekleri. Kimlik ve dosya deposu taklit |
 | resume | 65 sayfalık PDF, 6. sayfada aradan sonra uygulamayı yeniden açma | Önceki sohbet kayıtları hazırlanmış. Telefon yeniden başlatılmıyor |
