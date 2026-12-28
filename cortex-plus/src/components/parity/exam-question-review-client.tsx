@@ -29,6 +29,7 @@ import { KEY_TERMS_TITLE } from "@/lib/learning/mock-exam/key-terms";
 import { firstErrorSentence, isUnansweredStep, type WorkStepKind, type WorkStepVerdict } from "@/lib/learning/mock-exam/work-steps";
 import type { RedPen } from "@/lib/learning/mock-exam/red-pen";
 import { RedPenSheet } from "@/components/parity/red-pen-sheet";
+import { NewPractice, type PracticeExample } from "./exam-review-practice";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 
 type ReviewFeedback = {
@@ -528,49 +529,6 @@ export function ExamQuestionReviewClient({
         </footer>
       </div>
     </div>
-  );
-}
-
-type PracticeExample = { prompt: string; options: string[] };
-function NewPractice({ examId, firstQuestionId, lesson, example }: {
-  examId: string; firstQuestionId: string; lesson?: string | null; example: PracticeExample;
-}) {
-  const [choice, setChoice] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  const [result, setResult] = useState<{ correct: boolean; explanation?: string } | null>(null);
-  async function check() {
-    if (!choice || busy || result) return;
-    setBusy(true);
-    setError(false);
-    try {
-      const response = await fetch("/api/learning/exam/review-actions", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "practice", examId, firstQuestionId, answer: { prompt: example.prompt, choice } }),
-      });
-      if (!response.ok) setError(true);
-      else setResult(await response.json());
-    } catch { setError(true); } finally { setBusy(false); }
-  }
-  return (
-    <section className="er-card er-practice">
-      {lesson && <div className="er-reason"><h3>Kısa hatırlatma</h3><RichBody text={lesson} inline /></div>}
-      <p className="er-notice">Yeni soru · Deneme puanın değişmez.</p>
-      <h2><RichBody text={example.prompt} inline /></h2>
-      <div className="er-options">{example.options.map((text, i) => (
-        <button type="button" key={text} disabled={busy || !!result} className="er-option" aria-pressed={text === choice}
-          onClick={() => setChoice(text)}>
-          <span className="er-letter">{String.fromCharCode(65 + i)}</span><RichBody text={text} inline />
-        </button>
-      ))}</div>
-      {result ? <div className="er-reason" role="status">
-        <h3>{result.correct ? "Doğru" : "Yanlış"}</h3>
-        {result.explanation && <RichBody text={result.explanation} inline />}
-      </div> : <button className="er-plan" type="button" disabled={!choice || busy} onClick={() => void check()}>
-        {busy ? "Kontrol ediliyor…" : "Kontrol et"}
-      </button>}
-      {error && <p role="status">Yanıt kontrol edilemedi. Tekrar dene.</p>}
-    </section>
   );
 }
 

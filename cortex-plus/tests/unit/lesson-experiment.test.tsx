@@ -82,3 +82,65 @@ it("K059 · sarkaç ve atışta hafif görünüm aynı sonucu okur, yeni istek y
   compare();
   expect(screen.getByText(/Menzil en büyük/)).toBeTruthy();
 });
+
+it("K059 · küpün altı yüzünü döndürerek inceler, kenar haricinde hiçbir işlem ölçümü değiştirmez", () => {
+  const onSave = vi.fn();
+  const onPoint = vi.fn();
+  render(<LessonExperiment kind="cell" onSave={onSave} onPoint={onPoint} />);
+  const cube = screen.getByRole("figure", {name:"Küp biçimli hücre modeli"});
+  const outlines = () => Array.from(cube.querySelectorAll("polygon"), face => face.getAttribute("points"));
+  expect(outlines()).toHaveLength(3);
+  expect(screen.getByText("Yüzey 6 × 1² = 6 µm² · Hacim 1³ = 1 µm³")).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox"), {target:{value:"down"}});
+  const first = outlines();
+  expect(screen.getByText("Yüzey 6 × 2² = 24 µm² · Hacim 2³ = 8 µm³")).toBeTruthy();
+  expect(screen.getByText(/30° · ön, sol, üst/)).toBeTruthy();
+  expect(screen.getByRole("img").getAttribute("aria-label")).toBe(observe("cell",2).summary);
+  const right = () => screen.getByRole("button", {name:"30 derece sağa döndür"});
+  fireEvent.click(right());
+  expect(outlines()).not.toEqual(first);
+  fireEvent.click(right());
+  expect(outlines()).toHaveLength(2);
+  expect(screen.getByText(/90° · sol, üst/)).toBeTruthy();
+  for (let i=0;i<4;i++) fireEvent.click(right());
+  fireEvent.click(screen.getByText("Alttan bak"));
+  expect(screen.getByText(/210° · sağ, arka, alt/)).toBeTruthy();
+  const light = screen.getByRole("button",{name:"Hafif görünüm"});
+  fireEvent.click(light);
+  expect(outlines()).toHaveLength(0);
+  expect(screen.getByText(observe("cell",2).summary)).toBeTruthy();
+  expect(screen.getByText("Yüzey 6 × 2² = 24 µm² · Hacim 2³ = 8 µm³")).toBeTruthy();
+  fireEvent.click(light);
+  expect(screen.getByText(/210° · sağ, arka, alt/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Üstten bak"));
+  for (let i=0;i<6;i++) fireEvent.click(right());
+  expect(screen.getByText(/30° · ön, sol, üst/)).toBeTruthy();
+  expect(outlines()).toEqual(first);
+  expect(screen.getByText(/Tahminin tuttu/)).toBeTruthy();
+  expect(onPoint).toHaveBeenCalledTimes(1);
+  expect(onSave).toHaveBeenCalledTimes(1);
+});
+
+it("K059 · kenar uzunluğuyla birlikte izdüşüm karesel büyür ve tüm ölçüler kadrajda kalır", () => {
+  render(<LessonExperiment kind="cell" onPoint={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", {name:"30 derece sola döndür"}));
+  expect(screen.getByText(/0° · ön, üst/)).toBeTruthy();
+  const cube = screen.getByRole("figure", {name:"Küp biçimli hücre modeli"});
+  // At yaw zero only the front and top are visible. Their projected areas
+  // are s² cos(t) and s² sin(t), hence the hypotenuse gives the true area.
+  for (let edge = 1; edge <= 6; edge++) {
+    fireEvent.change(screen.getByRole("slider"), {target:{value:String(edge)}});
+    const areas = Array.from(cube.querySelectorAll("polygon"), polygon => {
+      const points = polygon.getAttribute("points")!.split(" ").map(p => p.split(",").map(Number));
+      expect(points).toHaveLength(4);
+      expect(points.flat().every(v => Math.abs(v) < 90)).toBe(true);
+      return Math.abs(points.reduce((area,[x,y],i) => {
+        const [xx,yy] = points[(i+1)%points.length];
+        return area + x*yy - xx*y;
+      },0)) / 2;
+    });
+    expect(areas).toHaveLength(2);
+    expect(Math.hypot(...areas) / (16*16)).toBeCloseTo(edge**2,2);
+    expect(observe("cell",edge).result).toBeCloseTo((6*edge**2)/(edge**3));
+  }
+});

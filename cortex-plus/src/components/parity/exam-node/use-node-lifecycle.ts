@@ -114,6 +114,7 @@ export type Payload = {
   items?: { text: string; correct?: boolean; explanation?: string; correctedStatement?: string }[];
   cards?: { front: string; back: string }[];
   practice?: string;
+  mockReview?: import("../exam-review-practice").DeferredReview;
   reused?: boolean;
   /** Kilitli araç (Bilgi boşlukları, Tekrar): tamamla düğmesi yok. */
   locked?: boolean;

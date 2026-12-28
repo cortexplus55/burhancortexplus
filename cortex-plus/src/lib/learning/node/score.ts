@@ -18,6 +18,8 @@ export function scoreAttempt(
   teachingV2: boolean,
 ) {
   const data = (payload ?? {}) as Record<string, unknown>;
+  // Ücretsiz tekrar ayrı değerlendirilir. Düğümü açmak başarı kanıtı değildir.
+  if (kind === "focused" && data.type === "practice_empty" && data.mockReview) return { score: 0, total: 0, retried: 0 };
   // Sesli konuşmada cevap anahtarı yok. Oturumu bitirmek 1/1 doğruluk değildir.
   if (data.type === "voice") return { score: 0, total: 0, retried: 0 };
   if (kind === "final_check" && (data.freshFinal !== true || data.reviewed === true)) return { score: 0, total: 0, retried: 0 };

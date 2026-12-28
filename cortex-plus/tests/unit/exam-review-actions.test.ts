@@ -57,7 +57,8 @@ describe("Deneme incelemesi sunucu kontrolleri", () => {
   it("K030 · ikinci konuya sunucunun çıkardığı etiketle çalışma ekler", async () => {
     const db = setup(false, true, "two");
     expect((await send({ action: "plan", firstQuestionId: q2 })).status).toBe(200);
-    expect(db.rpcCalls[0].args).toMatchObject({ p_title: "Odaklı pratik · İvme" });
+    expect(db.rpcCalls[0].args).toMatchObject({ p_title: "Odaklı pratik · İvme",
+      p_session_meta: { mockReview: { examId, firstQuestionId: q2 }, adaptiveReason: "mock" } });
   });
   it("K032 · işaretsiz doğru, itiraz veya farklı örnek yoksa tekrar oluşturmaz", async () => {
     const db = setup(false, true, "verify");

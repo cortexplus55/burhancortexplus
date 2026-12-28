@@ -168,7 +168,7 @@ export function writtenExamStars(items: readonly MockGradeItem[]): number {
 /** Öğrencinin seçtiği tek konuyu ekle. Açık bir odaklı çalışma varsa onu koru. */
 export async function addMockRemediation(
   service: SupabaseClient,
-  input: { prepId: string; topic: Pick<MockRemediationItem, "topicId" | "topicLabel"> },
+  input: { prepId: string; topic: Pick<MockRemediationItem, "topicId" | "topicLabel">; mockReview?: { examId: string; firstQuestionId: string } },
 ): Promise<"added" | "existing" | "failed"> {
   const { data, error } = await service.from("exam_prep_nodes")
     .select("id, kind, status, sort_order, day_index, session_meta").eq("exam_prep_id", input.prepId).order("sort_order");
@@ -179,7 +179,12 @@ export async function addMockRemediation(
     sessionMeta: row.session_meta && typeof row.session_meta === "object" ? row.session_meta : null,
   }));
   const probe = { topicTitle: input.topic.topicLabel, topicId: input.topic.topicId };
-  if (nodes.some(node => node.kind === "focused" && node.status !== "done" && sameTopic(node.sessionMeta, probe))) return "existing";
+  if (nodes.some(node => {
+    if (node.kind !== "focused" || node.status === "done") return false;
+    if (!input.mockReview) return sameTopic(node.sessionMeta, probe);
+    const review = (node.sessionMeta as { mockReview?: typeof input.mockReview } | null)?.mockReview;
+    return review?.examId === input.mockReview.examId && review.firstQuestionId === input.mockReview.firstQuestionId;
+  })) return "existing";
   const own = nodes.filter(node => !node.sessionMeta?.adaptive && sameTopic(node.sessionMeta, probe));
   const target = { ...probe, wrong: 0, anchor: own.find(node => node.kind === "lesson") ?? own[0] ?? null };
   const after = nodes.find(node => node.kind === "written_exam" && node.status === "done")
@@ -189,7 +194,10 @@ export async function addMockRemediation(
   const { error: insertError } = await service.rpc("exam_path_insert_after", {
     p_prep_id: input.prepId, p_after_sort: after.sortOrder, p_kind: "focused",
     p_title: `Odaklı pratik · ${target.topicTitle}`, p_day_index: after.dayIndex,
-    p_session_meta: mockRemediationMeta(target, after.id, calendarDate),
+    p_session_meta: {
+      ...mockRemediationMeta(target, after.id, calendarDate),
+      ...(input.mockReview ? { mockReview: input.mockReview } : {}),
+    },
   });
   return insertError ? "failed" : "added";
 }

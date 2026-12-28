@@ -59,3 +59,22 @@ test("K073 · telefonda sistem temasını izler, elle seçim yeniden açılışt
   await expect(html).toHaveClass(/\blight\b/);
   await expect(page.locator(".cxm-continue")).toBeVisible();
 });
+
+test("K073 · ilk açılış ve ücretsiz örneğin içeriği aynı ekranda temaya uyar @public", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto("/kayit");
+  const intro = page.locator('.cpfr[data-cp-screen="98"]');
+  await expect(intro).toBeVisible();
+  const ink = (selector: string) => page.locator(selector).evaluate(el => getComputedStyle(el).color);
+  await expect.poll(() => ink(".cpfr")).toBe("rgb(32, 29, 57)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(() => ink(".cpfr")).toBe("rgb(251, 250, 255)");
+  await intro.getByRole("button", { name: /Örnek ders/ }).first().click();
+  const sheet = '.cpfr .sheet[data-sheet="preview"]';
+  await expect(page.locator(sheet)).toBeVisible();
+  await expect.poll(() => ink(sheet)).toBe("rgb(251, 250, 255)");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(() => ink(sheet)).toBe("rgb(32, 29, 57)");
+  await expect(page.locator(sheet).getByRole("button", { name: "Hesabı göster" })).toBeVisible();
+});

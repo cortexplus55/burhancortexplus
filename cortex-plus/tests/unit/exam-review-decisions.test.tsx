@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { DeferredPractice } from "@/components/parity/exam-review-practice";
 import { ExamQuestionReviewClient } from "@/components/parity/exam-question-review-client";
 import { examFocus, reviewNotes } from "@/lib/learning/mock-exam/review-followup";
 
@@ -84,6 +85,25 @@ describe("Deneme sonrası kararlar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kontrol et" }));
     await screen.findByText("Yeni örneğin çözümü.");
     expect(JSON.parse(post.mock.calls[1][1].body).answer).toEqual({ prompt: "Farklı örnek nedir?", choice: "İki" });
+  });
+
+  it("K030 · plandan açılan konu yalnız işaret edilen soru için ücretsiz örnek ister", async () => {
+    const post = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      prompt: "Yeni örnek?", options: ["Bir", "İki"], lesson: "Kayıtlı açıklama",
+    }) });
+    vi.stubGlobal("fetch", post);
+    render(<DeferredPractice prepId="prep" review={{ examId:"e", firstQuestionId:"q2" }} />);
+    await screen.findByText("Kayıtlı açıklama");
+    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ action: "practice", examId: "e", firstQuestionId: "q2" });
+    expect(screen.getByRole("heading", { name: /Yeni örnek/ })).toBeTruthy();
+  });
+  it("K030 · havuz kapalıysa ücret veya üretim çağrısı olmadan kayıtlı sorulara döner", async () => {
+    const post = vi.fn().mockResolvedValue({ ok: false, status: 409 });
+    vi.stubGlobal("fetch", post);
+    render(<DeferredPractice prepId="prep" review={{ examId:"e", firstQuestionId:"q2" }} />);
+    await screen.findByText(/Kredi kullanılmadı/);
+    expect(screen.getByRole("link").getAttribute("href")).toBe("/deneme-sinavlari/prep/deneme/e/incele?filtre=yanlis");
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it("K032 · yalnız kararsız işaretlenen doğru için izinle başka soru ister", async () => {

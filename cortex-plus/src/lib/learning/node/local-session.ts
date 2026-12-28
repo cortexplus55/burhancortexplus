@@ -28,8 +28,17 @@ export async function openLocalSession(context: NodeContext, state: Pick<StartLo
   const lockable = (kind === "gaps" || kind === "spaced") && node.status !== "done";
   if (kind === "focused" || kind === "final_check" || kind === "readiness" || lockable) {
     let local: Awaited<ReturnType<typeof buildLocalSessionPayload>>;
+    const meta = node.session_meta as { adaptiveReason?: unknown; mockReview?: { examId: string; firstQuestionId: string } } | null;
+    const deferred = kind === "focused" && meta?.adaptiveReason === "mock" ? meta.mockReview : undefined;
     try {
-      local =
+      // Denemeden ertelenen tek soru, aynı ücretsiz inceleme hizmetini kullanır.
+      // Oturum kaydına yalnız bağlantı yazılır. Ücretli set veya üretim yoluna düşmez.
+      local = deferred ? {
+        action: "serve",
+        payload: { type: "practice_empty", practice: "focused", mockReview: {
+          examId: deferred.examId, firstQuestionId: deferred.firstQuestionId,
+        }, masteryClaim: false, message: "Deneme tekrarı · 0 Kredi" },
+      } :
         kind === "spaced"
           ? await spacedReviewGate(service, prepId)
           : await buildLocalSessionPayload(service, {

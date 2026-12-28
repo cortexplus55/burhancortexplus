@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   const [{ data: questions }, { data: reviews }] = await Promise.all([
     service.from("practice_exam_questions").select("id, question_text, question_type, options, correct_answer, correct_answers, topic_id, topic_label")
       .eq("exam_id", body.examId).order("sort_order"),
-    service.from("practice_exam_item_reviews").select("question_id, verdict, is_correct, user_answer, feedback")
+    service.from("practice_exam_item_reviews").select("question_id, verdict, is_correct, user_answer, feedback, explanation")
       .eq("attempt_id", attempt.id),
   ]);
   if (!questions || !reviews) return errorResponse(503, "review_unavailable");
@@ -92,13 +92,18 @@ export async function POST(request: Request) {
     const prompts = questions.map(q => String(q.question_text ?? ""));
     const exercise = await differentPoolReview(service, userId, prep.learning_preferences, target.topicTitle, prompts);
     if (exercise?.mode !== "choice" || exercise.correct.length !== 1) return errorResponse(409, "different_example_unavailable");
-    if (!body.answer) return NextResponse.json({ prompt: exercise.prompt, options: exercise.options });
+    if (!body.answer) {
+      const lesson = reviews.find(row => row.question_id === target.ids[0])?.explanation;
+      return NextResponse.json({ prompt: exercise.prompt, options: exercise.options,
+        ...(typeof lesson === "string" && lesson.trim() ? { lesson } : {}) });
+    }
     if (body.answer.prompt !== exercise.prompt || !exercise.options.includes(body.answer.choice)) {
       return errorResponse(409, "review_changed");
     }
     return NextResponse.json({ correct: exercise.correct[0] === body.answer.choice, explanation: exercise.explanation });
   }
   const saved = await addMockRemediation(service, {
+    mockReview: { examId: body.examId, firstQuestionId: target.ids[0] },
     prepId: exam.exam_prep_id, topic: { topicId: target.topicId, topicLabel: target.topicTitle },
   });
   if (saved === "failed") return errorResponse(503, "plan_failed");

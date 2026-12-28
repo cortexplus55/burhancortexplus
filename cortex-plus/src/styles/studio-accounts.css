@@ -254,6 +254,45 @@
   .cpfr .fr-preview .ib { background: #27223d; color: white; }
   .cpfr .fr-preview[data-cp-design="C"] .opt.on::before { content: none; }
 
+  /* K073. Keep the notebook paper and its handwriting together in both modes. */
+  html.dark .cpfr[data-cp-design="C"] :is(.fr2-sample, .fs, .st .opt:not(.on), .st .chip.pk:not(.on)) {
+    background: var(--v2-surface);
+  }
+  html.dark .cpfr[data-cp-design="C"] .st .opt.on .tx i { color: var(--v2-ink); }
+  html.light .cpfr .sheet[data-sheet="save"][data-cp-design] :is(.cr,.cp-age-choice,.chip.pk) {
+    background: var(--v2-surface); color: var(--v2-ink);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
+  html.light .cpfr .sheet[data-sheet="save"] :is(.cp-age-choice:has(input:checked),.chip.pk.on,[data-slot="checkbox"][data-checked]) {
+    color: var(--v2-on-primary); background: var(--v2-primary);
+  }
+  html.light .cpfr .sheet[data-sheet="save"] .cp-age-choice input { accent-color: var(--v2-accent); }
+  html.light .cpfr .sheet[data-sheet="save"] :is(.cp-legal-row,.cp-legal-link,.fr2-docs,.lk,.lk b) {
+    color: var(--v2-ink);
+  }
+  html.light .cpfr .sheet[data-sheet="save"] :is(.cp-legal-hint,.cp-age-legend,.cr .mono,.cr .fh2) {
+    color: var(--v2-muted) !important;
+  }
+  html.light .cpfr .sheet[data-sheet="save"] .cp-legal-hint[data-read="true"] { color: var(--v2-accent) !important; }
+  html.light .cpfr .sheet[data-sheet="save"] :is(.fe,[data-missing]) { color: #982844; outline-color: #982844; }
+  html.light .cpfr .sheet[data-sheet="save"] .cp-age-choice:has(input:focus-visible) { outline: 2px solid var(--v2-accent); }
+  html.light .cpfr .sheet[data-sheet="save"] :is(.h1 .g,.fr2-docs strong) { color: var(--v2-ink); }
+  html.light .cpfr .sheet[data-sheet="save"] .fr2-docs .v2-gem { mix-blend-mode: multiply; }
+  html.light .cpfr .sheet[data-sheet="save"] > :has(> .fr2-plan) { color: #fbfaff; }
+  html.light .cpfr .sheet[data-sheet="save"][data-cp-design],
+  html.dark .cpfr .sheet:has(.fr-preview[data-cp-design="C"]),
+  html.light .cpfr .sheet:has(.fr-preview[data-cp-design="A"]) {
+    color: var(--v2-ink); background: var(--v2-wash) var(--v2-bg);
+  }
+  html.light .cpfr .fr-preview[data-cp-design="A"] :is(.mono,.lk,.mk) { color: var(--v2-accent); }
+  html.light .cpfr .fr-preview[data-cp-design="A"] :is(p,.fr-preview-tools) { color: var(--v2-ink); }
+  html.light .cpfr .fr-preview[data-cp-design="A"] .opt:not(.on) {
+    color: var(--v2-ink); background: var(--v2-surface); box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
+  html.light .cpfr .fr-preview[data-cp-design="A"] .fr-preview-boxes span[data-removed] {
+    color: var(--v2-ink);
+  }
+
   /* Web login and password recovery share brand and keyboard handling. */
   .cortex-premium-auth[data-cp-design] {
     --cpx-surface: var(--v2-surface);

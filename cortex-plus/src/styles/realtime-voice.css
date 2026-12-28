@@ -552,6 +552,7 @@
 }
 
 .cx-rv-seg {
+  container-type: inline-size;
   display: flex;
   gap: 4px;
   padding: 4px;
@@ -576,10 +577,14 @@
 
 .cx-rv-seg-option > span {
   display: flex;
+  flex-wrap: wrap;
+  white-space: nowrap;
+  min-width: 0;
+  align-content: center;
   flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 0 4px;
   min-height: 40px;
   padding: 0 8px;
   border-radius: var(--cx-radius-max);
@@ -589,6 +594,14 @@
   transition:
     background-color var(--cx-dur-color) ease,
     color var(--cx-dur-color) ease;
+}
+
+/* Panel genişliği yazıya göre daraldığında üç hızın çarpanını da alt satıra al. */
+@container (max-width: 17.25rem) {
+  .cx-rv-seg-option > span { padding-inline: 2px; }
+}
+@container (max-width: 15.5rem) {
+  .cx-rv-seg-option > span { flex-direction: column; line-height: 1.25; }
 }
 
 .cx-rv-seg-option input:checked + span {

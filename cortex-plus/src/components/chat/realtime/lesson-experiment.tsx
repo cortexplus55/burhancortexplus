@@ -1,5 +1,6 @@
 "use client";
 
+import { CellCube } from "./cell-cube";
 import { useLightLab } from "./light-lab";
 
 import { useState } from "react";
@@ -41,6 +42,7 @@ export function LessonExperiment({ kind, onPoint, draft, onSave }: {
         <option value="up">Artar</option><option value="same">Aynı kalır</option><option value="down">Azalır</option>
       </select>
     </label>}
+    {kind === "cell" && <CellCube edge={value} light={light} />}
     {light ? <p aria-live="polite">{output.summary}</p> : <div className="cx-experiment-bars" role="img" aria-label={output.summary}>
       {[previous,output].map((row,index) => <div key={index}>
         <span>{index === 0 ? "Başlangıç" : "Şimdi"}</span>
