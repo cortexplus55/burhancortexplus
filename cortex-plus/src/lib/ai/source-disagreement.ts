@@ -64,42 +64,89 @@ function readMeasurement(line: string) {
   return { label: key(match[1]), dimension, normalized, value, amount: Number(literal) };
 }
 
-export function sourceDisagreement<T extends Page>(question: string, pages: readonly T[]) {
-  if (pages.length < 2) return null;
-  const query = " " + key(question) + " ";
-  const short = shortField(query.trim(), question);
-  const byDocument = new Map<string, bigint>();
-  type Quote = { page: T; value: string; amount: number };
-  let shortConflict: { first: Quote; second: Quote } | null = null;
-  const found = new Map<string, { quote: Quote; normalized: bigint }>();
-  for (const page of pages) {
-    if (!page.documentId?.trim() || !page.pageNumber || !Number.isSafeInteger(page.pageNumber) || page.pageNumber < 1) continue;
-    for (const part of page.content.slice(0, 80000).split(/[\r\n\u2028\u2029]|(?<=[.!?])\s+/u)) {
-      if (part.length > 120) continue;
-      const measure = readMeasurement(part.trim().normalize("NFC").replace(/\s+/gu, " "));
-      if (!measure) continue;
-      const { label, dimension, normalized, value, amount } = measure;
-      if (!query.includes(" " + label + " ")) continue;
-      const field = label + "|" + dimension;
-      if (!label.includes(" ")) {
-        if (short !== field || !/[:=]/u.test(part)) continue;
-        // Başka bir sayfada aynı kısa etiket başka bir deneyi gösterebilir.
-        const id = page.documentId.trim();
-        const recorded = byDocument.get(id);
-        if (recorded !== undefined && recorded !== normalized) return null;
-        byDocument.set(id, normalized);
-      }
-      const current = { page, value, amount };
-      const prior = found.get(field);
-      if (!prior) found.set(field, { quote: current, normalized });
-      else if (prior.quote.page.documentId?.trim() !== page.documentId.trim() && prior.normalized !== normalized) {
-        const conflict = { first: prior.quote, second: current };
-        if (field !== short) return conflict;
-        shortConflict ??= conflict;
-      }
-    }
+export const CONFLICT_NOTICE = "İki kaynakta farklı değerler var. Bu notlara dayanarak hangisinin doğru olduğunu söyleyemem.";
+export const SLOPE_REFERENCE = {
+  title: "OpenStax · College Algebra 2e · §4.1",
+  url: "https://openstax.org/books/college-algebra-2e/pages/4-1-linear-functions",
+  value: "Δy/Δx",
+};
+const formulaNotice = "Pay ve payda yer değiştirmiş. Eksenler farklı seçilmiş olabilir. Notundaki eksenleri doğrulayamıyorum.";
+
+type Quote<T> = { page: T; value: string; amount?: number };
+type Pair<T> = { first: Quote<T>; second: Quote<T>; notice: string; kind: "agreement" | "conflict" | "formula" };
+const clarify = { kind: "clarify" as const, notice: "Hangi deneyi kastediyorsun? Deneyin adını veya sayfasını söyler misin?" };
+
+function experiments(page: Page) {
+  const labels = new Set<string>();
+  for (const line of [page.documentName.replace(/\.pdf$/iu, ""), ...page.content.slice(0, 80000).split(/[\r\n]/u)]) {
+    const match = /^(?:deney\s*[:#-]?\s*([a-z]|\d+)|([a-z]|\d+|birinci|ikinci|üçüncü)\.?\s+deney(?:i)?)(?=$|[\s:.,-])/u
+      .exec(line.trim().toLocaleLowerCase("tr"));
+    if (match) labels.add(match[1] ?? match[2]);
   }
-  return shortConflict;
+  return [...labels].sort().join("|");
 }
 
-export const CONFLICT_NOTICE = "İki kaynakta farklı değerler var. Bu notlara dayanarak hangisinin doğru olduğunu söyleyemem.";
+// Önce yalnız aynı başlığı ve fiziksel boyutu eşleştir. Sonraki bir
+// sayfa ilk karşılaştırmayı belirsiz kılabileceğinden erken sonuç verme.
+export function compareSourceFacts<T extends Page>(question: string, pages: readonly T[], supplement = false):
+  Pair<T> | typeof clarify | { kind: "supplement"; first: Quote<T>; notice: string } | null {
+  if (!pages.length) return null;
+  const raw = key(question);
+  const query = " " + raw.replace(/^.* değil /u, "") + " ";
+  const short = shortField(query.trim(), question);
+  const slope = / eğim(?:i|in)? /u.test(query) && !/(?:ters|değil|türev|eksenleri değiştir)/u.test(raw);
+  type Entry = { quote: Quote<T>; normalized: bigint | string; context: string };
+  const fields = new Map<string, Map<string, Entry>>();
+  const ambiguous = new Set<string>();
+  for (const page of pages) {
+    const id = page.documentId?.trim();
+    if (!id || !page.pageNumber || !Number.isSafeInteger(page.pageNumber) || page.pageNumber < 1) continue;
+    const context = experiments(page);
+    for (const part of page.content.slice(0, 80000).split(/[\r\n\u2028\u2029]|(?<=[.!?])\s+/u)) {
+      if (part.length > 120) continue;
+      const line = part.trim().normalize("NFC").replace(/\s+/gu, " ");
+      const ratio = slope && /^(?:[Ee]ğim(?: formülü)?(?: *\(?m\)?)?|m) *[:=] *(?:m *= *)?(Δ[xy] *\/ *Δ[xy])[.]?$/u.exec(line)?.[1].replace(/ /gu, "");
+      let field: string, entry: Entry;
+      if (ratio === "Δx/Δy" || ratio === "Δy/Δx") {
+        field = "slope";
+        entry = { quote: { page, value: ratio }, normalized: ratio, context };
+      } else {
+        const measure = readMeasurement(line);
+        if (!measure || !query.includes(" " + measure.label + " ")) continue;
+        const { label, dimension, normalized, value, amount } = measure;
+        field = label + "|" + dimension;
+        if (!label.includes(" ") && (short !== field || !/[:=]/u.test(part))) continue;
+        entry = { quote: { page, value, amount }, normalized, context };
+      }
+      const group = fields.get(field) ?? new Map<string, Entry>();
+      const prior = group.get(id);
+      if (context.includes("|") || (prior && (prior.normalized !== entry.normalized || prior.context !== context))) ambiguous.add(field);
+      group.set(id, entry);
+      fields.set(field, group);
+    }
+  }
+  if (fields.size !== 1) return null;
+  const [field, group] = [...fields][0];
+  const entries = [...group.values()];
+  if (ambiguous.has(field) || new Set(entries.map(e => e.context)).size > 1) return field === "slope" ? null : clarify;
+  const first = entries[0];
+  const other = entries.find(e => e.normalized !== first.normalized);
+  if (other) return { kind: field === "slope" ? "formula" : "conflict",
+    first: first.quote, second: other.quote, notice: field === "slope" ? formulaNotice : CONFLICT_NOTICE };
+  // Bir öğrenci dosyası, adına veya yazarı hakkındaki iddiaya dayanarak
+  // güvenilir ek kaynak sayılmaz. Kaynak kısıtında bu dal hiç kullanılmaz.
+  const restrictsSources = / (?:sadece|yalnızca|yalnız|tek kaynak|istemiyorum|hariç|kullanma\p{L}*|yararlanma\p{L}*|bakma\p{L}*|karşılaştırma\p{L}*) /u.test(" " + raw + " ");
+  if (supplement && !restrictsSources && field === "slope" && first.normalized !== SLOPE_REFERENCE.value &&
+      /(?:ek kaynak|güvenilir kaynak|karşılaştır|kontrol et)/u.test(query)) {
+    return { kind: "supplement", first: first.quote, notice: formulaNotice };
+  }
+  if (entries.length > 1 && raw.includes(" değil ") && field !== "slope") {
+    return { kind: "agreement", first: first.quote, second: entries[1].quote, notice: "İki notta da ölçüm aynı. " + first.quote.value + "." };
+  }
+  return null;
+}
+
+export function sourceDisagreement<T extends Page>(question: string, pages: readonly T[]) {
+  const result = compareSourceFacts(question, pages);
+  return result?.kind === "conflict" || result?.kind === "formula" ? result : null;
+}

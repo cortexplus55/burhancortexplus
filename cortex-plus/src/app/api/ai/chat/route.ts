@@ -98,7 +98,7 @@ import { verifyAndFixTurkishMathExpressions } from "@/lib/learning/turkish-math-
 import { loadStudentMemory, studentMemoryLines } from "@/lib/learning/student-memory";
 import { needsClarification } from "@/lib/learning/response-evidence";
 import { parseCheckExpected, gradeAgainstExpected } from "@/lib/learning/check-question";
-import { sourceDisagreement, CONFLICT_NOTICE } from "@/lib/ai/source-disagreement";
+import { compareSourceFacts, SLOPE_REFERENCE } from "@/lib/ai/source-disagreement";
 import { citationHref, citationsForReferences, type ChatCitation, type ChatEvidence } from "@/lib/ai/chat-citations";
 import {
   isAcceptableOutsideAnswer,
@@ -581,16 +581,26 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
      */
     let auditCandidate: { answer: string; localCitations: number } | null = null;
     let prepGrounding: Awaited<ReturnType<typeof loadPrepChatGrounding>> | null = null;
-    const difference = strict && !teacherPrepChat && !imageUrl && !direct && !explicitCrisisSignal(message)
-      ? sourceDisagreement(message, evidence) : null;
+    const comparison = (strict || (documentAttached && useDocuments)) && !teacherPrepChat && !imageUrl &&
+      !direct && !explicitCrisisSignal(message)
+      ? compareSourceFacts(message, evidence, !documentsOnly) : null;
+    const difference = strict || comparison?.kind === "supplement" ? comparison : null;
     if (direct && !direct.remaining) {
       content = direct.reply;
     } else if (difference) {
-      const { first, second } = difference;
-      citations = citationsForReferences(evidence, [first.page.reference, second.page.reference]);
       v2MainChat = teacherV2 && !rest.prepId;
-      content = CONFLICT_NOTICE + "\n\n" + [first, second].map(item =>
-        item.value + " · s. " + item.page.pageNumber + " [" + item.page.reference + "]").join("\n\n");
+      if (difference.kind === "clarify") {
+        content = difference.notice;
+      } else {
+        const { first } = difference;
+        const other = difference.kind === "supplement" ? null : difference.second;
+        const refs = [first.page.reference, ...(other ? [other.page.reference] : [])];
+        citations = citationsForReferences(evidence, refs);
+        const quote = (item: typeof first) => item.value + " · s. " + item.page.pageNumber + " [" + item.page.reference + "]";
+        content = other ? difference.notice + "\n\n" + [first, other].map(quote).join("\n\n")
+          : "Notun · " + quote(first) + "  ↔  Ek kaynak · " + SLOPE_REFERENCE.value +
+            " · [" + SLOPE_REFERENCE.title + "](" + SLOPE_REFERENCE.url + ")\n\n" + difference.notice;
+      }
       charge = false;
     } else if (strict && !evidence.length && !imageUrl && !teacherPrepChat) {
       content = NO_SOURCE_MESSAGE + NO_SOURCE_CREDIT_NOTE;

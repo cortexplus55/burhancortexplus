@@ -1020,3 +1020,26 @@ describe("Bilge · yeni öğrenci ifadelerinde doğru kaynak ve alt sınır", ()
     expect(events.some(e => e.t === "deck_request")).toBe(false);
   });
 });
+
+it.each([
+  ["Çözelti hacmi değil, deney sıcaklığı kaç?", "Çözelti hacmi: 250 mL. Deney sıcaklığı: 23 °C.",
+    "Çözelti hacmi: 500 mL. Deney sıcaklığı: 23 °C.", "23 °C", "250 mL"],
+  ["Notlarımda çözelti hacmi kaç?", "Deney A\nÇözelti hacmi: 250 mL.", "Deney B\nÇözelti hacmi: 500 mL.", "Hangi deneyi", "farklı değerler"],
+  ["Notlarımda eğim formülü nedir?", "Eğim = Δx/Δy", "Eğim = Δy/Δx", "Pay ve payda", "OpenStax"],
+])("K087 · sesli turda yalnız istenen bağlamı yanıtlar · %s", async (question, first, second, expected, excluded) => {
+  const docs = [
+    { documentId: "a", documentName: "Bir.pdf", pageNumber: 6, content: first },
+    { documentId: "b", documentName: "İki.pdf", pageNumber: 2, content: second },
+  ];
+  const h = turnHarness({ searchDocuments: async () => docs });
+  const events = await run(h, baseInput({ source: { mode: "only", documentIds: ["a", "b"] }, audioParts: [new File([question], "not.wav", { type: "audio/wav" })] }));
+  expect(events.at(-1)).toMatchObject({ t: "done", text: expect.stringContaining(expected) });
+  expect(JSON.stringify(events.filter(e => e.t === "card" || e.t === "done"))).not.toContain(excluded);
+  if (first.includes("Δ")) {
+    const board = events.find(e => e.t === "card")?.card.body;
+    expect(board).toContain("Bir.pdf · s. 6 · Δx/Δy");
+    expect(board).toContain("İki.pdf · s. 2 · Δy/Δx");
+  }
+  expect(h.llmCalls).toHaveLength(0);
+  expect(h.searchWeb).not.toHaveBeenCalled();
+});

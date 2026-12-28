@@ -1,7 +1,7 @@
 import {
   asksForPdfDeck, deckIssue, explanationDeckMessage, readPodcastCommand, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest, unclearPodcastRequest,
 } from "@/lib/tutor/deck-intent";
-import { sourceDisagreement, CONFLICT_NOTICE } from "@/lib/ai/source-disagreement";
+import { compareSourceFacts, SLOPE_REFERENCE } from "@/lib/ai/source-disagreement";
 import type { VoiceSource } from "./voice-source";
 import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./voice-note-selection";
 import { readBoardCommand } from "./board-command";
@@ -631,18 +631,24 @@ export async function runVoiceTurn(
       await finish(spoken.join(" "));
       return;
     }
-    if (notesOnly && grounding && !uncertain.length) {
-      const difference = sourceDisagreement(userText, grounding.documents);
-      if (difference) {
-        const rows = [difference.first, difference.second].map(({ page, value }, index) => {
-          const basename = page.documentName.split(/[\\/]/).pop()?.replace(/[^\p{L}\d ._-]/gu, "").trim().slice(0, 48);
-          const name = basename && !impersonates(basename, character) ? basename : "Not " + (index + 1);
-          return name + " · s. " + page.pageNumber + " · " + value;
-        });
-        const card = sanitizeBoardCard({ kind: "concept", title: "Kaynaklar farklı değerler veriyor", body: rows.join(" / ") });
-        if (card) send({ t: "card", card });
-        for (const sentence of CONFLICT_NOTICE.split(/(?<=\.) /u)) speak(sentence);
-        await finish(CONFLICT_NOTICE);
+    if (grounding && !uncertain.length && (notesOnly || source?.mode === "mixed")) {
+      const result = compareSourceFacts(userText, grounding.documents, !notesOnly);
+      if (result && (notesOnly || result.kind === "supplement")) {
+        if (result.kind !== "clarify") {
+          const quotes = result.kind === "supplement" ? [result.first] : [result.first, result.second];
+          const rows = quotes.map(({ page, value }, index) => {
+            const basename = page.documentName.split(/[\\/]/).pop()?.replace(/[^\p{L}\d ._-]/gu, "").trim().slice(0, 48);
+            const name = basename && !impersonates(basename, character) ? basename : "Not " + (index + 1);
+            return name + " · s. " + page.pageNumber + " · " + value;
+          });
+          if (result.kind === "supplement") rows.push(SLOPE_REFERENCE.title + " · " + SLOPE_REFERENCE.value);
+          const formula = result.kind === "supplement" || result.kind === "formula";
+          const title = formula ? "Eğim · Pay ve payda" : result.kind === "agreement" ? "İki notta da aynı" : "Kaynaklar farklı değerler veriyor";
+          const card = sanitizeBoardCard({ kind: "concept", title, body: rows.join(formula ? " ↔ " : " / ") });
+          if (card) send({ t: "card", card });
+        }
+        for (const sentence of result.notice.split(/(?<=\.) /u)) speak(sentence);
+        await finish(result.notice);
         return;
       }
     }

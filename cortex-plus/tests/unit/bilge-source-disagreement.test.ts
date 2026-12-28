@@ -160,3 +160,38 @@ it("K087 · hacim birimi değişince yalnız iki ayrı kaynaktaki farklı ölç�
     }
   }
 });
+
+it("K087 · ters çevrilmiş eğim oranını yakalar, değişkenleri ve bağlamı birbirine karıştırmaz", () => {
+  const left = { ...a, content: "Eğim: Δy / Δx" };
+  const right = { ...b, content: "Eğim = Δx/Δy" };
+  expect(sourceDisagreement("Eğim formülü nedir?", [left, right])).toMatchObject({
+    first: { value: "Δy/Δx" }, second: { value: "Δx/Δy" },
+  });
+  for (const content of ["Eğim: Δy/Δx", "Eğim: Δz/Δx", "Ters fonksiyonun eğimi: Δx/Δy"]) {
+    expect(sourceDisagreement("Eğim formülü nedir?", [left, { ...right, content }])).toBeNull();
+  }
+});
+
+it("K087 · dışlanan hacim, farklı deney veya aynı notta birden çok ölçüm sahte çelişki oluşturmaz", () => {
+  const left = { ...a, content: "Çözelti hacmi: 250 mL. Deney sıcaklığı: 23 °C." };
+  const right = { ...b, content: "Çözelti hacmi: 500 mL. Deney sıcaklığı: 23 °C." };
+  expect(sourceDisagreement("Çözelti hacmi değil, deney sıcaklığı kaç?", [left, right])).toBeNull();
+  const question = "Çözelti hacmi kaç?";
+  for (const [first, second] of [["Deney A", "Deney B"], ["1. deney", "2. deney"], ["A deneyi", "B deneyi"]]) {
+    expect(sourceDisagreement(question, [{ ...left, content: first + "\n" + left.content },
+      { ...right, content: second + "\n" + right.content }])).toBeNull();
+  }
+  expect(sourceDisagreement(question, [left, right, { ...left, pageNumber: 9, content: right.content }])).toBeNull();
+});
+
+it("K087 · yalnız kaynak kipinde dış formül getirmez, eksenleri belirsiz ifadeden kural çıkarmaz", async () => {
+  const { compareSourceFacts } = await import("@/lib/ai/source-disagreement");
+  const question = "Eğim formülünü güvenilir kaynakla karşılaştır.";
+  const pages = [{ ...a, content: "Eğim = Δx/Δy" }];
+  expect(compareSourceFacts(question, pages, false)).toBeNull();
+  expect(compareSourceFacts("Ters fonksiyonun eğimi için ek kaynak", pages, true)).toBeNull();
+  for (const request of ["Sadece notuma göre eğim formülünü kontrol et", "Eğim formülünü ek kaynak kullanmadan kontrol et", "Eğim için dış kaynak istemiyorum, kontrol et"]) {
+    expect(compareSourceFacts(request, pages, true)).toBeNull();
+  }
+  expect(compareSourceFacts(question, pages, true)).toMatchObject({ kind: "supplement" });
+});

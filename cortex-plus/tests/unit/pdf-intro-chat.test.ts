@@ -167,3 +167,26 @@ it("K051 · farklı belge, belirsiz seçim ve olumsuz komut konumu ilerletmez", 
   expect(pdfPosition(latest, id, "Sonraki sayfaya geçme").selected).toBe(4);
   expect(pdfPosition(latest, id, "Sonraki sayfaya geç").selected).toBe(5);
 });
+
+it("K087 · notu güvenilir ek kaynakla karşılaştırırken iki oranı ve sınırı ilk yanıtta gösterir", async () => {
+  const { client } = makeFakeDb({
+    documents: [doc],
+    document_pages: [{ document_id: id, page_number: 7, text_content: "Eğim: Δx/Δy" }],
+  });
+  const rpc = vi.fn(async (name, input) => ({
+    data: { content: input.p_content, citations: input.p_citations, creditsUsed: 0, model: input.p_model }, error: null,
+  }));
+  auth.mockResolvedValue({ ok: true, ctx: { userId, service: { ...client, rpc } } });
+  reserve.mockResolvedValue({ ok: true, reservationId: "hold" });
+  const result = await chat({ message: "Notumdaki eğim formülünü güvenilir kaynakla karşılaştır." });
+  const body = await result.text();
+  expect(result.status, body).toBe(200);
+  expect(body).toContain("Δx/Δy · s. 7");
+  expect(body).toContain("Δy/Δx");
+  expect(body).toContain("OpenStax");
+  expect(body).toContain("4-1-linear-functions");
+  expect(body).toContain("Eksenler farklı seçilmiş olabilir.");
+  expect(body).toContain("doğrulayamıyorum");
+  expect(draft).not.toHaveBeenCalled();
+  expect(rpc.mock.calls[0][1]).toMatchObject({ p_charge: false });
+});
