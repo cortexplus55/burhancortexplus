@@ -231,3 +231,94 @@ describe("document deletion transaction", () => {
     expect((await db.query("SELECT * FROM exam_preps WHERE document_id IS NULL")).rows).toHaveLength(2);
   });
 });
+
+it("9.7 · gün 29 geri alınır, gün 30 kesintisinde dosya ve işlem makbuzu birlikte yeniden denenir", async () => {
+  const { createClient } = await import("@supabase/supabase-js");
+  const { processPendingDocumentDeletions } = await import("@/lib/privacy/document-deletion");
+  const path = a + "/" + doc + "/file.pdf";
+  const bytes = readFileSync("public/ornek/fotosentez-ders-notu.pdf");
+  const storage = new Map([[path, bytes], [b + "/other/file.pdf", bytes]]);
+  let removals = 0;
+  // PostgREST ve Storage ağı taklit. Bilet, belge zinciri ve makbuz aynı SQL veritabanında.
+  const service = createClient("http://127.0.0.1:3177","local-test-only", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: async (input, options) => {
+      const url = new URL(String(input));
+      const method = options?.method ?? "GET";
+      const body = options?.body ? JSON.parse(String(options.body)) : {};
+      const query = url.searchParams;
+      const table = url.pathname.split("/").at(-1);
+      if (url.pathname === "/storage/v1/object/documents" && method === "DELETE") {
+        expect(body.prefixes).toEqual([path]);
+        if (++removals === 1) return Response.json({message:"storage unavailable"},{status:503});
+        expect(storage.delete(path)).toBe(true);
+        await db.query("DELETE FROM storage.objects WHERE bucket_id='documents' AND name=$1",[path]);
+        return Response.json([{name:path}]);
+      }
+      if (table === "resolve_document_trash" && method === "POST") {
+        expect(body).toMatchObject({p_document_id:doc,p_user_id:a,p_action:"expire"});
+        return Response.json(await resolve(body.p_action,body.p_ticket,body.p_user_id));
+      }
+      if (table === "document_trash" && method === "GET") {
+        expect(query.has("expires_at")).toBe(true);
+        return Response.json((await db.query("SELECT * FROM document_trash WHERE expires_at<=now()")).rows);
+      }
+      if (table === "document_deletion_requests") {
+        if (method === "GET") {
+          expect(query.get("processed_at")).toBe("is.null");
+          if (query.has("document_id")) {
+            expect(query.get("document_id")).toBe("eq."+doc);
+            expect(query.get("user_id")).toBe("eq."+a);
+          }
+          return Response.json((await db.query("SELECT * FROM document_deletion_requests WHERE processed_at IS NULL")).rows);
+        }
+        if (method === "PATCH") {
+          expect(query.get("document_id")).toBe("eq."+doc);
+          expect(query.get("user_id")).toBe("eq."+a);
+          return Response.json((await db.query(`UPDATE document_deletion_requests SET last_error=$1,processed_at=$2
+            WHERE document_id=$3 AND user_id=$4 RETURNING document_id`,[body.last_error,body.processed_at ?? null,doc,a])).rows);
+        }
+      }
+      if (table === "documents") {
+        if (query.has("storage_path")) {
+          expect(query.get("storage_path")).toBe("eq."+path);
+          expect(query.get("id")).toBe("neq."+doc);
+          return Response.json((await db.query("SELECT * FROM documents WHERE storage_path=$1 AND id<>$2",[path,doc])).rows);
+        }
+        expect(query.get("id")).toBe("eq."+doc);
+        expect(query.get("user_id")).toBe("eq."+a);
+        if (method === "GET") return Response.json((await db.query("SELECT * FROM documents WHERE id=$1 AND user_id=$2",[doc,a])).rows);
+        if (method === "DELETE") {
+          expect(query.get("deleted_at")).toBe("not.is.null");
+          return Response.json((await db.query("DELETE FROM documents WHERE id=$1 AND user_id=$2 AND deleted_at IS NOT NULL RETURNING id",[doc,a])).rows);
+        }
+      }
+      throw new Error(method+" "+url.pathname);
+    } },
+  });
+  const processQueue = () => processPendingDocumentDeletions(service);
+  const old = await move();
+  await db.exec("UPDATE document_trash SET expires_at=expires_at-interval '696 hours'");
+  expect(await processQueue()).toBe(0);
+  expect(await resolve("restore",old)).toBe(true);
+  expect(storage.get(path)).toEqual(bytes);
+  const next = await move();
+  expect(next).not.toBe(old);
+  await db.exec("UPDATE document_trash SET expires_at=expires_at-interval '720 hours'");
+  expect(await processQueue()).toBe(0);
+  expect(removals).toBe(1);
+  expect(storage.has(path)).toBe(true);
+  expect(await resolve("restore",next)).toBe(false);
+  expect((await db.query("SELECT processed_at,last_error FROM document_deletion_requests")).rows)
+    .toEqual([{processed_at:null,last_error:"storage_remove"}]);
+  expect(await processQueue()).toBe(1);
+  expect(await processQueue()).toBe(0);
+  expect(removals).toBe(2);
+  expect([...storage.keys()]).toEqual([b+"/other/file.pdf"]);
+  expect((await db.query("SELECT * FROM document_deletion_requests WHERE processed_at IS NOT NULL AND last_error IS NULL")).rows).toHaveLength(1);
+  for (const table of ["documents","document_pages","document_chunks","document_trash","storage.objects"]) {
+    expect((await db.query("SELECT * FROM "+table)).rows).toHaveLength(0);
+  }
+  expect((await db.query("SELECT * FROM exam_preps WHERE document_id IS NULL")).rows).toHaveLength(2);
+  expect((await db.query("SELECT * FROM practice_exams")).rows).toHaveLength(2);
+},30_000);
