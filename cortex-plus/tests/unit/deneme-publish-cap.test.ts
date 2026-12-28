@@ -327,7 +327,7 @@ describe("deneme publishes once N items exist", () => {
     expect(semanticDuplicate(templateA, templateB)).toBe(false);
   });
 
-  it("logs job create and claim failures and falls back instead of returning 503", async () => {
+  it("yedek üretimi yalnız tablo yoksa açar, okuma ve kayıt hatalarında ikinci ücret yolunu kapatır", async () => {
     const logs: unknown[][] = [];
     vi.spyOn(console, "info").mockImplementation((...args: unknown[]) => {
       logs.push(args);
@@ -348,8 +348,8 @@ describe("deneme publishes once N items exist", () => {
       isPremium: true,
       prepId: "prep",
     });
-    expect(durable).toBeNull();
-    expect(jobLogs().some((entry) => (entry as { reason?: string }).reason === "jobs_unavailable")).toBe(true);
+    expect(durable).toMatchObject({ ok: false, status: 503, error: "generation_failed" });
+    expect(jobLogs().some((entry) => (entry as { event?: string }).event === "active_read_failed")).toBe(true);
 
     const insertFail = {
       from: () => ({
@@ -363,8 +363,13 @@ describe("deneme publishes once N items exist", () => {
       isPremium: true,
       prepId: "prep",
     });
-    expect(started).toBeNull();
-    expect(jobLogs().some((entry) => (entry as { reason?: string }).reason === "insert_failed")).toBe(true);
+    expect(started).toMatchObject({ ok: false, status: 503, error: "generation_failed" });
+    expect(jobLogs().some((entry) => (entry as { event?: string }).event === "fallback")).toBe(false);
+    const missing = { from: () => chain({ data: null, error: { code: "42P01" } }) };
+    expect(await startDurableMockExam({
+      service: missing as unknown as SupabaseClient, userId: "user", isPremium: true, prepId: "prep",
+    })).toBeNull();
+    expect(jobLogs().some((entry) => (entry as { reason?: string }).reason === "schema_missing")).toBe(true);
     const created = jobLogs().find((entry) => (entry as { event?: string }).event === "create_failed") as {
       message?: string;
     };

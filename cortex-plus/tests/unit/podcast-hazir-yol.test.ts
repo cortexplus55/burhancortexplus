@@ -54,7 +54,10 @@ describe("hazırlık podcast sayfası: talep anında, arka planda", () => {
     expect(route).toContain("background: z.boolean().optional(),");
     expect(route).toContain('return NextResponse.json({ ok: true, pending: true, job: statusId }, { status: 202 });');
     expect(route).toContain("export async function GET(");
-    expect(route).toContain("podcastJobView(await readPodcastJob(podcastJobKey({ userId: guard.ctx.userId, jobId })))");
+    expect(route).toContain("verifiedPodcastJobView(service, userId, await readPodcastJob(podcastJobKey({ userId, jobId })))");
+    expect(route).toContain("verifiedPodcastJobView(service, userId, previous)");
+    expect(route).toContain('writePodcastJob(jobKey, { status: "running", startedAt, creditAttempt })');
+    expect(route).toContain("...podcastFailureJob(body, startedAt, finishedAt), creditAttempt");
   });
 
   it("sayfa arka plan isteği atar, işi köşedeki göstergeye kaydeder ve hazır olunca önbellekten açar", () => {

@@ -97,7 +97,7 @@ export function DocumentDeleteButton({ documentId }: { documentId: string }) {
             ) : plans.length ? (
               <span className="cx-confirm-line">
                 <strong>Bağlı hazırlıklar ({plans.length})</strong>
-                <span className="block">Yalnız işaretlediklerin belge kalıcı olarak silinirken kaldırılır.</span>
+                <span className="block">Belge kalıcı olarak silindiğinde işaretlediğin hazırlıklar da silinir. Çalışmaya devam ettiğin hazırlıklar korunur.</span>
                 <span className="mt-1 block max-h-[32dvh] overflow-y-auto overscroll-contain">
                   {plans.map((plan) => (
                     <label key={plan.id} className="flex min-h-11 items-center gap-2 py-1">

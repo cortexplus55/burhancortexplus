@@ -1,4 +1,5 @@
 import { readTeacherDialogue, type DialogueTurn } from "@/lib/teacher/dialogue-turn";
+import { voiceCommand } from "@/lib/tutor/realtime/voice-command";
 
 type Line = { role: "assistant" | "user"; content: string };
 type Action = "ask" | "repeat" | "next" | "hint" | "explain" | "pause" | "answer";
@@ -13,7 +14,7 @@ export function qaAction(text: string | undefined, dialogue?: DialogueTurn | nul
   if (text == null) return "ask";
   const line = words(text);
   if (!/[\p{L}\p{N}]/u.test(text)) return "repeat";
-  if (dialogue?.cue === "pause") return "pause";
+  if (dialogue?.cue === "pause" || voiceCommand(text) === "pause") return "pause";
   // A short navigation command is distinct from a real answer containing “devam”.
   if (/^(?:(?:tamam|peki|evet|hadi|lutfen|olur|haydi|anladim|simdi|hocam|okay|ok|yes) )*(?:devam(?: et| edelim| etsene| edebiliriz| eder misin)?|go on|continue|resume)(?: hocam| lutfen| please)?$/u.test(line)) return "next";
   if (/^(?:soruyu tekrarla|tekrar sor|repeat the question)$/u.test(line)) return "repeat";

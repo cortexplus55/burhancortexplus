@@ -6,8 +6,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 vi.mock("server-only", () => ({}));
 
 const refresh = vi.fn();
+const push = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh, push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ refresh, push, replace: vi.fn() }),
   usePathname: () => "/dokumanlar",
 }));
 const toastError = vi.fn();
@@ -36,6 +37,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   refresh.mockReset();
+  push.mockReset();
   toastError.mockReset();
   toastSuccess.mockReset();
 });
@@ -161,6 +163,7 @@ describe("Belgelerim listesi", () => {
     expect(page).toContain("kind: documentKind(document.file_name)");
     expect(page).toContain('title="Henüz bir belgen yok."');
     expect(page).toContain(".limit(30)");
+    expect(page).toMatch(/\.order\("updated_at", \{ ascending: false, nullsFirst: false \}\)\s*\.order\("created_at"/);
   });
 });
 
@@ -267,6 +270,10 @@ describe("belge silme penceresi", () => {
     fireEvent.click(screen.getByText("Geri yükle"));
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(fetchSpy.mock.calls[0][1]?.body).toBe(JSON.stringify({ action: "restore", ticket: "token" }));
+    const action = toastSuccess.mock.calls[0][1].action;
+    expect(action.label).toBe("Belgeyi aç");
+    action.onClick();
+    expect(push).toHaveBeenCalledWith("/dokumanlar/doc-9");
   });
 
   it("satır içi onay yok; pencere uyarı penceresi (dışarıya dokunmak kapatmaz)", () => {

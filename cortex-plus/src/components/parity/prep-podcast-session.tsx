@@ -42,10 +42,11 @@ export function PrepPodcastSession({
   const router = useRouter();
   const isAdmin = useIsFounder();
   const [attempt, setAttempt] = useState(0);
-  const [status, setStatus] = useState<"loading" | "ready" | "error" | "paywall">("loading");
+  const [status, setStatus] = useState<"loading" | "ready" | "error" | "paywall" | "verifying">("loading");
   const [title, setTitle] = useState(topicLabel);
   const [chapters, setChapters] = useState<unknown[]>([]);
   const [message, setMessage] = useState("");
+  const [refundPending, setRefundPending] = useState(false);
   /** Üretim yuvaları dolu: "sıradasın" notu (19 Ekim 2026, Faz 3.2). */
   const [queued, setQueued] = useState(false);
   /** Durum adımları (19 Kasım 2026, Faz 1-A §4.2): deneme başına bir kimlik; ilk bölümün sesi hazır olunca son adım. */
@@ -67,6 +68,7 @@ export function PrepPodcastSession({
     const id = crypto.randomUUID();
     setStatusId(id);
     setJobId(null);
+    setRefundPending(false);
     setAudioReady(false);
     // Üretim düşerse bir kez kendiliğinden, aynı istek kimliğiyle yeniden istenir (19 Ekim 2026):
     // öğrenci "üretilemedi" görmeden önce iki tam deneme yapılır.
@@ -131,7 +133,13 @@ export function PrepPodcastSession({
       })
       .catch(() => {
         if (!alive) return;
-        setMessage("Bağlantı koptu. Yeniden dene; podcast kaldığı yerden hazırlanır.");
+        if (!cacheOnly) {
+          // 202 yanıtı kaybolduysa üretim sunucuda sürüyor olabilir.
+          setJobId(id);
+          setRefundPending(true);
+        }
+        setMessage(cacheOnly ? "Bağlantı koptu. Kayıtlı bölümü yeniden açabilirsin."
+          : "Bağlantı koptu. Yeni bir podcast başlatmadan önce bu işlemin durumunu kontrol edebilirsin.");
         setStatus("error");
       });
     return () => {
@@ -141,7 +149,8 @@ export function PrepPodcastSession({
 
   // Kalıcı işin yoklaması: bitince aynı istek önbellekten 0 Kredi ile bölümü getirir; iade ancak cüzdanda doğrulanınca gösterilir.
   useEffect(() => {
-    if (!jobId || status !== "loading") return;
+    if (!jobId || (status !== "loading" && status !== "verifying")) return;
+    const verifying = status === "verifying";
     let alive = true;
     let checking = false;
     const started = Date.now();
@@ -149,6 +158,7 @@ export function PrepPodcastSession({
       if (!alive || checking) return;
       if (Date.now() - started > 360_000) {
         settleRunningJob(runningJobId, "failed");
+        setRefundPending(true);
         setMessage("Podcast durumu doğrulanamadı. Kredi hareketlerini işlem geçmişinden kontrol edebilirsin.");
         setStatus("error");
         return;
@@ -159,6 +169,17 @@ export function PrepPodcastSession({
         const body = (await res.json().catch(() => null)) as { job?: { status?: string; error?: string; settlement?: string } | null } | null;
         if (!alive || !res.ok) return;
         const state = body?.job?.status;
+        if (verifying && body?.job === null) {
+          setRefundPending(false);
+          setMessage("İş kaydı artık bulunamıyor. Yeniden denemeden önce kredi hareketlerini kontrol edebilirsin.");
+          setStatus("error");
+          return;
+        }
+        if (verifying && (state === "running" || state === "done")) {
+          setRefundPending(false);
+          setStatus("loading");
+          return;
+        }
         if (state === "done") {
           const ready = await fetch("/api/learning/exam-prep/podcast", {
             method: "POST",
@@ -179,7 +200,8 @@ export function PrepPodcastSession({
           return;
         }
         if (state === "failed") {
-          settleRunningJob(runningJobId, "failed");
+          if (!verifying) settleRunningJob(runningJobId, "failed");
+          setRefundPending(body?.job?.settlement !== "refunded" && body?.job?.settlement !== "not_charged");
           setMessage(
             body?.job?.settlement === "refunded"
               ? "Podcast hazırlanamadı. Kredin iade edildi. Yeniden deneyebilirsin."
@@ -193,14 +215,26 @@ export function PrepPodcastSession({
         // ağ koptu: bir sonraki turda yeniden sorulur
       } finally {
         checking = false;
+        if (alive && verifying) setStatus(current => current === "verifying" ? "error" : current);
       }
     };
+    if (verifying) {
+      void tick();
+      return () => { alive = false; };
+    }
     const timer = window.setInterval(() => void tick(), 2_500);
     return () => {
       alive = false;
       window.clearInterval(timer);
     };
   }, [jobId, status, prepId, topicId, length, topicLabel, runningJobId]);
+
+  // Bekleyen iade kontrolü hiçbir zaman yeni podcast üretimi başlatmaz.
+  useEffect(() => {
+    if (status !== "error" || !jobId || !refundPending) return;
+    const timer = window.setTimeout(() => setStatus("verifying"), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [status, jobId, refundPending]);
 
   const home = `/deneme-sinavlari/${prepId}`;
 
@@ -236,14 +270,19 @@ export function PrepPodcastSession({
     );
   }
 
-  if (status === "error") {
+  if (status === "error" || status === "verifying") {
     return (
       <section className="cp-pod">
         <p role="alert" className="cp-pod-state">
           {message}
         </p>
-        <button type="button" className="cp-exam-continue" onClick={() => setAttempt((value) => value + 1)}>
-          Yeniden dene
+        <button
+          type="button"
+          className="cp-exam-continue"
+          disabled={status === "verifying"}
+          onClick={() => refundPending ? setStatus("verifying") : setAttempt((value) => value + 1)}
+        >
+          {status === "verifying" ? "Kontrol ediliyor…" : refundPending ? "İade durumunu kontrol et" : "Yeniden dene"}
         </button>
         {/* Oturum kabuğunda üst çubuk yok: hata ekranının da bir çıkışı olsun. */}
         <Link href={home} className="cp-pod-leave">

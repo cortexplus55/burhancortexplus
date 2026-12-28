@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type PointerEvent } from "react";
+import { sketchPng } from "@/lib/upload/sketch-png";
 import { MAX_SKETCH, pointCode, sketchLines } from "@/lib/learning/mock-exam/sketch";
 
 // İşlem tahtasının oransal kalem izleri. Ekranda ve kontrol için üretilen
@@ -29,9 +30,9 @@ export async function inkFile(value: string): Promise<File> {
     for (const { x, y } of points) ctx.lineTo(x, y);
     ctx.stroke();
   }
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (!blob) throw new Error("empty_sketch");
-  return new File([blob], "cozum.png", { type: "image/png" });
+  const file = await sketchPng(canvas, "cozum.png");
+  if (!file) throw new Error("empty_sketch");
+  return file;
 }
 
 export function NotebookInk({ value, onChange }: { value: string; onChange?: (next: string) => void }) {

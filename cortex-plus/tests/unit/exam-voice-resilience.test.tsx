@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ExamVoiceTutor } from "@/components/parity/exam-voice-tutor";
+import { DEFAULT_VOICE_PREFS, VOICE_PREFS_KEY, writeVoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
 
 const h = vi.hoisted(() => ({
   fetch: vi.fn(), server: vi.fn(), local: vi.fn(), start: vi.fn(), recognizer: vi.fn(),
@@ -35,8 +36,75 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.removeItem(VOICE_PREFS_KEY);
   vi.unstubAllGlobals();
   vi.resetAllMocks();
+});
+
+it("sözlü sınavda soruyu dinlemek ve bitirme penceresinden dönmek mikrofonu açmaz", async () => {
+  const rec = { start: vi.fn(), stop: vi.fn() };
+  h.recognizer.mockReturnValue(rec);
+  render(<ExamVoiceTutor {...props} kind="oral" />);
+  await screen.findByText("Soru 1");
+  expect(h.recognizer).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Sınavı bitir" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sınava dön" }));
+  await waitFor(() => expect(h.local).toHaveBeenCalledTimes(2));
+  expect(h.recognizer).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Tekrar konuş" }));
+  expect(rec.start).toHaveBeenCalledOnce();
+  fireEvent.change(screen.getByLabelText("Cevabını yaz"), { target: { value: "Yarım" } });
+  expect(rec.stop).toHaveBeenCalledOnce();
+  expect(h.fetch).toHaveBeenCalledOnce();
+});
+
+it.each(["qa", "oral"] as const)("%s açık eller serbest tercihine uyar, bas-konuşa dönünce durur", async kind => {
+  writeVoicePrefs({ ...DEFAULT_VOICE_PREFS, pushToTalk: false });
+  const rec = { start: vi.fn(), stop: vi.fn() };
+  h.recognizer.mockReturnValue(rec);
+  render(<ExamVoiceTutor {...props} kind={kind} />);
+  await waitFor(() => expect(rec.start).toHaveBeenCalledOnce());
+  writeVoicePrefs(DEFAULT_VOICE_PREFS);
+  send("İki çeyrek.");
+  await screen.findByText("Soru 2");
+  expect(rec.stop).toHaveBeenCalledOnce();
+  expect(rec.start).toHaveBeenCalledOnce();
+});
+
+it.each(["qa", "oral"] as const)("%s bekle ve devam komutlarına ses üretmez, ilk soruyu korur", async kind => {
+  render(<ExamVoiceTutor {...props} kind={kind} />);
+  await screen.findByText("Soru 1");
+  h.fetch.mockResolvedValueOnce(Response.json({ reply: "Bekliyorum.", pause: true, creditsUsed: 0 }));
+  send("Dur");
+  await screen.findByText("Bekliyorum.");
+  h.fetch.mockResolvedValueOnce(Response.json({ reply: "Devam ediyoruz.", resumed: true, creditsUsed: 0 }));
+  send("Devam et");
+  await screen.findByText("Devam ediyoruz.");
+  expect(JSON.parse(h.fetch.mock.calls.at(-1)![1].body).afterPause).toBe(true);
+  expect(h.server).toHaveBeenCalledOnce();
+  expect(h.local).toHaveBeenCalledOnce();
+  expect(h.recognizer).not.toHaveBeenCalled();
+  send("İki çeyrek.");
+  await screen.findByText("Soru 4");
+  expect(history()).toEqual([{ role: "assistant", content: "Soru 1" }, { role: "user", content: "İki çeyrek." }]);
+  expect(JSON.parse(h.fetch.mock.calls.at(-1)![1].body)).not.toHaveProperty("afterPause");
+});
+
+it.each(["Atla", "Soruyu tekrarla"])("%s için kayıt yoksa yazıyla devam eder, mikrofonu açmaz", async command => {
+  h.server.mockImplementationOnce(async (_t: string, _s: string, done: () => void) => {
+    window.setTimeout(done, 1);
+    return { stop: vi.fn() };
+  });
+  render(<ExamVoiceTutor {...props} />);
+  await screen.findByText(/Mikrofon bu tarayıcıda yok/);
+  h.fetch.mockResolvedValueOnce(Response.json({ reply: "Bir yarım kaç çeyrek eder?", creditsUsed: 0 }));
+  send(command);
+  await screen.findByText(/Soruyu ekrandan okuyabilirsin/);
+  expect(screen.getByText("Bir yarım kaç çeyrek eder?")).toBeTruthy();
+  expect(h.server.mock.calls[0].at(-1)).toBe(false);
+  expect(h.server.mock.calls[1].at(-1)).toBe(true);
+  expect(h.recognizer).not.toHaveBeenCalled();
+  expect(h.local).not.toHaveBeenCalled();
 });
 
 describe("Hazırlıkta sözlü ders sınırları", () => {
@@ -128,6 +196,7 @@ it("ses tanıma yarım kaldığında sözü taslağa taşır, otomatik gönderme
   const rec = { start: vi.fn(), stop: vi.fn(), onresult: vi.fn(), onend: vi.fn() };
   h.recognizer.mockReturnValue(rec);
   render(<ExamVoiceTutor {...props} kind="oral" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Tekrar konuş" }));
   await waitFor(() => expect(rec.start).toHaveBeenCalledTimes(1));
   const pending = Object.assign([{ transcript: "Birim kesir" }], { isFinal: false });
   act(() => { rec.onresult({ results: [pending] }); });
@@ -142,6 +211,7 @@ it("şüpheli sözcüğü doğrulamadan puanlamaz, düzeltince yanıtın kalanı
   const rec = { start: vi.fn(), stop: vi.fn(), onresult: vi.fn(), onend: vi.fn() };
   h.recognizer.mockReturnValue(rec);
   render(<ExamVoiceTutor {...props} kind="oral" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Tekrar konuş" }));
   await waitFor(() => expect(rec.start).toHaveBeenCalledTimes(1));
   const final = Object.assign([
     { transcript: "Sıcaklık artar çünkü enerji alır.", confidence: 0.5 },

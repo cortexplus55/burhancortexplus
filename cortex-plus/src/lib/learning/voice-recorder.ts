@@ -221,6 +221,7 @@ export async function speakFromServer(
   onEnd: () => void,
   signal?: AbortSignal,
   onPlaybackError?: () => void,
+  cacheOnly = false,
 ): Promise<{ stop: () => void } | null> {
   if (signal?.aborted) return null;
   let parts: { url: string }[];
@@ -228,7 +229,7 @@ export async function speakFromServer(
     const res = await fetch("/api/learning/speech", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, speaker }),
+      body: JSON.stringify({ text, speaker, ...(cacheOnly ? { cacheOnly: true } : {}) }),
       signal,
     });
     if (signal?.aborted || !res.ok) return null;

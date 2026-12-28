@@ -1,49 +1,42 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { makeFakeDb } from "./helpers/fake-supabase";
 import {
   STALE_REFUND_ACTION_CODES,
   refundStalePendingReservations,
   resetStaleCleanupCooldownForTests,
 } from "@/lib/credits/service";
 
-function mockService(rows: Array<{ id: string; action_code: string; status?: string }>) {
+function mockService(
+  rows: Array<{ id: string; action_code: string; status?: string }>,
+  userId = "u1",
+  outcome: "refund" | "commit" | "lost_response" | "no_ledger" | "wrong_amount" | "wrong_user" | "zero" = "refund",
+) {
+  const { client: service, db } = makeFakeDb({
+    credit_reservations: rows.map(row => ({
+      ...row, user_id: userId, created_at: "2020-01-01T00:00:00Z",
+      amount: outcome === "zero" ? 0 : 5, ledger_key: row.id,
+    })),
+    credit_ledger: [],
+  });
   const state = {
-    inCodes: null as string[] | null,
-    statusEq: null as string | null,
+    get inCodes() { return db.log[0]?.filters.find(key => key.startsWith("action_code in[")); },
+    get statusEq() { return db.log[0]?.filters.find(key => key.startsWith("status=")); },
     rpcCalls: [] as string[],
   };
-  const query: Record<string, unknown> = {};
-  const chain = {
-    select: () => chain,
-    eq: (col: string, val: string) => {
-      if (col === "status") state.statusEq = val;
-      return chain;
-    },
-    in: (col: string, vals: string[]) => {
-      if (col === "action_code") state.inCodes = vals;
-      return chain;
-    },
-    lt: () => chain,
-    order: () => chain,
-    limit: () => chain,
-    then: undefined as unknown,
-  };
-  // Thenable: await query resolves to { data, error }
-  Object.assign(chain, {
-    then(resolve: (v: { data: typeof rows; error: null }) => void) {
-      resolve({ data: rows, error: null });
-    },
+  const rpc = vi.fn(async (fn: string, args: { p_reservation_id: string }) => {
+    const id = args.p_reservation_id;
+    state.rpcCalls.push(`${fn}:${id}`);
+    const row = db.tables.credit_reservations.find(item => item.id === id)!;
+    row.status = outcome === "commit" ? "committed" : "refunded";
+    if (row.status === "refunded" && outcome !== "no_ledger") db.tables.credit_ledger.push({
+      user_id: outcome === "wrong_user" ? "other" : userId,
+      idempotency_key: `refund:${id}`, entry_type: "refund",
+      delta: outcome === "wrong_amount" ? 4 : row.amount,
+    });
+    if (outcome === "lost_response") throw new Error("network");
+    return { error: null };
   });
-  const service = {
-    from: (table: string) => {
-      expect(table).toBe("credit_reservations");
-      return chain;
-    },
-    rpc: vi.fn(async (fn: string, args: { p_reservation_id: string }) => {
-      state.rpcCalls.push(`${fn}:${args.p_reservation_id}`);
-      return { error: null };
-    }),
-  } as unknown as SupabaseClient;
+  Object.assign(service, { rpc });
   return { service, state };
 }
 
@@ -69,8 +62,7 @@ describe("refundStalePendingReservations — allowlist", () => {
       force: true,
       olderThanMs: 1,
     });
-    expect(state.inCodes).not.toBeNull();
-    expect(state.inCodes).not.toContain("DOCUMENT_PAGE_PROCESS");
+    expect(state.inCodes).toBe(`action_code in[${STALE_REFUND_ACTION_CODES.length}]`);
     expect(n).toBe(0);
     expect(state.rpcCalls).toEqual([]);
   });
@@ -84,11 +76,21 @@ describe("refundStalePendingReservations — allowlist", () => {
       force: true,
       olderThanMs: 1,
     });
-    expect(state.statusEq).toBe("pending");
-    expect(state.inCodes).toContain("STUDY_PLAN_GENERATE");
+    expect(state.statusEq).toBe("status=pending");
+    expect(state.inCodes).toBe(`action_code in[${STALE_REFUND_ACTION_CODES.length}]`);
     expect(n).toBe(1);
     expect(state.rpcCalls).toEqual(["credit_refund:res-lesson"]);
   });
+
+  it.each(["commit", "zero", "no_ledger", "wrong_amount", "wrong_user", "lost_response"] as const)(
+    "iade sayısını aynı cüzdan kaydıyla doğrular (%s)", async (outcome) => {
+      const { service, state } = mockService([
+        { id: "episode", action_code: "PODCAST_GENERATE", status: "pending" },
+      ], "student", outcome);
+      expect(await refundStalePendingReservations(service, { force: true })).toBe(outcome === "lost_response" ? 1 : 0);
+      expect(state.rpcCalls).toEqual(["credit_refund:episode"]);
+    },
+  );
 
   it("(c) committed rezervasyonlara dokunulmaz", async () => {
     // Sorgu status=pending ile sınırlı; committed satır dönmez.
@@ -98,7 +100,7 @@ describe("refundStalePendingReservations — allowlist", () => {
       force: true,
       olderThanMs: 1,
     });
-    expect(state.statusEq).toBe("pending");
+    expect(state.statusEq).toBe("status=pending");
     expect(n).toBe(0);
     expect(state.rpcCalls).toEqual([]);
   });
@@ -106,7 +108,7 @@ describe("refundStalePendingReservations — allowlist", () => {
   it("aynı kullanıcıda cooldown ikinci çağrıyı atlar", async () => {
     const { service, state } = mockService([
       { id: "res-1", action_code: "QUIZ_GENERATE", status: "pending" },
-    ]);
+    ], "u-cool");
     expect(
       await refundStalePendingReservations(service, { userId: "u-cool", olderThanMs: 1 }),
     ).toBe(1);

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { chambers, heartIndex } from "@/lib/lab/heart-atlas";
 import { useReducedEffects } from "@/components/settings/motion-preference";
 import styles from "./heart-atlas.module.css";
@@ -62,6 +63,6 @@ export function HeartAtlas({topic,onPoint}:{topic:string;onPoint:(step:string)=>
       </select>
     </div>
     <p aria-live="polite">{selected.tip}</p>
-    <small>Önden görünüm · Akış sırasını gösteren şema, ölçeksiz. <a className="underline" href="https://www.nhlbi.nih.gov/health/heart/blood-flow" target="_blank" rel="noreferrer">NHLBI</a></small>
+    <small>Önden görünüm · Akış sırasını gösteren şema, ölçeksiz. <ExternalAnchor className="underline" href="https://www.nhlbi.nih.gov/health/heart/blood-flow">NHLBI</ExternalAnchor></small>
   </div>;
 }

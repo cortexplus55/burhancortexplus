@@ -402,6 +402,8 @@ async function runTeacherPodcastInner(
     userId: string;
     actionCode: ActionCode;
     idempotencyKey: string;
+    /** Arka plan işini bu üretimin kesintisine bağlar. Ücret anahtarı değişmez. */
+    creditAttempt?: string;
     startedAt?: number;
     /** false: önceden yazım (18 Ekim 2026); kredi ayrılmaz, öğrenci açınca düşer. */
     charge?: boolean;
@@ -432,7 +434,9 @@ async function runTeacherPodcastInner(
   const free = input.charge === false || shared !== null;
   const reservation = free
     ? ({ ok: true, reservationId: null } as const)
-    : await reserveCredits(service, input.userId, input.actionCode, input.idempotencyKey);
+    : await reserveCredits(service, input.userId, input.actionCode, input.idempotencyKey, 1, {
+        metadata: input.creditAttempt ? { podcast_attempt: input.creditAttempt } : undefined,
+      });
   if (!reservation.ok) {
     return {
       ok: false,

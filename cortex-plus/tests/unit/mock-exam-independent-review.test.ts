@@ -4,6 +4,7 @@ import { teacherQuizLoop } from "@/lib/learning/teacher-quiz-run";
 import { examReviewDigest, reviewExamChoices } from "@/lib/learning/mock-exam/independent-review";
 import { insertMockExamQuestions, mockQuestionRows } from "@/lib/learning/mock-exam/create";
 import { reviewedPoolChoice } from "@/lib/learning/mock-exam/pool-exam";
+import { poolChoiceDigest } from "@/lib/content-pool/verified-choice";
 import type { MockExamQuestionDraft } from "@/lib/learning/mock-exam/types";
 import { QUIZ_SANITY_TIMEOUT_MS } from "@/lib/learning/quiz-sanity";
 
@@ -41,6 +42,16 @@ const unique = { ...prime, options: ["2", "9", "4", "6", "8"] };
 const check = (result: unknown) => reviewExamChoices(async () => result, { topic: "İktisat", source: "", questions: [solow] });
 
 describe("Deneme bağımsız çözümü", () => {
+  it.each(["Soru 1. ", "12) ", "Alıştırma 3: ", "2. Soru: ", "7 – "])("numaralandırma çift doğruyu gizlemez (%s)", async prefix => {
+    const conflict = { ...prime, text: prefix + prime.text };
+    const conditional = { ...prime, text: prefix + "Aşağıdaki sayılardan hangisi çift asal sayıdır?" };
+    const issues = await reviewExamChoices(async () => ({ rows: [
+      { index: 0, verdicts: "10000" }, { index: 1, verdicts: "10000" },
+    ] }), { topic: "Sayılar", source: "", questions: [conflict, conditional] });
+    expect(issues.map(issue => issue.question)).toEqual([0]);
+    expect(mockQuestionRows("e", [reviewed(conflict), reviewed(conditional)]).map(row => row.question_text)).toEqual([conditional.text]);
+  });
+
   it("tek anahtarlı iki asal sayıyı çözücü de kaçırsa yazmaz, koşullu ve olumsuz köklere genellemez", async () => {
     const conflict = reviewed(prime);
     const conditional = reviewed({ ...prime, text: "Aşağıdaki sayılardan hangisi çift asal sayıdır?" });
@@ -114,7 +125,14 @@ describe("Deneme bağımsız çözümü", () => {
     expect(reviewedPoolChoice(item)).toBe(true);
     expect(reviewedPoolChoice({ ...item, qa: null })).toBe(false);
     expect(reviewedPoolChoice({ ...item, choices: prime.options })).toBe(false);
+    expect(reviewedPoolChoice({ ...item, stem: "Soru 6: " + item.stem, choices: prime.options })).toBe(false);
     expect(reviewedPoolChoice({ ...item, stem: "Aşağıdakilerden hangileri asal sayıdır?" })).toBe(false);
+    const checked = { ...item, qa: { ...item.qa, verified_content_sha256: poolChoiceDigest(item) } };
+    expect(reviewedPoolChoice(checked)).toBe(true);
+    expect(reviewedPoolChoice({ ...checked, stem: "Soru 7: " + item.stem })).toBe(false);
+    expect(reviewedPoolChoice({ ...checked, explanation: "2 asaldır." })).toBe(false);
+    expect(reviewedPoolChoice({ ...checked, choices: ["2", "9", "4", "6", "10"] })).toBe(false);
+    expect(reviewedPoolChoice({ ...checked, qa: { ...checked.qa, verified_content_sha256: null } })).toBe(false);
   });
 
   it("20 adaydan iki doğrulama eksikse 18 soru yazmaz, doğrulanmış yedeklerle tam 20 yazar", async () => {

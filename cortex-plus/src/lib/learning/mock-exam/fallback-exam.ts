@@ -234,6 +234,9 @@ function applyPatch(current: StoredBuild, patch: Partial<FallbackRecord<MockExam
   };
 }
 
+// Okunamayan taslak yeni bir üretim ve yeni bir ücret başlatmamalı.
+export class MockBuildReadError extends Error {}
+
 async function listRecent(
   service: SupabaseClient,
   userId: string,
@@ -249,7 +252,7 @@ async function listRecent(
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(20);
-  if (error || !Array.isArray(data)) return [];
+  if (error || !Array.isArray(data)) throw new MockBuildReadError("mock_build_list_failed");
   const rows: Array<{ id: string; build: StoredBuild }> = [];
   for (const row of data) {
     const build = readBuild(row.blueprint);
@@ -265,7 +268,8 @@ async function loadStored(service: SupabaseClient, id: string, userId: string, p
     .select("id, user_id, exam_prep_id, blueprint")
     .eq("id", id)
     .maybeSingle();
-  if (error || !data) return null;
+  if (error) throw new MockBuildReadError("mock_build_read_failed");
+  if (!data) return null;
   if (data.user_id !== userId || data.exam_prep_id !== prepId) return null;
   return readBuild(data.blueprint);
 }
@@ -681,6 +685,15 @@ export async function recoverStaleMockBuilds(input: {
 
 /** Tablo olsun olmasın: bir HTTP parçası, kayıt `practice_exams` satırında. */
 export async function runFallbackMockExam(input: FallbackExamInput): Promise<ChunkOutcome> {
+  try {
+    return await runFallbackChunk(input);
+  } catch (error) {
+    if (!(error instanceof MockBuildReadError)) throw error;
+    return { ok: false, status: 503, error: "generation_failed", resumeId: input.resumeId ?? undefined };
+  }
+}
+
+async function runFallbackChunk(input: FallbackExamInput): Promise<ChunkOutcome> {
   const now = Date.now();
   const recovery = await recoverStaleMockBuilds({
     service: input.service,

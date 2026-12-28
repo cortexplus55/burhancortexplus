@@ -229,13 +229,13 @@ describe("tek küçültücü", () => {
   });
 
   it("kaynakta ikinci bir küçültücü yok: tuvalden JPEG yalnız tek küçültücüde üretilir", () => {
-    // Fotoğrafı çözen ya da tuvalden dosya üreten yerler: küçültücü, netlik ölçüsü (yalnız ölçer) ve çizim penceresi
+    // Fotoğrafı çözen ya da tuvalden dosya üreten yerler: küçültücü, netlik ölçüsü (yalnız ölçer) ve ortak çizim kaydedicisi
     // (öğrencinin kendi çizimi, PNG) ve paylaşım kartı (L-3: cihazda çizilen kart, PNG; fotoğraf küçültmez). Yeni bir
     // yer eklenirse önce tek küçültücü kullanılmalı.
     const allowed = new Set([
       "src/lib/upload/compress-image.ts",
       "src/lib/documents/photo-quality.ts",
-      "src/components/parity/sketch-dialog.tsx",
+      "src/lib/upload/sketch-png.ts",
       "src/lib/share/share-card-render.ts",
     ]);
     const offenders: string[] = [];
@@ -252,6 +252,9 @@ describe("tek küçültücü", () => {
     };
     walk("src");
     expect(offenders).toEqual([]);
+    const sketch = read("src/lib/upload/sketch-png.ts");
+    expect(sketch).toContain('canvas.toBlob(resolve, "image/png")');
+    expect(sketch).not.toMatch(/createImageBitmap|image\/jpe?g|toDataURL/);
     expect(read("src/components/parity/paper-exam-runner.tsx")).toContain("encodeImage(file, step)");
   });
 });

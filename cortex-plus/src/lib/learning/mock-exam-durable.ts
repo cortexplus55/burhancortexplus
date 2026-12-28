@@ -168,9 +168,9 @@ async function sweepFailed(service: SupabaseClient, userId?: string, prepId?: st
     .eq("state", "failed").eq("progress->>refundPending", "true");
   if (userId && prepId) query = query.eq("user_id", userId).eq("prep_id", prepId);
   const { data, error } = await query.order("updated_at").limit(10);
-  if (error) return false;
+  if (error || !Array.isArray(data)) return false;
   let complete = true;
-  for (const row of data ?? []) {
+  for (const row of data) {
     if (row.charge_reservation_id && !(await settleFailed(service, row as GenerationJobRow))) complete = false;
   }
   return complete && (data?.length ?? 0) < 10;
@@ -209,11 +209,10 @@ async function reserveJob(service: SupabaseClient, row: GenerationJobRow, leaseU
 
 /** Tablo yoksa null. Varsa bekleyen iş; ikinci ücret yok. */
 export async function startDurableMockExam(input: CreateMockExamInput): Promise<DurableMockStart | null> {
-  if (!(await generationJobsReady(input.service))) {
-    console.info("generation_job", { event: "fallback", reason: "jobs_unavailable" });
-    return null;
-  }
+  // Geçici okuma hatası önceki işin olmadığını kanıtlamaz. Farklı bir
+  // anahtarla ikinci kesinti yapabilecek yedek yolu yalnız tablo yoksa aç.
   const active = await findActivePrepJob(input.service, input.userId, input.prepId, "mock_exam");
+  if (active === "unavailable") return { ok: false, status: 503, error: "generation_failed" };
   if (active === "missing") {
     console.info("generation_job", { event: "fallback", reason: "schema_missing" });
     return null;
@@ -259,16 +258,14 @@ export async function startDurableMockExam(input: CreateMockExamInput): Promise<
   }
   if ("duplicate" in inserted) {
     const again = await findActivePrepJob(input.service, input.userId, input.prepId, "mock_exam");
-    if (again && again !== "missing") {
+    if (again && typeof again !== "string") {
       return mockExamSpecKey(specOf(again)) === mockExamSpecKey(spec)
         ? pending(again) : { ok: false, status: 409, error: "generation_in_progress" };
     }
     return { ok: false, status: 503, error: "generation_failed" };
   }
-  if ("error" in inserted) {
-    console.info("generation_job", { event: "fallback", reason: "insert_failed" });
-    return null;
-  }
+  // INSERT sunucuda başarılı olup yalnız yanıt kaybolmuş olabilir.
+  if ("error" in inserted) return { ok: false, status: 503, error: "generation_failed" };
 
   return reserveJob(input.service, inserted.row, leaseUntil);
 }

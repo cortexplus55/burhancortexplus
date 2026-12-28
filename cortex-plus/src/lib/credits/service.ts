@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ActionCode } from "@/lib/env";
 import type { FreeMeter } from "@/lib/billing/free-meters";
 import { actionCreditCost, featureForAction } from "@/lib/credits/config";
+import { creditRefundState } from "@/lib/credits/refund-state";
 import { parseDocumentReservationKey } from "@/lib/documents/document-reservation-key";
 import { SPEND_CAP_CODE, spendBreakerBlocks } from "@/lib/billing/spend-breaker";
 import { failClosedBlocks } from "@/lib/abuse/fail-closed";
@@ -463,7 +464,7 @@ export async function refundStalePendingReservations(
   try {
     let query = service
       .from("credit_reservations")
-      .select("id, action_code, status")
+      .select("id, user_id, action_code, status")
       .eq("status", "pending")
       .in("action_code", [...STALE_REFUND_ACTION_CODES])
       .lt("created_at", cutoff)
@@ -476,13 +477,12 @@ export async function refundStalePendingReservations(
     for (const row of data) {
       const code = String(row.action_code ?? "");
       if (!(STALE_REFUND_ACTION_CODES as readonly string[]).includes(code)) continue;
-      if (code === "DOCUMENT_PAGE_PROCESS") continue;
-      try {
-        await refundCredits(service, row.id as string);
-        refunded += 1;
-      } catch {
-        // tek satır düşmesin diye devam
-      }
+      if (code === "DOCUMENT_PAGE_PROCESS" || !row.user_id || row.status !== "pending") continue;
+      if (options.userId && options.userId !== row.user_id) continue;
+      // RPC yanıtı kaybolabilir veya bu sırada iş kesinleşmiş olabilir.
+      // Yalnız aynı kullanıcıya aynı tutar döndüyse say.
+      await refundCredits(service, row.id).catch(() => undefined);
+      if (await creditRefundState(service, row.user_id, row.id) === "refunded") refunded += 1;
     }
     if (refunded) {
       console.error("stale_credit_reservations_refunded", {

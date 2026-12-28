@@ -85,7 +85,10 @@ export default async function DokumanlarPage() {
       .is("deleted_at", null)
       // Hızlı başlatmanın gizli baş kopyası listelenmez (document-head.ts).
       .is("part_of", null)
+      // Geri yükleme updated_at alanını yeniler. Eski bir dosya da ilk 30'a geri gelsin.
+      .order("updated_at", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .limit(30)
       .returns<DocumentListRow[]>();
   const baseColumns =

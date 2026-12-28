@@ -302,6 +302,7 @@ export function ParitySorShell({
    * gezinme sekmelerden, yıldızlar "Daha fazla"dan.
    */
   const showTopBar = chrome !== "session";
+  const mainRef = useRef<HTMLElement>(null);
   const showAskBar = showTopBar && !closeHref && (askBar ?? askBarOnPath(pathname));
   /** Hazırlık sayfasının kendisinde (sade üst) Geri yok; gezinme sekmelerden. */
   const showBack = showTopBar && Boolean(backHref) && !minimalTop;
@@ -620,7 +621,7 @@ export function ParitySorShell({
       {promo && showBuy && !examChrome ? <PromoBanner campaign={promo} /> : null}
 
       {/* cx-app-main: girişli sayfa kuralları (cx-pages.css, 13 Kasım 2026); odak görünümleri (ders, test, fiyat) almaz. */}
-      <main id={MAIN_CONTENT_ID} className={cn("cp-sor-main", chrome === "app" && !closeHref && "cx-app-main")}>{children}</main>
+      <main id={MAIN_CONTENT_ID} className={cn("cp-sor-main", chrome === "app" && !closeHref && "cx-app-main")} ref={mainRef}>{children}</main>
 
       {/* Soru çubuğu sekmelerde (11 Aralık 2026): alt çubuğun üstünde; boşluk sayfanın sonunu çubuğun üstünde bitirir.
           Yalnız uygulamada ve telefon genişliğinde görünür (CSS); ana ekranda ana ekranın kendisi çizer. */}
@@ -628,7 +629,7 @@ export function ParitySorShell({
       {showAskBar ? (
         <>
           <div className="cxm-askbar-spacer" aria-hidden="true" />
-          <AskBar characterName={teacherCharacterName ?? teacherCharacter(undefined).name} placement="shell" />
+          <AskBar characterName={teacherCharacterName ?? teacherCharacter(undefined).name} placement="shell" scrollTarget={mainRef} />
         </>
       ) : null}
 

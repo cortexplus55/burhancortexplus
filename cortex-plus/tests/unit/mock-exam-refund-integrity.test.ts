@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeFakeDb } from "./helpers/fake-supabase";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { runFallbackMockExam } from "@/lib/learning/mock-exam/fallback-exam";
 import { pumpMockExamJob, retryGenerationJob } from "@/lib/learning/mock-exam-durable";
 
 const credit = vi.hoisted(() => ({ reserveCredits: vi.fn(), refundCredits: vi.fn() }));
@@ -23,6 +25,24 @@ describe("deneme kredi güvenliği", () => {
   beforeEach(() => {
     credit.reserveCredits.mockReset().mockResolvedValue({ ok: true, reservationId: "new" });
     credit.refundCredits.mockReset().mockRejectedValue(new Error("response lost"));
+  });
+
+  it.each(["list", "resume"])("kayıt okunamazsa %s yolunda ikinci kâğıt ve ücret oluşturmaz", async (stage) => {
+    const failed = { data: null, error: { code: "57014" } };
+    const query = {
+      select: () => query, eq: () => query, gte: () => query, order: () => query,
+      limit: async () => stage === "list" ? failed : { data: [], error: null },
+      maybeSingle: async () => failed,
+      insert: vi.fn(),
+    };
+    const service = { from: () => query } as unknown as SupabaseClient;
+    const result = await runFallbackMockExam({
+      service, userId: "u", prepId: "p", isPremium: true,
+      ...(stage === "resume" ? { resumeId: "existing", explicitRetry: true } : {}),
+    });
+    expect(result).toMatchObject({ ok: false, status: 503, error: "generation_failed" });
+    expect(query.insert).not.toHaveBeenCalled();
+    expect(credit.reserveCredits).not.toHaveBeenCalled();
   });
 
   it("iki eşzamanlı yeniden deneme yalnız bir kez kredi ayırır", async () => {

@@ -26,12 +26,15 @@ export function examReviewDigest(item: ReviewContent, answer: string): string {
 // Ders kitabındaki yalın asal sayı alıştırmalarında ikinci çözücü de yanılabilir.
 // Koşullu sorulara, ifadelere ve sınırın dışındaki sayılara kuralı genelleme.
 export function directNumberConflict(text: string, options: string[], answer: string): boolean {
-  const stem = text.normalize("NFKC").toLocaleLowerCase("tr").trim().replace(/\s+/gu, " ");
-  const direct = /^(?:aşağıdakilerden |(?:aşağıdaki |verilen )?(?:(?:doğal |tam )?sayılardan |seçeneklerden |şıklardan ))?hangisi (?:bir )?asal(?: sayı)?(dır|dir| değildir)?[?.!]*$/u.exec(stem);
-  if (!direct || !options.every((option) => /^\d{1,6}$/u.test(option.trim()))) return false;
+  // Yalnız sıra numarasını ayır. Ek bir matematik koşulunu atma.
+  const stem = text.normalize("NFKC").toLocaleLowerCase("tr").trim().replace(/\s+/gu, " ")
+    .replace(/^(?:(?:soru|alıştırma) )?\d{1,4}\s*[.):–-]\s*(?:soru\s*:\s*)?/u, "");
+  const direct = /^(?:aşağıdakilerden |(?:aşağıdaki |verilen )?(?:(?:doğal |tam )?sayılardan |seçeneklerden |şıklardan ))?hangisi (?:bir )?asal(?: sayı)?(dır|dir| değildir)?\s*[?.!]*$/u.exec(stem);
+  const numbers = options.map(option => option.trim().replace(/[０-９]/gu, digit => digit.normalize("NFKC")));
+  if (!direct || !numbers.every((option) => /^\d{1,6}$/u.test(option))) return false;
   const negative = direct[1] === " değildir";
-  const matches = options.filter((option) => {
-    const n = Number(option);
+  const matches = options.filter((_, index) => {
+    const n = Number(numbers[index]);
     let prime = n >= 2;
     for (let i = 2; i * i <= n && prime; i += 1) if (n % i === 0) prime = false;
     return negative ? !prime : prime;

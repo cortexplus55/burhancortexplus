@@ -64,7 +64,7 @@ function logJob(event: string, fields: Record<string, unknown>): void {
   console.info("generation_job", payload);
 }
 
-/** Boş tablo dizi döner ve hazırdır. Hata ya da dizi olmayan cevap tablo yok sayılır. */
+/** Arka plan taraması yalnız başarılı bir okumadan sonra başlar. */
 export async function generationJobsReady(service: SupabaseClient): Promise<boolean> {
   const { data, error } = await service.from("generation_jobs").select("id").limit(1);
   if (error || !Array.isArray(data)) {
@@ -85,7 +85,7 @@ export async function findActivePrepJob(
   userId: string,
   prepId: string,
   kind: GenerationJobKind,
-): Promise<GenerationJobRow | null | "missing"> {
+): Promise<GenerationJobRow | null | "missing" | "unavailable"> {
   const { data, error } = await service
     .from("generation_jobs")
     .select("*")
@@ -96,8 +96,13 @@ export async function findActivePrepJob(
     .in("state", ["queued", "running"])
     .limit(1);
   if (jobSchemaMissing(error)) return "missing";
-  if (error || !Array.isArray(data) || !data.length) return null;
-  return asRow(data[0]);
+  if (error || !Array.isArray(data)) {
+    logJob("active_read_failed", { code: error?.code ?? null, message: error?.message ?? "not_array" });
+    return "unavailable";
+  }
+  if (!data.length) return null;
+  const active = asRow(data[0]);
+  return active?.id ? active : "unavailable";
 }
 
 export async function insertGenerationJob(

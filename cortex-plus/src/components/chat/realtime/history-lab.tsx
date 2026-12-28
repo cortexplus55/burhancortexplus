@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { historyScene, historySources, initialHistory, milestones, type HistoryState } from "@/lib/lab/history-lab";
 import css from "./history-lab.module.css";
 
@@ -54,10 +55,10 @@ export function HistoryLab({ onPoint, topic }: { onPoint: (s: string) => void; t
     <details>
       <summary>Kaynaklar ve sınırlar</summary>
       <p>{fact.note} Çizgiler iki geçiş noktasını gösterir. Kesin güzergâh ve uzaklık bu çizimden çıkarılamaz.</p>
-      <a href={fact.source} target="_blank" rel="noopener noreferrer">Berlin Belediyesi · {fact.date}</a>
-      {state.step === 0 && <a href={historySources.movement} target="_blank" rel="noopener noreferrer">Berlin’in bölünmesi · PDF</a>}
-      {!berlin && <a href={historySources.potsdam} target="_blank" rel="noopener noreferrer">Potsdam · Köprünün tarihi</a>}
-      {state.climate && <a href={historySources.climate} target="_blank" rel="noopener noreferrer">Berlin Çevre Atlası · İklim</a>}
+      <ExternalAnchor href={fact.source}>Berlin Belediyesi · {fact.date}</ExternalAnchor>
+      {state.step === 0 && <ExternalAnchor href={historySources.movement}>Berlin’in bölünmesi · PDF</ExternalAnchor>}
+      {!berlin && <ExternalAnchor href={historySources.potsdam}>Potsdam · Köprünün tarihi</ExternalAnchor>}
+      {state.climate && <ExternalAnchor href={historySources.climate}>Berlin Çevre Atlası · İklim</ExternalAnchor>}
     </details>
   </section>;
 }

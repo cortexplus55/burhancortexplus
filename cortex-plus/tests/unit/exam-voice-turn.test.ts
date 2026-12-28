@@ -54,9 +54,9 @@ beforeEach(() => {
 });
 const student = { role: "user", content: "Soru istemiyorum, sadece anlat." };
 const teacher = { role: "assistant", content: "Kesirlerden başlayalım." };
-function submit(messages: unknown[], kind = "qa", operationId?: string) {
+function submit(messages: unknown[], kind = "qa", operationId?: string, afterPause?: boolean) {
   return POST(new Request("https://example.invalid/api/learning/exam-prep/voice", {
-    method: "POST", body: JSON.stringify({ prepId: h.prep, nodeId: h.node, topicLabel: "Kesirler", messages, kind, operationId }),
+    method: "POST", body: JSON.stringify({ prepId: h.prep, nodeId: h.node, topicLabel: "Kesirler", messages, kind, operationId, afterPause }),
   }));
 }
 
@@ -92,16 +92,38 @@ it("tek soruyla açar, öğrenci soru istemediğinde anlatımı seçer", async (
   expect(h.commit).toHaveBeenCalledTimes(2);
 });
 
-it("İngilizce ders ile sözlü sınavı ayırır ve duraklama isteğini ekrana taşır", async () => {
+it("İngilizce ders ile sözlü sınavı ayırır", async () => {
   h.lang = "en";
-  const result = await submit([teacher, { ...student, content: "Pause" }]);
-  expect(await result.json()).toMatchObject({ pause: true });
+  await submit([]);
   expect(h.model.mock.calls[0][0].context.learnerLines[0]).toContain("VOICE LESSON");
   await submit([], "oral");
   expect(h.model.mock.calls[1][0].context.learnerLines[0]).toContain("VOICE ORAL EXAM");
 });
 
 const prompt = { role: "assistant", content: "Bir yarım kaç çeyrek eder?" };
+
+it.each([["qa", "Bekle"], ["oral", "Dur"], ["oral", "Duraklat"], ["qa", "Pause"]])(
+  "%s modunda %s ve ardından devam et soruyu, tur hakkını ve krediyi korur", async (kind, content) => {
+    if (content === "Pause") h.lang = "en";
+    const history = [prompt, student, prompt, student, prompt, student, prompt];
+    const pause = await submit([...history, { ...student, content }], kind);
+    expect(await pause.json()).toMatchObject({ pause: true, creditsUsed: 0, done: false });
+    const resume = await submit([...history, { ...student, content: h.lang === "en" ? "Resume" : "Devam et" }], kind, undefined, true);
+    expect(await resume.json()).toMatchObject({ resumed: true, creditsUsed: 0, done: false });
+    expect(h.screen).toHaveBeenCalledTimes(2);
+    expect(h.reserve).not.toHaveBeenCalled();
+    expect(h.commit).not.toHaveBeenCalled();
+    expect(h.model).not.toHaveBeenCalled();
+  },
+);
+
+it("duraklama sonrasında süre cevabını bekleme komutu saymaz", async () => {
+  const result = await submit([{ ...prompt, content: "Yarış ne kadar sürdü?" },
+    { ...student, content: "Bir dakika." }], "oral", undefined, true);
+  expect(await result.json()).not.toHaveProperty("pause");
+  expect(h.model).toHaveBeenCalledOnce();
+  expect(h.commit).toHaveBeenCalledOnce();
+});
 
 it("sesli soru-cevap bir soruyla başlar, öğretmenin aynı turda verdiği yanıtı göstermez", async () => {
   h.model.mockResolvedValueOnce({ ok: true, content: "**Bir yarım** kaç çeyrek eder? İki çeyrek eder." });

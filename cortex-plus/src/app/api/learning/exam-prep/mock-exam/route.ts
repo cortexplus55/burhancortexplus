@@ -8,6 +8,7 @@ import { isAdminUser } from "@/lib/auth/roles";
 import { tryPoolMockExam } from "@/lib/learning/mock-exam/pool-exam";
 import { pumpMockExamJob, startDurableMockExam } from "@/lib/learning/mock-exam-durable";
 import {
+  MockBuildReadError,
   hasInFlightMockBuild,
   mockExamSpecKey,
   recoverStaleMockBuilds,
@@ -107,7 +108,7 @@ export async function POST(request: Request) {
 
   // Plus, yönetici rolü, eski kâğıt kurtarma ve süren kurulum denetimi tek round-trip'te (paralel). Kurtarma yalnız
   // bayat kurulumlara dokunur; süren kurulum denetimi yalnız taze olanlara bakar: sıra bağımlılığı yok.
-  const [premium, admin, recovery, inFlightBuild] = await Promise.all([
+  const checks = await Promise.all([
     isPremiumUser(service, userId),
     isAdminUser(service, userId),
     recoverStaleMockBuilds({
@@ -125,7 +126,12 @@ export async function POST(request: Request) {
       }),
     }),
     hasInFlightMockBuild(service, userId, body.prepId),
-  ]);
+  ]).catch((error: unknown) => {
+    if (error instanceof MockBuildReadError) return null;
+    throw error;
+  });
+  if (!checks) return errorResponse(503, "generation_failed");
+  const [premium, admin, recovery, inFlightBuild] = checks;
   timer.mark("checks");
   const fields: FallbackExamInput = {
     service,

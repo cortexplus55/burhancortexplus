@@ -89,6 +89,7 @@ function VoiceSession({
   const serverVoice = useRef<boolean | null>(null);
   const stopped = useRef(false);
   const paused = useRef(false);
+  const afterPause = useRef(false);
   const turnAbort = useRef<AbortController | null>(null);
   const localVoice = useRef<SpeechSynthesisVoice | null>(null);
   const [safety, setSafety] = useState<string | null>(null);
@@ -173,6 +174,21 @@ function VoiceSession({
     return () => window.clearTimeout(timer);
   }, [kind, openEndDialog]);
 
+  // Soru-cevap, sözlü sınav ve bitirme penceresinden dönüş aynı mikrofon
+  // tercihini kullanır. Ayar, her yanıtın sonunda yeniden okunur.
+  function awaitAnswer(history: Msg[], caption?: string) {
+    if (speechEnded() || complete) return;
+    if (readVoicePrefs().pushToTalk || document.hidden) {
+      setPhase("idle");
+      setCaption(caption || (serverVoice.current !== false && !isRecordingSupported()
+        ? "Mikrofon bu tarayıcıda yok. Yanıtını yazabilirsin."
+        : "Sıra sende. Konuş veya yaz."));
+      return;
+    }
+    // Cihaz sesi aynı çağrıda biterse önce turn() kilidi bıraksın.
+    queueMicrotask(() => void listen(history));
+  }
+
   async function turn(history: Msg[], userLine?: string) {
     if (stopped.current || paused.current || complete || turnAbort.current) return;
     if (userLine && userLine.length > 2000) {
@@ -222,6 +238,7 @@ function VoiceSession({
           ...(kind === "oral" && teacherStyle ? { teacherStyle } : {}),
           // Sunucu en fazla 20 mesaj alır. Tam transkript yalnız bu oturumda kalır.
           operationId: replay.current?.operationId,
+          ...(afterPause.current ? { afterPause: true } : {}),
           messages: requestMessages,
         }),
       });
@@ -256,6 +273,17 @@ function VoiceSession({
         return;
       }
       replay.current = null;
+      afterPause.current = payload.pause === true;
+      if (afterPause.current || payload.resumed) {
+        // Bu iki komut ne bir sınav yanıtı ne de yeni bir soru. Ücretli
+        // seslendirme yapmadan önceki soruyu ve değerlendirme geçmişini koru.
+        if (payload.resumed) awaitAnswer(history, reply);
+        else {
+          setPhase("idle");
+          setCaption(reply);
+        }
+        return;
+      }
       const source = typeof payload.source === "string" ? payload.source : undefined;
       const previous = history.at(-1);
       const didSkip = kind === "qa" && payload.skipped === true &&
@@ -270,23 +298,14 @@ function VoiceSession({
       // Bitirme penceresi açıkken yanıt kayda geçer ama ses başlamaz.
       if (paused.current) return;
       void speak(reply, () => {
-        if (payload.done || payload.pause) {
+        if (payload.done) {
           setPhase("idle");
-          setCaption(payload.done ? "Oturum bitti." : "Durduruldu.");
+          setCaption("Oturum bitti.");
           return;
         }
-        if (kind === "qa" && readVoicePrefs().pushToTalk) {
-          // Eller serbest seçili değilse kullanıcı düşünürken kayıt başlatma.
-          setPhase("idle");
-          setCaption(didSkip ? "Atlandı · Puan değişmedi." : payload.repeated
-            ? "Aynı sorudayız. Henüz yanıt vermedin."
-            : serverVoice.current !== false && !isRecordingSupported()
-              ? "Mikrofon bu tarayıcıda yok. Yanıtını yazabilirsin."
-              : "Sıra sende. Konuş veya yaz.");
-          return;
-        }
-        void listen(withReply);
-      });
+        awaitAnswer(withReply, didSkip ? "Atlandı · Puan değişmedi." : payload.repeated
+          ? "Aynı sorudayız. Henüz yanıt vermedin." : undefined);
+      }, payload.creditsUsed === 0);
     } catch {
       if (!current()) return;
       restore("Bağlantı hatası. Tekrar deneyebilirsin.");
@@ -306,7 +325,7 @@ function VoiceSession({
     return stopped.current || paused.current;
   }
 
-  async function speak(text: string, onEnd: () => void) {
+  async function speak(text: string, onEnd: () => void, cacheOnly = false) {
     if (speechEnded()) return;
     setPhase("speaking");
     setCaption("Eğitmen konuşuyor…");
@@ -331,14 +350,14 @@ function VoiceSession({
       if (serverVoice.current === false) stopSpeech();
       voiceRef.current = null;
       setPhase("idle");
-      setCaption("Ses kesildi. Yazılı yanıtı okuyup devam edebilirsin.");
+      setCaption(cacheOnly ? "Ses kaydı yok. Soruyu ekrandan okuyabilirsin." : "Ses kesildi. Yazılı yanıtı okuyup devam edebilirsin.");
     };
     // Bazı WebView sürümleri ses çıkışı kaybolduğunda ne onend ne de onerror yollar.
     const speechDeadline = window.setTimeout(failed, 120_000);
     controller.signal.addEventListener("abort", () => window.clearTimeout(speechDeadline), { once: true });
     // İlk başarılı kanal sabittir. Sonraki ağ hatası konuşmacıyı değiştirmesin.
     if (serverVoice.current !== false) {
-      const handle = await speakFromServer(text, "ada", ended, controller.signal, failed).catch(() => null);
+      const handle = await speakFromServer(text, "ada", ended, controller.signal, failed, cacheOnly).catch(() => null);
       if (stale()) {
         handle?.stop();
         return;
@@ -419,7 +438,7 @@ function VoiceSession({
    * Tarayıcı tanıma API'sinden ayrıldık: o yalnız Chrome'da çalışıyordu.
    */
   async function listen(history: Msg[]) {
-    if (stopped.current || paused.current || complete || turnAbort.current) return;
+    if (document.hidden || stopped.current || paused.current || complete || turnAbort.current) return;
     setSafety(null);
     const gen = ++speakGen.current;
     stopSpeech();
@@ -568,7 +587,7 @@ function VoiceSession({
         type="text"
         value={typed}
         onChange={(event) => {
-          if (kind === "qa" && recordingNow) cutSpeech();
+          if (recordingNow) cutSpeech();
           setTyped(event.target.value);
         }}
         placeholder="Cevabını yaz…"
@@ -695,16 +714,14 @@ function VoiceSession({
               stopped.current = false;
               paused.current = false;
               setEndOpen(false);
-              if (complete || safety || check) return;
+              if (complete || safety || check || afterPause.current) return;
               if (turnAbort.current) {
                 setPhase("thinking");
                 return;
               }
               const last = [...messages].reverse().find((message) => message.role === "assistant");
               if (!last?.content) return;
-              void speak(last.content, () => {
-                void listen(messages);
-              });
+              void speak(last.content, () => awaitAnswer(messages), true);
             }}
             onConfirm={confirmEnd}
           />

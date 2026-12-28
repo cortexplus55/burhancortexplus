@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
-import { synthesizeCharged } from "@/lib/learning/audio-cache";
+import { cachedAudioOnly, synthesizeCharged } from "@/lib/learning/audio-cache";
 import { splitSentences, SPEAKERS } from "@/lib/learning/podcast-script";
 import { MAX_SPEECH_LINE_CHARS } from "@/lib/learning/podcast-audio-contract";
 
@@ -19,6 +19,7 @@ const MAX_SENTENCES = 12;
 const bodySchema = z.object({
   text: z.string().min(1).max(2000),
   speaker: z.enum(SPEAKERS).default("ada"),
+  cacheOnly: z.boolean().optional(),
 });
 
 export async function POST(request: Request) {
@@ -33,18 +34,21 @@ export async function POST(request: Request) {
     return errorResponse(400, "invalid_input");
   }
 
-  const result = await synthesizeCharged(
-    guard.ctx.service,
-    guard.ctx.userId,
-    sentences.map((text) => ({ text, speaker: parsed.data.speaker })),
-  );
+  const lines = sentences.map((text) => ({ text, speaker: parsed.data.speaker }));
+  // Free navigation can replay existing audio, never create a paid recording.
+  const result = parsed.data.cacheOnly
+    ? await cachedAudioOnly(guard.ctx.service, lines)
+    : await synthesizeCharged(guard.ctx.service, guard.ctx.userId, lines);
+  if (!result.ok && result.reason === "not_cached") {
+    return NextResponse.json({ creditsSpent: 0, parts: [] });
+  }
   if (!result.ok && result.reason === "insufficient_credits") {
     return creditRefusalResponse(result);
   }
   if (!result.ok) return errorResponse(503, "audio_unavailable");
 
   return NextResponse.json({
-    creditsSpent: result.creditsSpent,
+    creditsSpent: "creditsSpent" in result ? result.creditsSpent : 0,
     parts: result.tracks.map((track, i) => ({
       text: sentences[i],
       url: track.url,

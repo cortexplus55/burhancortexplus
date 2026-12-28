@@ -36,7 +36,7 @@ import { excludedSiblingBoundaryBlock, loadExcludedSiblingTopics, siblingsOutsid
 import { sourceCorrectionPromptBlock } from "@/lib/learning/source-correction";
 import { loadTopicSourceCorrection } from "@/lib/learning/node/lesson-store";
 import { writePodcastStatus, type PodcastStatus } from "@/lib/learning/podcast-status";
-import { podcastFailureJob, podcastJobKey, podcastJobView, readPodcastJob, writePodcastJob } from "@/lib/learning/podcast-job";
+import { podcastFailureJob, podcastJobKey, verifiedPodcastJobView, readPodcastJob, writePodcastJob } from "@/lib/learning/podcast-job";
 
 /**
  * Yoldan bağımsız podcast. Düğüm durumuna dokunmaz; kilitli adım kilitli kalır.
@@ -76,7 +76,8 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
   const jobId = new URL(request.url).searchParams.get("job");
   if (!jobId || !z.string().uuid().safeParse(jobId).success) return errorResponse(400, "invalid_input");
-  const job = podcastJobView(await readPodcastJob(podcastJobKey({ userId: guard.ctx.userId, jobId })));
+  const { userId, service } = guard.ctx;
+  const job = await verifiedPodcastJobView(service, userId, await readPodcastJob(podcastJobKey({ userId, jobId })));
   return NextResponse.json({ ok: true, job }, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -115,8 +116,15 @@ export async function POST(request: Request) {
   const statusId = parsed.data.statusId ?? null;
   const markStatus = (status: PodcastStatus, errorCode?: string) =>
     writePodcastStatus(service, { id: statusId, userId, prepId, topicId: topic.id, status, errorCode });
-  if (parsed.data.background && statusId && await readPodcastJob(podcastJobKey({ userId, jobId: statusId }))) {
-    return NextResponse.json({ ok: true, pending: true, job: statusId }, { status: 202 });
+  if (parsed.data.background && statusId) {
+    const previous = await readPodcastJob(podcastJobKey({ userId, jobId: statusId }));
+    if (previous) {
+      const view = await verifiedPodcastJobView(service, userId, previous);
+      return NextResponse.json({
+        ok: true, pending: true, job: statusId,
+        ...(view?.status === "failed" ? { settlement: view.settlement, refunded: view.refunded } : {}),
+      }, { status: 202 });
+    }
   }
   await markStatus("queued");
 
@@ -124,6 +132,8 @@ export async function POST(request: Request) {
   // bitmesini bekler, sonra aşağıdaki önbellek okuması aynı bölümü ücretsiz verir (kontrolsüz bölüm kontrollü önbelleğe yazılmaz:
   // ders sonu "Şimdi dinle" o durumda kendisi yazar).
   const background = parsed.data.background === true && Boolean(statusId);
+  // İşlev kesilirse de sorgulanabilmesi için kesintiden önce kaydedilir.
+  const creditAttempt = background ? crypto.randomUUID() : undefined;
   const continueRequest = async (): Promise<NextResponse> => {
     // Distinguish a miss from a failed read. Never mint credits on a read error.
     const cached = await readPodcastCache(service, prepId, topic.label, length, "checked", true).catch(() => undefined);
@@ -180,7 +190,7 @@ export async function POST(request: Request) {
       if (parsed.data.cacheOnly) return errorResponse(409, "podcast_cache_unavailable");
       if (!(await sharedBudgetAllows(service, "podcast"))) {
         await markStatus("failed", "shared_budget");
-        return errorResponse(503, "shared_budget", { message: SHARED_BUDGET_MESSAGE });
+        return errorResponse(503, "shared_budget", { message: SHARED_BUDGET_MESSAGE, settlement: "not_charged" });
       }
     }
 
@@ -242,7 +252,7 @@ export async function POST(request: Request) {
     if (topicDocumentId && !pageNumbers.length) {
       console.error("podcast_source_unavailable", { requestId, topic: topic.label, code: "empty" });
       await markStatus("failed", "source_unavailable");
-      return errorResponse(503, "source_unavailable");
+      return errorResponse(503, "source_unavailable", { settlement: "not_charged" });
     }
     const edges = topicDocumentId ? await documentRunningHeaders(service, topicDocumentId) : [];
     const clean = topicDocumentId
@@ -279,6 +289,7 @@ export async function POST(request: Request) {
       length,
       userId,
       actionCode: "PODCAST_GENERATE",
+      creditAttempt,
       ...(poolUnit ? { sharedUsageCode: SHARED_MEDIA_CODE } : {}),
       // One immutable preparation/topic/length/variant. Keep the historical
       // first key, including on retries and aliases for the same topic.
@@ -382,7 +393,7 @@ export async function POST(request: Request) {
   if (background && statusId) {
     const jobKey = podcastJobKey({ userId, jobId: statusId });
     const startedAt = Date.now();
-    await writePodcastJob(jobKey, { status: "running", startedAt });
+    await writePodcastJob(jobKey, { status: "running", startedAt, creditAttempt });
     after(async () => {
       const settled = await shareInFlight(flightKey, continueRequest, continueRequest).catch(() => null);
       const body = settled ? ((await settled.clone().json().catch(() => null)) as { code?: unknown; settlement?: unknown } | null) : null;
@@ -391,7 +402,7 @@ export async function POST(request: Request) {
         jobKey,
         settled?.ok
           ? { status: "done", startedAt, finishedAt }
-          : podcastFailureJob(body, startedAt, finishedAt),
+          : { ...podcastFailureJob(body, startedAt, finishedAt), creditAttempt },
       );
     });
     return NextResponse.json({ ok: true, pending: true, job: statusId }, { status: 202 });

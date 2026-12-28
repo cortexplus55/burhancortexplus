@@ -15,6 +15,38 @@ ALTER TABLE public.document_trash ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.document_trash FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.document_trash TO service_role;
 
+-- Only an explicitly selected plan with unchanged progress may be removed.
+-- Existing tickets lack this evidence, so they keep every linked plan.
+ALTER TABLE public.document_trash ADD COLUMN IF NOT EXISTS prep_versions jsonb NOT NULL DEFAULT '{}';
+
+-- Called only while the matching exam_preps row is locked. Lock the exams
+-- before reading their attempts too. No answers, lesson text or notes are
+-- copied into the bin. A rewrite or database restore may change row versions
+-- without changing content. In that case we conservatively keep the plan.
+CREATE OR REPLACE FUNCTION public.document_trash_prep_version(p_prep_id uuid)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+DECLARE
+  versions jsonb;
+BEGIN
+  PERFORM 1 FROM public.practice_exams WHERE exam_prep_id=p_prep_id ORDER BY id FOR UPDATE;
+  SELECT jsonb_build_array(
+    ARRAY(SELECT ROW(xmin,ctid)::text FROM public.exam_preps WHERE id=p_prep_id),
+    ARRAY(SELECT ROW(xmin,ctid)::text FROM public.practice_exams WHERE exam_prep_id=p_prep_id ORDER BY id),
+    ARRAY(SELECT ROW(a.xmin,a.ctid)::text FROM public.practice_exam_attempts a
+      JOIN public.practice_exams e ON e.id=a.exam_id WHERE e.exam_prep_id=p_prep_id ORDER BY a.id FOR UPDATE OF a),
+    ARRAY(SELECT ROW(xmin,ctid)::text FROM public.exam_prep_nodes WHERE exam_prep_id=p_prep_id ORDER BY id FOR UPDATE),
+    ARRAY(SELECT ROW(xmin,ctid)::text FROM public.exam_prep_node_attempts WHERE exam_prep_id=p_prep_id ORDER BY id FOR UPDATE),
+    ARRAY(SELECT ROW(xmin,ctid)::text FROM public.exam_prep_topics WHERE exam_prep_id=p_prep_id ORDER BY id FOR UPDATE),
+    ARRAY(SELECT ROW(xmin,ctid)::text FROM public.exam_prep_sessions WHERE exam_prep_id=p_prep_id ORDER BY id FOR UPDATE),
+    ARRAY(SELECT ROW(xmin,ctid)::text FROM public.exam_prep_review_items WHERE exam_prep_id=p_prep_id ORDER BY id FOR UPDATE),
+    ARRAY(SELECT ROW(xmin,ctid)::text FROM public.exam_prep_podcasts WHERE exam_prep_id=p_prep_id ORDER BY id FOR UPDATE),
+    ARRAY(SELECT ROW(xmin,ctid)::text FROM public.board_lessons WHERE exam_prep_id=p_prep_id ORDER BY id FOR UPDATE)
+  ) INTO versions;
+  RETURN encode(sha256(convert_to(versions::text, 'UTF8')), 'hex');
+END;
+$$;
+REVOKE ALL ON FUNCTION public.document_trash_prep_version(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 -- A plan can only be removed with its own single source. Multi-source plans,
 -- shared/public plans, forks and pending attachments always remain intact.
 CREATE OR REPLACE FUNCTION public.document_trash_impact(p_user_id uuid, p_document_id uuid)
@@ -69,8 +101,10 @@ BEGIN
       WHERE part_of=doc.id AND user_id=p_user_id AND deleted_at IS NULL RETURNING id
   ) SELECT coalesce(array_agg(id), '{}') INTO parts FROM changed;
   UPDATE public.documents SET deleted_at=now(),updated_at=now() WHERE id=doc.id;
-  INSERT INTO public.document_trash(document_id,user_id,file_name,part_ids,prep_ids)
-    VALUES (doc.id,p_user_id,doc.file_name,parts,p_prep_ids) RETURNING * INTO entry;
+  INSERT INTO public.document_trash(document_id,user_id,file_name,part_ids,prep_ids,prep_versions)
+    VALUES (doc.id,p_user_id,doc.file_name,parts,p_prep_ids,
+      coalesce((SELECT jsonb_object_agg(id,public.document_trash_prep_version(id))
+        FROM unnest(selected) AS plan(id)), '{}')) RETURNING * INTO entry;
   RETURN entry.ticket;
 END;
 $$;
@@ -106,6 +140,9 @@ BEGIN
     FOR selected_id IN SELECT id FROM public.document_trash_impact(p_user_id,p_document_id)
       WHERE selectable AND id=ANY(entry.prep_ids)
     LOOP
+      IF entry.prep_versions->>selected_id::text IS DISTINCT FROM public.document_trash_prep_version(selected_id) THEN
+        CONTINUE;
+      END IF;
       IF public.delete_exam_prep(selected_id,p_user_id) IS NOT TRUE THEN
         RAISE EXCEPTION 'document_prep_cleanup_failed';
       END IF;

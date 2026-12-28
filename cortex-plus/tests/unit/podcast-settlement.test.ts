@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { refundCredits } from "@/lib/credits/service";
 import { releasePodcastCredits } from "@/lib/learning/podcast-settlement";
-import { podcastFailureJob, podcastJobView, PODCAST_JOB_STALE_MS } from "@/lib/learning/podcast-job";
+import { makeFakeDb } from "./helpers/fake-supabase";
+import { podcastFailureJob, podcastJobView, verifiedPodcastJobView, PODCAST_JOB_STALE_MS } from "@/lib/learning/podcast-job";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/credits/service", () => ({ refundCredits: vi.fn(async () => undefined) }));
@@ -50,6 +51,31 @@ describe("Podcast kredi sonucu", () => {
     expect(filters).toEqual({});
     expect(await releasePodcastCredits(service, "student", "res")).toBe("not_charged");
     expect(filters.credit_ledger).toBeUndefined();
+  });
+
+  it.each(["running", "failed"] as const)("aynı işin geç gelen iadesini yeni bir ödeme başlatmadan doğrular (%s)", async (status) => {
+    const stored = {
+      ...(status === "running" ? { status, startedAt: 0 } : podcastFailureJob(null, 0, 1)),
+      creditAttempt: "attempt-1",
+    };
+    const { client, db } = makeFakeDb({
+      credit_reservations: [{ id: "r", user_id: "u", amount: 15, status: "pending", ledger_key: "mk:episode" }],
+      credit_ledger: [{
+        user_id: "u", entry_type: "debit", action_code: "PODCAST_GENERATE",
+        "metadata->>podcast_attempt": "attempt-1", reference_id: "r",
+      }],
+    });
+    const check = (user = "u", job = stored) => verifiedPodcastJobView(client, user, job, PODCAST_JOB_STALE_MS);
+    expect(await check()).toMatchObject({ status: "failed", refunded: false, settlement: "pending" });
+    db.tables.credit_reservations[0].status = "refunded";
+    expect(await check()).toMatchObject({ refunded: false, settlement: "pending" });
+    db.tables.credit_ledger.push({ user_id: "u", entry_type: "refund", idempotency_key: "refund:mk:episode", delta: 15 });
+    const verified = await check();
+    expect(verified).toMatchObject({ refunded: true, settlement: "refunded" });
+    expect(verified).not.toHaveProperty("creditAttempt");
+    expect(await check("other")).toMatchObject({ refunded: false, settlement: "pending" });
+    expect(await check("u", { ...stored, creditAttempt: "attempt-2" })).toMatchObject({ refunded: false, settlement: "pending" });
+    expect(db.log.every(item => item.op === "select")).toBe(true);
   });
 
   it("kayıp yanıt, süresi dolan ve eski işlerin iadesini varsaymaz", () => {

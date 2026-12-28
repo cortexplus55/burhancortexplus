@@ -1,5 +1,6 @@
 import "server-only";
-import type { PodcastSettlement } from "@/lib/learning/podcast-settlement";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { podcastRefundState, type PodcastSettlement } from "@/lib/learning/podcast-settlement";
 import { redisPipeline } from "@/lib/rate-limit";
 
 /*
@@ -14,24 +15,28 @@ export type PodcastJob =
   | { status: "done"; startedAt: number; finishedAt: number }
   | { status: "failed"; error: string; refunded: boolean; settlement?: PodcastSettlement; startedAt: number; finishedAt: number };
 
+// Kredi denemesi sunucuda kalır. Aynı bölüm için sonraki üretim,
+// önceki denemenin iadesini kendi iadesi gibi gösteremez.
+type StoredPodcastJob = PodcastJob & { creditAttempt?: string };
+
 /** Kayıt ömrü: üretimin tavanından (300 sn) uzun; bitmiş ya da düşmüş iş bir süre okunabilsin. */
 export const PODCAST_JOB_TTL_MS = 20 * 60_000;
 /** Çalışıyor görünen ama bu süreyi aşmış iş ölüdür (işlev çökmüş). */
 export const PODCAST_JOB_STALE_MS = 330_000;
 
-const memory = new Map<string, { job: PodcastJob; until: number }>();
+const memory = new Map<string, { job: StoredPodcastJob; until: number }>();
 
 export function podcastJobKey(input: { userId: string; jobId: string }): string {
   return `podcast-job:${input.userId}:${input.jobId}`;
 }
 
-export async function readPodcastJob(key: string, now = Date.now()): Promise<PodcastJob | null> {
+export async function readPodcastJob(key: string, now = Date.now()): Promise<StoredPodcastJob | null> {
   const result = await redisPipeline([["GET", key]]).catch(() => null);
   if (result) {
     const raw = result[0];
     if (typeof raw !== "string") return null;
     try {
-      return JSON.parse(raw) as PodcastJob;
+      return JSON.parse(raw) as StoredPodcastJob;
     } catch {
       return null;
     }
@@ -40,7 +45,7 @@ export async function readPodcastJob(key: string, now = Date.now()): Promise<Pod
   return hit && hit.until > now ? hit.job : null;
 }
 
-export async function writePodcastJob(key: string, job: PodcastJob, now = Date.now()): Promise<void> {
+export async function writePodcastJob(key: string, job: StoredPodcastJob, now = Date.now()): Promise<void> {
   memory.set(key, { job, until: now + PODCAST_JOB_TTL_MS });
   await redisPipeline([["SET", key, JSON.stringify(job), "PX", String(PODCAST_JOB_TTL_MS)]]).catch(() => null);
 }
@@ -55,6 +60,27 @@ export function podcastJobView(job: PodcastJob | null, now = Date.now()): Podcas
     return { ...job, refunded: false, settlement: "pending" };
   }
   return job;
+}
+
+/** İlk yanıt kaybolsa da aynı işe bağlı cüzdan hareketini yeniden oku.
+ * Durum sorgusu kredi ayırmaz, iade başlatmaz ve iş kaydını değiştirmez. */
+export async function verifiedPodcastJobView(
+  service: SupabaseClient, userId: string, stored: StoredPodcastJob | null, now = Date.now(),
+): Promise<PodcastJob | null> {
+  if (!stored) return null;
+  const { creditAttempt, ...job } = stored;
+  const view = podcastJobView(job, now);
+  if (!creditAttempt || view?.status !== "failed" || view.settlement !== "pending") return view;
+  try {
+    const { data, error } = await service.from("credit_ledger").select("reference_id")
+      .eq("user_id", userId).eq("entry_type", "debit").eq("action_code", "PODCAST_GENERATE")
+      .eq("metadata->>podcast_attempt", creditAttempt).maybeSingle();
+    if (error || !data?.reference_id) return view;
+    const settlement = await podcastRefundState(service, userId, data.reference_id);
+    return { ...view, settlement, refunded: settlement === "refunded" };
+  } catch {
+    return view;
+  }
 }
 
 export function podcastFailureJob(

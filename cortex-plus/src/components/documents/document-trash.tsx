@@ -30,8 +30,12 @@ function TrashItem({ item }: { item: TrashEntry }) {
         const body = await res.json();
         if (!res.ok || body.ok !== true) {
           toast.error(body.error ?? "İşlem tamamlanamadı.");
+        } else if (action === "restore" && body.status === "restored") {
+          toast.success("Belge geri yüklendi.", {
+            action: { label: "Belgeyi aç", onClick: () => router.push(`/dokumanlar/${item.document_id}`) },
+          });
         } else if (action === "restore") {
-          toast.success("Belge geri yüklendi.");
+          toast.error("Geri yükleme doğrulanamadı. Listeyi yenile.");
         } else {
           toast.success(body.status === "pending" ? "Kalıcı silme başlatıldı." : "Belge kalıcı olarak silindi.");
         }
@@ -68,7 +72,7 @@ function TrashItem({ item }: { item: TrashEntry }) {
         open={open}
         onOpenChange={setOpen}
         title="Kalıcı olarak silinsin mi?"
-        description={`“${item.file_name}”${linked ? ` ve seçtiğin ${linked} hazırlık` : ""} silinecek. Bu işlem geri alınamaz.`}
+        description={`“${item.file_name}” silinecek.${linked ? ` Seçtiğin ${linked} hazırlıktan yalnızca değişmeyen ve paylaşılmayanlar silinecek.` : ""} Bu işlem geri alınamaz.`}
         confirmLabel="Kalıcı olarak sil"
         pending={pending}
         pendingLabel="Siliniyor…"

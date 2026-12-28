@@ -4,6 +4,7 @@ import { z } from "zod";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
 import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
 import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
+import { voiceCommand } from "@/lib/tutor/realtime/voice-command";
 import { characterShortLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { contentModel } from "@/lib/ai/model-router";
 import { runTeacherTutor } from "@/lib/ai/teacher-tutor-run";
@@ -25,6 +26,7 @@ import { citationHref } from "@/lib/ai/chat-citations";
 
 const bodySchema = z.object({
   operationId: z.string().uuid().optional(),
+  afterPause: z.boolean().optional(),
   prepId: z.string().uuid(),
   nodeId: z.string().uuid(),
   kind: z.enum(["qa", "oral"]),
@@ -90,6 +92,19 @@ export async function POST(request: Request) {
   const dialogue = last ? readTeacherDialogue(last.content, history, "voice", !oral) : null;
   const action = qaAction(last?.content, dialogue);
   const previous = history.at(-1)?.role === "assistant" ? history.at(-1)?.content : undefined;
+  // Do not grade a pause, spend an oral turn on it, or buy an acknowledgement.
+  if (action === "pause") {
+    return NextResponse.json({
+      ok: true, done: false, pause: true, creditsUsed: 0,
+      reply: language === "en" ? "Take your time." : "Hazır olduğunda devam edebilirsin.",
+    });
+  }
+  if (parsed.data.afterPause && last && (dialogue?.cue === "resume" || voiceCommand(last.content) === "resume")) {
+    return NextResponse.json({
+      ok: true, done: false, resumed: true, creditsUsed: 0,
+      reply: language === "en" ? "Your turn." : "Sıra sende.",
+    });
+  }
   // Skip only a pending question. A navigation command after an explanation
   // resumes the exercise without marking the explanation as skipped.
   if (!oral && action === "next") {
@@ -220,7 +235,6 @@ export async function POST(request: Request) {
     await commitCredits(service, reservation.reservationId);
     return NextResponse.json({
       ok: true,
-      ...(dialogue?.cue === "pause" ? { pause: true } : {}),
       reply,
       ...(source ? { source } : {}),
       done: oral && teacherTurns >= ORAL_TURNS,

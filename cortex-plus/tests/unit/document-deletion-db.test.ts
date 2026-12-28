@@ -21,7 +21,15 @@ beforeAll(async () => {
       share_code text, forked_from uuid, cloned_from_prep_id uuid);
     CREATE TABLE exam_prep_pending_materials(prep_id uuid,document_id uuid);
     CREATE TABLE flashcard_reviews(exam_prep_id uuid);
-    CREATE TABLE practice_exams(exam_prep_id uuid);
+    CREATE TABLE practice_exams(exam_prep_id uuid REFERENCES exam_preps ON DELETE SET NULL, id uuid PRIMARY KEY DEFAULT gen_random_uuid());
+    CREATE TABLE practice_exam_attempts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), exam_id uuid REFERENCES practice_exams ON DELETE CASCADE, score integer);
+    CREATE TABLE exam_prep_nodes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), exam_prep_id uuid REFERENCES exam_preps ON DELETE CASCADE, status text);
+    CREATE TABLE exam_prep_node_attempts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), exam_prep_id uuid REFERENCES exam_preps ON DELETE CASCADE, payload jsonb);
+    CREATE TABLE exam_prep_topics(id uuid PRIMARY KEY, exam_prep_id uuid REFERENCES exam_preps ON DELETE CASCADE);
+    CREATE TABLE exam_prep_sessions(id uuid PRIMARY KEY, exam_prep_id uuid REFERENCES exam_preps ON DELETE CASCADE);
+    CREATE TABLE exam_prep_review_items(id uuid PRIMARY KEY, exam_prep_id uuid REFERENCES exam_preps ON DELETE CASCADE);
+    CREATE TABLE exam_prep_podcasts(id uuid PRIMARY KEY, exam_prep_id uuid REFERENCES exam_preps ON DELETE CASCADE);
+    CREATE TABLE board_lessons(id uuid PRIMARY KEY, exam_prep_id uuid REFERENCES exam_preps ON DELETE CASCADE);
     CREATE TABLE storage.objects(id int,bucket_id text,name text);
     INSERT INTO profiles VALUES('${a}'),('${b}');
     ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
@@ -40,12 +48,14 @@ beforeAll(async () => {
 }, 30_000);
 beforeEach(async () => {
   await db.exec(`RESET ROLE; TRUNCATE documents,document_chunks,document_pages,exam_preps,document_deletion_requests,
-    document_trash,exam_prep_pending_materials,storage.objects,practice_exams;
+    document_trash,exam_prep_pending_materials,storage.objects,practice_exams,practice_exam_attempts,
+    exam_prep_nodes,exam_prep_node_attempts,exam_prep_topics,exam_prep_sessions,exam_prep_review_items,
+    exam_prep_podcasts,board_lessons;
     INSERT INTO documents(id,user_id,storage_path) VALUES('${doc}','${a}','${a}/${doc}/file.pdf');
     INSERT INTO documents(id,user_id,storage_path,part_of) VALUES('${part}','${a}','${a}/${doc}/file.pdf','${doc}');
     INSERT INTO exam_preps(id,document_id,user_id,title,source_document_ids) VALUES
       ('${one}','${doc}','${a}','Bir','{${doc}}'), ('${two}','${part}','${a}','İki','{${part},${doc}}');
-    INSERT INTO practice_exams VALUES('${one}'),('${two}');
+    INSERT INTO practice_exams(exam_prep_id) VALUES('${one}'),('${two}');
     INSERT INTO document_chunks VALUES(1,'${doc}'); INSERT INTO document_pages VALUES(1,'${doc}');
     INSERT INTO storage.objects VALUES(1,'documents','${a}/${doc}/file.pdf');`);
 });
@@ -62,6 +72,50 @@ async function resolve(action: string, ticket: string | null, user = a) {
 }
 
 describe("document deletion transaction", () => {
+  it("rollback 18 preserves restore access until the bin is empty and reapplication restores only safe grants", async () => {
+    const sections = readFileSync("supabase/rollback/20261217_bekleyen_gocler_geri_al.sql", "utf8").split(/^-- ── /m);
+    const rollback = sections.find(section => section.startsWith("18) 20261228090000_document_trash"))?.split("\n").slice(1).join("\n");
+    if (!rollback?.trim()) throw new Error("Missing document trash rollback section 18");
+    const grants = async () => (await db.query<{ allowed: boolean }>(`
+      SELECT has_function_privilege('service_role', signature, 'EXECUTE') AS allowed
+      FROM unnest(ARRAY[
+        'public.document_trash_impact(uuid,uuid)', 'public.trash_document(uuid,uuid,uuid[])',
+        'public.resolve_document_trash(uuid,uuid,uuid,text)', 'public.queue_document_purge_admin(uuid,uuid)',
+        'public.soft_delete_document(uuid,uuid)', 'public.document_trash_prep_version(uuid)'
+      ]) WITH ORDINALITY AS f(signature, position) ORDER BY position
+    `)).rows.map(row => row.allowed);
+    const contents = async () => (await db.query(`SELECT
+      (SELECT jsonb_agg(to_jsonb(d) - 'updated_at' ORDER BY id) FROM documents d) AS documents,
+      (SELECT jsonb_agg(p ORDER BY id) FROM exam_preps p) AS plans,
+      (SELECT jsonb_agg(e ORDER BY id) FROM practice_exams e) AS exams,
+      (SELECT jsonb_agg(o ORDER BY id) FROM storage.objects o) AS files,
+      (SELECT count(*) FROM document_deletion_requests) AS queued`)).rows;
+    const enabled = [true, true, true, true, false, false];
+    await db.exec("BEGIN");
+    try {
+      const original = await contents();
+      await db.exec("SET LOCAL ROLE service_role");
+      const ticket = await move([one]);
+      expect(ticket).toBeTruthy();
+      await db.exec("RESET ROLE; SAVEPOINT before_rollback");
+      await expect(db.exec(rollback)).rejects.toThrow("Çöp kutusu boş değil");
+      await db.exec("ROLLBACK TO SAVEPOINT before_rollback");
+      expect(await grants()).toEqual(enabled);
+      await db.exec("SET LOCAL ROLE service_role");
+      expect(await resolve("restore", ticket)).toBe(true);
+      await db.exec("RESET ROLE");
+      expect(await contents()).toEqual(original);
+      await db.exec(rollback);
+      expect(await grants()).toEqual(enabled.map(() => false));
+      expect(await contents()).toEqual(original);
+      await db.exec(readFileSync("supabase/migrations/20261228090000_document_trash.sql", "utf8"));
+      expect(await grants()).toEqual(enabled);
+      expect(await contents()).toEqual(original);
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
+
   it("retires the old endpoint, hides source and parts but keeps both plans, progress and file for 30 days", async () => {
     await db.exec("SET ROLE service_role");
     await expect(db.exec(`SELECT soft_delete_document('${a}','${doc}')`)).rejects.toThrow();
@@ -115,7 +169,35 @@ describe("document deletion transaction", () => {
     expect((await db.query("SELECT * FROM document_deletion_requests")).rows).toHaveLength(1);
     expect((await db.query("SELECT id,document_id,source_document_ids FROM exam_preps")).rows)
       .toEqual([{ id: two, document_id: null, source_document_ids: [] }]);
-    expect((await db.query("SELECT * FROM practice_exams")).rows).toEqual([{ exam_prep_id: two }]);
+    expect((await db.query("SELECT exam_prep_id FROM practice_exams")).rows).toEqual([{ exam_prep_id: two }]);
+  });
+
+  it("expires a PDF but protects work resumed on another device and only deletes the unchanged plan", async () => {
+    const token = await move([one, two]);
+    await db.exec(`INSERT INTO practice_exams(exam_prep_id) VALUES('${one}');
+      UPDATE document_trash SET expires_at=now()-interval '1 second'`);
+    expect(await resolve("expire", token)).toBe(true);
+    expect((await db.query("SELECT id,document_id FROM exam_preps")).rows).toEqual([{ id: one, document_id: null }]);
+    expect((await db.query("SELECT exam_prep_id FROM practice_exams")).rows).toEqual([{ exam_prep_id: one }, { exam_prep_id: one }]);
+    expect((await db.query("SELECT document_id FROM document_deletion_requests")).rows).toEqual([{ document_id: doc }]);
+  });
+
+  it.each([
+    "UPDATE practice_exam_attempts SET score=87",
+    "UPDATE exam_prep_nodes SET status='done'",
+    "UPDATE exam_prep_node_attempts SET payload='{\"step\":4}'",
+    `INSERT INTO board_lessons VALUES(gen_random_uuid(),'${one}')`,
+    "UPDATE document_trash SET prep_versions='{}'",
+  ])("keeps changes and records without version evidence on explicit purge (%s)", async (change) => {
+    await db.exec(`INSERT INTO practice_exam_attempts(exam_id) SELECT id FROM practice_exams WHERE exam_prep_id='${one}';
+      INSERT INTO exam_prep_nodes(exam_prep_id,status) VALUES('${one}', 'ready');
+      INSERT INTO exam_prep_node_attempts(exam_prep_id) VALUES('${one}')`);
+    const token = await move([one]);
+    await db.exec(change);
+    expect(await resolve("purge", token)).toBe(true);
+    expect((await db.query("SELECT * FROM exam_preps")).rows).toHaveLength(2);
+    expect((await db.query("SELECT * FROM practice_exam_attempts")).rows).toHaveLength(1);
+    expect((await db.query("SELECT * FROM exam_prep_node_attempts")).rows).toHaveLength(1);
   });
 
   it("protects shared, cloned and multi-source plans both at selection time and at purge", async () => {
