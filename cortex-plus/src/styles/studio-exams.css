@@ -1119,6 +1119,48 @@
   }
 }
 
+/* Kısa yatay telefonda modlar ve hızlı komutlar tek satırda, yazma alanı ile
+   araçlar alttaki satırda. Ek dosya ve matematik klavyesi tam genişliği korur. */
+@media screen and (orientation: landscape) and (min-width: 640px) and (max-width: 767px) and (max-height: 420px) {
+  .cp-sor-root:has(.cp-exam-chat[data-cp-screen="62"] .cp-exam-thread) > .cx-home-top {
+    padding-block: calc(6px + env(safe-area-inset-top, 0px)) 6px;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-toolbar { flex-wrap: nowrap; }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-tools { min-width: 232px; }
+  .cp-sor-root .cp-sor-view.cp-exam-chat[data-cp-screen="62"] .cp-exam-thread {
+    padding-block: 4px;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-exam-assistant:last-child {
+    margin-block-end: 4px;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-main {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    align-items: center;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) :is(.cp-tutor-mode, .cp-exam-quick-wrap, .cp-sor-composer-toolbar) {
+    margin: 0;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-exam-quick-wrap { flex: 1; }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-exam-quick { max-height: 36dvh; overflow-y: auto; }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-box {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    flex-basis: 100%;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-box > :not(textarea, .cp-sor-composer-toolbar) {
+    grid-column: 1 / -1;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-box textarea {
+    min-height: 44px;
+    max-height: 44px;
+  }
+}
+
 /* Sıradaki adım kısayolu, alt menünün üstüne binmeden Araçlar satırının boş tarafını kullanır. */
 @media screen and (max-width: 767px) {
   .cp-prep-layout[data-cp-screen="31"]:has(> .cp-prep-actions) {

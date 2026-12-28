@@ -86,7 +86,7 @@ test("Yanlışlar Defteri kısa içerikte de sayfayı doldurur @public", async (
   await notebook.getByRole("link", { name: "İlk testini çöz" }).click({ trial: true });
 });
 
-for (const [width, height] of [[320, 568], [360, 740], [390, 844]]) {
+for (const [width, height] of [[320, 568], [360, 740], [390, 844], [740, 360]]) {
   test(`Sınav sohbeti · son yanıtı yazma kutusu kapatmaz · ${width} @public`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/e2e/ic-ekran?ekran=sinav-sohbet");
@@ -104,6 +104,20 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844]]) {
       return controls.top >= thread.getBoundingClientRect().top && gap >= 8 && gap <= 64;
     })).toBe(true);
     await actions.getByRole("button").last().click({ trial: true });
+    if (width > height) {
+      // 32 px kalan gövdede yanıt okunamıyor, araç çubuğu da alt menüyü kapatıyordu.
+      const view = await chat.evaluate(el => {
+        const rect = (selector: string) => el.querySelector(selector)!.getBoundingClientRect();
+        const thread = rect(".cp-exam-thread");
+        const last = [...el.querySelectorAll(".cp-exam-msg-body")].at(-1)!.getBoundingClientRect();
+        const nav = document.querySelector(".cp-sor-bottomnav")!.getBoundingClientRect();
+        return {
+          readable: thread.height >= 88 && last.top >= thread.top && last.bottom <= thread.bottom,
+          clear: rect(".cp-sor-composer-zone").bottom <= nav.top,
+        };
+      });
+      expect(view).toEqual({ readable: true, clear: true });
+    }
     const tools = chat.locator(".cp-sor-composer-tools");
     await expect(tools.getByRole("button", { name: "Araçlar", exact: true })).toBeVisible();
     await expect(tools.getByRole("button", { name: "Ruh hali ve ayarlar" })).toBeVisible();
