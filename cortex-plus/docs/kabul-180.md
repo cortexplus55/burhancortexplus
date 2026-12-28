@@ -96,6 +96,8 @@
 
 - **K042 · ee3aa0d3 sonrası** · Ayrı bir kayıttan açma testinde kg sorusunun 6 olan anahtarı 48’e döndü. Kayıt denetimi ve üç tekrar yolu artık sorunun kökünü de dikkate alıyor. Doğru anahtar korunuyor, yanlış 48 de 6’ya düzeliyor. Aynı test dahil 20 dosyada 287/287 geçti.
 
+- **K044 ve K030 · caf47a3f sonrası** · [İtiraz yolu](../src/lib/learning/question-report/apply.ts) eski cevaplar eksikken 2/2 kayıtlı puanı 1/2’ye düşürdü. İnceleme sürerken başka oturumda iptal edilen satır hem sürmekte olan hem bitmiş testten silindi. Üç hata aynı [sınamada](../tests/unit/soru-itiraz-odulu.test.ts) giderildi. Sürüm çakıştığında karar yalnız hâlâ aynı soruya uygulanıyor. Değişen sorunun eski itirazı tek bekleyen kayıtta kalıyor, öğrenciye anahtar veya ödül gitmiyor. İlgili 4 dosyada 45/45, tip kontrolü geçti. Oturumlar ve denetçi taklit, itiraz ve ödül işlemleri yerel PGlite. İki kredi ve 20 yıldız bildirim ödülü. Denemenin tek ücretinden soru tutarı üretilmedi. Gerçek ücret iadesi ve fiziksel iki cihaz açık.
+
 ## Bilge ve ders akışı · 28 Aralık ek denetimi
 
 [0f291da sürümünün kontrollerinde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295561) 14.143 birim ve bileşen testi geçti, biri atlandı. Genel tarayıcı grubunda 1.115 senaryo geçti, 380 senaryo atlandı. [Mobil deneme](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295621) Android emülatörü ve iOS simülatöründe örnek veriyle ikinci karta ulaştı. Bunlar aşağıdaki düzeltmelerden **önceki** sonuçlardır. Yeni sürüm için [#942 kontrollerine](https://github.com/cortexplus55/burhancortexplus/pull/942/checks) bakılmalıdır.

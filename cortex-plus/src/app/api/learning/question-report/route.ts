@@ -5,7 +5,7 @@ import { z } from "zod";
 import { withUser } from "@/lib/api/guards";
 import { istanbulDay } from "@/lib/istanbul-day";
 import { checkReportedQuestion } from "@/lib/learning/question-report/check";
-import { loadReportTarget } from "@/lib/learning/question-report/apply";
+import { loadReportTarget, ReportTargetChanged } from "@/lib/learning/question-report/apply";
 import { stripAnswerKeyFromQuestion } from "@/lib/learning/active-exam-seal";
 import {
   REPORT_ALREADY,
@@ -141,7 +141,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: REPORT_UNAVAILABLE }, { status: 503 });
   }
 
-  if (decision.needsReview) {
+  const pendingReview = async () => {
     // Kayıt ve soru görüntüsü zaten mevcut. İkinci başvuru aynı bekleyen kayda döner.
     const { data, error } = await service.from("question_reports")
       .update({ issue_kind: "uncertain" })
@@ -149,7 +149,9 @@ export async function POST(request: Request) {
       .select("id").maybeSingle();
     if (error || !data) return NextResponse.json({ error: REPORT_UNAVAILABLE }, { status: 503 });
     return NextResponse.json({ ok: true, verdict: "pending", message: REPORT_CHECKING, rewarded: false });
-  }
+  };
+
+  if (decision.needsReview) return pendingReview();
 
   if (!decision.valid) {
     await service
@@ -170,6 +172,7 @@ export async function POST(request: Request) {
   try {
     fix = await target.apply(decision);
   } catch (error) {
+    if (error instanceof ReportTargetChanged) return pendingReview();
     console.warn("question_report_apply_failed", error instanceof Error ? error.message : String(error));
     await service.from("question_reports").update({ verdict: "error", issue_kind: decision.kind }).eq("id", report.id);
     return NextResponse.json({ error: REPORT_UNAVAILABLE }, { status: 503 });

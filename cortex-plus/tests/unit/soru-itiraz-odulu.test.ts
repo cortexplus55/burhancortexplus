@@ -138,6 +138,7 @@ function routeFixture() {
   const id = "441135ba-96f4-471a-8b08-c4dd1319d403";
   const attempt = {
     id, user_id: first, status: "active", answers: {},
+    updated_at: "2026-12-26T00:00:00.000Z", score: null as number | null, total: null as number | null,
     payload: { type: "quiz", questions: [{ text: "Hangi sayı çifttir?", options: ["2", "3", "4"], correct: ["2"], poolItemId: pool }] },
   };
   const rpc = vi.fn(async (name: string, args: Record<string, string | number>) => {
@@ -151,8 +152,9 @@ function routeFixture() {
     let patch: Record<string, unknown> | undefined;
     async function run() {
       if (table === "exam_prep_node_attempts") {
+        if (Array.from(filters).some(([k,v]) => attempt[k as keyof typeof attempt] !== v)) return { data: null };
         if (patch) Object.assign(attempt, patch);
-        return { data: attempt };
+        return { data: structuredClone(attempt) };
       }
       if (table === "mistake_entries") return { data: null };
       if (table !== "question_reports") throw new Error(table);
@@ -286,4 +288,49 @@ it("geri alma ve yeniden kurulum ödenen ödülü korur, aynı bildirim tekrar �
   expect(await probe()).toEqual({ current_fn: true, previous_fn: true });
   expect(await settle(id, first)).toBe("already");
   expect(await balances(first)).toEqual(paid);
+});
+
+
+describe("K044 · iki cihazda yol testi itirazı", () => {
+  it("eski yanıtlardan biri eksik olsa bile kayıtlı puanı düşürmez", async () => {
+    const { submit, attempt } = routeFixture();
+    attempt.payload.questions.push({ ...attempt.payload.questions[0], text: "Hangi sayı tektir?", correct: ["3"] });
+    Object.assign(attempt, { status: "completed", score: 2, total: 2 });
+    const response = await (await submit(first)).json();
+    expect(response).toMatchObject({ verdict: "valid", score: 2, total: 2 });
+    expect(attempt).toMatchObject({ score: 2, total: 2 });
+  });
+
+  it.each(["active", "completed"])("denetim sırasında diğer cihazdaki iptali korur (%s)", async status => {
+    const { submit, attempt } = routeFixture();
+    attempt.payload.questions.push({ ...attempt.payload.questions[0], text: "Hangi sayı asaldır?" });
+    auth.check.mockImplementationOnce(async () => {
+      Object.assign(attempt, { status, updated_at: "2026-12-27T00:00:00.000Z", score: 1, total: 2 });
+      Object.assign(attempt.payload.questions[1], { voided: true, voidNote: "Başka itiraz" });
+      return { valid: true, action: "void", kind: "ambiguous", explanation: "İki ve dört çift." };
+    });
+    expect(await (await submit(first)).json()).toMatchObject({ verdict: "valid", rewarded: true });
+    expect(attempt.payload.questions).toMatchObject([{ voided: true }, { voided: true, voidNote: "Başka itiraz" }]);
+    expect(attempt.score).toBe(status === "completed" ? 2 : 1);
+    expect(await (await submit(first)).json()).toMatchObject({ verdict: "duplicate", rewarded: false });
+    expect(auth.check).toHaveBeenCalledTimes(1);
+    expect(await balances(first)).toEqual({ credits: 2, stars: 20, entries: 1, rewards: 1 });
+  });
+});
+
+it("K044 · başka soruya eski denetim uygulanmaz, ilk bildirim incelemede kalır", async () => {
+  const { submit, attempt } = routeFixture();
+  auth.check.mockImplementationOnce(async () => {
+    attempt.updated_at = "2026-12-27T00:00:00.000Z";
+    Object.assign(attempt.payload.questions[0], { text: "Hangisi tektir?", correct: ["3"] });
+    return { valid: true, action: "void", kind: "ambiguous", explanation: "İki ve dört çift." };
+  });
+  for (let i = 0; i < 2; i++) {
+    const result = await (await submit(first)).json();
+    expect(result).toMatchObject({ verdict: "pending", rewarded: false });
+    expect(result).not.toHaveProperty("question");
+  }
+  expect(attempt.payload.questions[0]).not.toHaveProperty("voided");
+  expect(auth.check).toHaveBeenCalledTimes(1);
+  expect(await balances(first)).toEqual({ credits: 0, stars: 0, entries: 0, rewards: 0 });
 });
