@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Send, X } from "lucide-react";
 import { BoardPlayer } from "@/components/board/board-player";
@@ -20,6 +20,8 @@ import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
  * açılır (istek gözlemcisi) ve "Tahta demosunu izle · 0 Kredi" bağlantısı öne çıkar. Bitişte takip sorusu yeni tahta.
  */
 
+const MathNotebook = lazy(() => import("./math-notebook"));
+
 type BoardResponse =
   | { boardId: string; mode: "board"; model: BoardModel; token: string | null; teacherName: string; saved: boolean }
   | { boardId: string; mode: "notebook"; title: string; text: string; teacherName: string; saved: boolean };
@@ -32,6 +34,7 @@ type ViewState =
 
 export type BoardLauncherProps = {
   initialQuestion: string;
+  teacherV2?: boolean;
   prepId: string | null;
   /** Çözüm kartından açıldı: çözücünün çözümü sekme belleğinden okunur. */
   fromSolution: boolean;
@@ -68,6 +71,7 @@ function dropQuestionFromUrl(): void {
 
 export function BoardLauncher({
   initialQuestion,
+  teacherV2 = false,
   prepId,
   fromSolution,
   teacherName,
@@ -75,6 +79,7 @@ export function BoardLauncher({
   endpoint = "/api/learning/board",
   demoHref = "/tahta/ornek",
 }: BoardLauncherProps) {
+  const [notebook, setNotebook] = useState<"unused" | "open" | "closed">("unused");
   const [view, setView] = useState<ViewState>({ kind: "compose", shortfall: false });
   const usage = useEntitlementUi()?.usage ?? null;
   const [draft, setDraft] = useState(initialQuestion);
@@ -134,11 +139,14 @@ export function BoardLauncher({
 
   if (view.kind === "ready") {
     const { data } = view;
-    if (data.mode === "board") {
-      return (
+    const open = notebook === "open";
+    const onOpenNotebook = teacherV2 ? () => setNotebook("open") : undefined;
+    const player = data.mode === "board" ? (
         <BoardPlayer
           key={data.boardId}
           model={data.model}
+          onOpenNotebook={onOpenNotebook}
+          suspended={open}
           teacherName={data.teacherName || teacherName}
           audio={data.token ? { boardId: data.boardId, token: data.token } : null}
           closeHref={closeHref}
@@ -146,12 +154,27 @@ export function BoardLauncher({
           onFollowUp={followUp}
           onExport={(kind, board, extras) => void exportBoardImage(kind, board, extras)}
         />
-      );
-    }
-    return (
-      <BoardNotebook key={data.boardId} title={data.title} text={data.text} teacherName={data.teacherName || teacherName} closeHref={closeHref}>
+    ) : (
+      <BoardNotebook onOpenNotebook={onOpenNotebook} key={data.boardId} title={data.title} text={data.text} teacherName={data.teacherName || teacherName} closeHref={closeHref}>
         <FollowForm onSubmit={followUp} />
       </BoardNotebook>
+    );
+    if (!teacherV2) return player;
+    return (
+      <>
+        <div inert={open}>{player}</div>
+        {notebook !== "unused" && (
+          <Suspense fallback={<button type="button" className="cx-board-icon fixed inset-0 z-[61] m-auto" onClick={() => setNotebook("closed")}>Tahtaya dön</button>}>
+            <MathNotebook
+              key={data.boardId}
+              open={open}
+              onClose={() => setNotebook("closed")}
+              question={view.question}
+              teacherName={data.teacherName || teacherName}
+            />
+          </Suspense>
+        )}
+      </>
     );
   }
 

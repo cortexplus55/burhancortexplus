@@ -10,6 +10,7 @@ import {
   Download,
   FileStack,
   MoreHorizontal,
+  NotebookPen,
   Pause,
   Pencil,
   Play,
@@ -61,6 +62,7 @@ export type BoardPlayerProps = {
   /** Kapat düğmesi (verilmezse `closeHref` bağlantısı). */
   onClose?: () => void;
   onInterrupt?: () => void;
+  onOpenNotebook?: () => void;
   suspended?: boolean;
   /** PNG ve hikâye kartı (tarayıcıda tuval). */
   onExport?: (kind: "png" | "story", model: BoardModel, extras: readonly BoardElement[]) => void;
@@ -119,7 +121,7 @@ const LETTERS = ["A", "B", "C"];
 /** Öğrenci tahtayı kendisi kaydırınca kalem izlemesinin bekleme süresi. */
 const USER_SCROLL_HOLD_MS = 4_000;
 
-export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel, note, onFollowUp, onClose, onInterrupt, suspended = false, onExport, demo = false, notice = null }: BoardPlayerProps) {
+export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel, note, onFollowUp, onClose, onInterrupt, onOpenNotebook, suspended = false, onExport, demo = false, notice = null }: BoardPlayerProps) {
   const playbackRef = useRef<BoardPlayback | null>(null);
   if (!playbackRef.current) playbackRef.current = new BoardPlayback(model, { sound: audio !== null, reducedMotion: prefersReduced() });
   const playback = playbackRef.current;
@@ -574,6 +576,16 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
           </button>
           {menuOpen ? (
             <div ref={menuRef} id={menuId} role="menu" className="cx-board-menu">
+              {onOpenNotebook && (
+                <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => {
+                  setMenuOpen(false);
+                  menuButtonRef.current?.focus();
+                  if (!paused && !ended) togglePlay();
+                  onOpenNotebook();
+                }}>
+                  <NotebookPen aria-hidden /> Matematik defteri
+                </button>
+              )}
               <button type="button" role="menuitem" onClick={replay} data-board-replay>
                 <RotateCcw aria-hidden /> {BOARD_COPY.replay}
               </button>

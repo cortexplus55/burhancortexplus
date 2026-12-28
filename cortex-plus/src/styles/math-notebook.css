@@ -1,0 +1,78 @@
+/* Canlı Defter'in kâğıdı, renkleri ve güvenli alanları cx-board sınıfından gelir. */
+.cx-board.cx-math-sheet { z-index: 62; }
+.cx-math-sheet .cx-math-page {
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 72px 20px;
+  font: 500 16px/1.5 var(--font-ui, system-ui, sans-serif);
+  padding: 0 clamp(12px, 4vw, 24px) 20px;
+  overflow-wrap: anywhere;
+}
+.cx-math-page header, .cx-math-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 6px;
+}
+.cx-math-page header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--board-surface);
+  border-bottom: 1px solid var(--board-line);
+  margin-bottom: 12px;
+}
+.cx-math-page h2 { font-size: 18px; font-weight: 700; }
+.cx-math-page button, .cx-math-page summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 18px;
+  padding: 6px 10px;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--board-indigo);
+  background: var(--board-surface-2);
+}
+.cx-math-page button:disabled { color: var(--board-muted); background: var(--board-surface-2); cursor: default; }
+.cx-math-page button svg { flex-shrink: 0; width: 19px; height: 19px; }
+.cx-math-page .cx-math-check { background: var(--board-indigo); color: white; width: 100%; }
+.cx-math-ink svg, .cx-math-page textarea {
+  width: 100%;
+  display: block;
+  border-radius: 14px;
+  outline: 1px solid var(--board-line);
+  background: rgb(255 255 255 / 32%);
+}
+.cx-math-ink svg { aspect-ratio: 16/9; max-width: 560px; margin-inline: auto; }
+.cx-math-page textarea {
+  height: clamp(132px, 23dvh, 250px);
+  color: inherit;
+  resize: vertical;
+  padding: 12px;
+  font-size: 16px;
+}
+.cx-math-page textarea:focus { outline: 2px solid var(--board-indigo); }
+.cx-math-page .cx-math-caption { font-size: 13px; color: var(--board-muted); margin-block: 10px; }
+.cx-math-feedback, .cx-math-page details { margin-top: 14px; }
+.cx-math-page h3 { font-weight: 650; font-size: 14px; color: var(--board-muted); }
+.cx-math-page :is(section, details) > * + * { margin-top: 10px; }
+.cx-math-page :is(p, li, strong) { white-space: pre-line; max-width: 100%; overflow-x: auto; }
+.cx-math-page summary { justify-content: flex-start; }
+.cx-math-page summary::before { content: "+"; }
+.cx-math-page details[open] > summary::before { content: "−"; }
+.cx-math-mark {
+  display: grid;
+  gap: 4px;
+  color: var(--board-red);
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 10px;
+}
+.cx-math-hint { color: var(--board-indigo); font-weight: 650; }
+.cx-math-steps { display: grid; gap: 12px; list-style: decimal inside; }
