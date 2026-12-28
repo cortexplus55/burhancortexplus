@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 const controls = [
   "gallery", "physicalAndroid", "physicalIOS", "realTutor", "payments", "privacy",
   "learning", "restore", "load", "retryReview", "database", "rollback",
-  "realPdf", "sameRevisionTests", "costReview",
+  "realPdf", "sameRevisionTests", "costReview", "invoicesVerified", "ownerLessonDesignApproved",
 ];
 // A sample passing, a partial decision, or a duplicate ID is not acceptance.
 // This list belongs to the owner's SHA-bound record, never to the CI test totals.
@@ -21,6 +21,9 @@ export function accepted(approval, sha, rollout) {
       approval.critical !== 0 || approval.high !== 0 || approval.journeys !== 10 ||
       approval.light !== 150 || approval.dark !== 150 ||
       !controls.every(key => approval[key] === true)) return false;
+  // The same-SHA review attests to actual invoices. Never infer the margin
+  // from a displayed, rounded percentage or expose invoice data in a CI variable.
+  if (!Number.isFinite(approval.netMarginPct) || approval.netMarginPct < 25 || approval.netMarginPct > 100) return false;
   const stages = rollout?.stages;
   return rollout?.target === "production" && Array.isArray(stages) && stages.length === 3 &&
     [5, 25, 100].every((n, i) => stages[i]?.targetPercentage === n &&

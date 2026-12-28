@@ -12,6 +12,7 @@ const acceptedDecisions = [
 ];
 const record = {
   acceptedDecisions, sameRevisionTests:true, realPdf:true, costReview:true,
+  ownerLessonDesignApproved: true, invoicesVerified: true, netMarginPct: 25,
   sha, ownerApproved: true, critical: 0, high: 0, journeys: 10, light: 150, dark: 150,
   gallery: true, physicalAndroid: true, physicalIOS: true, realTutor: true, payments: true,
   privacy: true, learning: true, restore: true, load: true, retryReview: true, database: true, rollback: true,
@@ -68,5 +69,24 @@ it("K100 · 180 farklı karar, aynı sürüm ve PDF kabulü olmadan yayın açı
   }
   for (const field of ["sameRevisionTests", "realPdf", "costReview"]) {
     expect(accepted({...record,[field]:false},sha,rollout)).toBe(false);
+  }
+});
+
+it("K051, 10.2 · galeri ve yayın onayı tek başına ders tasarım reddini kaldıramaz", () => {
+  for (const value of [undefined, false, "true", 1]) {
+    expect(accepted({ ...record, ownerLessonDesignApproved: value }, sha, rollout)).toBe(false);
+  }
+  expect(accepted({ ...record, ownerApproved: false }, sha, rollout)).toBe(false);
+});
+
+it("8.10 · tahmini maliyet, eksik fatura ve yüzde 25'e yuvarlanan marj kabul edilmez", () => {
+  for (const value of [undefined, false, "true"]) {
+    expect(accepted({ ...record, invoicesVerified: value }, sha, rollout)).toBe(false);
+  }
+  for (const netMarginPct of [null, undefined, -1, 0, 24.99999, "25", NaN, Infinity, 101]) {
+    expect(accepted({ ...record, netMarginPct }, sha, rollout)).toBe(false);
+  }
+  for (const netMarginPct of [25, 25.01, 50]) {
+    expect(accepted({ ...record, netMarginPct }, sha, rollout)).toBe(true);
   }
 });
