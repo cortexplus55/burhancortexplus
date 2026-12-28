@@ -287,6 +287,10 @@ export async function checkBilgeTask(db: PGlite) {
   // K086 ve 6.8. İki gerçek PDF dosyasından her sayfayı oku. Önceki destede
   // sayfa başına bir kart ve farklı tekrar aralıkları var. Tam satırları karşılaştır.
   await db.exec(definition(init, "CREATE TABLE public.flashcard_reviews"));
+  // Gerçek kart takvimi "studio:<deste>:<kart>" anahtarını kullanıyor.
+  // Eski flashcard_id ve yeni kart anahtarı ile tutulan iki geçmişi de sınayalım.
+  await db.exec("CREATE TABLE IF NOT EXISTS public.exam_preps(id uuid PRIMARY KEY)");
+  await db.exec(readFileSync("supabase/migrations/20261120100000_flashcard_reviews_canli_sema.sql", "utf8"));
   await db.exec(definition(readFileSync("supabase/migrations/20261003130000_free_page_cap.sql","utf8"),
     "ALTER TABLE public.documents ADD COLUMN IF NOT EXISTS source_page_count"));
   await db.query("SELECT grant_topup_credits($1, 12, 'bilge:revision', '{}'::jsonb)", [student]);
@@ -325,8 +329,13 @@ export async function checkBilgeTask(db: PGlite) {
       SELECT $1,'Soru '||page_number,text_content,page_number FROM document_pages WHERE document_id=$2
       RETURNING id,sort_order) INSERT INTO flashcard_reviews(flashcard_id,user_id,interval_days)
       SELECT id,$3,sort_order FROM saved`,[previous,older,student]);
-    const snapshot = async () => (await db.query(`SELECT f.*,r.id AS review_id,r.interval_days,r.next_review_at,r.ease
-      FROM flashcards f JOIN flashcard_reviews r ON r.flashcard_id=f.id WHERE f.set_id=$1 ORDER BY f.sort_order`,[previous])).rows;
+    await db.query(`INSERT INTO flashcard_reviews(user_id,card_key,card_source,interval_days,due_at,reps,lapses,last_rating,last_reviewed_at)
+      SELECT $1, 'studio:'||set_id||':'||id,'studio',sort_order,now()+sort_order*interval '1 day',
+        sort_order,1,'knew',now() FROM flashcards WHERE set_id=$2`,[student,previous]);
+    const snapshot = async () => (await db.query(`SELECT f.*,to_jsonb(r) AS original,to_jsonb(t) AS schedule
+      FROM flashcards f JOIN flashcard_reviews r ON r.flashcard_id=f.id
+      JOIN flashcard_reviews t ON t.card_key='studio:'||f.set_id||':'||f.id AND t.user_id=r.user_id
+      WHERE f.set_id=$1 ORDER BY f.sort_order`,[previous])).rows;
     const initial = await snapshot();
     expect(initial).toHaveLength(size);
     const revision = { before:older, pages:changed, credits:CREDIT_COSTS.flashcards };
