@@ -2,8 +2,13 @@
 -- bölüm kopyalanarak ve yalnız Burhan'ın onayıyla çalıştırılır. Bütün dosyayı çalıştırmayı aşağıdaki satır durdurur.
 -- Her bölümden ÖNCE ilgili özellik bayrağı kapatılır (bayrak açıkken tablo silinirse kod hata günlüğü yazar).
 -- V2 erişim kuralları için ayrı dosya: 20261217_v2_rls_geri_al.sql.
--- Sıra: son uygulanandan ilke doğru (23 → 1). Bağımlılıklar ilgili bölümde belirtilir.
+-- Sıra: son uygulanandan ilke doğru (24 → 1). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
+
+-- ── 24) 20261228210000_unique_exam_review
+-- Önce denemeden plana yeni tekrar eklenmesini durdurun. Sonra ayrı dosyayı çalıştırın.
+-- 20261228210000_unique_exam_review.sql yalnız exam_nodes_open_mock_review_key dizinini kaldırır.
+-- Var olan planlar ve yanıtlar korunur. Dizin olmadan eşzamanlı istekler çift kayıt oluşturabilir.
 
 -- ── 23) 20261228200000_credit_reservation_scope
 -- Ayrı dosya 20261228200000_credit_reservation_scope.sql eski ayırma işlevini geri yükler.
