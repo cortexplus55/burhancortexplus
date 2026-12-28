@@ -1,12 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { airliftDates, airliftFor, historyScene, historySources, initialHistory, milestones, type HistoryState } from "@/lib/lab/history-lab";
 import { type StudioCache, useSaveStudio, useStudioStart, validFlag, validIndex } from "./studio-view";
 import css from "./history-lab.module.css";
 
 type HistoryProps = { cache?: StudioCache; onPoint: (s: string) => void; topic: string };
+type SceneProps = HistoryProps & { switching: RefObject<boolean> };
+
+// Yalnız öğrencinin dönem değişikliğinde, o dönemin kayıtlı görünümü
+// okunduktan sonra seçili satırı güncelle. İlk açılış seçim sayılmaz.
+function useSelectedPeriod({ switching, onPoint }: SceneProps, summary: string) {
+  useLayoutEffect(() => {
+    if (!switching.current) return;
+    switching.current = false;
+    onPoint(summary);
+  }, [switching, onPoint, summary]);
+}
 
 function airliftStep(topic:string) {
   return /1949/u.test(topic) ? 2 : /24 haziran/iu.test(topic) ? 0 : 1;
@@ -19,19 +30,26 @@ export function HistoryLab(props:HistoryProps) {
     : [focus.city,focus.step,Number(focus.climate)].join("-"));
   const start = useStudioStart(props.cache,key,{airlift:initial},{airlift:validFlag});
   const [airlift,setAirlift] = useState(start.airlift);
+  const switching = useRef(false);
+  function choosePeriod(next: boolean) {
+    if (next === airlift) return;
+    switching.current = true;
+    setAirlift(next);
+  }
   // The selected scene owns its own summary and controls.
   const modeCache = props.cache && {...props.cache,onSummary:()=>{}};
   useSaveStudio(modeCache,key,{airlift},"");
   return <>
     <div className="flex flex-wrap gap-2" role="group" aria-label="Berlin tarihi">
-      <button type="button" className="cx-call-chip" aria-pressed={airlift} onClick={()=>setAirlift(true)}>Abluka ve ticaret</button>
-      <button type="button" className="cx-call-chip" aria-pressed={!airlift} onClick={()=>setAirlift(false)}>Sınır ve göç</button>
+      <button type="button" className="cx-call-chip" aria-pressed={airlift} onClick={()=>choosePeriod(true)}>Abluka ve ticaret</button>
+      <button type="button" className="cx-call-chip" aria-pressed={!airlift} onClick={()=>choosePeriod(false)}>Sınır ve göç</button>
     </div>
-    {airlift ? <Airlift {...props}/> : <Border {...props}/>}
+    {airlift ? <Airlift {...props} switching={switching}/> : <Border {...props} switching={switching}/>}
   </>;
 }
 
-function Airlift({topic,cache,onPoint}:HistoryProps) {
+function Airlift(props: SceneProps) {
+  const {topic,cache,onPoint} = props;
   const initial = airliftStep(topic);
   const key = "airlift-" + initial;
   const saved = useStudioStart(cache,key,{step:initial, berlin:true, climate:false},
@@ -45,6 +63,7 @@ function Airlift({topic,cache,onPoint}:HistoryProps) {
       s.climate ? "Berlin iklimi" : "İkmal yolları"].join(" · ");
   }
   const summary = describe(state);
+  useSelectedPeriod(props, summary);
   useSaveStudio(cache,key,state,summary);
   function change(patch:Partial<typeof state>) {
     const next = {...state,...patch};
@@ -90,12 +109,14 @@ function Airlift({topic,cache,onPoint}:HistoryProps) {
   </section>;
 }
 
-function Border({ onPoint, topic, cache }: HistoryProps) {
+function Border(props: SceneProps) {
+  const { onPoint, topic, cache } = props;
   const initial = initialHistory(topic);
   const key = ["history", initial.city, initial.step, +initial.climate].join("-");
   const start = useStudioStart(cache,key,initial,{step:validIndex(milestones.length-1),city:v=>v==="Berlin" || v==="Potsdam",climate:validFlag});
   const [state, setState] = useState(start);
   const { fact, feature, crossing, open, summary } = historyScene(state);
+  useSelectedPeriod(props, summary);
   useSaveStudio(cache,key,state,summary);
   const berlin = state.city === "Berlin";
   function change(patch: Partial<HistoryState>) {

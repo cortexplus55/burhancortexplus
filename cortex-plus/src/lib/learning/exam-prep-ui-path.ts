@@ -81,7 +81,7 @@ export type LearningPreferencesView = {
   modalities?: Exclude<StudyModality, "auto">[];
   language?: "tr" | "en";
   /** TYT, AYT, KPSS… Ders adından ayrı. */
-  examTrack?: "tyt" | "ayt" | "yks" | "kpss" | "tus" | "lgs" | "ales" | "uni";
+  examTrack?: "tyt" | "ayt" | "yks" | "kpss" | "tus" | "lgs" | "ales" | "uni" | "dus" | "yds" | "dgs";
   /**
    * Sınavın saati ("10:00") ve yeri (30 Ekim 2026, isteğe bağlı; `exam-time.ts`). Ayarlar kaydı tercihleri
    * bu ayrıştırıcıdan geçirip geri yazıyor: burada okunmazsa saat ilk ayar kaydında silinirdi.
@@ -138,6 +138,9 @@ export function parseLearningPreferences(raw: unknown): LearningPreferencesView 
     o.examTrack === "tus" ||
     o.examTrack === "lgs" ||
     o.examTrack === "ales" ||
+    o.examTrack === "dgs" ||
+    o.examTrack === "yds" ||
+    o.examTrack === "dus" ||
     o.examTrack === "uni"
       ? o.examTrack
       : undefined;

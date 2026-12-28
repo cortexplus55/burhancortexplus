@@ -173,6 +173,36 @@ const orders = () => vi.mocked(globalThis.fetch).mock.calls
   .filter(([path]) => path === "/api/tutor/study-deck")
   .map(([, init]) => JSON.parse(String(init?.body)));
 
+it.each([
+  ["Mitozdan 5 kart hazırla", "Kart üretimi onayı", "Vazgeçtim."],
+  ["Mitozdan 5 kart hazırla", "Kart üretimi onayı", "İptal"],
+  ["Mitozdan podcast hazırla", "Podcast isteği", "Hayır, teşekkürler."],
+])("bekleyen tekliften yazıyla vazgeçmek sohbet veya üretim başlatmaz · %s / %s / %s", async (message, group, refusal) => {
+  render(panel());
+  await act(async () => orderCards(message));
+  expect(screen.getByRole("group", { name: group })).toBeTruthy();
+  await act(async () => orderCards(refusal));
+  expect(screen.queryByRole("group", { name: group })).toBeNull();
+  expect(typed).toHaveLength(0);
+  expect(orders()).toHaveLength(0);
+  expect(vi.mocked(globalThis.fetch).mock.calls.some(([path, init]) =>
+    path === "/api/learning/podcast/generate" && init?.method === "POST")).toBe(false);
+  await sendText();
+  expect(typed).toHaveLength(1);
+});
+
+it("açık yeni talebi veya teklif yokken yazılan sözü iptal saymaz", async () => {
+  render(panel());
+  await act(async () => orderCards("İptal"));
+  await screen.findByText("Birlikte bakalım.");
+  expect(typed).toHaveLength(1);
+  await act(async () => orderCards("Mayozdan 5 kart hazırla"));
+  await act(async () => orderCards("Boş ver, mitozdan beş kart hazırla"));
+  expect(screen.getByRole("group", { name: "Kart üretimi onayı" }).textContent).toContain("mitoz");
+  expect(typed).toHaveLength(1);
+  expect(orders()).toHaveLength(0);
+});
+
 async function confirmOrder() {
   const before = orders().length;
   const button = await screen.findByRole("button", { name: /5 kart hazırla · 3 Kredi/ });

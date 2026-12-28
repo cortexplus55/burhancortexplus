@@ -1,9 +1,38 @@
 import { expect, it } from "vitest";
-import { languagePractice } from "@/lib/tutor/realtime/language-practice";
+import { languagePractice, practiceHistory } from "@/lib/tutor/realtime/language-practice";
+import { VOICE_HISTORY_TURNS } from "@/lib/tutor/realtime/config";
 import { buildVoiceMessages } from "@/lib/tutor/realtime-instructions";
 const user = (text: string) => ({ role: "user" as const, text });
 const start = user("İngilizce konuşma pratiği yapalım.");
 const help = user("İpucu ver.");
+
+it("K055 · konuşmak istemek ile rolü reddetmeyi ayırır", () => {
+  expect(languagePractice([user("İngilizce konuşma pratiği yapmak istiyorum")])?.active).toBe(true);
+  expect(languagePractice([user("İngilizce konuşma pratiği yapmak istemiyorum")])).toBeNull();
+  expect(languagePractice([user("İngilizce havalimanı diyaloğu yapmak istemiyorum")])).toBeNull();
+  expect(languagePractice([start, user("Pratik yapma")])).toBeNull();
+});
+
+it("K055 · uzun görüşmede etkin rolü korur, çıkış ya da konu değişiminden sonra geri getirmez", () => {
+  const turns = [user("Önceki özel ders"), user("İngilizce havalimanı diyaloğu yapalım"),
+    user("A2 seviyesinde konuşalım"), user("Düzeltmeleri sona bırak"), user("Restoran rolüne geç"),
+    ...Array.from({length:15}, () => [user("One coffee please."), {role:"assistant" as const,text:"Of course."}]).flat()];
+  const history = practiceHistory(turns, VOICE_HISTORY_TURNS);
+  expect(history).toHaveLength(VOICE_HISTORY_TURNS);
+  expect(history).not.toContain(turns[0]);
+  expect(history.at(-1)).toBe(turns.at(-1));
+  const ask = (userText:string) => buildVoiceMessages({instructions:"Ders",seedHistory:[],history,userText})[0].content;
+  expect(ask("Türkçe ipucu ver")).toContain("anahtar kelime");
+  expect(ask("Türkçe ipucu ver")).toContain("garsonsun");
+  expect(ask("Serbest sohbete geç")).toContain("A2");
+  expect(ask("Serbest sohbete geç")).toContain("Şimdi düzeltme yapmadan");
+  expect(ask("Pratiği bitir")).toContain("doğrulanmış hataları");
+  for (const command of ["Pratiği bitir","Python anlat"]) {
+    const ended = [...turns,user(command),user("Devam et")];
+    expect(practiceHistory(ended,VOICE_HISTORY_TURNS)).toEqual(ended.slice(-VOICE_HISTORY_TURNS));
+    expect(languagePractice(practiceHistory(ended,VOICE_HISTORY_TURNS))).toBeNull();
+  }
+});
 
 it("öğrenci istemeden açılmaz, yeni cümlede sıfırlanır", () => {
   expect(languagePractice([{ ...start, role:"assistant" }, help])).toBeNull();

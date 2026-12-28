@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { OfficialSetupFlow } from "@/components/parity/official-setup-flow";
+import { OfficialSetupFlow, type OfficialSetupBody } from "@/components/parity/official-setup-flow";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 it.each([["8. sınıf", "LGS"], ["Ortaokul", "LGS"], ["12. sınıf", "YKS"], [null, "YKS"]])(
   "K037 · sınıf %s için önce %s, başka sınavı arayınca tek seçimle dersler", async (grade, first) => {
@@ -65,4 +65,101 @@ it("mikrofon yoksa konuşma hizmetini çağırmaz, yazılı arama çalışır", 
   expect(screen.getByRole("status").textContent).toContain("Sınav adını yazabilirsin");
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "LGS" } });
   expect(screen.getByRole("button", { name: /^LGS/ })).toBeTruthy();
+});
+
+const goalTitle = "Bölüm ve sıralama hedefi";
+const medicine = "Bursa Uludağ Üniversitesi · Tıp";
+
+async function startYks(enabled = true) {
+  vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", enabled ? "1" : "0");
+  const subjects = ["tyt-turkce", "ayt-fizik"].map((key) => ({
+    key, label: key, part: key === "tyt-turkce" ? "TYT" : "AYT",
+    units: [{ id: key, programId: key, title: "Ünite", outcomes: [{ code: "1", text: "Kazanım" }] }],
+  }));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ subjects })));
+  const submit = vi.fn<(body: OfficialSetupBody) => Promise<{ prepId: string }>>(async () => ({ prepId: "created" }));
+  render(<OfficialSetupFlow initialExam={null} submit={submit} onCreated={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /^YKS/ }));
+  fireEvent.click(await screen.findByRole("radio", { name: /Sayısal/ }));
+  return async () => {
+    fireEvent.click(screen.getByText("Konuları gör"));
+    fireEvent.click(screen.getByText("Bu konularla devam et"));
+    fireEvent.change(screen.getByLabelText("Başka bir tarih"), { target: { value: "2099-06-01" } });
+    await act(async () => { fireEvent.click(screen.getByText("Planımı Oluştur")); });
+    expect(submit).toHaveBeenCalledOnce();
+    return submit.mock.calls[0][0];
+  };
+}
+
+function chooseMedicine() {
+  const summary = screen.getByText(goalTitle);
+  expect(summary.closest("details")?.open).toBe(false);
+  fireEvent.click(summary);
+  expect(screen.queryByRole("radio", { name: /Hukuk/ })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: medicine }));
+  return screen.getByLabelText("Hedef sıralaman") as HTMLInputElement;
+}
+
+it("K039 · geçmiş sıra ve kaynağı gösterir, dersleri korur, yalnız program kimliği ve hedefi iletir", async () => {
+  const finish = await startYks();
+  const input = chooseMedicine();
+  expect(input.value).toBe("8920");
+  expect(screen.getByText(/2026 taban sıralaması 8\.920/).textContent).toContain("yerleşme garantisi vermez");
+  const source = screen.getByRole("link", { name: /Resmî kaynağı aç/ });
+  expect(source.getAttribute("href")).toMatch(/^https:.*uludag\.edu\.tr/);
+  expect(source.getAttribute("target")).toBe("_blank");
+  for (const rank of ["", "0", "-2", "2.5", "1e3", "10000000"]) {
+    fireEvent.change(input, { target: { value: rank } });
+    expect(screen.getByRole("alert").textContent).toContain("1 ile 9.999.999");
+    expect(screen.getByText("Konuları gör").hasAttribute("disabled")).toBe(true);
+  }
+  for (const rank of ["1", "9999999", "7500"]) {
+    fireEvent.change(input, { target: { value: rank } });
+    expect(screen.getByText("Konuları gör").hasAttribute("disabled")).toBe(false);
+  }
+  const body = await finish();
+  expect(body.topics).toEqual(["tyt-turkce · Ünite", "ayt-fizik · Ünite"]);
+  expect(body.learningPreferences.programGoal).toEqual({ programId: "buu-2026-tip", targetRank: 7500 });
+});
+
+it("K039 · anahtar kapalıysa bölüm adımı ve hedefi yok", async () => {
+  const finish = await startYks(false);
+  expect(screen.queryByText(goalTitle)).toBeNull();
+  expect((await finish()).learningPreferences).not.toHaveProperty("programGoal");
+});
+
+it("K039 · geçersiz sıralamayı Kararsızım ile kaldırıp devam edebilir", async () => {
+  const finish = await startYks();
+  fireEvent.change(chooseMedicine(), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Kararsızım" }));
+  expect(screen.queryByLabelText("Hedef sıralaman")).toBeNull();
+  expect((await finish()).learningPreferences).not.toHaveProperty("programGoal");
+});
+
+it.each(["alan", "tek ders", "ders"])("K039 · %s değişince eski hedef geri gelmez", async change => {
+  const finish = await startYks();
+  chooseMedicine();
+  if (change === "alan") {
+    fireEvent.click(screen.getByRole("radio", { name: /Eşit Ağırlık/ }));
+    expect(screen.queryByRole("radio", { name: medicine })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Sayısal/ }));
+  } else if (change === "tek ders") {
+    fireEvent.click(screen.getByRole("switch", { name: "Yalnızca Tek Ders Seç" }));
+  } else {
+    fireEvent.click(screen.getByRole("checkbox", { name: /ayt-fizik/ }));
+  }
+  expect(screen.queryByLabelText("Hedef sıralaman")).toBeNull();
+  expect((await finish()).learningPreferences).not.toHaveProperty("programGoal");
+});
+
+it.each(["LGS", "DGS", "YDS", "DUS"])("K039 · %s kendi sınav koduyla ve YKS hedefi olmadan gönderilir", async exam => {
+  const finish = await startYks();
+  chooseMedicine();
+  fireEvent.click(screen.getByText("Geri"));
+  fireEvent.click(screen.getByRole("button", { name: new RegExp("^" + exam) }));
+  await screen.findByText(exam + " dersleri hazır");
+  expect(screen.queryByText(goalTitle)).toBeNull();
+  const { learningPreferences } = await finish();
+  expect(learningPreferences.examTrack).toBe(exam.toLowerCase());
+  expect(learningPreferences).not.toHaveProperty("programGoal");
 });

@@ -1,6 +1,7 @@
 import { practiceRoot } from "@/lib/learning/local-practice/gate";
 import { generalLessonEntry } from "@/lib/learning/local-practice/server";
 import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
+import { readProgramGoal } from "@/lib/learning/target-plan";
 import { randomUUID } from "node:crypto";
 import type { MasteryBadge } from "@/lib/learning/mastery-policy";
 import { officialPlanNote, officialSourceNote, readCurriculumRef } from "@/lib/curriculum/registry";
@@ -885,6 +886,7 @@ export default async function ExamPrepDetailPage({
         pathFooter={camp ? <CampCard offer={camp} /> : null}
         prepId={prep.id}
         officialNote={officialPlanNote(prep.learning_preferences) ?? officialSourceNote(readCurriculumRef(prep.learning_preferences))}
+        programGoal={process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" ? readProgramGoal(prep.learning_preferences) : null}
         shareTools={{}}
         examResult={examResultView}
         // Başlık ortak temizleyiciden (1 Aralık 2026): kayıtlı eski adlarda "A , B" kalmışsa düzgün yazılır.

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { StudyAvailabilityFields } from "./study-availability-fields";
 import { studyAvailabilitySchema, type StudyAvailability } from "@/lib/learning/study-availability";
+import { YKS_PROGRAMS } from "@/lib/learning/target-plan";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronDown, ChevronLeft, Landmark } from "lucide-react";
@@ -33,7 +34,7 @@ import {
 } from "@/lib/curriculum/yks-alan";
 import { setFocusPrepCookieClient } from "@/lib/learning/focus-prep";
 import { OfficialLinks } from "@/components/curriculum/official-links";
-import { isTreeExam, TREE_EXAMS, type TreeGroup } from "@/lib/curriculum/exam-trees";
+import { isTreeExam, TREE_EXAMS, type TreeExam, type TreeGroup } from "@/lib/curriculum/exam-trees";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import "@/styles/official-setup.css";
 
@@ -78,7 +79,9 @@ const EXAM_CARD: Record<SetupExam, [string, string]> = {
   tus: ["TUS", TREE_EXAMS.tus.card],
   dus: ["DUS", TREE_EXAMS.dus.card],
 };
-const EXAM_TRACK: Partial<Record<SetupExam, "kpss" | "tus" | "ales">> = { kpss: "kpss", tus: "tus", ales: "ales" };
+const EXAM_TRACK: Record<TreeExam, TreeExam> = {
+  kpss: "kpss", ales: "ales", dgs: "dgs", yds: "yds", tus: "tus", dus: "dus",
+};
 const ALAN_TITLE: Record<YksAlan, string> = { tyt: "TYT", say: "Sayısal", ea: "Eşit Ağırlık", soz: "Sözel", dil: "Dil" };
 
 // Klavye ve cihazdaki dikte aynı yerel dizini kullanır. Harf harf söylenen
@@ -148,6 +151,12 @@ export function OfficialSetupFlow({
   const [alan, setAlan] = useState<YksAlan | null>(initialAlan ?? null);
   const [group, setGroup] = useState<string | null>(null);
   const [single, setSingle] = useState(false);
+  const [programGoal, setProgramGoal] = useState<{ id: string; rank: string } | null>(null);
+  const showProgramGoal = process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" && exam === "yks" && !single;
+  const programs = showProgramGoal && alan ? YKS_PROGRAMS.filter((program) => program.area === alan) : [];
+  const selectedProgram = programs.find((program) => program.id === programGoal?.id);
+  const rank = programGoal?.rank ?? "";
+  const invalidRank = Boolean(selectedProgram && !/^[1-9]\d{0,6}$/u.test(rank));
   const [selection, setSelection] = useState<SetupSelection>({ subjectKeys: [], removedOutcomes: [], removedUnits: [] });
   const [ratings, setRatings] = useState<Record<string, UnitRating>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -212,6 +221,7 @@ export function OfficialSetupFlow({
   }, [exam, today]);
 
   function pickAlan(next: YksAlan) {
+    if (next !== alan) setProgramGoal(null);
     setAlan(next);
     setSingle(false);
     setSelection({ subjectKeys: subjectKeysForAlan(next), removedOutcomes: [], removedUnits: [] });
@@ -224,6 +234,7 @@ export function OfficialSetupFlow({
   }
 
   function toggleSubject(key: string) {
+    setProgramGoal(null);
     setAlan(null);
     setGroup(null);
     setSelection((s) =>
@@ -247,7 +258,7 @@ export function OfficialSetupFlow({
   }
 
   async function create() {
-    if (!exam || !topics.length || !examDate || examDate <= today) return;
+    if (!exam || !topics.length || !examDate || examDate <= today || invalidRank) return;
     setBusy(true);
     const onlySubject = counts.subjects === 1 ? tree?.subjects.find((s) => s.key === topics[0]!.subjectKey)?.label : null;
     const title = treeDef
@@ -274,7 +285,8 @@ export function OfficialSetupFlow({
       // Bu ekranda ünite seçilir, sırası elle değiştirilmez.
       topicOrderManual: false,
       learningPreferences: {
-        examTrack: treeDef ? EXAM_TRACK[exam] : exam === "lgs" ? "lgs" : alan === "tyt" ? "tyt" : "yks",
+        ...(selectedProgram ? { programGoal: { programId: selectedProgram.id, targetRank: Number(rank) } } : {}),
+        examTrack: treeDef ? EXAM_TRACK[treeDef.id] : exam === "lgs" ? "lgs" : alan === "tyt" ? "tyt" : "yks",
         studyBand: exam === "lgs" ? "ortaokul" : exam === "tus" || exam === "dus" || exam === "ales" ? "universite" : "sinav",
         officialPlan: {
           exam,
@@ -355,6 +367,7 @@ export function OfficialSetupFlow({
                 type="button"
                 className="osf-card"
                 onClick={() => {
+                  if (id !== exam) setProgramGoal(null);
                   setExam(id);
                   setStep("subjects");
                 }}
@@ -415,6 +428,62 @@ export function OfficialSetupFlow({
               ))}
             </div>
           ) : null}
+          {showProgramGoal ? (
+            <details className="osf-group">
+              <summary>
+                <strong>Bölüm ve sıralama hedefi</strong>
+                <span>{invalidRank ? "Sıralamanı kontrol et" : selectedProgram?.label ?? "İsteğe bağlı"}</span>
+                <ChevronDown className="h-4 w-4 osf-caret" aria-hidden />
+              </summary>
+              <div className="osf-units">
+                {!alan ? (
+                  <p className="osf-lead">Örnek programları görmek için yukarıdan alanını seç.</p>
+                ) : !programs.length ? (
+                  <p className="osf-lead">Bu alan için örnek program yok. Hedef seçmeden devam edebilirsin.</p>
+                ) : (
+                  <>
+                    <p className="osf-group-label">{ALAN_TITLE[alan]} alanından örnek programlar</p>
+                    <div className="osf-chips osf-source" role="radiogroup" aria-label="Örnek programlar">
+                      <button type="button" role="radio" className="osf-chip" aria-checked={!selectedProgram}
+                        data-on={!selectedProgram || undefined} onClick={() => setProgramGoal(null)}>
+                        Kararsızım
+                      </button>
+                      {programs.map((program) => (
+                        <button key={program.id} type="button" role="radio" className="osf-chip"
+                          aria-checked={program === selectedProgram} data-on={program === selectedProgram || undefined}
+                          onClick={() => {
+                            if (program !== selectedProgram) setProgramGoal({ id: program.id, rank: String(program.rank) });
+                          }}>
+                          {program.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedProgram ? (
+                      <>
+                        <p className="osf-source">
+                          {selectedProgram.year} taban sıralaması {selectedProgram.rank.toLocaleString("tr-TR")}.
+                          {" "}Geçmiş sıralama yerleşme garantisi vermez.{" "}
+                          <ExternalAnchor href={selectedProgram.url}>Resmî kaynağı aç</ExternalAnchor>
+                        </p>
+                        <label className="osf-field">
+                          <span>Hedef sıralaman</span>
+                          <input inputMode="numeric" value={rank} aria-invalid={invalidRank}
+                            aria-describedby={invalidRank ? "osf-rank-error" : undefined}
+                            onChange={(event) => setProgramGoal({ id: selectedProgram.id, rank: event.target.value })} />
+                        </label>
+                        {invalidRank ? (
+                          <p className="osf-note" id="osf-rank-error" role="alert">
+                            1 ile 9.999.999 arasında bir tam sayı yaz veya “Kararsızım”ı seç.
+                          </p>
+                        ) : null}
+                        <p className="osf-lead">Alanı veya ders seçimini değiştirirsen bölüm hedefin kaldırılır.</p>
+                      </>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </details>
+          ) : null}
           {treeDef && treeDef.groups.length ? (
             <div className="osf-chips" role="radiogroup" aria-label="Test">
               {treeDef.groups.map((g) => (
@@ -438,6 +507,7 @@ export function OfficialSetupFlow({
               role="switch"
               checked={single}
               onChange={(e) => {
+                setProgramGoal(null);
                 setSingle(e.target.checked);
                 setAlan(null);
                 setGroup(null);
@@ -487,7 +557,7 @@ export function OfficialSetupFlow({
           {exam ? <OfficialLinks exam={exam} /> : null}
           <div className="osf-bar">
             {summary}
-            <button type="button" className="osf-cta" disabled={!counts.units} onClick={() => setStep("topics")}>
+            <button type="button" className="osf-cta" disabled={!counts.units || invalidRank} onClick={() => setStep("topics")}>
               Konuları gör
             </button>
           </div>

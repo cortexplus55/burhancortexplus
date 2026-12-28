@@ -103,7 +103,7 @@ import { TeacherV3Welcome } from "@/components/chat/teacher-v3/teacher-v3-welcom
 import { loadRealtimeParts, preloadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
 import { TeacherDeck } from "@/components/chat/realtime/teacher-deck";
 import { useTeacherDeck } from "@/lib/tutor/use-teacher-deck";
-import { asksForPdfDeck, deckIssue, explanationDeckMessage, readPodcastCommand, resolveDeckTopic, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, unclearDeckRequest, unclearPodcastRequest } from "@/lib/tutor/deck-intent";
+import { asksForPdfDeck, deckIssue, declinesStudyOffer, explanationDeckMessage, readPodcastCommand, resolveDeckTopic, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, unclearDeckRequest, unclearPodcastRequest } from "@/lib/tutor/deck-intent";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { PodcastOffer, usePodcastSession } from "./realtime/podcast-offer";
 import { VoiceDeckOffer } from "./realtime/voice-deck-offer";
@@ -1468,6 +1468,12 @@ function ChatPanelSession({
     if (documentUnavailable && !file && !remote) return;
     if (!file && !remote && !text) {
       if (input) setInput("");
+      return;
+    }
+    // “Vazgeç” düğmesiyle aynı yerel işlem. Başlamış bir podcast'i iptal etmiş gibi gösterme.
+    if (allowDecks && voiceOffer && !podcastActive.current && declinesStudyOffer(text)) {
+      setVoiceOffer(null);
+      setInput("");
       return;
     }
     typedRef.current = text;

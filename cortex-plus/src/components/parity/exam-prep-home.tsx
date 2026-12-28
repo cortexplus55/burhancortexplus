@@ -55,6 +55,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CtaArrow } from "@/components/ui/cta-arrow";
+import { ExternalAnchor } from "@/components/ui/external-anchor";
+import { addDays, isoWeekday, istanbulDay } from "@/lib/istanbul-day";
+import type { readProgramGoal } from "@/lib/learning/target-plan";
 import { suggestSavedLesson } from "@/lib/learning/lesson-revisit";
 import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import {
@@ -93,6 +96,7 @@ import { PATH_FAR_NOTE, farNodeIds } from "@/lib/learning/study-path-window";
 import { buildPathSections, distinctTopicCount, sectionMasteryPct, sectionStatusLine } from "@/lib/learning/path-sections";
 import {
   applyDisplayDates,
+  isIsoDay,
   isShortPlan,
   pathNodeWhenLabel,
   pathOriginDay,
@@ -111,7 +115,7 @@ import {
   buildPrepProgressView,
   type PrepProgressView,
 } from "@/lib/learning/prep-progress-view";
-import { METRIC_HINT, METRIC_LABEL } from "@/lib/learning/prep-metrics";
+import { isCountedPathStep, METRIC_HINT, METRIC_LABEL } from "@/lib/learning/prep-metrics";
 import { nodeHeading } from "@/lib/learning/node-heading";
 import { groupNodesByPhase } from "@/lib/learning/exam-plan-phases";
 import { cn } from "@/lib/utils";
@@ -184,6 +188,25 @@ function planDuration(minutes: number): string {
   const remainder = minutes % 60;
   if (!hours) return `${minutes} dakika`;
   return remainder ? `${hours} saat ${remainder} dakika` : `${hours} saat`;
+}
+
+// Yolun görünüm için dağıttığı tarihlerden hedef üretme. Yalnız kayıttaki
+// bugünden itibaren kalan planlı adımlar. Hafta, ay sonunda kesilmez.
+function remainingProgramWork(nodes: readonly HomeNode[], skipKinds: ReadonlySet<string>, today: string, examDate: string | null) {
+  const sunday = addDays(today, 7 - isoWeekday(today));
+  const month = today.slice(0, 7);
+  let weekly = 0;
+  let monthly = 0;
+  for (const node of nodes) {
+    const date = node.sessionMeta?.calendarDate;
+    if ((node.status !== "ready" && node.status !== "locked") || node.planLocked || node.sessionMeta?.outsideWindow ||
+        !isCountedPathStep(node, skipKinds) || !isIsoDay(date) || date < today || (examDate && date > examDate)) continue;
+    const time = Date.parse(date);
+    if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) continue;
+    if (date <= sunday) weekly++;
+    if (date.startsWith(month)) monthly++;
+  }
+  return [weekly && `Bu hafta ${weekly} adım`, monthly && `Bu ay ${monthly} adım`].filter(Boolean).join(" · ");
 }
 
 /**
@@ -375,6 +398,7 @@ export function ExamPrepHome({
   examResult = null,
   firstTopicLock = null,
   officialNote = null,
+  programGoal = null,
   radioItems = [],
   analysis = null,
   program = null,
@@ -399,6 +423,7 @@ export function ExamPrepHome({
   radioItems?: RadioItem[];
   /** Resmî müfredattan kurulduysa kaynak notu (sunucuda kayıttan üretilir). */
   officialNote?: string | null;
+  programGoal?: ReturnType<typeof readProgramGoal>;
   /** 1. konu özeti; ücretsiz hesapta kilitli adım varsa dolu (`freeTopicLocks`). */
   firstTopicLock?: FirstTopicSummary | null;
   /**
@@ -516,6 +541,10 @@ export function ExamPrepHome({
   const stepLabels = useMemo(() => pathStepLabels(nodes), [nodes]);
   const stepLabelOf = (node: HomeNode) => stepLabels.get(node.id) ?? PLAN_NODE_META[node.kind].title;
   const skipKindSet = useMemo(() => new Set(pathSkipKinds), [pathSkipKinds]);
+  const goal = process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" ? programGoal : null;
+  const remainingWork = goal ? remainingProgramWork(
+    nodes, skipKindSet, istanbulDay(renderedAt == null ? undefined : new Date(renderedAt)), examDate,
+  ) : "";
   /**
    * Sıralı yol (3 Aralık 2026, Merkezi Kredi): etkin adım = sırayla ilk geçilmemiş (bitmemiş, atlanmamış) adım. Yalnız o
    * `Aç ({X} Kredi)` ya da `Atla (0 Kredi)` ile geçilir; ilerideki adımlar kilitli ama kredi etiketi şeffaf.
@@ -1007,6 +1036,17 @@ export function ExamPrepHome({
             <span style={{ width: `${Math.max(0, Math.min(100, progress.completionPct))}%` }} />
           </div>
         </div>
+        {goal && (
+          <section aria-label="YKS bölüm hedefin" className="cp-exam-source-note [overflow-wrap:anywhere]">
+            <strong>{goal.label}</strong>
+            <p>Hedefin ilk {goal.targetRank.toLocaleString("tr-TR")} ·{" "}
+              <ExternalAnchor href={goal.url} className="underline">
+                {goal.year} taban sırası {goal.rank.toLocaleString("tr-TR")}
+              </ExternalAnchor>
+            </p>
+            {remainingWork && <p>Takviminde kalan · {remainingWork}</p>}
+          </section>
+        )}
         {/* Belgesiz hazırlıkta içerik konunun genel bilgisinden geliyor.
             Öğrenci bunu bilmezse "notumda bu varmış" diye okur. */}
         {documentId ? null : officialNote ? (

@@ -16,6 +16,7 @@ import {
 } from "@/lib/tutor/realtime/config";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { voiceCommand } from "./voice-command";
+import { practiceHistory } from "./language-practice";
 import { SpeechPacer } from "@/lib/tutor/realtime/speech-pacer";
 import type { CapturedSegment } from "@/lib/tutor/realtime/voice-capture";
 import {
@@ -624,13 +625,12 @@ export class VoiceConversation {
 
   private historyFor(excludeIds: (string | null)[]): RealtimeTranscriptTurn[] {
     const skip = new Set(excludeIds.filter(Boolean));
-    return this.turns
-      .filter((turn) => !skip.has(turn.id) && !turn.uncertain && turn.text.trim())
+    const turns = this.turns.filter((turn) => !skip.has(turn.id) && !turn.uncertain && turn.text.trim());
+    return practiceHistory(turns, VOICE_HISTORY_TURNS)
       .map((turn) => ({
         role: turn.role,
         text: turn.image ? "(Öğrenci bu noktada bir fotoğraf paylaştı.)" : turn.text.trim(),
       }))
-      .slice(-VOICE_HISTORY_TURNS)
       .map((turn) => ({
         role: turn.role,
         text:

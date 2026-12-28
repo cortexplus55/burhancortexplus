@@ -273,6 +273,8 @@ it.each([
 });
 
 it.each([
+  "Favorilerden 5 kartı çıkar", "Favorilerimden beş kart çıkartır mısın?",
+  "Çalışma setimden 5 kart çıkar", "Tekrar setinden beş kartı çıkar", "Setten beş kart çıkart",
   "Arşivden beş kart çıkar", "Çöpten beş kartı çıkart", "Sıradan beş kart çıkar",
   "Sistemden 5 kart çıkar", "Listemden beş kart çıkartır mısın?", "Beş kartı çıkart",
   "On, beş kart hazırla", "Bilge, yirmi, beş tane kart hazırla",

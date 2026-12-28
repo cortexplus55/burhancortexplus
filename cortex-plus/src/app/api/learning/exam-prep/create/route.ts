@@ -53,6 +53,7 @@ import {
   type SetupNodeWrite,
   type SetupTopicWrite,
 } from "@/lib/learning/prep-setup-split";
+import { readProgramGoal } from "@/lib/learning/target-plan";
 import { linkScanResponsesToPrep, SCAN_LINK_MAX_TOKENS } from "@/lib/level-check/link-scan";
 
 
@@ -77,7 +78,11 @@ const prefsSchema = z
       .optional(),
     modalities: z.array(z.enum(["reading", "listening", "watching", "practice"])).max(4).optional(),
     language: z.enum(["tr", "en"]).optional(),
-    examTrack: z.enum(["tyt", "ayt", "yks", "kpss", "tus", "lgs", "ales", "uni"]).optional(),
+    programGoal: z.object({
+      programId: z.string().min(1).max(64),
+      targetRank: z.number().int().min(1).max(9_999_999),
+    }).optional(),
+    examTrack: z.enum(["tyt", "ayt", "yks", "kpss", "tus", "lgs", "ales", "uni", "dus", "yds", "dgs"]).optional(),
     studyBand: z.enum(["ortaokul", "lise", "sinav", "universite"]).optional(),
     examOccasion: z.enum(["okul", "vize", "genel"]).optional(),
     /** Sınavın saati ve yeri (30 Ekim 2026, isteğe bağlı): göç yok, bu jsonb alanında durur. */
@@ -207,6 +212,11 @@ export async function POST(request: Request) {
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return invalidInputResponse(parsed.error, CREATE_FIELD_LABELS);
+  // Alan, puan türü ve yıl katalogla doğrulanmadan ücret ayırma veya kayıt yapma.
+  if (parsed.data.learningPreferences?.programGoal &&
+      (process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL !== "1" || !readProgramGoal(parsed.data.learningPreferences))) {
+    return NextResponse.json({ error: "Bölüm hedefi bu planla eşleşmiyor. Hedefi yeniden seç veya kaldır." }, { status: 400 });
+  }
   const learningPreferences = parsed.data.learningPreferences
     ? checkedOfficialPlan(parsed.data.learningPreferences, parsed.data.topics)
     : undefined;

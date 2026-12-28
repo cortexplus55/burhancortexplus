@@ -6,6 +6,7 @@ import { creditLabel } from "@/lib/credits/config";
 import { buildExamScheduleV2, scheduleSessionsToNodeDrafts } from "@/lib/learning/exam-schedule-v2";
 import { mergeStudyPathTemplate } from "@/lib/learning/exam-prep-plan";
 import { daysBetween } from "@/lib/learning/path-dates";
+import { readProgramGoal } from "@/lib/learning/target-plan";
 import { PATH_STEP_COPY, openStepLabel, stepChargeNow, stepCreditChip, stepCreditCost } from "@/lib/learning/path-step-access";
 import { PrepDueReviewCard } from "@/components/parity/prep-review-card";
 
@@ -69,6 +70,67 @@ function renderHome(overrides: Partial<Parameters<typeof ExamPrepHome>[0]> = {})
 function openOptions() {
   fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
 }
+
+describe("K039 · YKS bölüm hedefi", () => {
+  const preferences = {
+    examTrack: "yks", officialPlan: { exam: "yks", alan: "say", singleSubject: false },
+    programGoal: { programId: "buu-2026-tip", targetRank: 8000 },
+  };
+  const programGoal = readProgramGoal(preferences);
+  // İstanbul'da 28 Aralık Pazartesi. Bu haftanın son üç günü yeni yılda.
+  const props = { programGoal, examType: "YKS", renderedAt: Date.parse("2026-12-27T21:05:00Z") };
+  const scheduled = (index: number, calendarDate: string, extra: Partial<HomeNode> = {}): HomeNode => ({
+    ...lesson, id: "scheduled-" + index, sortOrder: index, sessionMeta: { calendarDate }, ...extra,
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("öğrencinin sırasını resmî yıldan ayırır ve haftayı ay sonunda kesmez", () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    renderHome({ ...props, nodes: [
+      scheduled(0, "2026-12-27"), scheduled(1, "2026-12-28"), scheduled(2, "2026-12-31", { status: "locked" }),
+      scheduled(3, "2027-01-03"), scheduled(4, "2027-01-04"),
+      scheduled(5, "2026-12-28", { status: "done" }), scheduled(6, "2026-12-29", { status: "skipped" }),
+      scheduled(7, "2026-12-30", { kind: "readiness" }), scheduled(8, "2026-12-31", { planLocked: true }),
+      scheduled(9, "2026-12-31", { sessionMeta: { calendarDate: "2026-12-31", outsideWindow: true } }),
+    ] });
+    const goal = screen.getByRole("region", { name: "YKS bölüm hedefin" });
+    expect(goal.textContent).toContain("Bursa Uludağ Üniversitesi · Tıp");
+    expect(goal.textContent).toContain("Hedefin ilk 8.000");
+    expect(screen.getByRole("link", { name: /2026 taban sırası 8.920/ }).getAttribute("href")).toBe(programGoal?.url);
+    expect(goal.textContent).toContain("Bu hafta 3 adım");
+    expect(goal.textContent).toContain("Bu ay 2 adım");
+    expect(goal.textContent).not.toMatch(/yerleşirsin|tahmin|garanti|%/);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("ayın sonraki haftalarını sayar, şubatın geçersiz gününü ve kapsam dışı adımı saymaz", () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    renderHome({ ...props, renderedAt: Date.parse("2027-02-01T08:00:00Z"), pathSkipKinds: ["podcast"], nodes: [
+      scheduled(0, "2027-02-07"), scheduled(1, "2027-02-08"), scheduled(2, "2027-02-28"),
+      scheduled(3, "2027-02-29"), scheduled(4, "2027-02-06", { kind: "podcast" }),
+    ] });
+    expect(screen.getByRole("region", { name: "YKS bölüm hedefin" }).textContent)
+      .toContain("Bu hafta 1 adım · Bu ay 3 adım");
+  });
+
+  it("takvimsiz adımlardan ya da sınavdan sonraki günlerden iş türetmez", () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    renderHome({ ...props, examDate: "2026-12-30", nodes: [lesson, scheduled(1, "2026-12-31")] });
+    const goal = screen.getByRole("region", { name: "YKS bölüm hedefin" });
+    expect(goal.textContent).toContain("Hedefin ilk 8.000");
+    expect(goal.textContent).not.toMatch(/Bu hafta|Bu ay/);
+  });
+
+  it("bayrak kapalıyken veya doğrulanmış seçim yokken mevcut görünümü korur", () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "0");
+    renderHome(props);
+    expect(screen.queryByRole("region", { name: "YKS bölüm hedefin" })).toBeNull();
+    cleanup();
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    renderHome({ ...props, programGoal: readProgramGoal({ ...preferences, examTrack: "lgs" }) });
+    expect(screen.queryByRole("region", { name: "YKS bölüm hedefin" })).toBeNull();
+  });
+});
 
 describe("K011 · kayıtlı planın ilk görünümü", () => {
   const initialPlan = { requiredMinutes: 125, dailyMinutes: 35, daysLeft: 9 };

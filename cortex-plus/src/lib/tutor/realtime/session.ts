@@ -530,15 +530,17 @@ export async function createVoiceSession(
   }
   let initialBalance: number | null = null;
   if (access === "paid") {
-    let balance = await deps.balance(service, userId);
+    const balance = await deps.balance(service, userId);
+    // Yeni istemci bağlantı anındaki bakiyeyi, eski istemci ilk kesinti sonrasını görür.
+    if (body.activeBilling) initialBalance = balance;
     if (balance !== null && balance < REALTIME_MINUTE_CREDITS) {
       const result = await settlePrevious(service, deps, userId, "refund_only");
       if (result === "busy") return refusal(503, "busy");
-      if (result === "refunded") balance = await deps.balance(service, userId) ?? balance;
-      if (balance < REALTIME_MINUTE_CREDITS) return insufficient(balance);
+      if (result !== "refunded") return insufficient(balance);
+      const afterRefund = await deps.balance(service, userId) ?? balance;
+      if (afterRefund < REALTIME_MINUTE_CREDITS) return insufficient(afterRefund);
+      if (body.activeBilling) initialBalance = afterRefund;
     }
-    // Ücretsiz bağlantı sırasında gösterilecek bakiye. Eski istemci ilk kesintiden sonraki bakiyeyi alır.
-    if (body.activeBilling) initialBalance = balance;
   }
   const voice = realtimeVoice(body.voice);
   const prepId = body.sourceMode === "general" ? null : body.prepId ?? null;

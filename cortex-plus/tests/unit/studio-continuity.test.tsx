@@ -141,6 +141,7 @@ it("7.9 · önceki abluka ve sonraki sınır katmanlarını ayırır. Kaynak ve 
   const point=vi.fn();
   render(show("Berlin ablukası ve hava köprüsünü anlat",point));
   await screen.findByLabelText("Abluka tarihi");
+  expect(point).not.toHaveBeenCalled();
   change("Abluka tarihi","0");
   expect(screen.getByRole("status").textContent).toContain("henüz başlamadı");
   expect(screen.getByRole("status").textContent).toContain("Kara yolu kapalı");
@@ -149,7 +150,13 @@ it("7.9 · önceki abluka ve sonraki sınır katmanlarını ayırır. Kaynak ve 
   expect(point.mock.lastCall?.[0]).toContain("12 Mayıs 1949");
   expect(point.mock.lastCall?.[0]).toContain("Kara yolu açıldı");
   expect(screen.getByText(/Berlin Belediyesi/).getAttribute("href")).toContain("berlin.de");
-  click("Sınır ve göç"); change("Olay tarihi","2"); click("Potsdam"); click("İklim");
+  click("Sınır ve göç");
+  expect(point.mock.lastCall?.[0]).toContain("13 Ağustos 1961");
+  change("Olay tarihi","2"); click("Potsdam"); click("İklim");
+  click("Abluka ve ticaret");
+  expect(point.mock.lastCall?.[0]).toContain("12 Mayıs 1949");
+  click("Sınır ve göç");
+  expect(point.mock.lastCall?.[0]).toContain("10 Kasım 1989 · Potsdam · Berlin iklimi");
   click("Derse devam et");
   expect(screen.getByText(/Son çalışman.*Potsdam.*iklimi/)).toBeTruthy();
   click("Deneyime dön");

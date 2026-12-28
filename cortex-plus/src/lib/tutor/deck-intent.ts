@@ -7,6 +7,12 @@ const fold = (s: string) => s.toLocaleLowerCase("tr")
   .replace(/ı/g, "i").replace(/ş/g, "s").replace(/ç/g, "c")
   .replace(/ü/g, "u").replace(/ö/g, "o").replace(/ğ/g, "g");
 
+/** Yalnız açık bir teklifin yanıtı. “Boş ver, mitozdan beş kart hazırla” yeni bir istektir. */
+export function declinesStudyOffer(message: string): boolean {
+  const line = fold(message.normalize("NFC").trim().replace(/[.!?…]+$/u, "")).replace(/[\s,]+/gu, " ");
+  return /^(?:(?:bilge|hocam|lutfen) )*(?:hayir|(?:hayir )?(?:(?:bunu |teklifi )?iptal(?: et| eder misin)?|vazgec(?:tim)?|bos ?ver|simdi degil|istemiyorum|yapma|hazirlama|olusturma|gerek yok|reddet|onaylamiyorum))(?: (?:lutfen|hocam|bilge|tesekkurler|tesekkur ederim|sag ol))?$/u.test(line);
+}
+
 function numberWord(word: string): number | null {
   if (/^(?:0|[1-9]\d{0,5})$/u.test(word)) return Number(word);
   if (units.includes(word)) return units.indexOf(word);
@@ -203,6 +209,7 @@ export function readDeckCommand(message: string): DeckCommand | null {
   // “Beş kartı çıkar” silme isteği olabilir. Kaynak veya konu olmadan üretim teklif etme.
   if (command[0].startsWith(" cikar") && ((!raw && !trailing) ||
       /^(?:sistemden|siradan)$/u.test(fold(raw)) ||
+      /(?:^| )(?:favoriler|set(?:ler)?)(?:im|in|imiz|iniz)?(?:den|ten)$/u.test(fold(raw)) ||
       /(?:^| )(?:liste|deste|kutu|paket|grup|kutuphane|koleksiyon|arsiv|cop)\p{L}*(?: |$)/u.test(fold(raw)))) return null;
   // Yalnız açık, olumlu defter isteği. Kişisel kaynaklar genel bir konuya
   // dönüşmez. Başlık öğrenciye gösterilir, asıl kapsamı sunucu okur.

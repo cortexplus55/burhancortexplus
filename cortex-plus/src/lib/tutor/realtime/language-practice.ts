@@ -12,10 +12,26 @@ export const practiceScenes = {
 export const practiceLanguages = ["İngilizce", "Almanca", "Fransızca", "İspanyolca"] as const;
 export type PracticeLanguage = typeof practiceLanguages[number];
 type Scene = keyof typeof practiceScenes;
+type Turn = { role: string; text: string; uncertain?: unknown; interrupted?: boolean; final?: boolean };
+
+// Uzayan görüşmede son konuşmaların yanına yalnız etkin pratiği belirleyen
+// gerçek öğrenci sözlerini al. Yeni bir söz üretme veya geçmiş sınırını aşma.
+export function practiceHistory<T extends Turn>(turns: readonly T[], limit: number): T[] {
+  if (turns.length <= limit) return turns.slice();
+  const choices = new Map<string, number>();
+  if (!readPractice(turns, choices)?.active) return turns.slice(-limit);
+  const keep = new Set(choices.values());
+  for (let i = turns.length - 1; i >= 0 && keep.size < limit; i--) keep.add(i);
+  return turns.filter((_, index) => keep.has(index)).slice(-limit);
+}
 
 // Only a student's explicit request activates role-play. A quoted phrase in the
 // teacher's reply or the title of a language class cannot launch it.
-export function languagePractice(turns: readonly { role: string; text: string; uncertain?: unknown; interrupted?: boolean; final?: boolean }[]) {
+export function languagePractice(turns: readonly Turn[]) {
+  return readPractice(turns);
+}
+
+function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
   let active = false;
   let step = 0;
   let defer = false;
@@ -24,7 +40,7 @@ export function languagePractice(turns: readonly { role: string; text: string; u
   let scene: Scene | null = null;
   let language: PracticeLanguage | null = null;
   let level = "";
-  for (const turn of turns) {
+  for (const [i, turn] of turns.entries()) {
     if (turn.role !== "user" || turn.final === false || turn.interrupted || turn.uncertain) continue;
     closing = false;
     const text = turn.text.normalize("NFC").toLocaleLowerCase("tr").replace(/ıngiliz/gu,"ingiliz").replace(/[.!?…]+$/u, "").trim();
@@ -36,9 +52,15 @@ export function languagePractice(turns: readonly { role: string; text: string; u
     const lang = practiceLanguages.find(name=>text.includes(name.toLocaleLowerCase("tr")));
     const role = /havaliman|havaalan/u.test(text) ? "Havalimanı" : /restoran|lokanta/u.test(text) ? "Restoran" :
       /serbest (?:sohbet|konuş)/u.test(text) ? "Serbest sohbet" : null;
+    if (/(?:pratiği|pratik|diyaloğu|diyalog|rolü) (?:yapma(?:yalım)?|(?:yapmak |canlandırmak )?istemiyorum)(?!\p{L})/u.test(text)) {
+      active = false;
+      continue;
+    }
     if (/(?:dil pratiği|konuşma pratiği|(?:ingilizce|almanca|fransızca|ispanyolca) (?:konuşalım|prati[kğ]|diyalo[gğ])|rol (?:yapalım|canlandır))/u.test(text) ||
         (lang && role && /diyalo[gğ]|rolü|canlandır|konuşalım|prati[kğ]/u.test(text))) {
       if (!active) {
+        choices?.clear();
+        choices?.set("start", i);
         defer = false;
         level = "";
         scene = null;
@@ -48,14 +70,29 @@ export function languagePractice(turns: readonly { role: string; text: string; u
       step = 0;
     }
     const newLesson = /(?:^|\s)(?:matematik|fizik|kimya|biyoloji|python|javascript|html|css|fonksiyon|kuvvet|hücre|sarkaç|eğik atış|kalb|gezegen|tutulma|berlin)\p{L}*.{0,48} (?:anlat|çalış|çöz|göster|öğret|aç|geç)(?:alım|elim|abilir misin|ebilir misin|sana|ir misin|ar mısın)?$/u.test(text);
-    if (newLesson || /(?:pratiği (?:bitir|bırak|yapma|istemiyorum)|ders[eia] (?:geri )?dön|konu değiştir|başka konu|pratik (?:yapma|istemiyorum))/u.test(text)) active = false;
+    if (newLesson || /(?:pratiği (?:bitir|bırak)|ders[eia] (?:geri )?dön|konu değiştir|başka konu)/u.test(text)) active = false;
     if (!active) continue;
-    if (role && /geç|prati[kğ]|rol|canlandır|diyalo[gğ]|konuşalım/u.test(text)) scene = role;
-    if (lang && (!language || /geç|prati[kğ]|konuşalım|rol|diyalo[gğ]/u.test(text))) language = lang;
+    if (role && /geç|prati[kğ]|rol|canlandır|diyalo[gğ]|konuşalım/u.test(text)) {
+      scene = role;
+      choices?.set("scene", i);
+    }
+    if (lang && (!language || /geç|prati[kğ]|konuşalım|rol|diyalo[gğ]/u.test(text))) {
+      language = lang;
+      choices?.set("language", i);
+    }
     const grade = /\b([abc][12])\b/u.exec(text)?.[1];
-    if (grade && /seviy|düzey|prati[kğ]|konuşalım/u.test(text)) level = grade.toUpperCase();
-    if (/^(?:düzeltmeleri sona bırak|sonunda düzelt|en son düzelt)$/u.test(text)) defer = true;
-    if (/^(?:cümle bitince düzelt|hemen düzelt)$/u.test(text)) defer = false;
+    if (grade && /seviy|düzey|prati[kğ]|konuşalım/u.test(text)) {
+      level = grade.toUpperCase();
+      choices?.set("level", i);
+    }
+    if (/^(?:düzeltmeleri sona bırak|sonunda düzelt|en son düzelt)$/u.test(text)) {
+      defer = true;
+      choices?.set("defer", i);
+    }
+    if (/^(?:cümle bitince düzelt|hemen düzelt)$/u.test(text)) {
+      defer = false;
+      choices?.delete("defer");
+    }
     const index = hints.findIndex(label => label.toLocaleLowerCase("tr") === text);
     help = index >= 0 ? Math.min(step, index) : /^(?:türkçe )?(?:yardım(?: et)?|ipucu(?: ver)?|bir ipucu daha|biraz daha yardım|söyleyemedim|nasıl söyleyebilirim)$/u.test(text) ? step : -1;
     step = help < 0 ? 0 : Math.min(2, help + 1);
