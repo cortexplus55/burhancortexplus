@@ -131,6 +131,8 @@ import {
   type TeachModeV2,
   type TutorStyle,
 } from "@/lib/learning/tutor-style";
+import { PdfSource } from "./pdf-source";
+import { pdfSourceLabel } from "@/lib/teacher/pdf-intro";
 import { v3PlainText } from "@/lib/teacher/v3-reply";
 import { lessonRecapItems } from "@/lib/teacher/lesson-recap";
 import { AUTO_SPEAK_GATE_NAME, readAutoSpeak, writeAutoSpeak } from "@/lib/teacher/auto-speak";
@@ -194,6 +196,7 @@ import {
 type TeachStyle = TutorStyle | TeachModeV2;
 
 type Message = {
+  pdfSource?: string;
   role: "user" | "assistant";
   content: string;
   isError?: boolean;
@@ -2341,10 +2344,10 @@ function ChatPanelSession({
         return assistant;
       };
       let thoughtMs: number | undefined;
-      const renderReply = (content: string, id?: string) => {
+      const renderReply = (content: string, id?: string, pdfSource?: string) => {
         if (thoughtMs == null && content.trim()) thoughtMs = Date.now() - startedAt;
         const fields = v3 ? { streamed: true, ...(thoughtMs != null ? { thoughtMs } : {}) } : {};
-        setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content, id, ...fields }]);
+        setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content, id, pdfSource, ...fields }]);
       };
       const result = await readChatReply(res, controller.signal, (draft) => {
         if (isCurrent()) renderReply(display(draft));
@@ -2363,7 +2366,10 @@ function ChatPanelSession({
       const savedConversation = trailer?.conversationId || newConversation;
       if (savedConversation) conversationId.current = savedConversation;
       const replyId = trailer?.messageId || messageId;
-      renderReply(assistant, replyId);
+      const pdfSource = request.pdfIntro && (trailer?.sources ?? sourceCount) > 0
+        ? pdfSourceLabel(trailer?.sourceDoc ?? sourceDoc, Number(trailer?.sourcePage ?? sourcePage))
+        : undefined;
+      renderReply(assistant, replyId, pdfSource);
       if (afterExplanation) setVoiceOffer(afterExplanation);
       if (v3) completedReadRef.current = { content: assistant, id: replyId };
       chatOperationIds.current = null;
@@ -3770,6 +3776,7 @@ function ChatPanelSession({
                           quickActions={index === messages.length - 1}
                           maxChips={teacherV2 ? ONE_MOVE_MAX_CHIPS : undefined}
                         />
+                        <PdfSource label={message.pdfSource} />
                         <MessageActions
                           content={message.content}
                           messageId={feedbackEnabled ? message.id : undefined}
@@ -4726,6 +4733,7 @@ function ChatPanelSession({
                         quickActions={index === messages.length - 1}
                       />
                     ) : null}
+                    <PdfSource label={message.pdfSource} />
                   </div>
                 ))}
                 {loading &&

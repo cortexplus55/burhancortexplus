@@ -93,7 +93,8 @@ function fixture(s, index, undated = false, published) {
 const visual = process.argv.includes("--lesson-control");
 const voice = process.argv.includes("--voice");
 const postgres = process.argv.includes("--practice-db");
-const upload = process.argv.includes("--upload");
+const resumePdf = process.argv.includes("--resume-pdf");
+const upload = resumePdf || process.argv.includes("--upload");
 const general = upload || process.argv.includes("--general");
 const integrated = general || postgres || process.argv.includes("--practice");
 let db;
@@ -156,6 +157,18 @@ const mock = createServer(async (req, res) => {
     return res.end(state.storage.buffer);
   }
   if (!url.pathname.startsWith("/rest/v1/") || req.headers.apikey !== key) return send(null, 403);
+  if (resumePdf && table === "chat_operations" && req.method === "POST") {
+    let raw = "";
+    for await (const part of req) raw += part;
+    const op = JSON.parse(raw);
+    const entries = state.tables.chat_operations;
+    if (!entries.some(entry => entry.id === op.id)) entries.push({ ...op, result: null });
+    return send([]);
+  }
+  if (resumePdf && req.method === "POST" && /^(messages|complete_chat|save_chat)/.test(table)) {
+    state.writes.push({ table });
+    return send(null, 403);
+  }
   if (general && !["HEAD", "GET"].includes(req.method) &&
       /^(exam_prep|create_exam|notification|send_|schedule_|mock_exam|learning_goal)/.test(table)) {
     let raw = "";
@@ -253,6 +266,9 @@ const mock = createServer(async (req, res) => {
     if (expr === "is.null") rows = rows.filter(row => row[field] == null);
     if (expr.startsWith("eq.")) rows = rows.filter((row) => String(row[field]) === expr.slice(3));
     if (expr.startsWith("neq.")) rows = rows.filter((row) => String(row[field]) !== expr.slice(4));
+  }
+  if (resumePdf && table === "messages" && url.searchParams.has("limit")) {
+    rows = rows.slice(0, Number(url.searchParams.get("limit")));
   }
   if (table === "exam_prep_node_attempts" && rows.length) state.reads++;
   const incomplete = state.incomplete && table === "exam_prep_node_attempts" && req.headers.prefer?.includes("count=exact");
@@ -570,7 +586,10 @@ try {
         next = startNext(enabled);
         await ready();
       } };
-    if (upload) await runUploads({ ...runner, browser, api, dir, fixture });
+    if (resumePdf) {
+      const { checkResume } = await import("./resume-pdf.mjs");
+      await checkResume({ ...runner, browser, api, fixture });
+    } else if (upload) await runUploads({ ...runner, browser, api, dir, fixture });
     else await runGeneral({ ...runner, record: (await preparePractice())[0] });
   } else browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   if (visual) {

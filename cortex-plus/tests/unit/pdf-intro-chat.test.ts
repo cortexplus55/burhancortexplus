@@ -252,3 +252,18 @@ it("K051 · açık değişiklik eski PDF adımına geri bağlanmaz, aynı PDF se
     expect(loaded?.status === "selected" && loaded.pdfIntro).toBeFalsy();
   }
 });
+
+it("K051 · dosya ve sayfa yalnız ilgili yanıttaki geçerli atıftan okunur", async () => {
+  const { savedPdfSource } = await import("@/lib/teacher/pdf-intro");
+  const marker = { kind: "typed_source", documentId: id, prepId: null, sourceMode: "mixed", pdfIntro: true, pdfSection: 1 };
+  const citation = { documentId: id, documentName: "Fizyoloji.pdf", pageNumber: 6, reference: 1 };
+  const other = { ...citation, documentId: "other", documentName: "Başka.pdf" };
+  const source = (...citations: unknown[]) => savedPdfSource({ role: "assistant", citations });
+  expect(source(other, citation, marker)).toBe("Fizyoloji.pdf · s.6");
+  expect(source(other, marker)).toBeUndefined();
+  expect(source(citation, marker, marker)).toBeUndefined();
+  expect(source(citation, { ...marker, kind: "source_reset" })).toBeUndefined();
+  expect(source({ ...citation, pageNumber: 0 }, marker)).toBeUndefined();
+  expect(source({ ...citation, documentName: null }, marker)).toBeUndefined();
+  expect(savedPdfSource({ role: "user", citations: [citation, marker] })).toBeUndefined();
+});

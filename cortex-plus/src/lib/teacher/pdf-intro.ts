@@ -77,3 +77,18 @@ export function pdfIntroPages(source: SourcePage[], section = 0) {
     : "Bu derste PDF’nin yalnızca seçili bölümünü kullanıyoruz (" + labels + ").";
   return { pages, note, hasNext: !cursor.next().done };
 }
+
+/** Yalnız yanıtın kendi belgesine ait gerçek sayfa atfını göster. */
+export function pdfSourceLabel(name: unknown, page: unknown) {
+  if (typeof name !== "string" || !name.trim() || typeof page !== "number" || !Number.isSafeInteger(page) || page < 1) return;
+  return name.trim() + " · s." + page;
+}
+
+export function savedPdfSource(row: SourceRow) {
+  if (row.role !== "assistant" || !Array.isArray(row.citations)) return;
+  const selected = pdfCheckpoint([row]);
+  if (!selected) return;
+  const ref = row.citations.find(item => item?.documentId === selected.documentId &&
+    Number.isSafeInteger(item.reference) && item.reference > 0);
+  return pdfSourceLabel(ref?.documentName, ref?.pageNumber);
+}

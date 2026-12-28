@@ -1,3 +1,4 @@
+import { savedPdfSource } from "@/lib/teacher/pdf-intro";
 import { GENERAL_PDF_PROMPT } from "@/lib/teacher/lesson-path";
 import { samplePrompt } from "@/lib/platform/guest-plan-transfer";
 import { isVoiceConversationTitle } from "@/lib/tutor/realtime/voice-recap";
@@ -146,6 +147,7 @@ export default async function OgretmenPage({
     content: string;
     id?: string;
     rating?: 1 | -1 | null;
+    pdfSource?: string;
   }[] = [];
   let conversationId: string | undefined;
   const conversation = (conversationRead as { data: { id: string; title: string | null } | null }).data;
@@ -186,12 +188,13 @@ export default async function OgretmenPage({
   if (conversation) {
     conversationId = conversation.id;
     // İki ayrı sorgu, çünkü sütun listesi tip düzeyinde sabit olmak zorunda.
-    initialMessages = ((rows ?? []) as { id: string; role: string; content: string; rating?: number | null }[])
+    initialMessages = ((rows ?? []) as { id: string; role: string; content: string; rating?: number | null; citations: unknown }[])
       .filter((row) => row.role === "user" || row.role === "assistant")
       .reverse()
       .map((row) => ({
         role: row.role as "user" | "assistant",
         content: row.content as string,
+        pdfSource: savedPdfSource(row),
         id: row.id as string,
         rating: ("rating" in row ? (row.rating as 1 | -1 | null) : null) ?? null,
       }));

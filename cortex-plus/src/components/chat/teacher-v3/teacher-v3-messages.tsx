@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { PdfSource } from "../pdf-source";
 import { MessageActions, type Rating } from "@/components/chat/message-actions";
 import { V3PathCard, V3SequenceOffer } from "@/components/chat/teacher-v3/teacher-v3-cards";
 import { TeacherV3Turn } from "@/components/chat/teacher-v3/teacher-v3-turn";
@@ -36,6 +37,7 @@ export type V3LocalCard =
 
 /** Listenin okuduğu mesaj alanları (panelin mesaj türü bunları taşır). */
 export type V3ThreadMessage = {
+  pdfSource?: string;
   role: "user" | "assistant";
   content: string;
   isError?: boolean;
@@ -173,7 +175,7 @@ export function TeacherV3Messages({
           answeredWith={next?.role === "user" ? next.content : null}
           onCheckAnswer={(option) => onSend(quickCheckAnswerPrompt(option))}
           onFollowUp={(question) => onSend(question)}
-          actions={actions}
+          actions={<><PdfSource label={message.pdfSource} />{actions}</>}
           face={face}
           oneCard={oneCard}
         />
