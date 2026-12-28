@@ -22,8 +22,17 @@ function politeCommand(line: string) {
     .replace(/\bed(?:er|ebilir) misin(?:iz)?$/u, "et");
 }
 
+// Hazır olduğunu bildiren öğrenci, mevcut soruyu atlamış sayılmaz.
+const READY = /^(?:(?:tamam|tamamdir|peki|evet|simdi|artik) )*hazirim$/u;
+
+function wantsThinkingTime(line: string) {
+  // "Bir dakika" bir süre sorusunun cevabı olabilir. Açık bir talep ara.
+  return /^(?:(?:biraz|bir sure|bir dakika|bir saniye|bir an) )?(?:dur|bekle|dusunmek istiyorum|dusuneyim|dusunebilir miyim)$/u.test(line) ||
+    /^(?:bana )?(?:dusunmem icin |dusunmek icin )?(?:(?:biraz|bir) )?(?:sure|zaman|dakika|saniye) ver$/u.test(line);
+}
+
 export function qaContinue(text: string) {
-  return voiceCommand(text) === "resume" ||
+  return READY.test(commandWords(text)) || voiceCommand(text) === "resume" ||
     /^(?:(?:tamam|peki|evet|hadi|lutfen|olur|haydi|anladim|simdi|hocam|okay|ok|yes) )*(?:devam(?: et| edelim| etsene| edebiliriz| eder misin)?|surdur|go on|continue|resume)(?: please)?$/u.test(commandWords(text));
 }
 
@@ -33,19 +42,22 @@ export function qaAction(text: string | undefined, dialogue?: DialogueTurn | nul
   const line = politeCommand(commandWords(text));
   if (!/[\p{L}\p{N}]/u.test(text)) return "repeat";
   const playback = voiceCommand(text);
-  if (dialogue?.cue === "pause" || playback === "pause" || /^(?:dur|durdur|duraklat|(?:biraz |bir dakika )?bekle|devam etme|pause)$/u.test(line)) return "pause";
+  if (dialogue?.cue === "pause" || playback === "pause" || wantsThinkingTime(line) || /^(?:durdur|duraklat|devam etme|pause)$/u.test(line)) return "pause";
   // A short navigation command is distinct from a real answer containing “devam”.
+  if (READY.test(line)) return "repeat";
   if (qaContinue(text)) return "next";
+  const question = line.replace(/^(?:son|bu|su|az onceki) soruyu /u, "soruyu ");
   if (playback === "repeat" || playback === "slow" ||
-      /^(?:soruyu )?(?:biraz |daha )?yavas (?:oku|sor|tekrarla|anlat|konus)(?:ur musun)?$/u.test(line) ||
-      /^(?:(?:soruyu )?(?:tekrarla|tekrar et|(?:tekrar|bir daha|yeniden) (?:sor|oku))|soruyu oku|soru neydi|(?:please )?repeat the question(?: please)?)$/u.test(line)) return "repeat";
+      /^soruyu (?:(?:tekrar|bir daha|yeniden) )?soyle$/u.test(question) ||
+      /^(?:soruyu )?(?:biraz |daha )?yavas (?:oku|sor|tekrarla|anlat|konus)(?:ur musun)?$/u.test(question) ||
+      /^(?:(?:soruyu )?(?:tekrarla|tekrar et|(?:tekrar|bir daha|yeniden) (?:sor|oku))|soruyu oku|soru neydi|(?:please )?repeat the question(?: please)?)$/u.test(question)) return "repeat";
   if (/^(?:(?:bana )?(?:(?:yeni|baska|siradaki|sonraki|diger) )?(?:bir )?soru sor|beni (?:sina|test et|(?:bir )?yokla)|quiz me|test me)$/u.test(line)) return "next";
-  const transition = line.replace(/^(?:bilmiyorum|bilemedim|hatirlamiyorum) /u, "");
+  const transition = line.replace(/^(?:bilmiyorum|bilemedim|hatirlamiyorum|vazgectim|bos ver) /u, "");
   if (/^(?:(?:bu|su) soruyu |bunu |soruyu )?(?:(?:cevap|yanit) vermeden |cevaplamadan |yanitlamadan )?(?:(?:sonraki|siradaki|diger|baska|yeni) (?:bir )?soruya )?(?:gecelim|gec|gecebilir miyiz|atla|atlayalim|pas gec(?:elim)?|devam et|devam edelim)$/u.test(transition)) return "next";
   if (dialogue?.cue === "skip" || /^(?:(?:tamam|peki|hadi|lutfen) )*(?:gec|pas|atla|sonraki|siradaki|diger|yeni|baska|next|skip)(?: bir)?(?: soru(?:yu|ya)?| question)?(?: sor| gec| ver)?(?: lutfen)?$/.test(line)) return "next";
   if (dialogue?.cue === "resume" || dialogue?.cue === "ack" ||
       /^(?:(?:peki|evet|tamam|olur|haydi|hadi|anladim|simdi|hocam|lutfen|okay|ok|yes) )*(?:tamam|olur|peki|anladim|kaldigimiz yerden devam et|ok|okay)(?: hocam| lutfen| please)?$/.test(line)) return "repeat";
-  if (dialogue?.cue === "hint" || /^(?:bir )?(?:ipucu(?: alabilir miyim)?|hint|bilmiyorum(?: ki)?|bilemedim|fikrim yok|hatirlamiyorum|i dont know)(?: lutfen)?$/.test(line)) return "hint";
+  if (dialogue?.cue === "hint" || /^(?:bir )?(?:ipucu(?: alabilir miyim)?|hint|bilmiyorum(?: ki)?|bilemedim|(?:(?:hic|hic ?bir) )?fikrim yok|hatirlamiyorum|i dont know)(?: lutfen)?$/.test(line)) return "hint";
   if (/^(?:bilmiyorum )?(?:(?:bu )?sorunun )?(?:dogru )?(?:cevap|cevabi|yanit|yaniti|sonuc|sonucu|cozum|cozumu) (?:ne|nedir|neydi|hangisi)$/u.test(line) ||
       /^(?:bilmiyorum )?(?:(?:sen|bana|cevabi|yaniti|cozumu|sonucu|soruyu|cevabini|bir daha|lutfen) )*(?:anlat|acikla|soyle|goster|coz|(?:cevabi|yaniti|cozumu|sonucu) ver|tell me|explain)$/u.test(line)) return "explain";
   if (dialogue && dialogue.cue !== "correction") return "explain";

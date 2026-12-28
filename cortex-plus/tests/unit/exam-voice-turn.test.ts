@@ -203,6 +203,8 @@ it.each(["qa", "oral"])("%s hitaplı geçişleri, tekrarı ve molayı ücretlend
     const result = await submit([prompt, { ...student, content }], kind);
     expect(await result.json(), content).toMatchObject({ [flag]: true, creditsUsed: 0, done: false });
   }
+  const ready = await submit([prompt, { ...student, content: "Tamamdır, hazırım." }], kind, undefined, true);
+  expect(await ready.json()).toMatchObject({ resumed: true, creditsUsed: 0, done: false });
   const resumed = await submit([prompt, { ...student, content: "Bilge, devam et." }], kind, undefined, true);
   expect(await resumed.json()).toMatchObject({ resumed: true, creditsUsed: 0, done: false });
   expect(h.reserve).not.toHaveBeenCalled();
@@ -226,6 +228,10 @@ it.each(["qa", "oral"])("%s · kibar geçiş, tekrar ve durdurma komutları mode
     ["Bilmiyorum, başka soruya geçelim.", "skipped"],
     ["Bu soruyu geçebilir miyiz?", "skipped"],
     ["Başka bir soru sorar mısın?", "skipped"],
+    ["Bilge bir dakika durur musun?", "pause"],
+    ["Biraz düşünmek istiyorum.", "pause"],
+    ["Son soruyu tekrar söyler misin?", "repeated"],
+    ["Vazgeçtim, soruyu atla.", "skipped"],
     ["Devam etme", "pause"],
   ]) {
     const data = await (await submit([prompt, { ...student, content }], kind)).json();
@@ -239,7 +245,7 @@ it.each(["qa", "oral"])("%s · kibar geçiş, tekrar ve durdurma komutları mode
 
 it("sözlüde üç yanıttan sonraki yardım isteği dördüncü cevap olamaz", async () => {
   const history = ["İki.", "Dört.", "Bir yarım."].flatMap(content => [prompt, { ...student, content }]);
-  for (const content of ["Bilge, cevap ne?", "Cevabı söyleyebilir misin?", "Bilmiyorum ki."]) {
+  for (const content of ["Bilge, cevap ne?", "Cevabı söyleyebilir misin?", "Bilmiyorum ki.", "Hiçbir fikrim yok."]) {
     const res = await submit([...history, prompt, { ...student, content }], "oral");
     expect(await res.json(), content).toMatchObject({ done: false });
   }
