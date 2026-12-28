@@ -32,7 +32,19 @@ describe("her hazırlığın kendi yolu", () => {
     const wizard = readFileSync("src/components/parity/exam-create-wizard.tsx", "utf8");
     expect(wizard).not.toContain("Daha önce yüklediklerin");
     expect(wizard).toContain("Yalnızca <strong>{subject}</strong> materyali");
-    expect(wizard).toContain('useState<Step>("subject")');
+    expect(wizard).toContain('useState<Step>(firstSetup ? "material" : "subject")');
+    expect(wizard).toContain('useState(firstSetup?.subject ?? "")');
+  });
+
+  it("örnek ders eski taslak veya başka bir belgenin materyaliyle birleşmez", () => {
+    const entry = readFileSync("src/app/deneme-sinavlari/olustur/page.tsx", "utf8");
+    expect(entry).toContain("documentId || initialSubject || initialPrompt ? null : sampleSetup(params.ilk, params.mod)");
+    const wizard = readFileSync("src/components/parity/exam-create-wizard.tsx", "utf8");
+    // Örnek ders seçildiyse eski taslağı okumadan çık. Süren bir yükleme varsa önce onun dersine dön.
+    const hydrate = wizard.slice(wizard.indexOf("draftHydrated.current = true;"), wizard.indexOf("const stored = readExamWizardDraft("));
+    expect(hydrate).toContain("if (firstSetup && !pending) return;");
+    expect(hydrate).toMatch(/if \(firstSetup && pending\) \{\s*setSubject\(""\);\s*setImportPanel\("none"\);/);
+    expect(hydrate).toContain("!initialDocumentId || Boolean(draft?.materials.some((item) => item.id === initialDocumentId))");
   });
 
   it("Belgeler: yolu olan belge kendi yoluna gider, ikinci kopya açılmaz", () => {

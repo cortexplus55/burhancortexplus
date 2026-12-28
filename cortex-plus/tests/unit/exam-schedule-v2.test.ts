@@ -108,6 +108,22 @@ describe("exam-schedule-v2", () => {
     expect(plan.sessions[0].calendarDate).toBe("2026-10-01");
   });
 
+  it.each([2, 3, 5, 12, 70])("K021 · %i günlük planda son gün yalnız zayıf konuya kısa tekrar kalır", daysToExam => {
+    const scope = topics(2);
+    scope[0].measuredLevel = "weak";
+    const plan = buildExamScheduleV2({
+      daysToExam, dailyMinutes: 240, studyDays: [1, 2, 3, 4, 5, 6, 7], topics: scope,
+      fromDate: new Date("2026-11-03T09:00:00+03:00"),
+    });
+    const final = plan.sessions.filter(s => s.dayIndex === daysToExam);
+    expect(final).toHaveLength(1);
+    expect(final[0]).toMatchObject({ role: "review", kind: "flashcards", topicId: scope[0].id, durationMinutes: 15 });
+    const mock = plan.sessions.find(s => s.role === "mock")!;
+    expect(mock.dayIndex).toBe(daysToExam - 1);
+    expect(mock.sortOrder).toBeLessThan(final[0].sortOrder);
+    expect(plan.orderedTopicIds).toEqual(scope.map(t => t.id));
+  });
+
   it("builds sessions with topic, objective, pages, duration", () => {
     const plan = buildExamScheduleV2({
       daysToExam: 14,
@@ -124,14 +140,10 @@ describe("exam-schedule-v2", () => {
       expect(s.calendarDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
     const lastDay = Math.max(...plan.sessions.map((s) => s.dayIndex));
-    expect(
-      plan.sessions.some((s) => s.dayIndex === lastDay && s.role === "mock"),
-    ).toBe(true);
-    expect(
-      plan.sessions.every(
-        (s) => !(s.dayIndex === lastDay && s.role === "learn"),
-      ),
-    ).toBe(true);
+    expect(plan.sessions.find((s) => s.role === "mock")?.dayIndex).toBe(lastDay - 1);
+    const final = plan.sessions.filter(s => s.dayIndex === lastDay);
+    expect(final).toHaveLength(1);
+    expect(final[0]).toMatchObject({ role: "review", durationMinutes: 15 });
     expect(plan.summary.startsWith("Planın 4")).toBe(true);
     expect(plan.summary).not.toMatch(/saat|\bdk\b/);
   });

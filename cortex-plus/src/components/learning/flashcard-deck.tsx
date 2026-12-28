@@ -74,9 +74,9 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
     function onKeyDown(event: KeyboardEvent) {
       if (!count || finished || event.repeat || event.altKey || event.metaKey || event.ctrlKey) return;
       const target = event.target as HTMLElement | null;
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (target?.isContentEditable || target?.closest("input,textarea,select,[role=textbox]")) return;
       if (event.key === "Enter" || event.key === " ") {
-        if (target?.closest("button,a,[contenteditable]")) return;
+        if (target?.closest("button,a")) return;
         event.preventDefault();
         setRevealed((prev) => !prev);
       }

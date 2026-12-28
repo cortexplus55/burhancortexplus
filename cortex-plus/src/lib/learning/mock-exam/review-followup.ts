@@ -18,9 +18,9 @@ type Question = { id: string; topic_label?: string | null; topic_id?: string | n
 type Review = VerdictRow & { question_id: string; pending?: boolean; keyFixed?: boolean };
 type Focus = { topicTitle: string; topicId: string | null; ids: string[]; wrong: number; partial: number };
 
-/** Tek öneri. Önce en çok yanlış, eşitse en çok kısmi yanıt ve sınav sırası.
+/** Konu grupları. Önce en çok yanlış, eşitse en çok kısmi yanıt ve sınav sırası.
  * Boş bırakmak konu eksiği kanıtı değildir. Bekleyen itiraz puana dokunmadan çıkar. */
-export function examFocus(questions: readonly Question[], reviews: readonly Review[]) {
+export function examFocusGroups(questions: readonly Question[], reviews: readonly Review[]) {
   const byId = new Map(reviews.map(r => [r.question_id, r]));
   const grouped = new Map<string, Focus>();
   for (const q of questions) {
@@ -36,7 +36,12 @@ export function examFocus(questions: readonly Question[], reviews: readonly Revi
     group.ids.push(q.id);
     grouped.set(key, group);
   }
-  const best = [...grouped.values()].sort((a, b) => b.wrong - a.wrong || b.partial - a.partial)[0];
-  if (!best) return null;
-  return { ...best, minutes: Math.min(3, best.ids.length) * 2, practiceIds: best.ids.slice(0, 3) };
+  return [...grouped.values()]
+    .sort((a, b) => b.wrong - a.wrong || b.partial - a.partial)
+    .map(group => ({ ...group, minutes: Math.min(3, group.ids.length) * 2, practiceIds: group.ids.slice(0, 3) }));
+}
+
+/** İlk açılış tek öneri sunar. Öğrenci isterse haritadan başka bir grubu seçebilir. */
+export function examFocus(questions: readonly Question[], reviews: readonly Review[]) {
+  return examFocusGroups(questions, reviews)[0] ?? null;
 }

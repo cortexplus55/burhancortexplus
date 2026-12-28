@@ -68,6 +68,44 @@ describe("Deneme sonrası kararlar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kontrol et" }));
     expect(screen.getByText("Doğru yanıt")).toBeTruthy();
   });
+  it("K032 · yalnız kararsız işaretlenen doğru için izinle başka soru ister", async () => {
+    const post = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", post);
+    const recorded = reviews.slice(0, 2).map((r, i) => ({
+      ...r, is_correct: true, verdict: "dogru", user_answer: "Artar", uncertain: i === 1,
+    }));
+    render(<ExamQuestionReviewClient {...props} questions={questions.slice(0, 2)} reviews={recorded} reviewEnabled />);
+    expect(screen.queryByText("Farklı bir soruyla tekrar et")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki soru" }));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Farklı bir soruyla tekrar et"));
+    await screen.findByText("Farklı soru tekrar listende. Puanın değişmedi.");
+    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ action: "verify", questionId: "1", examId: "e1" });
+  });
+
+  it("K030 · sekiz yanlışı üç konuda toplar, süreyi ayırır ve yalnız seçilen konuyu planlar", async () => {
+    const topics = ["A", "B", "C", "A", "A", "B", "A", "A", "C"];
+    const exam = topics.map((topic_label, i) => ({ ...questions[i], topic_label }));
+    const recorded = reviews.slice(0, 9).map((row, i) => i === 8 ? { ...row, verdict: "bos", user_answer: "" } : row);
+    const post = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", post);
+    render(<ExamQuestionReviewClient {...props} questions={exam} reviews={recorded} initialOutOfTime={["8"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sorular" }));
+    expect(screen.getByText(/Süre yetmedi · 1 soru/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Konulara göre tekrar · 3 konu"));
+    expect(screen.getByText("A · 5 soru")).toBeTruthy();
+    expect(screen.getByText("C · 1 soru")).toBeTruthy();
+    fireEvent.click(screen.getByText("B · 2 soru"));
+    fireEvent.click(screen.getByRole("button", { name: "Planıma ekle" }));
+    await screen.findByText("Bu konu çalışma planında.");
+    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ action: "plan", firstQuestionId: "1", examId: "e1" });
+    fireEvent.click(screen.getByRole("button", { name: "Şimdi çalış" }));
+    expect(screen.getByRole("heading", { name: /Örnek 1/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki soru" }));
+    expect(screen.getByRole("heading", { name: /Örnek 5/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sonraki soru" })).toBeNull();
+  });
+
   it("sekiz boştan yalnız seçilen üçüne süre nedeni kaydeder", async () => {
     const blanks = reviews.map((r, i) => i < 8 ? { ...r, verdict: "bos", user_answer: "" } : r);
     const post = vi.fn().mockResolvedValue({ ok: true });

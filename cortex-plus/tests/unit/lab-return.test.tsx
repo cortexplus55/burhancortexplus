@@ -68,3 +68,50 @@ it("7.5 · projeyi yeni açılışta aynı hesapta sürdürür ve isteğe bağl�
   expect(readProject("owner","Python")).toBeNull();
   expect((screen.getByLabelText("Kod") as HTMLTextAreaElement).value).toBe(examples.Python);
 });
+
+it("7.10 · hatalı tahminden tek tekrar oluşturur, her model kendi hesabına ve dersine bağlı kalır", async () => {
+  const { LabReviewList } = await import("@/components/chat/realtime/lab-review");
+  const { labScope, readLab } = await import("@/lib/lab/review");
+  vi.stubEnv("NEXT_PUBLIC_BILGE_LABS", "on");
+  const point = vi.fn();
+  const board = <RealtimeCallBoard prepId="fizik" board={{ key:"1", question:"Eğik atış", spoken:"Yay modeli", card:null, automatic:true }}
+    open waiting={false} toggleRef={null} onToggle={vi.fn()} onPoint={point} />;
+  const ui = render(board);
+  fireEvent.click(screen.getByText("Deneyerek gör"));
+  fireEvent.change(await screen.findByRole("combobox"), {target:{value:"up"}});
+  fireEvent.change(screen.getByRole("slider"), {target:{value:"41"}});
+  fireEvent.click(screen.getByText("Derse devam et"));
+  expect(screen.getByText(/çalışma yoluna bir tekrar/)).toBeTruthy();
+  expect(readLab(labScope("other","fizik"),"projectile")).toBeNull();
+  expect(readLab(labScope("owner","kimya"),"projectile")).toBeNull();
+  ui.unmount();
+  const review = render(<LabReviewList prepId="fizik" />);
+  expect(await screen.findByText(/Deneyden kısa tekrar · 1/)).toBeTruthy();
+  fireEvent.click(screen.getByText("45°"));
+  expect(screen.getByText(/toplamını 90°/)).toBeTruthy();
+  fireEvent.click(screen.getByText("65°"));
+  expect(screen.queryByText(/Deneyden kısa tekrar/)).toBeNull();
+  review.unmount();
+  render(board);
+  fireEvent.click(screen.getByText("Deneyerek gör"));
+  expect((await screen.findByRole("slider") as HTMLInputElement).value).toBe("41");
+  fireEvent.click(screen.getByText("Derse devam et"));
+  expect(screen.queryByText("45°")).toBeNull();
+  expect(screen.getByText(/Son çalışman/).textContent).toContain(projectile(41).summary);
+  expect(point).toHaveBeenCalledTimes(2);
+});
+
+it("7.10 · yanlış tahmin yoksa çalışma planına soru yazmaz ve süre aşınca açmaz", async () => {
+  const { labScope, readLab, writeLab, needsReview } = await import("@/lib/lab/review");
+  const scope = labScope("owner", "ders");
+  const work = {kind: "force" as const, value: 4, prediction: "down"};
+  expect(needsReview(work,false)).toBe(false);
+  expect(needsReview({...work, prediction:""},false)).toBe(false);
+  expect(writeLab("",work,false)).toBe(false);
+  expect(writeLab(scope,{...work,value:-1},false)).toBe(false);
+  expect(writeLab(scope,work,false)).toBe(true);
+  expect(readLab(scope,"force")?.review).toBe(false);
+  const later = Date.now() + 7 * 86400000;
+  vi.spyOn(Date,"now").mockReturnValue(later);
+  expect(readLab(scope,"force")).toBeNull();
+});

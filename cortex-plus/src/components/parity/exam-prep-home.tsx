@@ -1,5 +1,6 @@
 "use client";
 
+import { LabReviewList } from "@/components/chat/realtime/lab-review";
 import { studioScreen } from "@/lib/studio-screen";
 import { TWIN_EXAM_PLAIN_LABEL } from "@/lib/learning/mock-exam/past-questions";
 import { triggerHaptic } from "@/lib/platform/native";
@@ -349,7 +350,6 @@ export function ExamPrepHome({
   examTime = null,
   examPlace = null,
   nodeDoneOn = {},
-  shareTools = null,
   examResult = null,
   firstTopicLock = null,
   officialNote = null,
@@ -988,6 +988,7 @@ export function ExamPrepHome({
         </section>
       ) : null}
 
+      {view === "yol" && process.env.NEXT_PUBLIC_BILGE_LABS === "on" ? <LabReviewList prepId={prepId} /> : null}
       {view === "yol" && express ? <PrepExpressCard prepId={prepId} {...express} /> : null}
       {view === "yol" ? <PrepDueReviewCard prepId={prepId} count={dueReviews} /> : null}
 

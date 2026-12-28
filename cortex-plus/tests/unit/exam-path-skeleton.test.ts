@@ -107,7 +107,11 @@ describe("study path skeleton", () => {
     expect(podcast?.meta).toEqual(quiz?.meta);
     expect(qa?.meta).toEqual(quiz?.meta);
     expect(oral?.meta).toEqual(spaced?.meta);
-    expect(cards?.meta).toEqual(written?.meta);
+    // K021 · son kart turu artık yazılı gününü kopyalamaz, kendi kısa tekrarıyla gelir.
+    expect(cards?.meta).toEqual(donor("flashcards")?.meta);
+    expect(cards?.meta).toMatchObject({ topicId: "t1", role: "review", durationMinutes: 15 });
+    expect(cards!.dayIndex).toBe(written!.dayIndex + 1);
+    expect(cards?.meta?.calendarDate).toBe(plan.studyDayDates.at(-1));
     expect(podcast?.meta?.sourcePages).not.toBe(quiz?.meta?.sourcePages);
     expect(podcast?.meta).toMatchObject({
       topicId: "t1",

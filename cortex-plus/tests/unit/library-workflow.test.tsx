@@ -5,7 +5,7 @@ import { PdfQuote } from "@/components/parity/pdf-quote";
 import { LibrarySearch } from "@/components/parity/library-search";
 import { RunningJobsIndicator } from "@/components/learning/running-jobs-indicator";
 import { groupLibrary, quoteText } from "@/lib/learning/library";
-import { trackRunningJob, settleRunningJob, jobProgress, readRunningJobs } from "@/lib/learning/running-jobs";
+import { clearRunningJobs, trackRunningJob, settleRunningJob, jobProgress, readRunningJobs } from "@/lib/learning/running-jobs";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/dokumanlar" }));
 vi.mock("@/components/parity/source-page-drawer", () => ({
@@ -94,4 +94,54 @@ describe("Hazırlanan içerikler", () => {
     expect(screen.getByRole("link").getAttribute("href")).toBe("/c");
     expect(screen.getByRole("link").textContent).toContain("%100");
   });
+});
+
+it("6.10 · defterden yalnız işaretlenen alıntının metni, dersi ve kaynak sayfası çıkar", async () => {
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ groups: [{
+    id: "c", name: "Fizik", items: [1,2].map(page => ({
+      key: String(page), title: "Örnek alıntı " + page, type: "Basınç", source: "Not.pdf · s. " + page,
+      quote: {id:String(page),doc:"d",file:"Not.pdf",page,target:44},
+    })),
+  }] }));
+  vi.stubGlobal("fetch", request);
+  render(<LibrarySearch />);
+  fireEvent.click(screen.getByText("Konu defterim"));
+  fireEvent.click(await screen.findByText("PDF için seç"));
+  fireEvent.click(screen.getByLabelText(/Örnek alıntı 2/));
+  const frame = screen.getByTitle("PDF önizlemesi") as HTMLIFrameElement;
+  const content = frame.contentDocument!.body.textContent;
+  expect(content).toContain("Fizik · Basınç · Not.pdf · s. 2");
+  expect(content).toContain("Örnek alıntı 2");
+  expect(content).not.toContain("Örnek alıntı 1");
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("eski podcast yanıtı yeni işi kapatamaz ve yavaş iş deneme sonucunu bekletmez", async () => {
+  const startedAt = Date.now()-5000;
+  const podcast = { id:"p", label:"Podcast", href:"/p", estimate:null,
+    poll:{ type:"podcast" as const, jobId:"old" }, startedAt };
+  trackRunningJob(podcast);
+  trackRunningJob({ id:"mock", label:"Deneme", href:"/deneme-sinavlari/one/deneme/kurulum", estimate:null,
+    poll:{ type:"mock", prepId:"one", since:"2026" }, startedAt });
+  let finish!: (reply:Response)=>void;
+  const old = new Promise<Response>(done=>{finish=done;});
+  const calls = vi.fn(async (url:string) => url.includes("job=old") ? old :
+    Response.json(url.includes("mock-exam") ? {state:"failed"} : {job:{status:"running"}}));
+  vi.stubGlobal("fetch",calls);
+  render(<RunningJobsIndicator />);
+  fireEvent.click(await screen.findByRole("button",{ name:"Hazırlanan içerikler (2)" }));
+  expect((await screen.findByRole("link",{ name:"Kredi hareketleri" })).getAttribute("href")).toBe("/krediler");
+  expect(screen.getByRole("link",{ name:/ayarları gör/ }).getAttribute("href")).toBe("/deneme-sinavlari/one/deneme/kurulum");
+  act(()=>trackRunningJob({ ...podcast, startedAt:Date.now(), poll:{type:"podcast",jobId:"new"} }));
+  await act(async()=> { finish(Response.json({job:{status:"done"}})); });
+  expect(readRunningJobs().find(j=>j.id==="p")?.state).toBe("running");
+  expect(calls.mock.calls.every(([url]) => url.includes("/api/learning/exam-prep/"))).toBe(true);
+});
+
+it("çıkışta yeni öğrenciye önceki ders bağlantısı kalmaz", () => {
+  trackRunningJob({ id:"old", href:"/deneme-sinavlari/old", label:"Kart", estimate:null, poll:{type:"cards"} });
+  expect(readRunningJobs()).toHaveLength(1);
+  clearRunningJobs();
+  settleRunningJob("old","done");
+  expect(readRunningJobs()).toEqual([]);
 });

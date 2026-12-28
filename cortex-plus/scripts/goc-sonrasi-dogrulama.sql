@@ -1,5 +1,5 @@
 -- Göç sonrası doğrulama (17 Aralık 2026). SALT OKUNUR: yalnız katalog ve sayım okur, hiçbir satır içeriği döndürmez.
--- Bekleyen 22 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
+-- Bekleyen 23 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
 -- sonra bütünüyle çalıştırılır; o göçün satırları `tamam` olmalı. Henüz uygulanmamış göçün satırı `EKSIK` görünür.
 -- Aynı dosya her PR'da sentetik provada koşar: göçlerden sonra bütün satırlar `tamam` değilse CI düşer.
 -- Sonuç sütunları: goc | kontrol | durum | deger (deger yalnız sayı ya da nesne adı).
@@ -153,6 +153,14 @@ satir(sira, goc, kontrol, tamam, deger) AS (
      EXISTS (SELECT 1 FROM pg_proc p
        WHERE p.oid=to_regprocedure('public.store_voice_history(uuid,uuid,uuid,jsonb,text,jsonb)')
          AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+         AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')), NULL),
+  (35, '23 credit_reservation_scope', 'kredi kaydı öğrenci ve denemeye özel, yalnız servise açık',
+     EXISTS (SELECT 1 FROM pg_proc p
+       WHERE p.oid=to_regprocedure('public.credit_reserve_amount(uuid,text,integer,text,jsonb)')
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+         AND strpos(p.prosrc, '''mk2:'' || p_user_id::text || '':'' || v_attempt::text') > 0
          AND has_function_privilege('service_role', p.oid, 'EXECUTE')
          AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
          AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')), NULL)

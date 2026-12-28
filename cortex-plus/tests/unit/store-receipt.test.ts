@@ -1,10 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  buyStoreProduct, ensureStorePurchases, logOutStorePurchases, restoreStorePurchases, storePriceStrings,
+  buyStoreProduct, recoverStoreTransaction, ensureStorePurchases, logOutStorePurchases, restoreStorePurchases, storePriceStrings,
 } from "@/lib/platform/native-purchases";
 
 const store = vi.hoisted(() => ({
   isConfigured: vi.fn(async () => ({ isConfigured: false })),
+  getCustomerInfo: vi.fn(), invalidateCustomerInfoCache: vi.fn(), getAppUserID: vi.fn(),
   configure: vi.fn(), purchaseStoreProduct: vi.fn(), getProducts: vi.fn(), restorePurchases: vi.fn(),
 }));
 vi.mock("@revenuecat/purchases-capacitor", () => ({
@@ -141,5 +142,33 @@ it("geri yükleme yalnız en son Go işlemini denetler, Ek Kredi veya eski fiş 
     .mockResolvedValueOnce({ customerInfo: { activeSubscriptions: [], nonSubscriptionTransactions: [old, credits] } });
   expect(await restoreStorePurchases()).toEqual({ passTransaction: "latest" });
   expect(await restoreStorePurchases()).toBe("empty");
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+it("kapanış sonrası eski alımı, başka ürünü, geçiş yapan hesabı ve iki olası alımı reddeder", async () => {
+  const since = Date.now()-30000;
+  const tx = { productIdentifier:"ek_kredi_200", transactionIdentifier:"one", purchaseDate:new Date(since+2000).toISOString() };
+  const check = () => recoverStoreTransaction("student","ek_kredi_200","consumable",since);
+  store.getAppUserID.mockResolvedValue({ appUserID:"student" });
+  const history = (...entries:unknown[]) => ({ customerInfo:{ nonSubscriptionTransactions:entries } });
+  store.getCustomerInfo.mockResolvedValueOnce(history({ ...tx, purchaseDate:new Date(since-1).toISOString() },
+    { ...tx,productIdentifier:"ek_kredi_600" }));
+  expect(await check()).toBeNull();
+  store.getCustomerInfo.mockResolvedValueOnce(history(tx,{ ...tx, transactionIdentifier:"two" }));
+  expect(await check()).toBeNull();
+  store.getCustomerInfo.mockResolvedValueOnce(history(tx));
+  store.getAppUserID.mockResolvedValueOnce({ appUserID:"student" }).mockResolvedValueOnce({ appUserID:"other" });
+  expect(await check()).toBeNull();
+  store.getCustomerInfo.mockResolvedValueOnce(history(tx));
+  expect(await check()).toBe("one");
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+it("uygulama yeniden açılınca aboneliğin doğrulanması için tek güncel mağaza işlemini bulur", async () => {
+  store.getAppUserID.mockResolvedValue({ appUserID:"student" });
+  store.getCustomerInfo.mockResolvedValue({customerInfo:{subscriptionsByProductIdentifier:{plus_monthly:{
+    productIdentifier:"plus_monthly:aylik", purchaseDate:new Date().toISOString(), storeTransactionId:"GPA.current",
+  }}}});
+  expect(await recoverStoreTransaction("student","plus_monthly","subscription",Date.now()-5000)).toBe("GPA.current");
   expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
 });

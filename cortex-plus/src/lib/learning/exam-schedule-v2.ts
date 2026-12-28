@@ -591,7 +591,9 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
 
   const mockBuffer = Math.min(45, daily);
   let required = loads.reduce((s, x) => s + x.minutes, 0) + mockBuffer;
-  // Mock exam buffer on last day.
+  // Prova için son kısa tekrardan önce yer ayır.
+  const protectLastDay = loads.length > 0 && (studyDayDates.length >= 3 ||
+    (studyDayDates.length === 2 && required <= capacity[0]!));
   const kept = [...loads];
   const cutTopicIds: string[] = [];
   const optionsIfTight: ScheduleFitOption[] = [];
@@ -637,16 +639,21 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
   const lastIdx = studyDayDates.length - 1;
   /**
    * Kısa ya da bir-iki çalışma günlük plan: konular günlere yükleriyle paylaştırılır. Bir ya da iki
-   * çalışma günü varsa son gün de yeni konu alır (sınav yarın ya da öbür gün; başka gün yok). Eskiden
+   * çalışma gününe ancak sığıyorsa son gün de yeni konu alır (sınav yarın ya da öbür gün; başka gün yok). Eskiden
    * son gün yalnız denemeye kalıyordu: iki günlük vize planında sekiz konunun yedisi bugüne yığıldı,
    * yarın sınavı olan planda bütün dersler "tekrar"a çevriliyordu.
    */
   const compact = planMode === "short" || studyDayDates.length < 3;
-  const learnLimit = compact
-    ? studyDayDates.length >= 3
-      ? lastIdx
-      : studyDayDates.length
-    : Math.max(0, lastIdx);
+  const learnLimit = compact && !protectLastDay ? studyDayDates.length : Math.max(0, lastIdx);
+  const mockDay = protectLastDay ? lastIdx - 1 : lastIdx;
+  // Ölçülmüş eksiğe, ardından öğrencinin zor bulduğu veya sınavda ağır basan konuya dön.
+  // Son kart turu konu blokları bittikten sonra gelir.
+  const finalTopic = protectLastDay ? (
+    kept.find(entry => entry.topic.measuredLevel === "weak") ??
+    kept.find(entry => entry.topic.selfHard) ??
+    kept.find(entry => entry.topic.examHeavy) ??
+    kept[kept.length - 1]
+  )?.topic : undefined;
   const learnsOnLastDay = learnLimit > lastIdx;
 
   const cite = (topic: ScheduleTopicInput, pages: number[] = topic.pageNumbers ?? []) =>
@@ -918,6 +925,10 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
     core.push({ learnDay, practiceDay: Math.max(practiceDay, learnDay) });
   }
 
+  // Prova gününün kalan payını isteğe bağlı ek testlerin doldurmasına izin verme.
+  const reservedForMock = protectLastDay ? Math.min(mockBuffer, Math.max(0, dayBudget[mockDay]!)) : 0;
+  dayBudget[mockDay] -= reservedForMock;
+
   // 2. geçiş — ağırlıklı konunun ek testleri ve her konunun tekrarı, kalan süreye.
   for (const [topicIndex, { topic, minutes }] of kept.entries()) {
     const { learnDay, practiceDay } = core[topicIndex]!;
@@ -942,13 +953,13 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
       if (!placed) break;
     }
 
-    // Reviews prefer later days but not only last if we need mock room.
+    // Son güne yalnız kısa tekrar konur.
     // Hedef kipi tekrar sayısını belirler: zirvede ağır konuya ikinci tur, barajda yalnız zayıf.
     const reviewGoal = reviewPassesForTarget(input.targetScore, topic);
     let reviewCursor = Math.max(learnDay + 1, 0);
     for (let pass = 0; pass < reviewGoal; pass += 1) {
       let placed = false;
-      for (let d = reviewCursor; d <= lastIdx; d += 1) {
+      for (let d = reviewCursor; d <= mockDay; d += 1) {
         if (d === lastIdx && dayBudget[d] < reviewM + 20) continue;
         if (place(d, topic, "review", reviewM)) {
           mark(topicIndex, 200 + pass);
@@ -1117,15 +1128,21 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
     }
   }
 
-  // Last day: mock only (no new learn). Use a synthetic topic if needed.
+  // Tek günlük ya da iki güne ancak sığan yoğun programda bütün konular korunur.
+  dayBudget[mockDay] += reservedForMock;
   const mockTopic: ScheduleTopicInput = kept[0]?.topic ?? {
     id: "mock",
     title: "Genel deneme",
     pageNumbers: [],
   };
-  if (!place(lastIdx, mockTopic, "mock", Math.min(45, dayBudget[lastIdx] || daily))) {
-    // Son gün dersle dolduysa deneme yine kurulur: yolun sonu denemesiz kalmasın.
-    pushSession(lastIdx, mockTopic, "mock", Math.min(45, Math.max(20, Math.round(daily / 2))));
+  if (!place(mockDay, mockTopic, "mock", Math.min(45, dayBudget[mockDay] || daily))) {
+    pushSession(mockDay, mockTopic, "mock", Math.min(45, Math.max(20, Math.round(daily / 2))));
+  }
+  if (finalTopic) {
+    // Şablondaki hazırlık geneli son kartlar. Dersin alt kaynaklarını bütün hazırlığa bağlama.
+    const cards = pushSession(lastIdx, finalTopic, "review", Math.min(15, daily), null, null, { kind: "flashcards" });
+    delete cards.unitSources;
+    cards.sourceLabel = null;
   }
 
   // Ensure we never left a learn on last day (one- or two-study-day plans excepted: no other day).
@@ -1158,7 +1175,7 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
     if (officialExam) session.officialExam = officialExam;
   }
 
-  // Yolun sırası konu konu (dersler, testler, tekrar), en sonda deneme. İki geçiş oturumları
+  // Yolun sırası konu konu (dersler, testler, tekrar), ardından deneme ve son kısa tekrar. İki geçiş oturumları
   // karışık sırayla üretti; sıra numarası burada konu sırasına göre yeniden verilir.
   sessions.sort(
     (a, b) =>
@@ -1334,6 +1351,7 @@ export function redistributeRemainingSchedule(input: {
     kurulum her zaman bir deneme koyduğundan yola ikinci "Yazılı deneme" giriyordu.
   */
   const mockDone = input.completed.some((c) => c.kind === "written_exam");
+  const finalCardsDone = input.completed.some(c => c.kind === "flashcards");
   // 29 Kasım 2026 canlı denetim: notlanan deneme takvimi zorla yeniden kuruyor; uyarlamalı ekleme sırayı kaydırdığı için
   // bitmiş ders/test/D-Y adımları sıra eşleşmesini tutturamıyor, "kalan iş" sayılıp YENİ adım olarak geri geliyordu
   // (konu hâkimiyeti 98 → 69). Bitmiş düğüm kendi kimliğiyle de tanınır.
@@ -1342,6 +1360,7 @@ export function redistributeRemainingSchedule(input: {
   );
   const sessionDone = (session: ScheduleSession) =>
     (mockDone && session.role === "mock") ||
+    (finalCardsDone && session.kind === "flashcards") ||
     completedIdentities.has(sessionIdentityKey(session)) ||
     completedKeys.has(
       `${session.calendarDate}:${session.sortOrder}:${session.kind}`,
@@ -1378,7 +1397,9 @@ export function redistributeRemainingSchedule(input: {
   };
   const remainingTopicIds = new Set(
     input.previous.sessions
-      .filter((session) => !sessionDone(session) && stillPending(session))
+      // Son kart turu hazırlığın bütününe ait. Denemeden sonra tek başına
+      // bekleyen bu adım, bitmiş bir konuyu yeni iş gibi açamaz.
+      .filter((session) => session.kind !== "flashcards" && !sessionDone(session) && stillPending(session))
       .map((s) => s.topicId),
   );
   const topics = input.topics
@@ -1425,7 +1446,7 @@ export function redistributeRemainingSchedule(input: {
   const merged = [
     ...keptCompleted,
     ...rebuilt.sessions
-      .filter((s) => !doneTopicRoles.has(doneKey(s)) && !(mockDone && s.role === "mock"))
+      .filter((s) => !doneTopicRoles.has(doneKey(s)) && !(mockDone && s.role === "mock") && !(finalCardsDone && s.kind === "flashcards"))
       .filter(allowedAsNew)
       .map((s, i) => ({
         ...s,
@@ -1458,6 +1479,8 @@ export function scheduleSessionsToNodeDrafts(sessions: ScheduleSession[]) {
     const titled =
       s.checkpoint
         ? `Ara Deneme / Kontrol · ${s.checkpoint}`
+        : s.kind === "flashcards"
+          ? `${PLAN_NODE_META.flashcards.title} · Tüm konular`
         : s.role === "mock"
           ? `${label} · Tüm konular`
           : `${s.topicTitle} · ${label}`;

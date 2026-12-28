@@ -261,7 +261,7 @@ describe("kurulum sihirbazı", () => {
 
   it("materyal: aynı anda tek ekleme paneli (telefon da aynı anahtarda); hazır notu satır içinde", () => {
     expect(wizard).not.toMatch(/const \[phoneOpen, setPhoneOpen\]/);
-    expect(wizard).toContain('useState<"none" | "phone" | "paste" | "url" | "curriculum">("none")');
+    expect(wizard).toContain('useState<"none" | "phone" | "paste" | "url" | "curriculum">(firstSetup?.curriculum ? "curriculum" : "none")');
     expect(wizard).toContain('{importPanel === "phone" ? (');
     expect(wizard).not.toContain('toast.success("Materyalin hazır."');
     expect(MATERIAL_READY).toBe("Materyalin hazır.");

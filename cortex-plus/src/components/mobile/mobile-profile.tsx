@@ -1,5 +1,6 @@
 "use client";
 
+import { SettingsSearch } from "@/components/settings/settings-search";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { ChevronRight, Flame, ListTodo, Star, Zap } from "lucide-react";
@@ -59,6 +60,7 @@ export function MobileProfile({
           </Link>
         </div>
       </section>
+      <SettingsSearch profile />
 
       {stats.goalMinutes ? (
         <section className="cxm-profile-card" aria-labelledby="cxm-profile-goal">

@@ -2,6 +2,9 @@
 
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { ArrowDown, Maximize2, MessageCircle, Minimize2, Pencil, Presentation } from "lucide-react";
+import { useStudentShellAccount } from "@/lib/student/student-shell-context";
+import { describeWork, labScope, needsReview, readLab, writeLab, type LabKind, type LabWork } from "@/lib/lab/review";
+import { LabCheck } from "./lab-review";
 import { notebookPages } from "@/lib/tutor/realtime/notebook-pages";
 import { lazy, Suspense } from "react";
 import { codeFor, type Project } from "@/lib/lab/code-lab";
@@ -30,6 +33,7 @@ const HistoryLab = lazy(() => import("./history-lab").then(m => ({default:m.Hist
 const PlanetLab = lazy(() => import("./planet-lab").then(m => ({default:m.PlanetLab})));
 
 type BoardProps = {
+  prepId?: string | null;
   board: LessonBoard;
   onPoint?: (step: string) => void;
   selected?: string | null;
@@ -56,7 +60,7 @@ function Concept({ text }: { text: string }) {
 }
 
 /** Aynı soru boyunca tek defter. Kullanıcının okuduğu satırı yeni bir ses parçasıyla kaydırma. */
-export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, toggleRef, onToggle, status }: BoardProps) {
+export function RealtimeCallBoard({ prepId, board, onPoint, selected, open, waiting, toggleRef, onToggle, status }: BoardProps) {
   const { card, question, spoken } = board;
   const title = card?.title ?? question;
   const match = card?.match;
@@ -73,6 +77,20 @@ export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, tog
   const heart = canExplore && heartLabFor(topic);
   const history = canExplore && historyLabFor(question,title);
   const lab = code || projectile || pendulum || space || heart || history || experiment;
+  const scope = labScope(useStudentShellAccount()?.draftScope, prepId);
+  const kind: LabKind | null = code ? null : projectile ? "projectile" : pendulum ? "pendulum" : space || heart || history ? null : experiment;
+  const [review, setReview] = useState<LabKind|null>(null);
+  const [saved, setSaved] = useState<boolean | null>(null);
+  const [checked, setChecked] = useState(false);
+  const latestWork = useRef<LabWork | null>(null);
+  function remember(work: LabWork | null) {
+    if (!work) return;
+    latestWork.current = work;
+    const pending = needsReview(work, review === work.kind);
+    setChecked(false);
+    setReview(pending ? work.kind : null);
+    if (scope) setSaved(writeLab(scope,work,pending));
+  }
   const [flight, setFlight] = useState<Flight|null>(null);
   const [swing, setSwing] = useState<Swing|null>(null);
   const [project, setProject] = useState<Project|null>(null);
@@ -82,8 +100,25 @@ export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, tog
     setObservation(step);
     select(step);
   }
-  // Aynı sorunun tahtasına dönüldüğünde deneyi koru. Yeni soru veya hesapta taşınmaz.
   const [draft, setDraft] = useState<ExperimentDraft | null>(null);
+  // A voice turn can finish after mounting. Resolve the final model when
+  // opening it, never while the teacher is still speaking.
+  function toggleLab() {
+    if (!exploring && kind && !latestWork.current) {
+      const restored = readLab(scope, kind);
+      if (restored) {
+        const { work } = restored;
+        latestWork.current = work;
+        setReview(restored.review ? work.kind : null);
+        setObservation(describeWork(work));
+        if (work.kind === "pendulum") setSwing(work);
+        else if (work.kind === "projectile") setFlight(work);
+        else setDraft(work);
+      }
+    }
+    setExploring(!exploring);
+    setZoom(1);
+  }
   const [zoom, setZoom] = useState(1);
   const expanded = zoom > 1;
   const pinch = useRef<{ start: number; zoom: number } | null>(null);
@@ -218,19 +253,28 @@ export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, tog
           )}
           {lab && (
             <button type="button" className="cx-call-chip" aria-expanded={exploring}
-              onClick={() => { setExploring(!exploring); setZoom(1); }}>
+              onClick={toggleLab}>
               {exploring ? "Derse devam et" : code ? project ? "Koduma dön" : "Kodla dene" : draft || swing || flight ? "Deneyime dön" : "Deneyerek gör"}
             </button>
           )}
           {lab && !exploring && observation && <p role="status" className="cx-call-question">Son çalışman · {observation}</p>}
+          {lab && !exploring && observation && review && review === kind && <LabCheck kind={review} solved={() => {
+            const work = latestWork.current;
+            if (work && scope) setSaved(writeLab(scope, work, false));
+            setReview(null); setChecked(true);
+          }} />}
+          {lab && !exploring && observation && checked && <p role="status">Doğru. Kaldığın yerden devam edebilirsin.</p>}
+          {lab && !exploring && saved !== null && <small>{saved
+            ? review ? "Bu cihazdaki çalışma yoluna bir tekrar eklendi." : "Deney bu cihazda 7 gün saklanır."
+            : "Deney bu cihaza kaydedilemedi."}</small>}
           {lab && exploring ? <Suspense fallback={<p role="status">Çalışma açılıyor…</p>}>
             {code ? <CodeLab initial={code} draft={project} onSave={setProject} onPoint={record} /> :
-              projectile ? <ProjectileLab draft={flight} onSave={setFlight} onPoint={record} /> :
-              pendulum ? <PendulumLab draft={swing} onSave={setSwing} onPoint={record} /> :
+              projectile ? <ProjectileLab draft={flight} onSave={next => { setFlight(next); remember(next && {kind:"projectile", ...next}); }} onPoint={record} /> :
+              pendulum ? <PendulumLab draft={swing} onSave={next => { setSwing(next); remember(next && {kind:"pendulum", ...next}); }} onPoint={record} /> :
               history ? <HistoryLab key={question} topic={topic} onPoint={record} /> :
               heart ? <HeartAtlas key={question} topic={topic} onPoint={record} /> :
               space ? <PlanetLab key={question} topic={topic} onPoint={record} /> :
-              experiment ? <LessonExperiment key={experiment} kind={experiment} draft={draft} onSave={setDraft} onPoint={record} /> : null}
+              experiment ? <LessonExperiment key={experiment} kind={experiment} draft={draft} onSave={next => { setDraft(next); remember(next); }} onPoint={record} /> : null}
           </Suspense> :
             visual ? <LessonVisual board={board} onPoint={onPoint} selected={selected} /> : <>
           <BoardFigure board={board} />

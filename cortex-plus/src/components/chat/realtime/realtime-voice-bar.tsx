@@ -627,6 +627,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const showCall = fullscreenCapable && expanded && (callActive || giftEnded || giftUnavailable || budgetReached);
   const callScreen = showCall ? (
     <RealtimeCallScreen
+      prepId={props.prepId}
       tutor={tutor}
       characterName={teacherCharacterByVoice(sessionVoice).name}
       sourceLabel={props.sourceLabel}

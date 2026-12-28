@@ -1,5 +1,6 @@
 "use client";
 
+import { StudyPrint } from "@/components/learning/study-print";
 import { useExamDevice } from "./exam-device";
 import { studioScreen } from "@/lib/studio-screen";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -80,6 +81,7 @@ export function PaperExamRunner({
   const excluded = excludedCount + source.length - questions.length;
   const [stage, setStage] = useState<Stage>(startAtUpload ? "upload" : "sheet");
   const [printed, setPrinted] = useState(false);
+  const [excerpt, setExcerpt] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const [totalTime, setTotalTime] = useState<number | null>(null);
   const [untimed, setUntimed] = useState(false);
@@ -92,10 +94,11 @@ export function PaperExamRunner({
   const cameraInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (excerpt) return;
     const done = () => setPrinted(true);
     window.addEventListener("afterprint", done);
     return () => window.removeEventListener("afterprint", done);
-  }, []);
+  }, [excerpt]);
 
   function print() {
     window.print();
@@ -229,12 +232,20 @@ export function PaperExamRunner({
 
   return (
     <div {...studioScreen(stage === "sheet" ? 65 : stage === "solve" ? 66 : 67)} className="cp-paper">
-      <Worksheet title={title} questions={questions} />
+      {!excerpt && <Worksheet title={title} questions={questions} />}
 
       {stage === "sheet" ? (
         <section className="cp-paper-step" aria-labelledby="paper-ready-title">
           <h1 id="paper-ready-title">Çalışma kâğıdın hazır</h1>
           {notice}
+          <StudyPrint title={title + " · Seçili sorular"} onToggle={setExcerpt}
+            items={questions.map((question,index) => ({
+              id: question.id, title: "Soru " + (index+1),
+              text: [question.text, ...(isChoiceQuestion(question)
+                ? question.options.map((choice,i) => PAPER_LETTERS[i] + ". " + choice)
+                : ["_________________________", "_________________________"])].join("\n"),
+            }))} />
+          {excerpt ? <p className="cp-paper-hint">Bu çıktı yalnızca tekrar içindir. Süreli çözüm için önizlemeyi kapatıp tüm kâğıdı yazdır.</p> : <>
           <article className="cp-paper-preview" aria-label="Çalışma kâğıdı önizlemesi">
             <p className="cp-paper-preview-kicker">Çalışma kâğıdı · {questions.length} soru</p>
             <h2>{title}</h2>
@@ -253,6 +264,7 @@ export function PaperExamRunner({
           <button type="button" className="cp-paper-primary" disabled={!printed} onClick={() => void begin()}>
             Başla
           </button>
+          </>}
         </section>
       ) : null}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { examFocus } from "@/lib/learning/mock-exam/review-followup";
+import { examFocusGroups } from "@/lib/learning/mock-exam/review-followup";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
@@ -211,13 +211,14 @@ type ReviewProps = {
   excludedCount?: number;
   initialOutOfTime?: string[];
   recommendationsReady?: boolean;
+  reviewEnabled?: boolean;
   initialFilter?: "all" | "correct" | "wrong";
   children?: ReactNode;
 };
 
 export function ExamQuestionReviewClient({
   prepId, examId, examTitle, score: initialScore, questions: initialQuestions,
-  reviews: initialReviews, initialFilter = "all", excludedCount = 0, initialOutOfTime = [], recommendationsReady = true, children,
+  reviews: initialReviews, initialFilter = "all", excludedCount = 0, initialOutOfTime = [], recommendationsReady = true, reviewEnabled = false, children,
 }: ReviewProps) {
   const [score, setScore] = useState(initialScore);
   const [rows, setQuestions] = useState(initialQuestions);
@@ -234,8 +235,11 @@ export function ExamQuestionReviewClient({
   const [timeSelection, setTimeSelection] = useState<Set<string> | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
-  const [planned, setPlanned] = useState(false);
-  const focus = useMemo(() => recommendationsReady ? examFocus(questions, reviews) : null, [questions, reviews, recommendationsReady]);
+  const [plannedIds, setPlannedIds] = useState<Set<string>>(new Set());
+  const [chosenGroup, setChosenGroup] = useState<string | null>(null);
+  const groups = useMemo(() => recommendationsReady ? examFocusGroups(questions, reviews) : [], [questions, reviews, recommendationsReady]);
+  const focus = groups.find(group => group.ids[0] === chosenGroup) ?? groups[0];
+  const planned = focus && plannedIds.has(focus.ids[0]);
   const proposing = Boolean(suggest && focus && !overview);
   const pending = reviews.some(row => row.pending);
   const [preferredId, setPreferredId] = useState<string | null>(null);
@@ -291,7 +295,7 @@ export function ExamQuestionReviewClient({
         setTimeSelection(null);
         setNotice(`${timeSelection.size} soruyu süre nedeniyle boş bıraktın.`);
       } else {
-        setPlanned(true);
+        if (focus) setPlannedIds(previous => new Set(previous).add(focus.ids[0]));
         markProgressStale(prepId);
         setNotice("Bu konu çalışma planında.");
       }
@@ -400,6 +404,25 @@ export function ExamQuestionReviewClient({
                 ))}
               </div>
               {!items.length && <p>Bu grupta soru kalmadı.</p>}
+              {!timeSelection && outOfTime.size > 0 && !notice && (
+                <p className="er-notice mt-3">Süre yetmedi · {outOfTime.size} soru. Konu eksiği olarak sayılmadı.</p>
+              )}
+              {!timeSelection && groups.length > 0 && (
+                <details className="er-detail mt-3">
+                  <summary>Konulara göre tekrar · {groups.length} konu</summary>
+                  {groups.map(group => (
+                    <button type="button" key={group.ids[0]} className="er-time-button" disabled={saving}
+                      onClick={() => {
+                        setChosenGroup(group.ids[0]);
+                        setNotice("");
+                        setOverview(false);
+                        setSuggest(true);
+                      }}>
+                      {group.topicTitle} · {group.ids.length} soru
+                    </button>
+                  ))}
+                </details>
+              )}
               {excluded > 0 && <p className="er-notice">{excluded} soru iptal edildi. İptal nedeniyle puanın düşmez.</p>}
               <Link href={`/deneme-sinavlari/${prepId}/deneme/kurulum`} className="er-retry">Yeni deneme hazırla <ChevronRight size={17} aria-hidden /></Link>
               {!pending && !timeSelection && children}
@@ -407,7 +430,7 @@ export function ExamQuestionReviewClient({
           ) : item && practiceIds ? (
             <ReviewPractice key={item.question.id} question={item.question} review={item.review} />
           ) : item ? (
-            <ReviewCard {...item} examId={examId} total={stats.total} outOfTime={outOfTime.has(item.question.id)}
+            <ReviewCard {...item} canVerify={recommendationsReady && reviewEnabled} examId={examId} total={stats.total} outOfTime={outOfTime.has(item.question.id)}
               onPendingChange={value => setReviews(rows => rows.map(row => row.question_id === item.question.id ? { ...row, pending: value } : row))}
               onLike={(liked) => setReviews((rows) => rows.map((row) => row.id === item.review?.id ? { ...row, liked } : row))}
               onCorrection={(key, message, updatedScore) => {
@@ -445,7 +468,14 @@ export function ExamQuestionReviewClient({
         <footer className="er-footer">
           {proposing && focus ? (
             <>
-              <button type="button" disabled={saving} onClick={() => setSuggest(false)}>İncele</button>
+              <button type="button" disabled={saving} onClick={() => {
+                if (chosenGroup) {
+                  setOnly(null);
+                  setFilter("wrong");
+                  setPreferredId(focus.ids[0]);
+                }
+                setSuggest(false);
+              }}>İncele</button>
               <button type="button" className="er-primary" disabled={saving} onClick={() => {
                 setSuggest(false);
                 setPracticeIds(focus.practiceIds);
@@ -506,7 +536,29 @@ function ReviewPractice({ question, review }: { question: QuestionItem; review?:
   );
 }
 
-function ReviewCard({ question, review, verdict, displayNum, total, examId, onCorrection, onLike, outOfTime, onPendingChange }: {
+function VerifyCorrect({ examId, questionId }: { examId: string; questionId: string }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "unavailable" | "error">("idle");
+  async function schedule() {
+    setState("busy");
+    try {
+      const response = await fetch("/api/learning/exam/review-actions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify", examId, questionId }),
+      });
+      setState(response.ok ? "done" : response.status === 409 ? "unavailable" : "error");
+    } catch { setState("error"); }
+  }
+  if (state === "done") return <p role="status" className="er-notice">Farklı soru tekrar listende. Puanın değişmedi.</p>;
+  if (state === "unavailable") return <p role="status" className="er-notice">Şu an farklı bir soru eklenemiyor. Puanın değişmedi.</p>;
+  return (
+    <button type="button" className="er-time-button" disabled={state === "busy"} onClick={() => void schedule()}>
+      {state === "busy" ? "Kaydediliyor…" : state === "error" ? "Kaydedilemedi. Tekrar dene" : "Farklı bir soruyla tekrar et"}
+    </button>
+  );
+}
+
+function ReviewCard({ question, review, verdict, displayNum, total, examId, onCorrection, onLike, outOfTime, onPendingChange, canVerify }: {
+  canVerify: boolean;
   outOfTime: boolean;
   onPendingChange: (value: boolean) => void;
   question: QuestionItem;
@@ -556,6 +608,9 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
       {review?.pending && <p className="er-notice" role="status">İnceleniyor · Puanın korunuyor.</p>}
       {outOfTime && verdict === "bos" && <p className="er-notice">Süre yetmedi</p>}
       {review?.uncertain && <p className="er-notice">Emin olmadığını işaretledin.</p>}
+      {canVerify && review?.uncertain && verdict === "dogru" && !review.pending && !review.keyFixed && question.topic_label?.trim() && (
+        <VerifyCorrect key={question.id} examId={examId} questionId={question.id} />
+      )}
       <h2><RichBody text={question.question_text} inline /></h2>
       {board && canCompare && key ? (
         <section className="er-board" aria-label="Bilge’nin tahtası">

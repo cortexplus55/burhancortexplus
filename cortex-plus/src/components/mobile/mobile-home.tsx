@@ -266,7 +266,7 @@ function PrepFocus({ prep, switched, single, openDay }: { prep: HomePrep; switch
     : /bitki|fotosentez|ekoloji/.test(subject) ? 13
     : /matematik|geometri|türev|integral/.test(subject) ? 3 : 2;
   return (
-    <section className="cxm-focus" data-switched={switched || undefined} aria-label={prep.title}>
+    <section className="cxm-focus" data-cp-active-prep={prep.prepId} data-switched={switched || undefined} aria-label={prep.title}>
       <div aria-hidden="true" className="v2-focus-art">
         <span className={`v2-gem v2-gem-${art}`} />
       </div>

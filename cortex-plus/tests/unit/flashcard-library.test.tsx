@@ -50,7 +50,6 @@ it("6.10 · yalnız seçilen kartı önizler, cevapları açık seçimle ekler",
   expect(screen.queryByTitle("PDF önizlemesi")).toBeNull();
   fireEvent.click(screen.getByLabelText(/Kart 2/));
   const frame = screen.getByTitle("PDF önizlemesi") as HTMLIFrameElement;
-  fireEvent.load(frame);
   const contents = () => frame.contentDocument!.body.textContent;
   expect(contents()).toContain("Epitel");
   expect(contents()).not.toMatch(/Örtü|Mitokondri|Enerji/);

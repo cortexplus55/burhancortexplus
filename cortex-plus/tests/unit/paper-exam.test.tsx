@@ -134,3 +134,25 @@ describe("kâğıt oynatıcısı", () => {
     expect(page).toContain('startAtUpload={yukle === "1"}');
   });
 });
+
+it("6.10 · seçili soru önizlemesi tam sınavı başlatmaz, notu ve cevap anahtarını yazdırmaz", () => {
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  const bank = questions.map(item => ({ ...item, explanation: "gizli çözüm", notes: "kişisel not", answerKey:["anahtar"] }));
+  const { container } = render(<PaperExamRunner examId="e1" prepId="p1" title="Solunum" questions={bank} />);
+  fireEvent.click(screen.getByText("PDF için seç"));
+  expect(container.querySelector(".cp-paper-sheet")).toBeNull();
+  expect(screen.queryByRole("button",{name:"Başla"})).toBeNull();
+  fireEvent.click(screen.getByLabelText(/Soru 2/));
+  const frame = screen.getByTitle("PDF önizlemesi") as HTMLIFrameElement;
+  const sheet = frame.contentDocument!.body.textContent;
+  expect(sheet).toContain("Soru 2");
+  expect(sheet).toContain(questions[2]!.text);
+  expect(sheet).not.toMatch(/gizli çözüm|kişisel not|anahtar|Havlar öksürük|Hangileri|tedavinin/);
+  expect(screen.queryByText("Cevapları ekle")).toBeNull();
+  window.dispatchEvent(new Event("afterprint"));
+  fireEvent.click(screen.getByText("Önizlemeyi kapat"));
+  expect((screen.getByRole("button",{name:"Başla"}) as HTMLButtonElement).disabled).toBe(true);
+  expect(container.querySelectorAll(".cp-paper-sheet-q")).toHaveLength(3);
+  expect(request).not.toHaveBeenCalled();
+});

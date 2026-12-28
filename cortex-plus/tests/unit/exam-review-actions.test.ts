@@ -2,6 +2,9 @@ import { describe, it, expect, vi } from "vitest";
 import { fakeSupabase, has } from "./helpers/query-recorder";
 import { POST } from "@/app/api/learning/exam/review-actions/route";
 
+const different = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/admin/feature-flags", () => ({ SPACED_REVIEW_FLAG: "review", isFeatureEnabled: () => true }));
+vi.mock("@/lib/learning/uncertain-review", () => ({ differentPoolReview: different }));
 const guard = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/guards", () => ({
@@ -11,15 +14,15 @@ vi.mock("@/lib/api/guards", () => ({
 const examId = "ca895be0-bd38-483d-8ffe-cde97a2e5d99";
 const q1 = "a776f707-526a-4942-85ef-173485e1f626";
 const q2 = "09aa208c-214d-4376-9c80-05436c63f232";
-function setup(pending = false, owned = true) {
+function setup(pending = false, owned = true, mode: "base" | "two" | "verify" = "base") {
   const db = fakeSupabase(call => {
     if (call.table === "practice_exams" && owned) return { data: { exam_prep_id: "prep" } };
-    if (call.table === "exam_preps") return { data: { id: "prep" } };
-    if (call.table === "practice_exam_attempts") return { data: { id: "attempt", analysis: '{"summary":"Özet","uncertainIds":["q3"]}' } };
+    if (call.table === "exam_preps") return { data: { id: "prep", exam_date: "2098-12-01" } };
+    if (call.table === "practice_exam_attempts") return { data: { id: "attempt", analysis: JSON.stringify({ summary: "Özet", uncertainIds: [mode === "verify" ? q1 : "q3"] }) } };
     if (call.table === "practice_exam_questions") return { data: [q1, q2].map(id => ({
-      id, question_type: "mcq", options: ["İlk", "Son"], correct_answer: "Son", topic_label: "Kuvvet",
+      id, question_text: "Eski soru", question_type: "mcq", options: ["İlk", "Son"], correct_answer: "Son", topic_label: mode === "two" && id === q2 ? "İvme" : "Kuvvet",
     })) };
-    if (call.table === "practice_exam_item_reviews") return { data: [{ question_id: q1, verdict: "yanlis" }, { question_id: q2, verdict: "bos" }] };
+    if (call.table === "practice_exam_item_reviews") return { data: [{ question_id: q1, verdict: mode === "verify" ? "dogru" : "yanlis" }, { question_id: q2, verdict: mode === "verify" ? "dogru" : mode === "two" ? "yanlis" : "bos" }] };
     if (call.table === "question_reports") return { data: pending ? [{ question_ref: q1 }] : [] };
     if (call.table === "exam_prep_nodes") return { data: [{ id: "n", kind: "written_exam", status: "done", sort_order: 4 }] };
     return { data: null };
@@ -50,6 +53,35 @@ describe("Deneme incelemesi sunucu kontrolleri", () => {
     expect((await send({ action: "plan", firstQuestionId: q1 })).status).toBe(200);
     expect(ready.rpcCalls).toHaveLength(1);
     expect(ready.rpcCalls[0].args).toMatchObject({ p_prep_id: "prep", p_kind: "focused", p_title: "Odaklı pratik · Kuvvet" });
+  });
+  it("K030 · ikinci konuya sunucunun çıkardığı etiketle çalışma ekler", async () => {
+    const db = setup(false, true, "two");
+    expect((await send({ action: "plan", firstQuestionId: q2 })).status).toBe(200);
+    expect(db.rpcCalls[0].args).toMatchObject({ p_title: "Odaklı pratik · İvme" });
+  });
+  it("K032 · işaretsiz doğru, itiraz veya farklı örnek yoksa tekrar oluşturmaz", async () => {
+    const db = setup(false, true, "verify");
+    expect((await send({ action: "verify", questionId: q2 })).status).toBe(409);
+    setup(true, true, "verify");
+    expect((await send({ action: "verify", questionId: q1 })).status).toBe(409);
+    expect(different).not.toHaveBeenCalled();
+    different.mockResolvedValueOnce(null);
+    const empty = setup(false, true, "verify");
+    expect((await send({ action: "verify", questionId: q1 })).status).toBe(409);
+    expect([...empty.calls, ...db.calls].every(c => c.op === "select")).toBe(true);
+  });
+  it("K032 · kararsız doğruya başka örnek ekler, anahtarı istemciye vermez ve puana dokunmaz", async () => {
+    const db = setup(false, true, "verify");
+    different.mockResolvedValueOnce({ mode: "choice", prompt: "Yeni soru", options: ["A","B"], correct: ["A"] });
+    const response = await send({ action: "verify", questionId: q1 });
+    expect(await response.json()).toEqual({ ok: true });
+    const writes = db.calls.filter(c => c.op !== "select");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ op: "upsert", table: "exam_prep_review_items", payload: {
+      user_id: "student", exam_prep_id: "prep", source_ref: `uncertain:mock:attempt:${q1}`,
+      item: { prompt: "Yeni soru" }, interval_step: 0,
+    } });
+    expect(db.rpcCalls).toHaveLength(0);
   });
   it("sahibi bulunmayan denemede hiç yazmaz", async () => {
     const db = setup(false, false);

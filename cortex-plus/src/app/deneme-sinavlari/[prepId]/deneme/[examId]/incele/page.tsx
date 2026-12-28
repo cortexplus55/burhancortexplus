@@ -1,3 +1,4 @@
+import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags";
 import { unresolvedExamReports } from "@/lib/learning/mock-exam/pending-reports";
 import { reviewNotes } from "@/lib/learning/mock-exam/review-followup";
 import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
@@ -100,7 +101,7 @@ export default async function ExamQuestionReviewPage({
   const analysis = parseExamAnalysis(attempt?.analysis as string | null);
 
   const notes = reviewNotes(attempt.analysis as string | null);
-  const [{ data: questions }, { data: reviews }, pending] = await Promise.all([
+  const [{ data: questions }, { data: reviews }, pending, reviewEnabled] = await Promise.all([
     // Cevap anahtarı sütunları yalnız sunucu anahtarıyla okunur (göç 20261119150000). Buraya yalnız sınavın sahibi ve
     // yalnız NOTLANMIŞ kayıtla gelinir (yukarıdaki iki kontrol); süren sınavda anahtar hiçbir yoldan açılmaz.
     createServiceClient()
@@ -115,6 +116,7 @@ export default async function ExamQuestionReviewPage({
           .eq("attempt_id", attempt.id)
       : Promise.resolve({ data: [] as never[] }),
     unresolvedExamReports(createServiceClient(), user.id, examId),
+    notes.uncertain.length ? isFeatureEnabled(createServiceClient(), SPACED_REVIEW_FLAG) : false,
   ]);
 
   if (!questions || !reviews) throw new Error("exam_review_unavailable");
@@ -192,6 +194,7 @@ export default async function ExamQuestionReviewPage({
           excludedCount={excludedCount}
           questions={mappedQuestions}
           reviews={mappedReviews}
+          reviewEnabled={reviewEnabled}
           initialOutOfTime={notes.outOfTime}
           recommendationsReady={pending !== null}
           initialFilter={filtre === "yanlis" ? "wrong" : "all"}

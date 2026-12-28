@@ -19,13 +19,13 @@ import {
 import "@/styles/running-jobs.css";
 
 /** Sunucudaki işin durumu (salt okur; kredi ve model yok). Ulaşılamazsa null: bir sonraki turda yeniden sorulur. */
-async function pollRunningJob(job: RunningJob): Promise<RunningJobState | { state: "done"; href: string } | { state: "running"; percent: number } | null> {
+async function pollRunningJob(job: RunningJob, signal: AbortSignal): Promise<RunningJobState | { state: "done"; href: string } | { state: "running"; percent: number } | null> {
   try {
     if (job.poll.type === "cards") return null;
     if (job.poll.type === "mock") {
       const params = new URLSearchParams({ prepId: job.poll.prepId, since: job.poll.since });
       if (job.poll.jobId) params.set("jobId", job.poll.jobId);
-      const res = await fetch(`/api/learning/exam-prep/mock-exam/status?${params.toString()}`, { cache: "no-store" });
+      const res = await fetch(`/api/learning/exam-prep/mock-exam/status?${params.toString()}`, { cache: "no-store", signal });
       if (!res.ok) return null;
       const data = (await res.json().catch(() => null)) as { state?: unknown; examId?: unknown; ready?: number; promised?: number } | null;
       if (data?.state === "published" && typeof data.examId === "string") {
@@ -38,7 +38,7 @@ async function pollRunningJob(job: RunningJob): Promise<RunningJobState | { stat
     }
     if (job.poll.type === "node") {
       const res = await fetch("/api/learning/exam-prep/node", {
-        method: "POST",
+        method: "POST", signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prepId: job.poll.prepId,
@@ -55,7 +55,7 @@ async function pollRunningJob(job: RunningJob): Promise<RunningJobState | { stat
       return "running";
     }
     if (job.poll.type === "podcast") {
-      const res = await fetch(`/api/learning/exam-prep/podcast?job=${encodeURIComponent(job.poll.jobId)}`, { cache: "no-store" });
+      const res = await fetch(`/api/learning/exam-prep/podcast?job=${encodeURIComponent(job.poll.jobId)}`, { cache: "no-store", signal });
       if (!res.ok) return null;
       const data = (await res.json().catch(() => null)) as { job?: { status?: unknown } | null } | null;
       const status = data?.job?.status;
@@ -67,7 +67,7 @@ async function pollRunningJob(job: RunningJob): Promise<RunningJobState | { stat
       mode: job.poll.mode,
       style: job.poll.style,
     });
-    const res = await fetch(`/api/learning/exam-prep/video?${params.toString()}`, { cache: "no-store" });
+    const res = await fetch(`/api/learning/exam-prep/video?${params.toString()}`, { cache: "no-store", signal });
     if (!res.ok) return null;
     const data = (await res.json().catch(() => null)) as { job?: { status?: unknown } | null } | null;
     const status = data?.job?.status;
@@ -104,36 +104,51 @@ export function RunningJobsIndicator() {
   }, [refresh]);
 
   const running = jobs.filter((job) => job.state === "running");
-  const runningKey = running.map((job) => job.id).join("|");
+  const runningKey = JSON.stringify(running.map(job => [job.id, job.startedAt]));
+  const hasRunning = running.length > 0;
   useEffect(() => {
-    if (!runningKey) return;
-    let alive = true;
-    const tick = async () => {
+    if (!hasRunning) return;
+    const requests = new Map<string, AbortController>();
+    const tick = () => {
       const current = readRunningJobs().filter(item => item.state === "running");
-      if (current.map(job => job.id).join("|") !== runningKey) refresh();
+      if (JSON.stringify(current.map(job => [job.id, job.startedAt])) !== runningKey) {
+        refresh();
+        return;
+      }
+      // Yavaş bir iş diğerlerini bekletmesin. Aynı iş için ikinci yoklama açma.
       for (const job of current) {
-        const state = await pollRunningJob(job);
-        if (!alive) return;
-        if (state && typeof state === "object") {
-          if (state.state === "running") setMeasured(prev => ({ ...prev, [job.id + job.startedAt]: state.percent }));
-          else settleRunningJob(job.id, "done", state.href);
-        }
-        else if (state === "done" || state === "failed") settleRunningJob(job.id, state);
+        if (requests.has(job.id) || job.poll.type === "cards") continue;
+        const request = new AbortController();
+        requests.set(job.id, request);
+        const timeout = window.setTimeout(() => request.abort(), 12000);
+        void pollRunningJob(job, request.signal).then(state => {
+          if (!state || request.signal.aborted) return;
+          // Geç gelen bir yanıt, aynı ders için sonradan başlatılan işi kapatamaz.
+          const active = readRunningJobs().find(item => item.id === job.id);
+          if (active?.state !== "running" || active.startedAt !== job.startedAt) return;
+          if (typeof state === "object") {
+            if (state.state === "running") setMeasured(prev => ({ ...prev, [job.id + job.startedAt]: state.percent }));
+            else settleRunningJob(job.id, "done", state.href);
+          } else if (state !== "running") settleRunningJob(job.id, state);
+        }).finally(() => {
+          window.clearTimeout(timeout);
+          requests.delete(job.id);
+        });
       }
     };
-    void tick();
-    const timer = window.setInterval(() => void tick(), RUNNING_JOBS_POLL_MS);
+    tick();
+    const timer = window.setInterval(tick, RUNNING_JOBS_POLL_MS);
     return () => {
-      alive = false;
       window.clearInterval(timer);
+      for (const request of requests.values()) request.abort();
     };
-  }, [runningKey, refresh]);
+  }, [runningKey, hasRunning, refresh]);
 
   useEffect(() => {
-    if (!expanded || !runningKey) return;
+    if (!expanded || !hasRunning) return;
     const tick = window.setInterval(() => setClock(Date.now()), 1000);
     return () => window.clearInterval(tick);
-  }, [expanded, runningKey]);
+  }, [expanded, hasRunning]);
 
   const visible = jobs.filter((job) => job.href.split("?")[0] !== pathname);
   if (!visible.length) return null;
@@ -169,6 +184,10 @@ export function RunningJobsIndicator() {
                 <RotateCcw className="h-4 w-4" aria-hidden />
                 <span>
                   <strong>{job.label}</strong> · {RUNNING_JOB_COPY.failed}
+                  <em><Link href="/krediler" prefetch={false}>Kredi hareketleri</Link></em>
+                  {job.poll.type === "mock" && /^\/deneme-sinavlari\/[\w-]+\/deneme\/kurulum$/.test(job.href) ? (
+                    <em><Link href={job.href} prefetch={false}>Yeniden denemeden önce ayarları gör</Link></em>
+                  ) : null}
                 </span>
               </span>
             )}

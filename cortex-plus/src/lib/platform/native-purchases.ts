@@ -212,9 +212,10 @@ export async function recoverStoreTransaction(userId: string, productId: string,
   try {
     const { Purchases } = await plugin();
     if (configuredFor !== userId) return null;
+    if ((await Purchases.getAppUserID()).appUserID !== userId) return null;
     await Purchases.invalidateCustomerInfoCache();
     const { customerInfo } = await Purchases.getCustomerInfo();
-    if (configuredFor !== userId) return null;
+    if ((await Purchases.getAppUserID()).appUserID !== userId || configuredFor !== userId) return null;
     const history = kind === "subscription"
       ? Object.values(customerInfo.subscriptionsByProductIdentifier ?? {}).map(s => ({
           productIdentifier: s.productIdentifier, purchaseDate: s.purchaseDate, transactionIdentifier: s.storeTransactionId,

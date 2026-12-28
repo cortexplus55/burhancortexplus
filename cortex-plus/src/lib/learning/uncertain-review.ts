@@ -64,8 +64,9 @@ export async function differentPoolReview(service: SupabaseClient, userId: strin
     .eq("user_id",userId).in("item_id", data.map(item => item.id));
   if (historyError) return null;
   const seen = new Set((previous ?? []).map(row => row.item_id));
+  const original = normalize(prompt);
   const match = (data as PoolExamItem[]).find(item => !seen.has(item.id) && (!outcomes || outcomes.has(item.outcome_id))
-    && item.stem && normalize(item.stem) !== prompt && reviewedPoolChoice(item));
+    && item.stem && normalize(item.stem) !== original && reviewedPoolChoice(item));
   return match ? readStoredReviewItem({
     mode:"choice", multi:false, prompt:match.stem, options:match.choices, correct:[match.choices[match.answer]], explanation:match.explanation,
   }) : null;

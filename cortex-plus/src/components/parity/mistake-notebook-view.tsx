@@ -3,10 +3,21 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, RotateCcw } from "lucide-react";
+import type { UncertainGroup } from "@/lib/learning/notebook-uncertain";
+import { shortDayLabel } from "@/lib/learning/day-label";
 import type { MistakeQuestionGroup } from "@/lib/learning/mistake-notebook";
 import { MistakeRunner } from "@/components/parity/mistake-runner";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { PageShell } from "@/components/parity/page-shell";
+
+function CorrectReview({ group }: { group: UncertainGroup }) {
+  const text = `${group.count} emin olmadığın doğru`;
+  return group.due ? (
+    <Link href={`/deneme-sinavlari/${group.prepId}/tekrar`} className="mt-2 flex min-h-11 items-center justify-between gap-3 text-sm">
+      <span>{text}</span><span className="font-semibold text-[#9aa6ff]">Bugünkü tekrarı aç</span>
+    </Link>
+  ) : <p className="mt-2 text-sm text-[var(--cs-muted)]">{text} · Tekrar {shortDayLabel(group.firstDay)}</p>;
+}
 
 /**
  * Yanlış defteri.
@@ -18,9 +29,11 @@ import { PageShell } from "@/components/parity/page-shell";
 export function MistakeNotebookView({
   groups,
   masteredCount,
+  uncertain = [],
 }: {
   groups: MistakeQuestionGroup[];
   masteredCount: number;
+  uncertain?: UncertainGroup[];
 }) {
   const [activeTopic, setActiveTopic] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
@@ -108,6 +121,19 @@ export function MistakeNotebookView({
     );
   }
 
+  // Her kavramın altında iki ayrı tür. Tekrar tarihi olan doğru, yanlış soru kuyruğuna giremez.
+  const byTopic = new Map<string, UncertainGroup[]>();
+  const labels = new Map(groups.map(g => [g.label.toLocaleLowerCase("tr-TR"), g.label]));
+  for (const group of uncertain) {
+    const key = group.label.toLocaleLowerCase("tr-TR");
+    const label = labels.get(key) ?? group.label;
+    labels.set(key, label);
+    const entries = byTopic.get(label) ?? [];
+    entries.push(group);
+    byTopic.set(label, entries);
+  }
+  const correctOnly = [...byTopic].filter(([label]) => !groups.some(g => g.label === label));
+
   // ---------- liste ekranı ----------
 
   return (
@@ -122,7 +148,7 @@ export function MistakeNotebookView({
         </>
       }
     >
-      {openCount === 0 ? (
+      {openCount === 0 && !uncertain.length ? (
         <div className="cs-pay-card p-6 text-center">
           <p className="text-lg font-semibold text-[var(--cs-text)]">
             {masteredCount > 0
@@ -145,7 +171,7 @@ export function MistakeNotebookView({
         <div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="cs-pay-card p-4">
-              <p className="text-xs text-[var(--cs-muted)]">Bekleyen soru</p>
+              <p className="text-xs text-[var(--cs-muted)]">Bekleyen yanlış</p>
               <p className="mt-1 text-2xl font-semibold text-[var(--cs-text)]">
                 {openCount}
               </p>
@@ -158,7 +184,7 @@ export function MistakeNotebookView({
             </div>
           </div>
 
-          <Link
+          {openCount > 0 && <Link
             href="/gunluk"
             className="cs-pay-card mt-3 flex items-center justify-between gap-4 p-4 transition-transform hover:scale-[1.01]"
           >
@@ -174,7 +200,7 @@ export function MistakeNotebookView({
               Başla
               <CtaArrow />
             </span>
-          </Link>
+          </Link>}
 
           <div className="mt-5 flex flex-col gap-2">
             {groups.map((group) => {
@@ -206,7 +232,7 @@ export function MistakeNotebookView({
                         {group.label}
                       </span>
                       <span className="mt-1 block text-xs text-[var(--cs-muted)]">
-                        {group.questions.length} soru bekliyor
+                        {group.questions.length} yanlış soru bekliyor
                         {sourceText ? ` · ${sourceText}` : ""}
                         {almost > 0
                           ? ` · ${almost}'i bir doğru uzakta`
@@ -219,6 +245,7 @@ export function MistakeNotebookView({
                     </span>
                   </button>
 
+                  {byTopic.get(group.label)?.map(row => <CorrectReview group={row} key={row.prepId} />)}
                   {stuck ? (
                     <Link
                       href={`/studio/anlat?topic=${encodeURIComponent(group.label)}`}
@@ -230,6 +257,12 @@ export function MistakeNotebookView({
                 </div>
               );
             })}
+            {correctOnly.map(([label, rows]) => (
+              <div key={label} className="cs-pay-card p-4">
+                <h2 className="text-sm font-semibold text-[var(--cs-text)]">{label}</h2>
+                {rows.map(row => <CorrectReview group={row} key={row.prepId} />)}
+              </div>
+            ))}
           </div>
         </div>
       )}

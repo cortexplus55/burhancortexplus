@@ -288,12 +288,26 @@ describe("düello: misafire cevap anahtarı gitmez", () => {
         return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { full_name: "Ayşe Y" } }) }) }) };
       }
       // prep_duel_runs: kayıt, tablo ve "daha iyi" sayısı.
+      const ordering: [string, boolean][] = [];
+      const board = {
+        order(column: string, options: { ascending: boolean }) {
+          ordering.push([column, options.ascending]);
+          return this;
+        },
+        limit: async () => {
+          expect(ordering).toEqual([["correct", false], ["score", false], ["created_at", true]]);
+          return { data: [] };
+        },
+      };
       const chain = {
         insert: async () => ({ error: null }),
         select: (_cols: string, opts?: { head?: boolean }) =>
           opts?.head
-            ? { eq: () => ({ gt: async () => ({ count: 0 }) }) }
-            : { eq: () => ({ order: () => ({ order: () => ({ limit: async () => ({ data: [] }) }) }) }) },
+            ? { eq: () => ({ or: async (filter: string) => {
+              expect(filter).toMatch(/^correct\.gt\.1,and\(correct\.eq\.1,score\.gt\.\d+\)$/);
+              return { count: 0 };
+            } }) }
+            : { eq: () => board },
       };
       return chain;
     });

@@ -33,11 +33,13 @@ it("K046 · iki dersi birleştirmeden sabitler ve özel klasöre ekler, hesap de
   const ui = render(<LibrarySearch />);
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "tazyik" } });
   fireEvent.click(await screen.findByLabelText("Sabitle · Gaz basıncı"));
+  expect(screen.getByRole("heading", {name:"Basınç · 2 ders · 3 içerik"})).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Klasör · Sıvı basıncı"));
   fireEvent.change(screen.getByLabelText("Klasör adı"), { target: { value: "Yarın" } });
   fireEvent.click(screen.getByText("Kaydet"));
   fireEvent.change(screen.getByLabelText("Sabitlenenler ve klasörler"), { target: { value: "folder:Yarın" } });
   expect((await screen.findByRole("link")).getAttribute("href")).toBe("/a");
+  expect((screen.getByLabelText("Sabitlenenler ve klasörler") as HTMLSelectElement).value).toBe("folder:Yarın");
   fireEvent.change(screen.getByLabelText("Sabitlenenler ve klasörler"), { target: { value: "pinned" } });
   expect(screen.getByRole("link").getAttribute("href")).toBe("/b");
   expect(localStorage.getItem(markKey("owner"))).not.toMatch(/Gaz|Sıvı|Özel/);

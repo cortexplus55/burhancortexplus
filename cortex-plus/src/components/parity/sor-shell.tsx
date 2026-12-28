@@ -1,5 +1,6 @@
 "use client";
 
+import { plusContext } from "@/lib/mobile/plus-context";
 import { ContextHelp } from "@/components/support/context-help";
 
 import { studioScreen } from "@/lib/studio-screen";
@@ -115,6 +116,7 @@ export function ParitySorShell({
   backHref,
   countdown = null,
   home = false,
+  homePreps = [],
   offerGeneralStudy = false,
   generalUpload = false,
   homeGreeting,
@@ -167,6 +169,7 @@ export function ParitySorShell({
    * bütün öğrenci sayfalarında aynı (kabuk fazı, 13 Kasım 2026, ürün sahibinin kararı).
    */
   home?: boolean;
+  homePreps?: string[];
   offerGeneralStudy?: boolean;
   generalUpload?: boolean;
   children: React.ReactNode;
@@ -241,6 +244,8 @@ export function ParitySorShell({
   const [profileOpen, setProfileOpen] = useState(false);
   // "+" eylem sayfası (10 Aralık 2026, PR-4B): telefonda "+", masaüstünde "Başla" açar; odak açan düğmeye döner.
   const [plusOpen, setPlusOpen] = useState(false);
+  const [plusPrep, setPlusPrep] = useState<string | null>(null);
+  const context = plusContext(pathname ?? "", homePreps.includes(plusPrep ?? "") ? plusPrep : null);
   const [plusOpener, setPlusOpener] = useState<"plus" | "start">("plus");
   const plusButtonRef = useRef<HTMLButtonElement | null>(null);
   const startButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -249,6 +254,9 @@ export function ParitySorShell({
       setPlusOpen(false);
       return;
     }
+    // The active card is the current selection, even if a stale focus cookie points elsewhere.
+    const active = home ? document.querySelector<HTMLElement>("[data-cp-active-prep]")?.dataset.cpActivePrep : null;
+    setPlusPrep(active && homePreps.includes(active) ? active : null);
     setPlusOpener(opener);
     setPlusOpen(true);
     void triggerHaptic("light");
@@ -654,7 +662,8 @@ export function ParitySorShell({
         general={generalUpload}
         open={plusOpen}
         onOpenChange={setPlusOpen}
-        lastPrepId={null}
+        lastPrepId={context.prepId}
+        context={context}
         returnFocusRef={plusOpener === "start" ? startButtonRef : plusButtonRef}
         onSend={sendToTeacher}
       />

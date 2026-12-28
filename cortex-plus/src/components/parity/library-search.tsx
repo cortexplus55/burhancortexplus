@@ -6,7 +6,7 @@ import { Pin, PinOff, FolderPlus } from "lucide-react";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { markKey, readMarks, updateMark, type LibraryMark } from "@/lib/learning/library-marks";
 import { RUNNING_JOBS_EVENT, RUNNING_JOBS_KEY } from "@/lib/learning/running-jobs";
-import type { LibraryEntry, LibraryGroup } from "@/lib/learning/library";
+import { libraryTerms, type LibraryEntry, type LibraryGroup } from "@/lib/learning/library";
 import { StudyPrint } from "@/components/learning/study-print";
 import { OfflineOpen } from "@/components/native/offline-study";
 import { SourcePageButton } from "@/components/parity/source-page-drawer";
@@ -106,6 +106,7 @@ function LibraryContents({ scope }: { scope: string }) {
   const [results, setResults] = useState<{ groups: LibraryGroup[]; partial?: boolean } | null>(null);
   const [error, setError] = useState(false);
   const query = value.trim();
+  const topic = libraryTerms(query)[0];
   const active = view !== "search" || query.length >= 2;
   useEffect(() => {
     const changed = () => setReload(previous => previous + 1);
@@ -159,7 +160,7 @@ function LibraryContents({ scope }: { scope: string }) {
         <button type="button" aria-pressed={view === "notes"} onClick={() => { setView(view === "notes" ? "search" : "notes"); setValue(""); }}>Konu defterim</button>
         <button type="button" aria-pressed={view === "ready"} onClick={() => { setView(view === "ready" ? "search" : "ready"); setValue(""); }}>Hazır olanlar</button>
         {scope && (marks.size || view === "saved") ? (
-          <select aria-label="Sabitlenenler ve klasörler" value={view === "saved" ? filter || "pinned" : ""}
+          <select aria-label="Sabitlenenler ve klasörler" value={view === "saved" ? (filter ? "folder:" + filter : "pinned") : ""}
             onChange={e => {
               const choice = e.target.value;
               setView(choice ? "saved" : "search");
@@ -185,6 +186,9 @@ function LibraryContents({ scope }: { scope: string }) {
               group.items.filter(item => !!item.quote).map(item => ({
                 id: item.key, title: group.name + " · " + item.type + " · " + item.source, text: item.title,
               })))} />}
+            {view === "search" && groups.length > 1 && <h2 className="font-semibold">
+              {topic[0].toLocaleUpperCase("tr-TR") + topic.slice(1)} · {groups.length} ders · {groups.reduce((n, group) => n + group.items.length, 0)} içerik
+            </h2>}
             {groups.map((group, i) => (
               <section key={group.id}>
                 <h3>{group.name}</h3>

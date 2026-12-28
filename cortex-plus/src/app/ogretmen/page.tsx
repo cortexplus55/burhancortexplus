@@ -356,6 +356,7 @@ export default async function OgretmenPage({
   return (
     <ParitySorShell
       home
+      homePreps={mobilePreps.map(row => row.prepId)}
       generalUpload={!!uploadRoot()}
       offerGeneralStudy={nativeApp && prepCount === 0 && !!uploadRoot()}
       homeGreeting={nativeApp ? (companionSignals.firstName ? `Merhaba ${companionSignals.firstName}` : "Merhaba") : undefined}

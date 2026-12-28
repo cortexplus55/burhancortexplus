@@ -123,3 +123,13 @@ export function jobProgress(job: RunningJob, now: number, measured?: number) {
     : "Tahmini %" + Math.min(95, Math.floor(elapsed / seconds * 100));
   return part + (left > 0 ? " · Yaklaşık " + left + " sn kaldı" : " · Beklenenden uzun sürüyor");
 }
+
+// Hesaptan çıkış yalnız bu cihazın göstergesini temizler. Arka plandaki sunucu işi sürer.
+export function clearRunningJobs(): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    store.removeItem(RUNNING_JOBS_KEY);
+    window.dispatchEvent(new Event(RUNNING_JOBS_EVENT));
+  } catch { /* Cihazda depolama kapalı olabilir. */ }
+}

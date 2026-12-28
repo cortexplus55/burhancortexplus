@@ -106,7 +106,7 @@ export default async function AyarlarPage() {
           planLabel={planLabel}
         />
 
-        <Group title="Profil ve öğrenme">
+        <Group id="ogrenme" title="Profil ve öğrenme">
           <SettingsRows
             rows={[
               { href: "/ayarlar?dialog=profile&sekme=hesap", icon: UserRound, title: "Ad ve avatar", hint: name },
@@ -123,6 +123,7 @@ export default async function AyarlarPage() {
         <TutorMemoryCard />
 
         <Group
+          id="kullanim"
           title="Plan ve kullanım"
           description={
             account.isAdmin
@@ -152,13 +153,13 @@ export default async function AyarlarPage() {
           {account.isPremium && !account.isAdmin ? <StoreManageRow /> : null}
         </Group>
 
-        <Group title="Görünüm" description="Uygulamanın teması. Sistem, cihazının ayarını izler.">
+        <Group id="gorunum" title="Görünüm" description="Uygulamanın teması. Sistem, cihazının ayarını izler.">
           <AppearanceRow />
           <MotionPreference />
         </Group>
 
         {/* Oyunlaştırma (5 Aralık 2026): ses ve titreşim varsayılan açık; kütüphanede ya da sessiz ortamda buradan kapatılır. */}
-        <Group title="Ses ve titreşim" description="Doğru cevapta, etkinlik bitince ve seviye atlayınca kısa bir ses ve titreşim. Bu cihazda geçerli.">
+        <Group id="titreşim" title="Ses ve titreşim" description="Doğru cevapta, etkinlik bitince ve seviye atlayınca kısa bir ses ve titreşim. Bu cihazda geçerli.">
           <FeedbackSettings />
         </Group>
 
