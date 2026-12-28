@@ -230,12 +230,26 @@ const mock = createServer(async (req, res) => {
     a.answer_meta = { cursorIndex: p.p_cursor_index };
     return send({ contentVersion: ++a.content_version, generationId: a.generation_id });
   }
+  if (state.cardWrites && table === "flashcard_reviews" && req.method === "PATCH") {
+    const review = state.tables.flashcard_reviews.find(row =>
+      ["user_id","card_source","card_key","last_reviewed_at"].every(key => url.searchParams.get(key) === "eq." + row[key]));
+    if (!review) return send(null, 409);
+    let raw = "";
+    for await (const part of req) raw += part;
+    Object.assign(review, JSON.parse(raw));
+    state.cardWrites.push(review.card_key);
+    return send([review]);
+  }
   if (!["HEAD", "GET"].includes(req.method)) return send([]);
   if (table === "feature_flags") return send([{ enabled: url.searchParams.get("key") === "eq.pdf_learning_v2" ||
     ((voice || state.chat) && url.searchParams.get("key") === "eq.teacher.v2"), metadata: {} }]);
   if (upload && state.uploads) attachUploads(dir, state, fixture);
   let rows = state.tables[table] ?? [];
   for (const [field, expr] of url.searchParams) {
+    if (state.cardWrites && table === "flashcard_sets" && field === "flashcards.id" && expr.startsWith("eq.")) {
+      rows = rows.filter(row => row.flashcards.some(card => card.id === expr.slice(3)));
+      continue;
+    }
     if (expr === "is.null") rows = rows.filter(row => row[field] == null);
     if (expr.startsWith("eq.")) rows = rows.filter((row) => String(row[field]) === expr.slice(3));
     if (expr.startsWith("neq.")) rows = rows.filter((row) => String(row[field]) !== expr.slice(4));

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { istanbulDay } from "@/lib/istanbul-day";
+import { addDays, istanbulDay } from "@/lib/istanbul-day";
 import type { DeckPlan, LibraryRating } from "@/lib/learning/library-card-reviews";
 import { finalRetries, spacedRetry } from "@/lib/learning/flashcard-round";
 import { Listen } from "@/components/parity/lesson-listen";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { cn } from "@/lib/utils";
+import "@/styles/flashcard-deck.css";
 
 type Card = { id: string; front: string; back: string };
 
@@ -35,7 +36,7 @@ export function FlashcardDeck({ title, cards, onGrade, dates }: {
   const [answers, setAnswers] = useState<Record<string, boolean>>({});
   const [retries, setRetries] = useState<number[]>([]);
   const touch = useRef<{ x: number; y: number } | null>(null);
-  const swipeAt = useRef(0);
+  const handledTouchAt = useRef(0);
   const [finished, setFinished] = useState(false);
 
   const count = cards.length;
@@ -148,7 +149,7 @@ export function FlashcardDeck({ title, cards, onGrade, dates }: {
         style={{ touchAction: "pan-y pinch-zoom" }}
         onTouchStart={e => {
           const start = e.touches[0];
-          touch.current = revealed && e.touches.length === 1 ? {x: start.clientX, y: start.clientY} : null;
+          touch.current = e.touches.length === 1 ? {x: start.clientX, y: start.clientY} : null;
         }}
         onTouchCancel={() => { touch.current = null; }}
         onTouchEnd={e => {
@@ -157,12 +158,20 @@ export function FlashcardDeck({ title, cards, onGrade, dates }: {
           const end = e.changedTouches[0];
           if (!start || !end || e.touches.length) return;
           const distance = end.clientX - start.x;
-          if (Math.abs(distance) < 48 || Math.abs(distance) < 1.5 * Math.abs(end.clientY - start.y)) return;
-          swipeAt.current = Date.now();
+          const vertical = end.clientY - start.y;
+          // Chromium may omit the click immediately after a swipe. Handle
+          // the tap once and ignore only its synthetic compatibility click.
+          if (Math.hypot(distance, vertical) <= 8) {
+            handledTouchAt.current = Date.now();
+            setRevealed(prev => !prev);
+            return;
+          }
+          if (!revealed || Math.abs(distance) < 48 || Math.abs(distance) < 1.5 * Math.abs(vertical)) return;
+          handledTouchAt.current = Date.now();
           mark(distance < 0 ? "hard" : "good");
         }}
         onClick={e => {
-          if (e.detail && Date.now() - swipeAt.current < 350) return;
+          if (e.detail && Date.now() - handledTouchAt.current < 350) return;
           setRevealed(prev => !prev);
         }}
         aria-expanded={revealed}
@@ -175,7 +184,7 @@ export function FlashcardDeck({ title, cards, onGrade, dates }: {
             revealed && "cs-flashcard-inner--revealed",
           )}
         >
-          <div className="cs-flashcard-face cs-flashcard-face--front">
+          <div aria-hidden={revealed} className="cs-flashcard-face cs-flashcard-face--front">
             <span className="block text-xs font-medium uppercase tracking-wide text-[var(--cs-muted)]">
               Soru
             </span>
@@ -186,7 +195,7 @@ export function FlashcardDeck({ title, cards, onGrade, dates }: {
               Cevabı görmek için dokun
             </span>
           </div>
-          <div className="cs-flashcard-face cs-flashcard-face--back">
+          <div aria-hidden={!revealed} className="cs-flashcard-face cs-flashcard-face--back">
             <span className="block text-xs font-medium uppercase tracking-wide text-[var(--cs-muted)]">
               Cevap
             </span>
@@ -227,7 +236,7 @@ export function FlashcardDeck({ title, cards, onGrade, dates }: {
 }
 
 export type FlashcardDeckSummary = { id: string; title: string; cards: Card[]; plan?: DeckPlan };
-type GradeState = { input: LibraryRating; status:"saving" | "failed" | "saved"; due?:string };
+type GradeState = { day: string; input: LibraryRating; status:"saving" | "failed" | "saved"; due?:string };
 const trDay = (value:string) => new Date(value + "T12:00:00+03:00")
   .toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric",timeZone:"Europe/Istanbul"});
 const Day = ({value}:{value:string}) => <time dateTime={value}>{trDay(value)}</time>;
@@ -243,21 +252,44 @@ function schedule(deck: FlashcardDeckSummary, changes: Record<string, GradeState
 }
 
 /** Desteler alt alta açılmaz; biri seçilince o deste çalışılır. */
-export function FlashcardLibrary({ decks, today = istanbulDay() }: { decks: FlashcardDeckSummary[]; today?: string }) {
+export function FlashcardLibrary({ decks, today: initialDay = istanbulDay() }: { decks: FlashcardDeckSummary[]; today?: string }) {
+  const [today, setToday] = useState(initialDay);
+  useEffect(() => {
+    // The OS can suspend the midnight timer. Recheck on foreground and
+    // back/forward cache restore without restarting an in-progress round.
+    let timer: number;
+    function scheduleMidnight() {
+      window.clearTimeout(timer);
+      const midnight = Date.parse(addDays(istanbulDay(), 1) + "T00:00:00+03:00");
+      timer = window.setTimeout(refresh, Math.max(1, midnight - Date.now()));
+    }
+    function refresh() {
+      setToday(istanbulDay());
+      scheduleMidnight();
+    }
+    scheduleMidnight();
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, []);
   // Freeze the selection at the start of the round. Saving a grade changes its
   // date, which must not remove a card mid-swipe or skip the next one.
   function round(deck: FlashcardDeckSummary, changes: Record<string, GradeState>) {
     const { dates } = schedule(deck, changes);
     const due = deck.cards.filter(card => dates[card.id] && dates[card.id] <= today)
       .sort((a,b) => dates[a.id].localeCompare(dates[b.id])).map(card => card.id);
-    return { id: deck.id, due, all: !due.length };
+    return { id: deck.id, day: today, due, all: !due.length };
   }
   const [selection, setSelection] = useState(() => decks.length === 1 ? round(decks[0], {}) : null);
   const [selections, setSelections] = useState<Record<string,string>>({});
   const [grades, setGrades] = useState<Record<string, GradeState>>({});
   async function persist(input: LibraryRating) {
     const change = (status:GradeState["status"], due?:string) => setGrades(previous => ({
-      ...previous, [input.setId + ":" + input.cardId]: {input, status, due},
+      ...previous, [input.setId + ":" + input.cardId]: {input, status, due, day:today},
     }));
     change("saving");
     try {
@@ -278,9 +310,12 @@ export function FlashcardLibrary({ decks, today = istanbulDay() }: { decks: Flas
     const dueCards = selection.due.flatMap(id => byId.get(id) ?? []);
     const scheduled = !selection.all && dueCards.length > 0;
     const plan = open.plan;
-    const examId = selections[open.id] ?? plan?.suggested ?? "";
+    const exams = plan?.exams.filter(exam => exam.date > today) ?? [];
+    const selectedExam = selections[open.id] ?? plan?.suggested ?? "";
+    const examId = exams.some(exam => exam.id === selectedExam) ? selectedExam : "";
+    const nextRound = selection.day !== today ? round(open, grades) : null;
     const {dates,days} = schedule(open,grades);
-    const current = Object.values(grades).filter(row => row.input.setId === open.id);
+    const current = Object.values(grades).filter(row => row.input.setId === open.id && (row.status !== "saved" || row.day === today));
     const failed = current.filter(row=>row.status === "failed");
     return (
       <div className="space-y-3">
@@ -295,27 +330,36 @@ export function FlashcardLibrary({ decks, today = istanbulDay() }: { decks: Flas
           </button>
         ) : null}
         {plan && <div className="grid gap-1 text-sm text-[var(--cs-text)]">
-          {plan.exams.length > 0 && <label className="grid gap-1">Tekrarı sınavdan önce planla
+          {exams.length > 0 && <label className="grid gap-1">Tekrarı sınavdan önce planla
             <select className="min-h-11 min-w-0 max-w-full rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface)] px-2 text-base"
               disabled={current.length > 0} value={examId}
               onChange={event=>setSelections({...selections,[open.id]:event.currentTarget.value})}>
               <option value="">Sınava bağlama</option>
-              {plan.exams.map(exam=><option key={exam.id} value={exam.id}>{exam.label} · {trDay(exam.date)}</option>)}
+              {exams.map(exam=><option key={exam.id} value={exam.id}>{exam.label} · {trDay(exam.date)}</option>)}
             </select>
           </label>}
           <p className="text-xs text-[var(--cs-muted)]">Her kartın günlük ilk yanıtı takvime işlenir. Tekrar ücretsizdir.</p>
           {plan.incomplete && <p role="status">Önceki takvimin bir kısmı yüklenemedi.</p>}
         </div>}
+        {nextRound && nextRound.due.length > 0 && (
+          <button type="button" className="min-h-11 text-sm font-semibold"
+            onClick={() => setSelection(nextRound)}>
+            Bugünkü tekrarı aç · {nextRound.due.length} kart
+          </button>
+        )}
         {dueCards.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <strong>{scheduled ? "Bugünkü tekrar" : "Tüm deste"} · {scheduled ? dueCards.length : open.cards.length} kart</strong>
+          <strong>{scheduled ? (nextRound ? "Önceki tur" : "Bugünkü tekrar") : "Tüm deste"} · {scheduled ? dueCards.length : open.cards.length} kart</strong>
           {dueCards.length !== open.cards.length && <button type="button" className="min-h-11 font-semibold"
             onClick={() => setSelection({...selection, all: !selection.all})}>
-            {scheduled ? "Tüm desteyi aç" : "Bugünkü tekrara dön"}
+            {scheduled ? "Tüm desteyi aç" : (nextRound ? "Önceki tura dön" : "Bugünkü tekrara dön")}
           </button>}
         </div>}
-        <FlashcardDeck key={open.id + String(scheduled)} title={open.title} cards={scheduled ? dueCards : open.cards} dates={dates}
+        <FlashcardDeck key={open.id + selection.day + String(scheduled)} title={open.title} cards={scheduled ? dueCards : open.cards} dates={dates}
           onGrade={plan ? (cardId,knew) => {
-            if (!grades[open.id + ":" + cardId]) void persist({setId:open.id, cardId, knew, examId:examId || null});
+            const previous = grades[open.id + ":" + cardId];
+            if (!previous || (previous.status === "saved" && previous.day !== today)) {
+              void persist({setId:open.id, cardId, knew, examId:examId || null});
+            }
           } : undefined} />
         {plan && <div className="grid gap-2 text-sm text-[var(--cs-text)]">
           {current.some(row=>row.status === "saving") && <p role="status">Tekrar tarihi kaydediliyor…</p>}

@@ -669,6 +669,7 @@ async function chatMobile(args, width) {
 
 // Same authenticated upload route, from empty tables, for concurrent retry, ownership and recovery.
 export async function runUploads(args) {
+  if (process.argv.includes("--cards")) return (await import("./cards-route.mjs")).cardsRoute(args, fresh);
   if (process.argv.includes("--study-sheet")) return (await import("./study-sheet.mjs")).studySheet(args, fresh);
   if (process.argv.includes("--release-check")) return (await import("./release-check.mjs")).releaseCheck(args, fresh);
   if (process.argv.includes("--flow")) return (await import("./lesson-flow.mjs")).lessonFlow(args, fresh);

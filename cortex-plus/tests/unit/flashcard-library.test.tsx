@@ -159,3 +159,63 @@ it("K050 · İstanbul gece yarısında vadesi gelen deste önce açılır, diğe
   expect(screen.getByText("Epitel")).toBeTruthy();
   expect(screen.queryByText("Mitokondri")).toBeNull();
 });
+
+it("K050 · açık kütüphaneye gece yarısından sonra dönünce vadesi gelen deste başa geçer", () => {
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(new Date("2026-12-28T20:59:59Z"));
+  const sets = decks.map((deck,i)=>({...deck, plan:{exams:[],suggested:"",incomplete:false,
+    dates:{[deck.cards[0].id]: i ? "2026-12-29" : "2026-12-30"}}}));
+  render(<FlashcardLibrary today="2026-12-28" decks={sets} />);
+  expect(screen.queryByText(/Bugünkü tekrar/)).toBeNull();
+  vi.setSystemTime(new Date("2026-12-28T21:00:01Z"));
+  fireEvent(document,new Event("visibilitychange"));
+  const first = screen.getAllByRole("listitem")[0];
+  expect(first.textContent).toContain("Doku");
+  expect(first.textContent).toContain("Bugünkü tekrar · 1 kart");
+});
+
+it("K050 · gün değişince açık kart ve kayıt korunur, yeni günün ilk cevabı yeniden kaydedilir", async () => {
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(new Date("2026-12-28T20:59:55Z"));
+  const save = vi.fn().mockResolvedValueOnce(Response.json({dueOn:"2026-12-29"}))
+    .mockResolvedValueOnce(Response.json({dueOn:"2026-12-30"}));
+  vi.stubGlobal("fetch",save);
+  const plan = {exams:[], suggested:"", dates:{"1":"2026-12-28","2":"2026-12-29"},incomplete:false};
+  render(<FlashcardLibrary today="2026-12-28" decks={[{...decks[0],cards:decks.flatMap(d=>d.cards),plan}]} />);
+  const flip = () => fireEvent.click(screen.getByRole("button",{name:"Kartı cevaba çevir"}));
+  const grade = () => fireEvent.click(screen.getByRole("button",{name:"Hatırladım"}));
+  flip(); grade();
+  await screen.findByText(/Kart 1, 2$/);
+  fireEvent.click(screen.getByText("Bir tur daha"));
+  flip();
+  vi.setSystemTime(new Date("2026-12-28T21:00:02Z"));
+  fireEvent(window,new Event("pageshow"));
+  expect(screen.getByRole("button",{name:"Kartı soruya çevir"})).toBeTruthy();
+  expect(screen.getByText("Mitokondri")).toBeTruthy();
+  expect(save).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button",{name:/Bugünkü tekrarı aç/}));
+  expect(screen.getByText("Bugünkü tekrar · 2 kart")).toBeTruthy();
+  flip(); grade();
+  await screen.findByText(/Kart 1$/);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("Epitel")).toBeTruthy();
+});
+
+it("K050 · dokunma tıklama üretmese de çevirir, uyumluluk tıklaması geri döndürmez", () => {
+  render(<FlashcardLibrary decks={[decks[0]]} />);
+  const card = screen.getByRole("button",{name:"Kartı cevaba çevir"});
+  const touch = (x:number, y:number) => {
+    fireEvent.touchStart(card,{touches:[{clientX:120,clientY:110}]});
+    fireEvent.touchEnd(card,{touches:[],changedTouches:[{clientX:x,clientY:y}]});
+  };
+  touch(180,110);
+  touch(119,165);
+  expect(card.getAttribute("aria-expanded")).toBe("false");
+  touch(122,111);
+  expect(card.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(card,{detail:1});
+  expect(card.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("Mitokondri").closest(".cs-flashcard-face")?.getAttribute("aria-hidden")).toBe("true");
+  touch(120,110);
+  expect(card.getAttribute("aria-expanded")).toBe("false");
+});

@@ -1,0 +1,61 @@
+/* İki yüz aynı hücrede. Uzun yüz kartı büyütür, altındaki düğmeleri örtmez. */
+.cs-flashcard-scene {
+  perspective: 1000px;
+}
+
+.cs-flashcard-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 9rem;
+  transform-style: preserve-3d;
+  transition: transform 0.45s ease;
+}
+
+.cs-flashcard-inner--revealed {
+  transform: rotateY(180deg);
+}
+
+.cs-flashcard-face {
+  grid-area: 1 / 1;
+  min-width: 0;
+  backface-visibility: hidden;
+  border: 1px solid var(--cs-border);
+  border-radius: 1rem;
+  background: var(--cs-surface-elevated);
+  padding: 1rem;
+  text-align: left;
+}
+
+.cs-flashcard-face--back {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-flashcard-inner {
+    transition: none;
+  }
+
+  .cs-flashcard-inner--revealed {
+    transform: none;
+  }
+
+  .cs-flashcard-face--front {
+    opacity: 1;
+    transition: none;
+  }
+
+  .cs-flashcard-inner--revealed .cs-flashcard-face--front {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .cs-flashcard-face--back {
+    transform: none;
+    opacity: 0;
+    transition: none;
+  }
+
+  .cs-flashcard-inner--revealed .cs-flashcard-face--back {
+    opacity: 1;
+  }
+}
