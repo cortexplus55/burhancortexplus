@@ -105,6 +105,7 @@ export async function loadDuelBoard(
     .from("prep_duel_runs")
     .select("id, player_id, display_name, score, correct, created_at")
     .eq("duel_id", duel.id)
+    .order("correct", { ascending: false })
     .order("score", { ascending: false })
     .order("created_at", { ascending: true })
     .limit(FETCH_LIMIT);

@@ -323,6 +323,7 @@ export function draftHasProgress(draft: Pick<ExamWizardDraft, "step" | "subject"
 }
 
 export function ExamCreateWizard({
+  firstSetup = null,
   initialDocumentId = null,
   recentSubjects = [],
   onUseChat,
@@ -331,6 +332,7 @@ export function ExamCreateWizard({
   profileGoal = null,
 }: {
   initialDocumentId?: string | null;
+  firstSetup?: { subject: string; curriculum: boolean } | null;
   /** Kayıtta seçilen hedef ("YKS hazırlık"); sınav türü önceden seçili gelir. */
   profileGoal?: string | null;
   /** Profilde sınıf yoksa tarih adımında bant ve sınav türü sorulur. */
@@ -363,9 +365,9 @@ export function ExamCreateWizard({
   // Her hazırlık bir derse ve kendi materyaline bağlı; başka derslerin
   // belgeleri bu yola karışmaz. Materyali olmayan öğrenci sohbete geçer
   // (materyal adımının altındaki düğme).
-  const [step, setStep] = useState<Step>("subject");
+  const [step, setStep] = useState<Step>(firstSetup ? "material" : "subject");
 
-  const [subject, setSubject] = useState("");
+  const [subject, setSubject] = useState(firstSetup?.subject ?? "");
   const [subjectQuery, setSubjectQuery] = useState("");
   const [tracksOpen, setTracksOpen] = useState(false);
   const trackToggle = useRef<HTMLButtonElement>(null);
@@ -451,7 +453,7 @@ export function ExamCreateWizard({
    * Ekleme panelleri (29 Ekim 2026: metin, bağlantı, müfredat; telefon). 29 Kasım 2026: aynı anda yalnız biri açık —
    * telefon paneli ayrı bir anahtardı, QR açıkken metin ya da bağlantı paneli de açılabiliyordu.
    */
-  const [importPanel, setImportPanel] = useState<"none" | "phone" | "paste" | "url" | "curriculum">("none");
+  const [importPanel, setImportPanel] = useState<"none" | "phone" | "paste" | "url" | "curriculum">(firstSetup?.curriculum ? "curriculum" : "none");
   const togglePanel = (panel: "phone" | "paste" | "url" | "curriculum") =>
     setImportPanel((current) => (current === panel ? "none" : panel));
   /**
@@ -701,6 +703,14 @@ export function ExamCreateWizard({
   useEffect(() => {
     draftHydrated.current = true;
     const pending = pendingFiles()[0];
+    // Açıkça başlatılan örnek dersi eski bir kurulumla değiştirme. Devam eden yüklemeyi
+    // yeni derse eklemek yerine, önce o yüklemenin asıl kurulumunu sürdür.
+    if (firstSetup && !pending) return;
+    if (firstSetup && pending) {
+      setSubject("");
+      setImportPanel("none");
+      setIntakeAlert("Önce devam eden belge işlemini tamamla. İlk planın Hazırlıklarım’da saklı.");
+    }
     // Dosyayla açılış (30 Kasım 2026, canlı test: sohbetteki "Bu Dosyadan Ders Yolu Oluştur" kartı, Belgelerim): yalnız
     // bu dosyayı içeren taslak sürdürülür. Önceden yarım kalmış başka bir kurulum açılıyor, yeni dosya hiç görünmüyordu.
     const forThisFile = (draft: ExamWizardDraft | null | undefined) =>
@@ -735,7 +745,7 @@ export function ExamCreateWizard({
     return () => {
       cancelled = true;
     };
-  }, [applyDraft, initialDocumentId, draftOwner, pendingFiles]);
+  }, [applyDraft, initialDocumentId, draftOwner, pendingFiles, firstSetup]);
 
   useEffect(() => {
     if (!draftHydrated.current || !draftTouched.current || !draftOwner || draftOwner !== currentDraftOwner()) return;
@@ -1194,6 +1204,40 @@ export function ExamCreateWizard({
   );
 
   const documentKey = documentIds.join(",");
+
+  useEffect(() => {
+    if (step !== "subject") return;
+    const input = wizardRef.current?.querySelector<HTMLInputElement>(".apw-search");
+    if (!input) return;
+    const viewport = window.visualViewport;
+    let frame = 0;
+    // The keyboard may move only the visual viewport, without a window resize.
+    function reveal() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!input || document.activeElement !== input || window.innerWidth > 900) return;
+        const form = input.form ?? input;
+        const rect = form.getBoundingClientRect();
+        const top = viewport?.offsetTop ?? 0;
+        const bottom = top + (viewport?.height ?? window.innerHeight);
+        const nav = document.querySelector(".cp-sor-bottomnav")?.getBoundingClientRect();
+        const limit = nav?.height ? Math.min(bottom, nav.top) : bottom;
+        if (rect.top < top + 12 || rect.bottom > limit - 12) {
+          const target = rect.height + 24 <= limit - top ? form : input;
+          target.scrollIntoView?.({ block: "center", behavior: "instant" });
+        }
+      });
+    }
+    input.addEventListener("focus", reveal);
+    window.addEventListener("resize", reveal);
+    viewport?.addEventListener("resize", reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      input.removeEventListener("focus", reveal);
+      window.removeEventListener("resize", reveal);
+      viewport?.removeEventListener("resize", reveal);
+    };
+  }, [step]);
 
   useEffect(() => {
     // Listenin sonundaki bir dersten geçince yeni adım takvimin ortasında açılmasın.

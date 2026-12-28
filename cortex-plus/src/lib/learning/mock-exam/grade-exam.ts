@@ -21,7 +21,7 @@ import { parseModelJson } from "@/lib/learning/teaching-standards";
 import { maybeRescheduleMissedDays } from "@/lib/learning/missed-day-reschedule";
 import { writeBackMockToPrep } from "@/lib/learning/mock-exam/prep-writeback";
 import { recordUserActivity } from "@/lib/streak/record-activity";
-import { recordedElapsedSeconds } from "@/lib/learning/mock-exam/time-limit";
+import { isUntimed, recordedElapsedSeconds } from "@/lib/learning/mock-exam/time-limit";
 import { rowVerdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
 import {
   buildTopicReport,
@@ -86,7 +86,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
 
   const { data: exam } = await service
     .from("practice_exams")
-    .select("id, title, user_id, started_at, deadline_at, blueprint, exam_prep_id, scope, created_at")
+    .select("id, title, user_id, started_at, deadline_at, duration_minutes, blueprint, exam_prep_id, scope, created_at")
     .eq("id", examId)
     .maybeSingle();
 
@@ -316,7 +316,11 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   }
   const topicReport = buildTopicReport(items, heavy);
 
+  // Öğretici çalışma kendi notunu ve inceleme kaydını alır. Yalnız sunucunun
+  // sakladığı süre belirleyicidir, istemcinin gönderdiği bir kip kullanılmaz.
+  const practiceOnly = isUntimed(exam.duration_minutes);
   const analysis = JSON.stringify({
+    ...(practiceOnly ? { practiceOnly: true } : {}),
     summary: polishSummary(scored.scorePct),
     uncertainIds: input.uncertainIds?.filter(id => validIds.has(id) && input.flaggedIds?.includes(id)),
     weakTopics: topicReport.filter((r) => r.percent < 70).map((r) => r.topicLabel).slice(0, 8),
@@ -360,23 +364,25 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   }
   const attempt = { id: String(attemptId) };
 
-  // Havuz sorusu (3 Kasım 2026): cevap kazanım üzerinden Hakimiyet Haritası'na. Düşerse not yine döner.
-  await recordExamPoolAnswers(service, {
-    userId,
-    prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
-    since: String(exam.created_at ?? new Date(submittedAt).toISOString()),
-    list,
-    items,
-  });
+  if (!practiceOnly) {
+    // Havuz sorusu (3 Kasım 2026): cevap kazanım üzerinden Hakimiyet Haritası'na. Düşerse not yine döner.
+    await recordExamPoolAnswers(service, {
+      userId,
+      prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
+      since: String(exam.created_at ?? new Date(submittedAt).toISOString()),
+      list,
+      items,
+    });
 
-  // Havuz dışı sorular (3 Kasım 2026): konu → resmî ünite → kazanım; outcome_mastery'ye (item_responses'a değil).
-  // Yanlışlar hazırlığın "Bilgi eksikleri" listesine de düşer.
-  await recordExamNonPoolEvidence(service, {
-    userId,
-    prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
-    list,
-    items,
-  });
+    // Havuz dışı sorular (3 Kasım 2026): konu → resmî ünite → kazanım; outcome_mastery'ye (item_responses'a değil).
+    // Yanlışlar hazırlığın "Bilgi eksikleri" listesine de düşer.
+    await recordExamNonPoolEvidence(service, {
+      userId,
+      prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
+      list,
+      items,
+    });
+  }
 
   const mistakesSaved = await recordMistakes(
     service,
@@ -406,34 +412,36 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     console.error("grade_exam_mistakes_failed", { examId, savedCount: mistakesSaved.savedCount, error: mistakesSaved.error });
   }
 
-  const weakOnly = topicReport.filter((r) => r.percent < 70);
-  if (weakOnly.length) {
-    await service.from("weak_topics").insert(
-      weakOnly.slice(0, 10).map((row) => ({
-        user_id: userId,
-        topic_label: row.topicLabel,
-        severity: (100 - row.percent) / 100,
-        source: "practice_exam",
-      })),
-    );
-  }
+  if (!practiceOnly) {
+    const weakOnly = topicReport.filter((r) => r.percent < 70);
+    if (weakOnly.length) {
+      await service.from("weak_topics").insert(
+        weakOnly.slice(0, 10).map((row) => ({
+          user_id: userId,
+          topic_label: row.topicLabel,
+          severity: (100 - row.percent) / 100,
+          source: "practice_exam",
+        })),
+      );
+    }
 
-  // Hazırlığın yolu (20 Ekim 2026): düğüm biter, sıradaki açılır, puan hazırlık tahminine girer.
-  // Takvim yeniden kurulmadan ÖNCE: bitmiş düğüm kurulumda korunur. Düşerse not yine döner.
-  try {
-    await writeBackMockToPrep(service, {
-      userId,
-      prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
-      scope: typeof exam.scope === "string" ? exam.scope : null,
-      practiceExamId: examId,
-      practiceAttemptId: attempt.id as string,
-      scorePct: scored.scorePct,
-      items,
-    });
-  } catch (error) {
-    console.error("mock_prep_writeback_failed", {
-      cause: error instanceof Error ? error.message.slice(0, 160) : "unknown",
-    });
+    // Hazırlığın yolu (20 Ekim 2026): düğüm biter, sıradaki açılır, puan hazırlık tahminine girer.
+    // Takvim yeniden kurulmadan ÖNCE: bitmiş düğüm kurulumda korunur. Düşerse not yine döner.
+    try {
+      await writeBackMockToPrep(service, {
+        userId,
+        prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
+        scope: typeof exam.scope === "string" ? exam.scope : null,
+        practiceExamId: examId,
+        practiceAttemptId: attempt.id as string,
+        scorePct: scored.scorePct,
+        items,
+      });
+    } catch (error) {
+      console.error("mock_prep_writeback_failed", {
+        cause: error instanceof Error ? error.message.slice(0, 160) : "unknown",
+      });
+    }
   }
 
   try {
@@ -450,7 +458,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   // Öğrenme hafızası (5 Kasım 2026): deneme de defter ve yanılgı kaydı üretir; özet yanıttan sonra yenilenir.
   afterResponse(() => refreshStudentMemory(service, userId));
   // Tek hazırlık puanı (Aşama 6, gölge mod): deneme konu kanıtı ve yanılgı yazar; bayrak açıkken puanlar yenilenir.
-  if (typeof exam.exam_prep_id === "string") {
+  if (!practiceOnly && typeof exam.exam_prep_id === "string") {
     const gradedPrepId = exam.exam_prep_id;
     afterResponse(async () => {
       if (await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId)) {

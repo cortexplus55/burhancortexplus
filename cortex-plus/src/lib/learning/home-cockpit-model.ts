@@ -37,6 +37,7 @@ export type CockpitPrep = {
   next: CockpitStep | null;
   /** Sıradaki en çok iki adım, türü ve süresiyle (mobil ana ekranın kartı; 10 Aralık 2026). */
   upcoming?: CockpitUpcoming[];
+  dayProgress?: import("@/lib/mobile/study-day").DayProgress;
   topics: CockpitTopic[];
   /** Açılışta seçili konu: sıradaki adımın konusu, yoksa ilk bitmemiş konu. */
   currentTopic: number;

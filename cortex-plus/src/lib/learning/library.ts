@@ -11,13 +11,31 @@ export type LibraryEntry = {
   quote?: { id: string; doc: string; file: string; page: number; target: number };
 };
 
-export const groupLibrary = (courses: LibraryCourse[], entries: LibraryEntry[], query: string, readyOnly = false) => {
-  const term = query.trim().toLocaleLowerCase("tr-TR");
+// Search across folders without merging different course journeys or changing
+// their chronology. Normalize the common softened form of Turkish final ç.
+const normalize = (text: string) => text.normalize("NFC").toLocaleLowerCase("tr-TR")
+  .replace(/basınc(?=[ıiuüae])/gu, "basınç");
+const aliases = [
+  ["basınç", "tazyik"], ["kuvvet", "force"], ["soru", "test", "quiz"],
+  ["alıntı", "not"], ["sesli ders", "podcast"], ["kart", "flashcard"],
+  ["kalp", "yürek"], ["hücre", "cell"], ["alyuvar", "eritrosit"],
+  ["akyuvar", "lökosit"], ["üçgen", "müselles"], ["olasılık", "ihtimal"],
+  ["ısı sığası", "ısı kapasitesi"], ["öz kütle", "özkütle", "yoğunluk"],
+];
+
+export function libraryTerms(raw: string) {
+  const q = normalize(raw.trim());
+  return aliases.find(group => group.includes(q)) ?? [q];
+}
+
+export const groupLibrary = (courses: LibraryCourse[], entries: LibraryEntry[], query: string, readyOnly = false, all = false) => {
+  const terms = libraryTerms(query);
   return courses.map(course => ({
     ...course,
     items: entries.filter(item => item.courseId === course.id && (
-      readyOnly ? item.ready : !term ? Boolean(item.quote) :
-      [course.name, item.title, item.source, item.type].some(text => text?.toLocaleLowerCase("tr-TR").includes(term))
+      readyOnly ? item.ready : all ? true : !terms[0] ? Boolean(item.quote) :
+      [course.name, item.title, item.source, item.type, item.quote ? "Alıntı" : ""]
+        .some(text => text && terms.some(term => normalize(text).includes(term)))
     )),
   })).filter(course => course.items.length).sort((a, b) =>
     (b.last ? Date.parse(b.last) : 0) - (a.last ? Date.parse(a.last) : 0));

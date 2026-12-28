@@ -6,6 +6,7 @@ import {
   cleanDisplayName,
   duelRules,
   duelCode,
+  duelRank,
   publicQuestions,
   questionPoints,
   scoreDuel,
@@ -98,4 +99,15 @@ describe("düello (kıyas ürünü kuralları, 30 Eylül 2026)", () => {
     const page = readFileSync("src/app/duello/[code]/page.tsx", "utf8");
     expect(page).toContain("questions={publicQuestions(questions)}");
   });
+});
+
+
+it("K064 · yavaş ama daha çok doğru yapan önde, tam eşitlikte sıra ortak", () => {
+  const quiz = Array.from({length: 7}, () => q(0));
+  const run = (ms: number, skip: number) =>
+    scoreDuel(quiz, quiz.map((_, i) => ({ms, choice: i < skip ? 1 : 0})));
+  const all = run(19900, 0), fast = run(20, 1), slow = run(11000, 1);
+  expect(fast.score).toBeGreaterThan(all.score);
+  const board = [fast, all, slow, {...fast}];
+  expect(board.map(row => duelRank(board, row))).toEqual([2,1,4,2]);
 });

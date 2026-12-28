@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { approvePlanTransfer, matchingPlan, planTransfer, finishPlanTransfer, examFamily,
-  PLAN_TRANSFER_PATH, planDestination, samplePlan } from "@/lib/platform/guest-plan-transfer";
+  PLAN_TRANSFER_PATH, planDestination, samplePlan, samplePrompt, sampleSetup, sampleStartHref } from "@/lib/platform/guest-plan-transfer";
 import { rememberGuest, resumeGuest, type GuestDraft } from "@/lib/platform/guest-lesson";
 import { ChooseStudyPlan } from "@/app/deneme-sinavlari/planimi-kaydet/choose-study-plan";
 
@@ -83,5 +83,48 @@ describe("3.6 · aynı sınava ait eski plan korunur", () => {
     expect((await save({id,owner,draft})).status).toBe(200);
     expect(from.mock.calls).toEqual([["study_plans"],["study_plan_tasks"]]);
     expect(insert).toHaveBeenLastCalledWith(samplePlan(draft).tasks.map((title, sort_order) => ({plan_id:id, title, sort_order})));
+  });
+});
+
+describe("K008 · planı koruyarak derse başlama", () => {
+  it.each([["Ders notlarımı yükle","notlar"], ["Notum olmadan başla","hazir"]] as const)(
+    "%s, aynı ders ve sınıfı aktarır", async (label, mode) => {
+      const lesson: GuestDraft = {goal:"okul", detail:"s10", sample:"physics"};
+      rememberGuest(lesson);
+      approvePlanTransfer(lesson);
+      const intent = planTransfer(owner)!;
+      const post = vi.fn(async () => Response.json({planId:intent.id}));
+      vi.stubGlobal("fetch", post);
+      render(<ChooseStudyPlan owner={owner} failed={false} plans={[]} />);
+      expect(screen.getAllByRole("button")).toHaveLength(2);
+      expect(screen.getByText("10. sınıf · Fizik")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", {name:label}));
+      await waitFor(() => expect(nav.replace).toHaveBeenCalledTimes(1));
+      const href = new URL(nav.replace.mock.calls[0]![0], "http://localhost");
+      expect(href.pathname).toBe("/deneme-sinavlari/olustur");
+      expect(href.searchParams.get("mod")).toBe(mode);
+      expect(sampleSetup(href.searchParams.get("ilk"),mode)).toEqual({subject:"Fizik", gradeLevel:"10. sınıf",
+        profileGoal:"Okul sınavları", curriculum:mode === "hazir"});
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(planTransfer(owner)).toBeNull();
+    });
+  it.each([["notlar","dosya"],["hazir","yaz"]] as const)("genel öğrenci için %s konuşmayı hazırlar", (mode, kind) => {
+    const href = new URL(sampleStartHref({ goal:"genel", detail:"", sample:"english" }, mode), "http://localhost");
+    expect(href.pathname).toBe("/ogretmen");
+    expect(href.searchParams.get("gonder")).toBe(kind);
+    expect(samplePrompt(href.searchParams.get("ilk"))).toContain("Geçmiş zaman");
+    expect(sampleSetup(href.searchParams.get("ilk"),mode)).toBeNull();
+    expect(samplePrompt(href.searchParams.get("ilk") + ":yabancı")).toBe("");
+    expect(samplePrompt("sample-v1:genel::kullanıcı")).toBe("");
+  });
+  it("hatalı kayıt yanıtında taslak ve iki seçenek korunur", async () => {
+    approvePlanTransfer(draft);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({planId:crypto.randomUUID()})));
+    render(<ChooseStudyPlan owner={owner} failed={false} plans={[]} />);
+    fireEvent.click(screen.getByText("Ders notlarımı yükle"));
+    await screen.findByRole("alert");
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(planTransfer(owner)?.draft).toEqual(draft);
+    expect(screen.getAllByRole("button")).toHaveLength(2);
   });
 });

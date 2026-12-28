@@ -2063,3 +2063,16 @@
   min-height:44px;
   justify-content:center;
 }
+
+/* 027: kaydırma tamamlandığında arama ve devam düğmesi alt menünün üstünde kalsın. */
+@media (max-width: 900px) {
+  .apw[data-cp-screen="27"] :is(.apw-search, .apw-subject-form) {
+    scroll-margin-block: 12px calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+  .cx-keyboard-open .apw[data-cp-screen="27"] :is(.apw-search, .apw-subject-form) {
+    scroll-margin-block-end: 12px;
+  }
+}
+@media (max-height: 480px) and (max-width: 900px) {
+  .apw[data-cp-screen="27"] .apw-step .exam-orbit { display: none; }
+}

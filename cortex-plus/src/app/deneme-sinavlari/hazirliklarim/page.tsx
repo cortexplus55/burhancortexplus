@@ -31,7 +31,7 @@ export default async function MyPrepsPage() {
       {/* İlerleme önbelleği (1 Aralık 2026): kartların tamamlaması bitişten sonra yenilenmeden güncel. */}
       <ProgressFreshness scope={PROGRESS_SCOPE_PREP_LIST} renderedAt={Date.now()} />
       <MyPrepsView cards={cards} userInitial={shell.userInitial}>
-        {firstPlans.map(plan => <FirstPlan key={plan.id} id={plan.id} title={plan.title}
+        {firstPlans.map(plan => <FirstPlan status={plan.status} key={plan.id} id={plan.id} title={plan.title}
           tasks={[...plan.study_plan_tasks].sort((a, b) => a.sort_order - b.sort_order)} />)}
       </MyPrepsView>
     </ParitySorShell>

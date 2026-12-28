@@ -1,6 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { finalRetries, spacedRetry } from "@/lib/learning/flashcard-round";
+import { Listen } from "@/components/parity/lesson-listen";
+import { StudyPrint } from "@/components/learning/study-print";
 import { OfflineSave } from "@/components/native/offline-study";
 import { Button } from "@/components/ui/button";
 import { RichBody } from "@/components/parity/lesson-rich-text";
@@ -9,63 +12,76 @@ import { cn } from "@/lib/utils";
 
 type Card = { id: string; front: string; back: string };
 
-type Grade = "hard" | "good" | "easy";
+type Grade = "hard" | "good";
 
 const GRADE_LABEL: Record<Grade, string> = {
-  hard: "Zorlandım",
+  hard: "Tekrar",
   good: "Hatırladım",
-  easy: "Çok Kolaydı",
 };
 
 /**
  * Kütüphanedeki hazır deste.
  *
- * Kartı çevir, sonra SM-2 ile aynı üç yargı: zorlandım, hatırladım, çok kolaydı.
+ * Kayıtlı kartlar ücretsiz. Tekrar turu ilk yanıtı değiştirmez.
  * Oturum sayacı yeter; kartların defteri yanlışlar defteri değil.
  */
 export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }) {
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
-  const [counts, setCounts] = useState<Record<Grade, number>>({ hard: 0, good: 0, easy: 0 });
+  const [answers, setAnswers] = useState<Record<string, boolean>>({});
+  const [retries, setRetries] = useState<number[]>([]);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const swipeAt = useRef(0);
   const [finished, setFinished] = useState(false);
 
   const count = cards.length;
-  const safeIndex = count ? Math.min(index, count - 1) : 0;
+  const safeIndex = retries[0] ?? (count ? Math.min(index, count - 1) : 0);
   const card = count ? cards[safeIndex] : null;
 
   const restart = useCallback(() => {
     setIndex(0);
     setRevealed(false);
-    setCounts({ hard: 0, good: 0, easy: 0 });
+    setAnswers({});
+    setRetries([]);
     setFinished(false);
   }, []);
 
   const mark = useCallback(
     (grade: Grade) => {
       if (!count || finished || !revealed) return;
-      setCounts((current) => ({ ...current, [grade]: current[grade] + 1 }));
-      if (safeIndex + 1 >= count) {
-        setFinished(true);
+      setRevealed(false);
+      if (retries.length) {
+        setRetries(retries.slice(1));
+        if (retries.length === 1 && index >= count) setFinished(true);
         return;
       }
-      setRevealed(false);
-      setIndex(safeIndex + 1);
+      const next = { ...answers, [index]: grade === "good" };
+      setAnswers(next);
+      setIndex(index + 1);
+      if (index + 1 === count) {
+        const tail = finalRetries(next, count);
+        if (tail.length) setRetries(tail);
+        else setFinished(true);
+      } else {
+        const due = spacedRetry(next, index, count);
+        if (due !== null) setRetries([due]);
+      }
     },
-    [count, finished, revealed, safeIndex],
+    [answers, count, finished, index, retries, revealed],
   );
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!count || finished) return;
+      if (!count || finished || event.repeat || event.altKey || event.metaKey || event.ctrlKey) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       if (event.key === "Enter" || event.key === " ") {
+        if (target?.closest("button,a,[contenteditable]")) return;
         event.preventDefault();
         setRevealed((prev) => !prev);
       }
       if (event.key === "ArrowLeft" || event.key === "1") mark("hard");
       if (event.key === "ArrowRight" || event.key === "2") mark("good");
-      if (event.key === "ArrowUp" || event.key === "3") mark("easy");
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -86,7 +102,7 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
           Deste kapandı.
         </p>
         <p className="mt-1 text-sm text-[var(--cs-muted)]">
-          Zorlandım: {counts.hard} · Hatırladım: {counts.good} · Çok Kolaydı: {counts.easy}
+          İlk tur · Tekrar: {Object.values(answers).filter(value => !value).length} · Hatırladım: {Object.values(answers).filter(Boolean).length}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <button
@@ -106,11 +122,11 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
       <div className="flex items-center justify-between gap-2">
         <h3 className="min-w-0 truncate font-semibold text-[var(--cs-text)]">{title}</h3>
         <span className="shrink-0 text-xs text-[var(--cs-muted)]">
-          {safeIndex + 1} / {count}
+          {retries.length ? "Tekrar · " : ""}{safeIndex + 1} / {count}
         </span>
       </div>
 
-      <div className="mt-3 flex justify-center gap-1" aria-hidden>
+      <div className="mt-3 flex justify-center gap-1 overflow-hidden" aria-hidden>
         {cards.map((c, i) => (
           <span
             key={c.id}
@@ -124,7 +140,26 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
 
       <button
         type="button"
-        onClick={() => setRevealed((prev) => !prev)}
+        style={{ touchAction: "pan-y pinch-zoom" }}
+        onTouchStart={e => {
+          const start = e.touches[0];
+          touch.current = revealed && e.touches.length === 1 ? {x: start.clientX, y: start.clientY} : null;
+        }}
+        onTouchCancel={() => { touch.current = null; }}
+        onTouchEnd={e => {
+          const start = touch.current;
+          touch.current = null;
+          const end = e.changedTouches[0];
+          if (!start || !end || e.touches.length) return;
+          const distance = end.clientX - start.x;
+          if (Math.abs(distance) < 48 || Math.abs(distance) < 1.5 * Math.abs(end.clientY - start.y)) return;
+          swipeAt.current = Date.now();
+          mark(distance < 0 ? "hard" : "good");
+        }}
+        onClick={e => {
+          if (e.detail && Date.now() - swipeAt.current < 350) return;
+          setRevealed(prev => !prev);
+        }}
         aria-expanded={revealed}
         aria-label={revealed ? "Kartı soruya çevir" : "Kartı cevaba çevir"}
         className="cs-flashcard-scene mt-3 w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cs-primary)]"
@@ -157,7 +192,8 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
         </div>
       </button>
 
-      <div className="mt-3 grid grid-cols-1 gap-2 min-[480px]:grid-cols-3">
+      <Listen key={card.id + String(revealed)} className="mt-1 min-h-11 w-full text-sm" text={revealed ? card.back : card.front} />
+      <div className="mt-1 grid grid-cols-2 gap-2">
         {(Object.keys(GRADE_LABEL) as Grade[]).map((grade) => (
           <Button
             key={grade}
@@ -178,7 +214,7 @@ export function FlashcardDeck({ title, cards }: { title: string; cards: Card[] }
         ))}
       </div>
       <p className="mt-2 text-center text-xs text-[var(--cs-muted)]">
-        Önce çevir. Klavye: boşluk çevirir · 1 zorlandım · 2 hatırladım · 3 çok kolaydı
+        Önce çevir. Sola kaydır veya 1 ile tekrar et. Sağa kaydır veya 2 ile hatırladığını belirt.
       </p>
     </section>
   );
@@ -204,6 +240,9 @@ export function FlashcardLibrary({ decks }: { decks: FlashcardDeckSummary[] }) {
           </button>
         ) : null}
         <FlashcardDeck title={open.title} cards={open.cards} />
+        <StudyPrint key={open.id} title={open.title} items={open.cards.map((item, i) => ({
+          id: item.id, title: "Kart " + (i + 1), text: item.front, answer: item.back,
+        }))} />
         <OfflineSave entry={{ kind: "cards", title: open.title, cards: open.cards }} />
       </div>
     );

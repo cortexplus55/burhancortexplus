@@ -1,6 +1,7 @@
 "use client";
 
 import { MAX_SKETCHES, readSketches, type Sketches } from "@/lib/learning/mock-exam/sketch";
+import { LessonDictation } from "./lesson-dictation";
 import { useExamDevice } from "./exam-device";
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -92,6 +93,8 @@ export function ParityExamRunner({
   const [uncertain, setUncertain] = useState<Set<string>>(new Set());
   const [flagChoices, setFlagChoices] = useState(false);
   const [blankMap, setBlankMap] = useState(false);
+  const [reviewOrder, setReviewOrder] = useState<number[] | null>(null);
+  const [waitingForNetwork, setWaitingForNetwork] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const [untimed, setUntimed] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -142,6 +145,14 @@ export function ParityExamRunner({
     [answers],
   );
 
+  // Bir soru hem boş hem işaretli olabilir. Tur başlayınca sıra sabit kalır,
+  // cevap yazıldığı anda geçerli soru listeden düşmez.
+  const toReview = questions.flatMap((q, i) =>
+    flagged.has(q.id) || !String(answers[q.id] ?? "").trim() ? [i] : []);
+  const reviewAt = reviewOrder?.indexOf(index) ?? -1;
+  const previous = reviewAt >= 0 ? reviewOrder?.[reviewAt - 1] : index > 0 ? index - 1 : undefined;
+  const next = reviewAt >= 0 ? reviewOrder?.[reviewAt + 1] : index + 1 < questions.length ? index + 1 : undefined;
+
   function clampIndex(value: number): number {
     return Math.min(Math.max(0, Math.floor(value)), Math.max(0, questions.length - 1));
   }
@@ -162,6 +173,7 @@ export function ParityExamRunner({
     }
     drawingsRef.current = Object.fromEntries(Object.entries(sketches).filter(([id]) => active.has(id)));
     setDrawings(drawingsRef.current);
+    setReviewOrder(null);
     answersRef.current = restored;
     flaggedRef.current = flags;
     uncertainRef.current = new Set(unsure.filter(id => flags.has(id)));
@@ -387,6 +399,11 @@ export function ParityExamRunner({
     if (timeLeft == null || device.blocked.current) return;
     if (timeLeft <= 0) {
       setTimeUp(true);
+      if (navigator.onLine === false) {
+        cancelPendingSave();
+        setWaitingForNetwork(true);
+        return;
+      }
       void submit();
       return;
     }
@@ -423,6 +440,20 @@ export function ParityExamRunner({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeLeft, announced5, announced1]);
+
+  // Sadece süre çevrimdışıyken bittiğinde otomatik gönder. Sunucuya ulaşmış
+  // olabilecek bir isteği tekrarlamadan önce oturum durumunu kontrol ederiz.
+  useEffect(() => {
+    if (!waitingForNetwork || finished || device.prompt) return;
+    const resume = () => {
+      setWaitingForNetwork(false);
+      void submit();
+    };
+    if (navigator.onLine) resume();
+    else window.addEventListener("online", resume, { once: true });
+    return () => window.removeEventListener("online", resume);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingForNetwork, finished, device.prompt]);
 
   function setAnswer(value: string) {
     if (!current) return;
@@ -518,8 +549,8 @@ export function ParityExamRunner({
       if (showMap) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "TEXTAREA" || tag === "INPUT") return;
-      if (e.key === "ArrowRight") goTo(indexRef.current + 1);
-      if (e.key === "ArrowLeft") goTo(indexRef.current - 1);
+      if (e.key === "ArrowRight" && next != null) goTo(next);
+      if (e.key === "ArrowLeft" && previous != null) goTo(previous);
       if (e.key.toLowerCase() === "f") setFlagChoices(open => !open);
       if (type === "mcq") {
         const letters = ["a", "b", "c", "d", "e"];
@@ -532,16 +563,17 @@ export function ParityExamRunner({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, current, type, answers, flagged, showMap, timeUp, showFinish, showExit, finished, loading]);
+  }, [index, current, type, answers, flagged, showMap, timeUp, showFinish, showExit, finished, loading, previous, next]);
 
   if (!questions.length) return <p role="status">Bu denemede geçerli soru kalmadı.</p>;
 
   if (device.prompt) return device.panel(prepId, startSession);
-  if (loading || finished) return (
+  if (loading || finished || waitingForNetwork) return (
     <section className="mock-exam-root flex min-h-[65dvh] flex-col items-center justify-center p-6" role="status">
       {loading && <Loader2 aria-hidden className="mb-3 h-8 w-8 animate-spin text-action" />}
       {timeUp && <h2 className="text-xl font-semibold">Süre doldu</h2>}
-      <p>{finished ? "Sonucun hazır." : "Yanıtların değerlendiriliyor…"}</p>
+      <p>{waitingForNetwork ? "Bağlantı geri geldiğinde sınavın gönderilecek. Bu ekranı açık tut." :
+        finished ? "Sonucun hazır." : "Yanıtların değerlendiriliyor…"}</p>
     </section>
   );
 
@@ -783,6 +815,9 @@ export function ParityExamRunner({
                 placeholder="Cevabını yaz"
                 aria-label={`Soru ${index + 1} için cevabın`}
               />
+              {untimed && !showFinish && !showExit && !showMap && !timeUp && (
+                <LessonDictation key={current.id} draft={typeof selected === "string" ? selected : ""} edit={setAnswer} />
+              )}
               <div className="mt-1 flex justify-between text-xs text-[color:var(--cp-muted)]">
                 <span>
                   {type === "open" ? openAnswerHint(current.text) : null}
@@ -800,8 +835,8 @@ export function ParityExamRunner({
           <button
             type="button"
             className="mock-exam-prev inline-flex h-12 items-center gap-1 rounded-xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] px-4 text-sm font-semibold disabled:opacity-45"
-            disabled={index === 0}
-            onClick={() => goTo(index - 1)}
+            disabled={previous == null}
+            onClick={() => previous != null && goTo(previous)}
           >
             <CtaArrow direction="back" />
             Önceki
@@ -811,13 +846,13 @@ export function ParityExamRunner({
             className="min-h-11 flex-1 text-center text-sm text-[color:var(--cp-muted)]"
             onClick={() => { setBlankMap(false); setShowMap(true); }}
           >
-            {answeredCount} / {questions.length} yanıtlandı
+            {reviewAt >= 0 ? `Kontrol · ${reviewAt + 1} / ${reviewOrder?.length}` : `${answeredCount} / ${questions.length} yanıtlandı`}
           </button>
-          {index < questions.length - 1 ? (
+          {next != null ? (
             <button
               type="button"
               className="cp-exam-continue cp-exam-continue--primary h-12 min-w-[7rem] gap-1 rounded-full px-5 text-sm font-semibold"
-              onClick={() => goTo(index + 1)}
+              onClick={() => goTo(next)}
             >
               Sonraki
               <CtaArrow />
@@ -872,6 +907,7 @@ export function ParityExamRunner({
                         : "bg-[color:var(--cp-surface-2)]",
                     )}
                     onClick={() => {
+                      setReviewOrder(null);
                       goTo(i);
                       setShowMap(false);
                     }}
@@ -901,12 +937,31 @@ export function ParityExamRunner({
       {showFinish ? (
         <Modal
           title="Sınavı bitirmek istiyor musun?"
-          body={`${questions.length} sorudan ${answeredCount}${possessiveAccusativeSuffix(answeredCount)} yanıtladın. ${questions.length - answeredCount} soru boş, ${flagged.size} soru işaretli.`}
+          body={`${questions.length} sorudan ${answeredCount}${possessiveAccusativeSuffix(answeredCount)} yanıtladın. ${questions.length - answeredCount} soru boş, ${flagged.size} soru işaretli.${timeLeft != null && !untimed ? ` Kalan süre ${formatClock(timeLeft)}.` : ""}`}
           primaryLabel={loading ? "Değerlendiriliyor…" : "Evet, sınavı bitir"}
           primaryBusy={loading}
           onPrimary={() => void submit()}
-          secondaryLabel="Sorulara dön"
-          onSecondary={() => setShowFinish(false)}
+          extra={toReview.length ? (
+            <div className="mt-3">
+              <p className="mb-2 text-sm font-semibold">Boş veya işaretli · {toReview.length} soru</p>
+              <div className="grid max-h-[22dvh] grid-cols-5 gap-1 overflow-auto">
+                {toReview.map(i => <button type="button" key={questions[i].id} className="min-h-11 rounded-xl bg-[var(--cp-surface-2)] text-sm font-semibold"
+                  aria-label={`Soru ${i + 1} için geri dön`} onClick={() => {
+                    setReviewOrder(toReview);
+                    goTo(i);
+                    setShowFinish(false);
+                  }}>{i + 1}</button>)}
+              </div>
+            </div>
+          ) : null}
+          secondaryLabel={toReview.length ? "Kontrol et" : "Sorulara dön"}
+          onSecondary={() => {
+            if (toReview.length) {
+              setReviewOrder(toReview);
+              goTo(toReview[0]);
+            }
+            setShowFinish(false);
+          }}
           onClose={() => setShowFinish(false)}
         />
       ) : null}
@@ -943,6 +998,7 @@ export function ParityExamRunner({
 function Modal({
   title,
   body,
+  extra,
   primaryLabel,
   primaryBusy,
   onPrimary,
@@ -953,6 +1009,7 @@ function Modal({
 }: {
   title: string;
   body: string;
+  extra?: React.ReactNode;
   primaryLabel: string;
   primaryBusy?: boolean;
   onPrimary: () => void;
@@ -971,9 +1028,10 @@ function Modal({
 
   return (
     <div className="mock-exam-modal-scrim fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal>
-      <div className="mock-exam-modal w-full max-w-md rounded-2xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-6">
+      <div className="mock-exam-modal max-h-[90dvh] w-full max-w-md overflow-auto rounded-2xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-6">
         <h2 className="text-lg font-semibold">{title}</h2>
         <p className="mt-2 text-sm leading-relaxed text-[color:var(--cp-muted)]">{body}</p>
+        {extra}
         <div className="mt-5 flex flex-col gap-2 sm:flex-row-reverse">
           <button
             type="button"

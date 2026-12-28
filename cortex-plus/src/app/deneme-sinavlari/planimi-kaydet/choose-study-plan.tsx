@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { finishPlanTransfer, matchingPlan, planTransfer, samplePlan, SAVED_PLAN_PATH, type UnfinishedPlan } from "@/lib/platform/guest-plan-transfer";
+import { finishPlanTransfer, matchingPlan, planTransfer, samplePlan, SAVED_PLAN_PATH, SAMPLE_START_OPTIONS, sampleStartHref, type SampleStart, type UnfinishedPlan } from "@/lib/platform/guest-plan-transfer";
 import { SAMPLES } from "@/lib/platform/guest-lesson";
 
 export function ChooseStudyPlan({ owner, plans, failed }: { owner: string; plans: UnfinishedPlan[]; failed: boolean }) {
@@ -23,7 +23,7 @@ export function ChooseStudyPlan({ owner, plans, failed }: { owner: string; plans
     finishPlanTransfer(intent.id, owner);
     router.replace(href);
   };
-  async function save() {
+  async function save(mode?: SampleStart) {
     if (!intent || lock.current) return;
     if (planTransfer(owner)?.id !== intent.id) {
       setError("Bu taslak değişti. Lütfen hesabındaki planları yeniden aç.");
@@ -38,7 +38,7 @@ export function ChooseStudyPlan({ owner, plans, failed }: { owner: string; plans
         body: JSON.stringify({ id: intent.id, draft: intent.draft, owner }),
       });
       if (!res.ok || (await res.json()).planId !== intent.id) throw new Error("save");
-      finish(`${SAVED_PLAN_PATH}#plan-${intent.id}`);
+      finish(mode ? sampleStartHref(intent.draft, mode) : `${SAVED_PLAN_PATH}#plan-${intent.id}`);
     } catch {
       setError("Kaydı doğrulayamadım. Taslağın bu cihazda duruyor, yeniden deneyebilirsin.");
       setBusy(false);
@@ -69,8 +69,12 @@ export function ChooseStudyPlan({ owner, plans, failed }: { owner: string; plans
         <div className="mt-4 flex flex-col gap-2">
           {old && <button type="button" className="cp-exam-continue cp-exam-continue--primary" disabled={busy}
             onClick={() => finish(`/deneme-sinavlari/${old.id}`)}>Planıma devam et</button>}
-          <button type="button" className={old ? "cp-exam-continue" : "cp-exam-continue cp-exam-continue--primary"} disabled={busy}
-            onClick={() => void save()}>{busy ? "Kaydediliyor…" : old ? "Yeni planı ayrı kaydet" : "Planımı kaydet"}</button>
+          {old ? <button type="button" className="cp-exam-continue" disabled={busy}
+            onClick={() => void save()}>{busy ? "Kaydediliyor…" : "Yeni planı ayrı kaydet"}</button> :
+            SAMPLE_START_OPTIONS.map(({key, label}) => <button type="button" key={key} disabled={busy}
+              className={key === "notlar" ? "cp-exam-continue cp-exam-continue--primary" : "cp-exam-continue"}
+              onClick={() => void save(key)}>{label}</button>)}
+          {!old && busy && <p role="status">Kaydediliyor…</p>}
         </div>
       </>}
     </section>

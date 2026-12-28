@@ -1,3 +1,4 @@
+import { sampleSetup } from "@/lib/platform/guest-plan-transfer";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { GeneralPdfUpload } from "@/components/parity/general-pdf-upload";
 import { uploadRoot } from "@/lib/learning/local-practice/uploads";
@@ -9,7 +10,7 @@ import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
 import "@/styles/ui-v2-kurulum.css";
 
-type SetupParams = { documentId?: string; ders?: string; istem?: string; mod?: string };
+type SetupParams = { ilk?: string; documentId?: string; ders?: string; istem?: string; mod?: string };
 
 function offerGeneral(params: SetupParams) {
   return !!uploadRoot() && !params.documentId && !params.ders && !params.istem &&
@@ -42,6 +43,7 @@ export default async function ExamCreatePage({
     typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
   const initialSubject = clip(params.ders, 60);
   const initialPrompt = clip(params.istem, 300);
+  const first = documentId || initialSubject || initialPrompt ? null : sampleSetup(params.ilk, params.mod);
 
   // Mounting the dated wizard writes its defaults to a draft, even on an untouched first screen.
   // Keep existing document, catalog and chat handoffs on their original route.
@@ -96,15 +98,16 @@ export default async function ExamCreatePage({
     <ParitySorShell {...shell}>
       <UiScope keys={kurulumV2 ? ["kurulum"] : []}>
       <ExamCreateEntry
-        key={user.id}
+        key={first ? user.id + params.ilk + params.mod : user.id}
+        firstSetup={first}
         initialDocumentId={documentId}
         userId={user.id}
         recentSubjects={recentSubjects}
         initialSubject={initialSubject}
         initialPrompt={initialPrompt}
         prepLimitReached={false}
-        gradeLevel={typeof profile?.grade_level === "string" ? profile.grade_level : null}
-        profileGoal={typeof goalRow?.goal_text === "string" ? goalRow.goal_text : null}
+        gradeLevel={first?.gradeLevel ?? (typeof profile?.grade_level === "string" ? profile.grade_level : null)}
+        profileGoal={first?.profileGoal ?? (typeof goalRow?.goal_text === "string" ? goalRow.goal_text : null)}
       />
       </UiScope>
     </ParitySorShell>

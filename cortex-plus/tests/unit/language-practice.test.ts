@@ -21,3 +21,17 @@ it("ilk istekte tam yanıtı vermez, üçüncü istekte telaffuz eder", () => {
   expect(message([start, help, help])).toContain("doğal hızda");
   expect(languagePractice([start,user("Cümleyi seslendir")])?.instruction).toContain("anahtar kelime");
 });
+
+it("7.3 · konuşma bağlamını, düzeltme zamanını ve doğrulanmış kapanış özetini ayırır", () => {
+  const sentence = user("Sıkıldım demek istedim. I'm boring.");
+  const defer = user("Düzeltmeleri sona bırak");
+  expect(languagePractice([start, sentence])?.instruction).toContain("I’m bored");
+  expect(languagePractice([start, defer, sentence])?.instruction).toContain("Şimdi düzeltme yapmadan");
+  expect(languagePractice([start, defer, sentence])?.chips).toContain("Cümle bitince düzelt");
+  expect(languagePractice([start, defer, user("Cümle bitince düzelt"), sentence])?.instruction).toContain("anlamı değiştiren");
+  expect(languagePractice([start, defer, sentence, user("Pratiği bitir")])?.instruction).toContain("doğrulanmış hataları");
+  expect(languagePractice([start, user("Pratiği bitir"), user("Ders anlat")])).toBeNull();
+  const uncertain = buildVoiceMessages({ instructions:"Ders", seedHistory:[], history:[start],
+    userText:sentence.text, uncertain:["boring"] });
+  expect(uncertain[0].content).not.toContain("I’m bored");
+});

@@ -251,7 +251,11 @@ export function ExamQuestionReviewClient({
     if (filter === "correct") return verdict === "dogru";
     if (filter === "wrong") return verdict !== "dogru";
     return true;
-  }), [filter, only, questions, reviewMap, practiceIds, timeSelection]);
+  // İlk turda yanlış, kısmen doğru ve boşları sınav içindeki sırasıyla göster.
+  // Haritanın numaraları ve açıklanacak soru daima asıl sınava ait.
+  }).sort((a, b) => filter === "all" && !practiceIds && !timeSelection
+    ? Number(a.verdict === "dogru") - Number(b.verdict === "dogru") : 0),
+  [filter, only, questions, reviewMap, practiceIds, timeSelection]);
 
   // Bir itiraz onaylandığında soru filtre dışına çıkabilir. Aynı sıradaki soruya, yoksa önceki soruya geç.
   const match = preferredId ? items.findIndex(({ question }) => question.id === preferredId) : -1;
@@ -378,7 +382,8 @@ export function ExamQuestionReviewClient({
               {timeSelection && <p className="er-notice mb-3">Sürenin yetmediği soruları seç. Diğer boşlar için neden belirtmen gerekmiyor.</p>}
               {notice && <p role="status" className="er-notice mb-3">{notice}</p>}
               <div className="er-numbers">
-                {items.map(({ question, displayNum, verdict }, i) => (
+                {items.map((entry, i) => ({ ...entry, i })).sort((a, b) => a.displayNum - b.displayNum)
+                  .map(({ question, displayNum, verdict, i }) => (
                   <button key={question.id} type="button" data-result={verdict}
                     aria-current={!timeSelection && i === index ? "true" : undefined}
                     aria-pressed={timeSelection?.has(question.id)}
@@ -406,6 +411,7 @@ export function ExamQuestionReviewClient({
               onPendingChange={value => setReviews(rows => rows.map(row => row.question_id === item.question.id ? { ...row, pending: value } : row))}
               onLike={(liked) => setReviews((rows) => rows.map((row) => row.id === item.review?.id ? { ...row, liked } : row))}
               onCorrection={(key, message, updatedScore) => {
+                setPreferredId(item.question.id);
                 const hasKey = singleExamKey(item.question) !== null;
                 if (key?.length === 1 && hasKey && singleExamKey({ ...item.question, correct_answer: key[0], correct_answers: key })) {
                   setQuestions((rows) => rows.map((row) => row.id === item.question.id

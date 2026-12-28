@@ -195,6 +195,8 @@ it("tekrar isteğinde aynı rezervasyon anahtarını kullanır, teyit edilemeyen
 it.each(["qa", "oral"])("%s hitaplı geçişleri, tekrarı ve molayı ücretlendirmez", async kind => {
   for (const [content, flag] of [
     ["Bilge, devam et.", "skipped"], ["Sürdür", "skipped"], ["Bilge, atla", "skipped"],
+    ["Cevap vermeden devam et.", "skipped"], ["Şu soruyu geçelim", "skipped"],
+    ["Bilge, biraz yavaş konuş", "repeated"], ["Soruyu daha yavaş okur mısın?", "repeated"],
     ["Soruyu tekrarlar mısın?", "repeated"], ["Hocam, soruyu bir daha sorar mısın?", "repeated"],
     ["Bilge, lütfen dur.", "pause"],
   ]) {

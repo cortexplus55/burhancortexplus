@@ -45,3 +45,17 @@ for (const [width, height] of [[360,800], [390,844]]) {
     }
   });
 }
+
+test("K073 · telefonda sistem temasını izler, elle seçim yeniden açılışta korunur @public", async ({ page }) => {
+  await page.emulateMedia({ colorScheme:"light" });
+  await page.goto("/e2e/mobil/ana-ekran?durum=hazirlik");
+  const html = page.locator("html");
+  await expect(html).toHaveClass(/\blight\b/);
+  await expect(page.locator(".cxm-continue")).toBeVisible();
+  await page.emulateMedia({ colorScheme:"dark" });
+  await expect(html).toHaveClass(/\bdark\b/);
+  await page.evaluate(() => localStorage.setItem("theme","light"));
+  await page.reload();
+  await expect(html).toHaveClass(/\blight\b/);
+  await expect(page.locator(".cxm-continue")).toBeVisible();
+});

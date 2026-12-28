@@ -1,0 +1,65 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+type PrintItem = { id: string; title: string; text: string; answer?: string };
+
+// The preview is itself the only printable document. Do not clone the page,
+// print hidden DOM or concatenate user notes into an HTML string.
+export function StudyPrint({ title, items }: { title: string; items: PrintItem[] }) {
+  const [open, setOpen] = useState(false);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [answers, setAnswers] = useState(false);
+  const [body, setBody] = useState<HTMLElement | null>(null);
+  const [error, setError] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const selection = items.filter(item => checked.includes(item.id));
+  return <section className="grid min-w-0 gap-2 text-sm">
+    <button className="min-h-11" type="button" aria-expanded={open} onClick={() => {
+      setOpen(!open);
+      setAnswers(false); setChecked([]); setBody(null); setError(false);
+    }}>{open ? "Önizlemeyi kapat" : "PDF için seç"}</button>
+    {open ? <>
+      <div className="grid max-h-56 gap-1 overflow-y-auto">
+        {items.map(row => <label key={row.id} className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={checked.includes(row.id)} onChange={e => {
+            const checkedNow = e.currentTarget.checked;
+            setChecked(prev => checkedNow ? [...prev, row.id] : prev.filter(id => id !== row.id));
+          }} />
+          <span className="line-clamp-2">{row.title} · {row.text}</span>
+        </label>)}
+      </div>
+      {items.some(item => item.answer) && <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" checked={answers} onChange={e => setAnswers(e.target.checked)} /> Cevapları ekle
+      </label>}
+      {selection.length > 0 ? <>
+        <iframe title="PDF önizlemesi" ref={frame} sandbox="allow-same-origin allow-modals"
+          className="h-64 w-full rounded-xl bg-white"
+          onLoad={e => {
+            const page = e.currentTarget.contentDocument;
+            if (page) { page.title = title; page.documentElement.lang = "tr"; }
+            setBody(page?.body ?? null);
+            setError(!page?.body);
+          }} />
+        {body && createPortal(<>
+          <style>{`@page { size:A4; margin:16mm; @bottom-center {content:counter(page)} }
+            body { font: 11pt/1.55 system-ui,sans-serif; color:#172c43; overflow-wrap:anywhere }
+            h1 {font-size:16pt} article {border-top:1px solid #d1dce2; break-inside:avoid; padding:10pt 0}
+            p {white-space:pre-wrap; margin:3pt 0} b {color:#076e65}`}</style>
+          <h1>{title}</h1>
+          {selection.map(item => <article key={item.id}>
+            <b>{item.title}</b><p>{item.text}</p>
+            {answers && item.answer && <p><strong>Cevap</strong> · {item.answer}</p>}
+          </article>)}
+        </>, body)}
+        <button type="button" className="min-h-11 font-semibold" disabled={!body} onClick={() => {
+          const target = frame.current?.contentWindow;
+          if (!target?.print || target.document.body !== body) return setError(true);
+          try { target.print(); } catch { setError(true); }
+        }}>Yazdır veya PDF olarak kaydet</button>
+        {error ? <p role="alert">Önizleme bu cihazda yazdırılamadı.</p> : null}
+      </> : <p>Yalnızca işaretlediklerin çıktı alındığında görünür.</p>}
+    </> : null}
+  </section>;
+}

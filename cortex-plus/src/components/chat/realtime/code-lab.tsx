@@ -2,6 +2,8 @@
 
 import { useRef, useState } from "react";
 import { examples, runLesson, type Language, type Project } from "@/lib/lab/code-lab";
+import { useStudentShellAccount } from "@/lib/student/student-shell-context";
+import { readProject, saveProject } from "@/lib/lab/code-draft";
 import styles from "./code-lab.module.css";
 
 const completions:Record<Language,string[]> = {
@@ -17,14 +19,23 @@ function tokens(source:string) {
 export function CodeLab({initial,draft,onSave,onPoint}: {
   initial: Language; draft:Project|null; onSave:(d:Project)=>void; onPoint:(s:string)=>void;
 }) {
-  const project = draft ?? {language:initial, files:examples};
+  const scope = useStudentShellAccount()?.draftScope ?? "";
+  const [restored] = useState(() => readProject(scope, initial));
+  const [saved, setSaved] = useState<boolean | null>(restored ? true : null);
+  const [confirm, setConfirm] = useState(false);
+  const project = draft ?? restored ?? {language:initial, files:examples};
+  function change(next: Project) {
+    onSave(next);
+    if (scope) setSaved(saveProject(scope, initial, next));
+    setConfirm(false);
+  }
   const { language,files } = project;
   const text = files[language];
   const input = useRef<HTMLTextAreaElement>(null);
   const overlay = useRef<HTMLPreElement>(null);
   const [answer, setAnswer] = useState<ReturnType<typeof runLesson>|null>(null);
   function edit(value:string) {
-    onSave({language, files:{...files,[language]:value}});
+    change({language, files:{...files,[language]:value}});
     setAnswer(null);
   }
   function insert(token:string) {
@@ -44,7 +55,7 @@ export function CodeLab({initial,draft,onSave,onPoint}: {
   return <div className={"cx-lab-experiment "+styles.root}>
     <div className={styles.top}>
       <select aria-label="Dil" value={language} onChange={e=>{
-        onSave({...project, language:e.target.value as Language});
+        change({...project, language:e.target.value as Language});
         setAnswer(null);
       }}>
         {Object.keys(examples).map(item=><option key={item}>{item}</option>)}
@@ -88,6 +99,20 @@ export function CodeLab({initial,draft,onSave,onPoint}: {
       </details>}
     </div>
     <small>{language==="Python" || language==="JavaScript" ? "Başlangıç düzeyi · Değişken, dört işlem ve çıktı." :
-      language==="HTML" ? "Satır başına tek p, h2, h3 veya strong etiketi." : "Örnek metinde renk ve yazı boyutu."} Taslağın bu tahtada kalır.</small>
+      language==="HTML" ? "Satır başına tek p, h2, h3 veya strong etiketi." : "Örnek metinde renk ve yazı boyutu."}
+      {" "}{!scope ? "Taslağın bu tahtada kalır." : saved === false ? "Taslak bu cihaza kaydedilemedi." :
+        saved ? "Taslağın 7 gün bu cihazda saklanır." : "Yazdıkların 7 gün bu cihazda saklanır."}</small>
+    {scope && saved !== null ? <div className="flex flex-wrap gap-2">
+      {confirm ? <>
+        <p>Dört dildeki taslaklar da silinsin mi?</p>
+        <button type="button" className="cx-call-chip min-h-11" onClick={() => {
+          if (saveProject(scope, initial, null)) {
+            onSave({language: initial, files: examples});
+            setAnswer(null); setSaved(null); setConfirm(false);
+          } else setSaved(false);
+        }}>Evet, sil</button>
+        <button type="button" className="cx-call-chip min-h-11" onClick={() => setConfirm(false)}>Vazgeç</button>
+      </> : <button type="button" className="cx-call-chip min-h-11" onClick={() => setConfirm(true)}>Taslağı sil</button>}
+    </div> : null}
   </div>;
 }

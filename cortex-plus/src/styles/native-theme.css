@@ -2,7 +2,7 @@
   Mobil tema katmanı (10 Aralık 2026, PR-4A). İlk açılışın onaylı dili (nötr siyah #050506, basamaklı nötr yüzeyler,
   beyaz hap birincil eylem + koyu yazı, kurdele gradyanı yalnız ilerleme, rozet ve kutlama anında) uygulamanın
   ekranlarına taşınır. Bütün kurallar `html.cx-native` altında: web'de tek satır değişmez. Değerler `first-run.css`ten.
-  Yalnız koyu temada (uygulamanın varsayılanı); açık tema seçen öğrencinin uygulaması bugünkü açık paletle kalır.
+  Yalnız koyu temada (sistem veya öğrenci seçimi); açık tema seçen öğrencinin uygulaması bugünkü açık paletle kalır.
 
   Yazı: metin Plus Jakarta Sans, etiket IBM Plex Mono (ilk açılışın yazı tipleri; değişkenleri `--font-fr-*`). Newsreader
   italik yalnız ekran başlığındaki tek vurgu kelimesinde, gövdede yok. Web bu yazı tiplerini indirmez: hiçbir web

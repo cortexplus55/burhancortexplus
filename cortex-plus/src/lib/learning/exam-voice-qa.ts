@@ -23,12 +23,15 @@ export function qaAction(text: string | undefined, dialogue?: DialogueTurn | nul
   if (text == null) return "ask";
   const line = commandWords(text);
   if (!/[\p{L}\p{N}]/u.test(text)) return "repeat";
-  if (dialogue?.cue === "pause" || voiceCommand(text) === "pause" || /^(?:dur|durdur|duraklat|bekle|pause)$/u.test(line)) return "pause";
+  const playback = voiceCommand(text);
+  if (dialogue?.cue === "pause" || playback === "pause" || /^(?:dur|durdur|duraklat|bekle|pause)$/u.test(line)) return "pause";
   // A short navigation command is distinct from a real answer containing “devam”.
   if (qaContinue(text)) return "next";
-  if (voiceCommand(text) === "repeat" ||
+  if (playback === "repeat" || playback === "slow" ||
+      /^(?:soruyu )?(?:biraz |daha )?yavas (?:oku|sor|tekrarla|anlat|konus)(?:r musun|ar misin|ir misin|ur musun|r misin)?$/u.test(line) ||
       /^(?:(?:soruyu )?(?:tekrarla|tekrarlar misin|tekrarlayabilir misin|(?:tekrar|bir daha|yeniden) (?:sor|sorar misin|sorabilir misin))|(?:please )?repeat the question(?: please)?)$/u.test(line)) return "repeat";
   if (/^(?:bana )?(?:bir )?soru sor(?:ar misin|abilir misin)?(?: lutfen)?$/.test(line)) return "next";
+  if (/^(?:(?:bu|su) soruyu |bunu |soruyu )?(?:(?:cevap|yanit) vermeden |cevaplamadan |yanitlamadan )?(?:(?:sonraki|siradaki|diger) soruya )?(?:gecelim|gec|atla|atlayalim|pas gec(?:elim)?|devam et|devam edelim)$/u.test(line)) return "next";
   if (dialogue?.cue === "skip" || /^(?:(?:tamam|peki|hadi|lutfen) )*(?:gec|pas|atla|sonraki|siradaki|diger|yeni|baska|next|skip)(?: bir)?(?: soru(?:yu|ya)?| question)?(?: sor| gec| ver)?(?: lutfen)?$/.test(line)) return "next";
   if (dialogue?.cue === "resume" || dialogue?.cue === "ack" ||
       /^(?:(?:peki|evet|tamam|olur|haydi|hadi|anladim|simdi|hocam|lutfen|okay|ok|yes) )*(?:tamam|olur|peki|anladim|kaldigimiz yerden devam et|ok|okay)(?: hocam| lutfen| please)?$/.test(line)) return "repeat";

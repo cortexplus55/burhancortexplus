@@ -2,13 +2,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { act, cleanup, fireEvent, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { loadStoreIntent, saveStoreIntent } from "@/lib/billing/pending-store";
 import { useStoreCheckout } from "@/components/billing/use-store-checkout";
 import { NativeSubscriptionScreen } from "@/components/billing/native-subscription-screen";
 import { storeConsumableOffers, storeOffersFromPlans } from "@/lib/billing/store-products";
 import { STORE_PURCHASE_COPY } from "@/lib/platform/native-purchases";
 
 const h = vi.hoisted(() => ({
-  buy: vi.fn(), restore: vi.fn(), ensure: vi.fn(), prices: vi.fn(), credit: vi.fn(), status: vi.fn(), refresh: vi.fn(),
+  recover: vi.fn(), buy: vi.fn(), restore: vi.fn(), ensure: vi.fn(), prices: vi.fn(), credit: vi.fn(), status: vi.fn(), refresh: vi.fn(),
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
@@ -16,7 +17,7 @@ vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("@/lib/credits/wallet-store", () => ({ refreshCredits: h.credit }));
 vi.mock("@/lib/platform/native-purchases", async original => ({
   ...await original<typeof import("@/lib/platform/native-purchases")>(),
-  ensureStorePurchases: h.ensure, buyStoreProduct: h.buy, restoreStorePurchases: h.restore,
+  recoverStoreTransaction: h.recover, ensureStorePurchases: h.ensure, buyStoreProduct: h.buy, restoreStorePurchases: h.restore,
   storePriceStrings: h.prices, storeTrialDays: async () => 3,
 }));
 
@@ -378,4 +379,38 @@ it("geciken kredi onayı ilk dersin seçimini bekler ve başka hesaba taşınmaz
   second.rerender(store("other-student", lesson));
   expect(second.queryByText("Derse devam et")).toBeNull();
   expect(second.queryByText("Ödemen onaylandı")).toBeNull();
+});
+
+it("uygulama tamamen kapandıktan sonra mağaza geçmişini okur, aynı ürünü yeniden satın almaz", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  const lesson = "/deneme-sinavlari/prep-1/dugum/node-1";
+  const startedAt = Date.now()-30000;
+  saveStoreIntent(student, { productId:"ek_kredi_200", kind:"consumable", startedAt, returnTo:lesson+"?private=private-text" });
+  expect(loadStoreIntent("other")).toBeNull();
+  expect(loadStoreIntent(student)?.returnTo).toBe(lesson);
+  h.recover.mockResolvedValueOnce(null).mockResolvedValueOnce(transactionId);
+  h.status.mockResolvedValueOnce(Response.json({ state:"credits" }));
+  const view = mount();
+  const retry = view.getByRole("button",{ name:"Tekrar kontrol et" });
+  await act(async()=> { fireEvent.click(retry); });
+  expect(h.status).not.toHaveBeenCalled();
+  expect(view.queryByText("Derse devam et")).toBeNull();
+  await act(async()=> { fireEvent.click(retry); });
+  expect(h.recover).toHaveBeenCalledWith(student,"ek_kredi_200","consumable",startedAt);
+  expect(h.status).toHaveBeenCalledWith({ transactionId, productId:"ek_kredi_200" });
+  expect(view.getByRole("link",{ name:"Derse devam et" }).getAttribute("href")).toBe(lesson);
+  expect(h.buy).not.toHaveBeenCalled();
+  expect(h.credit).toHaveBeenCalledOnce();
+  expect(loadStoreIntent(student)).toBeNull();
+});
+
+it("yerel sipariş kaydı makbuz içermez, dış adresi ve eski siparişi geri getirmez", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "ios" });
+  const startTime = Date.now();
+  const intent = { productId:"plus_monthly", kind:"subscription" as const, startedAt:startTime, returnTo:"//other.example/ogretmen", transactionId };
+  saveStoreIntent(student,intent);
+  expect(loadStoreIntent(student)).toEqual({ productId:"plus_monthly", kind:"subscription", startedAt:startTime, returnTo:null });
+  expect(JSON.stringify(localStorage)).not.toContain(transactionId);
+  vi.advanceTimersByTime(7200001);
+  expect(loadStoreIntent(student)).toBeNull();
 });

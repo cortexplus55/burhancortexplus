@@ -22,6 +22,24 @@ const reviews = questions.map(q => ({
 }));
 const props = { prepId: "p1", examId: "e1", examTitle: "Fizik", score: 30, questions, reviews };
 describe("Deneme sonrası kararlar", () => {
+  it("K027 · ilk turda eksiklerden başlar, haritanın numarasını ve soru bağını korur", () => {
+    const first = ["dogru", "yanlis", "kismen", "bos"].map((verdict, i) => ({
+      ...reviews[i], verdict, is_correct: i === 0, user_answer: ["Artar", "Azalır", "Azalır", ""][i],
+    }));
+    render(<ExamQuestionReviewClient {...props} questions={questions.slice(0, 4)} reviews={first} />);
+    expect(screen.getByRole("article", { name: "Soru 2" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki soru" }));
+    expect(screen.getByRole("article", { name: "Soru 3" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sorular" }));
+    const cells = screen.getAllByRole("button", { name: /^Soru [1-4],/ });
+    expect(cells.map(c => c.textContent)).toEqual(["1", "2", "3", "4"]);
+    expect(cells[2].getAttribute("aria-current")).toBe("true");
+    fireEvent.click(cells[3]);
+    expect(screen.getByRole("article", { name: "Soru 4" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki soru" }));
+    expect(screen.getByRole("article", { name: "Soru 1" })).toBeTruthy();
+  });
+
   it("önce kendi yanıtını, sonra doğruyu gösterir, Bilge doğru ve seçili şıkkı birlikte açıklar", () => {
     const { container } = render(<ExamQuestionReviewClient {...props} />);
     expect(Array.from(container.querySelectorAll(".er-answer h3"), n => n.textContent)).toEqual(["Senin yanıtın", "Doğru yanıt"]);

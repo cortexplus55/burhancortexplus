@@ -7,10 +7,11 @@ import { readFirstRunAnswers } from "@/lib/platform/first-run-storage";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/kayit", useRouter: () => ({}) }));
 vi.mock("@/components/native/first-run/first-run-fonts", () => ({ FIRST_RUN_FONT_CLASS: "" }));
-vi.mock("@/lib/platform/native", () => ({ getNativePlatform: () => "android", isNativeApp: () => true, triggerHaptic: vi.fn() }));
+vi.mock("@/lib/platform/native", () => ({ getNativePlatform: () => os, isNativeApp: () => true, triggerHaptic: vi.fn() }));
 vi.mock("@/lib/platform/first-run-metric", () => ({ reportFirstRunStep: vi.fn() }));
 let guided = false;
-vi.mock("@/lib/platform/mobile-config-client", () => ({ loadMobileConfig: async () => ({ firstRunShort: true, guestLesson: guided }) }));
+let os = "android";
+vi.mock("@/lib/platform/mobile-config-client", () => ({ loadMobileConfig: async () => ({ firstRunShort: true, guestLesson: guided, nativeOAuth: guided, providers: { apple: true, google: true } }) }));
 vi.mock("@/lib/auth/use-password-sign-in", () => ({ usePasswordSignIn: () => ({}) }));
 vi.mock("@/lib/auth/finish-signup", () => ({ completeSignupWithRetry: vi.fn() }));
 
@@ -47,9 +48,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   guided = false;
+  os = "android";
   cleanup();
   vi.unstubAllGlobals();
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 describe("kayıttan önceki kısa örnek ders", () => {
@@ -108,12 +111,10 @@ describe("hedefe göre kayıt öncesi ders", () => {
   async function begin() {
     guided = true;
     await act(async () => { render(<NativeFirstRun onClose={vi.fn()} />); });
-    tap(/Hemen Başla/);
     expect(screen.queryByLabelText("Adın")).toBeNull();
-    tap(/YKS & LGS/);
-    tap("Devam");
-    tap("TYT");
-    tap("Devam");
+    tap("Bir sınava hazırlanıyorum");
+    tap("Merkezî sınav");
+    tap("YKS");
     expect(screen.getByText(/En çok hangi derste/)).toBeTruthy();
   }
 
@@ -140,7 +141,8 @@ describe("hedefe göre kayıt öncesi ders", () => {
     tap("Kapat");
     tap("Yeni hedef seç");
     expect(localStorage.getItem("cp.guest.plan.1")).toBeNull();
-    expect(screen.getByRole("button", { name: /YKS & LGS/ }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "Bir sınava hazırlanıyorum" })).toBeTruthy();
+    expect(screen.queryByText("Yüzde hesabı")).toBeNull();
   });
 
   it("Bilge seçimi ses başlatmak için bekler ve tercihi korur", async () => {
@@ -150,9 +152,95 @@ describe("hedefe göre kayıt öncesi ders", () => {
     tap("Sesli başla");
     await waitFor(() => expect(spoken[0].text).toMatch(/Yüzde/));
     tap("Kapat");
-    tap("Devam");
+    tap("YKS");
     tap("Fizik");
     expect(screen.getByRole("button", { name: "Sesli başla" }).className).toContain("cta");
     expect(spoken).toHaveLength(1);
+  });
+});
+
+describe("K001–K004 · ilk seçim ve söylenen hedef", () => {
+  async function openGoal() {
+    guided = true;
+    await act(async () => { render(<NativeFirstRun onClose={vi.fn()} />); });
+    expect(screen.getAllByRole("button").filter(b => b.classList.contains("opt"))).toHaveLength(2);
+    expect(screen.queryByText("YKS")).toBeNull();
+  }
+  it("sınavsız yolu açar, sınav ve sınıf sormaz", async () => {
+    await openGoal();
+    tap("Bir konuyu öğrenmek istiyorum");
+    expect(screen.getByText("Ne öğrenmek istersin?")).toBeTruthy();
+    expect(screen.queryByText("Yazılı")).toBeNull();
+    tap("İngilizce");
+    expect(screen.getByText("Geçmiş zaman")).toBeTruthy();
+  });
+  it("okul ve merkezi sınavları ayırır, geri hareketi aileye döner", async () => {
+    await openGoal();
+    tap("Bir sınava hazırlanıyorum");
+    tap("Okul veya üniversite sınavı");
+    expect(screen.getByText("Vize veya final")).toBeTruthy();
+    expect(screen.getByText("Yazılı")).toBeTruthy();
+    expect(screen.queryByText("KPSS")).toBeNull();
+    act(() => {runNativeBackHandler();});
+    tap("Merkezî sınav");
+    expect(screen.getByText("YKS")).toBeTruthy();
+    expect(screen.getByText("KPSS")).toBeTruthy();
+    expect(screen.queryByText("Yazılı")).toBeNull();
+  });
+  it.each(["yazı","ses"])("%s ile dersini ve sınıfını anlatan öğrenciden aynı bilgiyi tekrar istemez", async mode => {
+    const phrase = "10. sınıf fizik yazılıma çalışıyorum";
+    await openGoal();
+    tap("Bir sınava hazırlanıyorum");
+    const input = screen.getByLabelText("Ya da hedefini anlat") as HTMLInputElement;
+    if (mode === "ses") {
+      class Recognition {
+        static available = vi.fn(async () => "available");
+        get processLocally() { return true; }
+        set processLocally(value: boolean) { expect(value).toBe(true); }
+        onresult?: (event: unknown) => void;
+        start() { this.onresult?.({results:[[{transcript:phrase}]]}); }
+        abort() {}
+      }
+      vi.stubGlobal("SpeechRecognition", Recognition);
+      tap("Sesle yaz · cihazda");
+      await waitFor(() => expect(input.value).toBe(phrase));
+    } else fireEvent.change(input, {target:{value:phrase}});
+    expect(screen.queryByText("Kütle ve ağırlık")).toBeNull();
+    tap("Hedefimle devam et");
+    expect(screen.getByText("Kütle ve ağırlık")).toBeTruthy();
+    expect(screen.queryByText(/En çok hangi derste/)).toBeNull();
+    expect(JSON.stringify(localStorage)).not.toContain(phrase);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("yalnız eksik sınıfı sorar, bilinen fizik seçimini korur", async () => {
+    await openGoal();
+    tap("Bir sınava hazırlanıyorum");
+    fireEvent.change(screen.getByLabelText("Ya da hedefini anlat"), {target:{value:"fizik yazılısı"}});
+    tap("Hedefimle devam et");
+    tap("10. sınıf");
+    tap("Devam");
+    expect(screen.getByText("Kütle ve ağırlık")).toBeTruthy();
+    expect(screen.queryByText(/En çok hangi derste/)).toBeNull();
+  });
+  it.each(["ios","android"])("K007 · %s kayıt seçeneklerini platforma göre sıralar", async platform => {
+    os = platform;
+    await openGoal();
+    tap("Bir konuyu öğrenmek istiyorum");
+    tap("Matematik");
+    tap("Sessiz başla");
+    tap("Örneği göster");
+    tap("Şimdi ben deneyeyim");
+    tap("24");
+    tap("Planımı gör");
+    tap("Ücretsiz planımı oluştur");
+    fireEvent.change(screen.getByLabelText("Adın"), {target:{value:"Ekin"}});
+    tap("Devam");
+    if (os === "ios") {
+      expect(screen.getByText("Apple ile devam et")).toBeTruthy();
+      expect(screen.queryByText("Google ile devam et")).toBeNull();
+      tap("Diğer kayıt seçenekleri");
+    } else expect(screen.queryByText("Apple ile devam et")).toBeNull();
+    expect(screen.getByText("Google ile devam et")).toBeTruthy();
+    expect(screen.getByText("E-posta ile devam et")).toBeTruthy();
   });
 });

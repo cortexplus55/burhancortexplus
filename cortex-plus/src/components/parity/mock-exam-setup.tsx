@@ -788,7 +788,7 @@ export function MockExamSetup({
           {answerMode === "paper" ? (
             <li>Kâğıdı yazdırıp süre tutarak çözersin; bitince her sayfanın fotoğrafını yüklersin, el yazını okuyup notlandırırız.</li>
           ) : (
-            <li>Sınav sırasında ipucu ve sohbet kapalı.</li>
+            <li>{untimed ? "İpucu kullanabilirsin. Bu çalışma hazırlık tahminini etkilemez." : "Sınav sırasında ipucu ve sohbet kapalı."}</li>
           )}
           <li>
             {untimed

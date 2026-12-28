@@ -27,7 +27,7 @@
 .cx-lib-search button[aria-pressed=true] { border-color: var(--cx-brand); }
 .cx-lib-search :is(small,blockquote) { font-size: 14px; color: var(--cx-text-secondary); display: block; }
 .cx-lib-search h3 { margin-top: 6px; font-weight: 650; }
-.cx-lib-search > section > a, .cx-quote-row summary {
+.cx-lib-item > a, .cx-quote-row summary {
   min-height: 44px;
   padding-block: 6px;
   border-bottom: 1px solid var(--cx-border);
@@ -38,4 +38,26 @@
 .cx-quote :disabled { opacity: .6; }
 @media (max-width: 300px) {
   .cx-lib-search > div { grid-template-columns: minmax(0,1fr); }
+}
+.cx-lib-item, .cx-lib-item form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 5px;
+  align-items: start;
+}
+.cx-lib-item > a { min-height: 44px; padding-block: 6px; }
+.cx-lib-item > button { min-width: 44px; display: grid; place-content: center; }
+.cx-lib-item > button[aria-pressed=true] { color: var(--cx-brand); }
+.cx-lib-item form { grid-template-columns: minmax(0, 1fr) auto; }
+.cx-lib-item :is(form, form small), .cx-lib-item > small { grid-column: 1 / -1; }
+.cx-lib-item > input, .cx-lib-item form input, .cx-lib-search > div > select { font-size: 16px; }
+.cx-lib-search > div > select {
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 44px;
+  color: var(--cx-text-primary);
+  background: var(--cx-bg-1);
+  border: 1px solid var(--cx-border);
+  border-radius: 14px;
+  padding-inline: 10px;
 }

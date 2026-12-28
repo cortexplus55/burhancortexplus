@@ -110,8 +110,8 @@ function trapFocus(event: KeyboardEvent<HTMLDivElement>) {
 
 export function RealtimeCallScreen(props: CallScreenProps) {
   const { tutor, lines, preview, card } = props;
-  const practice = languagePractice((lines.recent ?? []).filter(row => row.final));
-  const chips = practice?.chips ?? CALL_CHIPS;
+  const practice = languagePractice((lines.recent ?? []).filter(row => row.final && !row.uncertain && !row.interrupted));
+  const chips = practice?.chips.length ? practice.chips : CALL_CHIPS;
   const board = props.deckPanel && !props.deckShortcut ? null : visibleLesson(lines, card);
   const [more, setMore] = useState(false);
   const [captions, setCaptions] = useState(true);

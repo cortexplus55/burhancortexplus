@@ -137,7 +137,7 @@ export function TrialOfferHost() {
       start={new Date()}
       balance={wallet.summary?.totalCredits ?? null}
       busy={!!buying}
-      pending={pending ? (pending.transactionId && pending.productId === info.productId &&
+      pending={pending ? ((pending.transactionId || pending.startedAt) && pending.productId === info.productId &&
         pending.kind === "subscription" ? "retry" : "unknown") : undefined}
       restoring={restoring}
       onStart={() => void finish(buy(info.productId, "subscription"))}

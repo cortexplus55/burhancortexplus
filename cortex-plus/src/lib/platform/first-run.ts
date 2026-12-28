@@ -658,9 +658,15 @@ export function buildItems(minutes: number): { at: number; text: string }[] {
 
 export const GOAL_SHORT: Record<GoalId, string> = { okul: "Lise", yks: "YKS & LGS", uni: "Üniversite", akad: "Sınav hazırlığı", genel: "Genel öğrenme" };
 
+/** Hedefini YKS olarak anlatan öğrenciye TYT veya AYT varsayımı yapma. */
+export function goalDetail(goal: GoalId, id: string): Detail | null {
+  if (goal === "yks" && id === "yks") return { id, title: "YKS", learningGoal: "YKS hazırlık" };
+  return DETAILS[goal].find(item => item.id === id) ?? null;
+}
+
 export function detailOf(answers: FirstRunAnswers): Detail | null {
   if (!answers.goal) return null;
-  return DETAILS[answers.goal].find((item) => item.id === answers.detail) ?? null;
+  return goalDetail(answers.goal, answers.detail);
 }
 
 export function profileLine(answers: FirstRunAnswers): string {
@@ -777,7 +783,7 @@ export function parseAnswers(raw: string | null | undefined): FirstRunAnswers | 
       ...EMPTY_ANSWERS,
       name,
       goal,
-      detail: goal && DETAILS[goal].some((item) => item.id === value.detail) ? String(value.detail) : "",
+      detail: goal && goalDetail(goal, String(value.detail)) ? String(value.detail) : "",
       examDate: EXAM_DATES.some((item) => item.id === value.examDate) ? String(value.examDate) : "",
       subjects: strings(value.subjects),
       minutes: clampMinutes(Number(value.minutes) || EMPTY_ANSWERS.minutes),

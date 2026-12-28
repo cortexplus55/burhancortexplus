@@ -1,5 +1,6 @@
 "use client";
 
+import { LessonDictation } from "./lesson-dictation";
 import { studioScreen } from "@/lib/studio-screen";
 import { OWN_DOCUMENT_NOTE } from "@/lib/billing/own-document-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -76,6 +77,21 @@ const EXAM_CARD: Record<SetupExam, [string, string]> = {
 const EXAM_TRACK: Partial<Record<SetupExam, "kpss" | "tus" | "ales">> = { kpss: "kpss", tus: "tus", ales: "ales" };
 const ALAN_TITLE: Record<YksAlan, string> = { tyt: "TYT", say: "Sayısal", ea: "Eşit Ağırlık", soz: "Sözel", dil: "Dil" };
 
+// Klavye ve cihazdaki dikte aynı yerel dizini kullanır. Harf harf söylenen
+// "L G S" ile "LGS" aynı kayda gider. Resmî listeyi hiçbir zaman değiştirme.
+function searchKey(value: string) {
+  return value.toLocaleLowerCase("tr").normalize("NFD").replace(/ı/g, "i").replace(/[^a-z0-9]/g, "");
+}
+
+function matchingExams(query: string, gradeLevel?: string | null) {
+  const grade = Number.parseInt(gradeLevel ?? "", 10);
+  const middle = (grade >= 5 && grade <= 8) || searchKey(gradeLevel ?? "") === "ortaokul";
+  const needle = searchKey(query);
+  const matches = SETUP_EXAMS.filter(id => !query.trim() || Boolean(needle && EXAM_CARD[id].some(text => searchKey(text).includes(needle))));
+  // Mevcut dizinin ilk sırası YKS. Ortaokulda LGS önde, diğer sınavlara erişim aynı.
+  return middle ? matches.sort((a, b) => Number(b === "lgs") - Number(a === "lgs")) : matches;
+}
+
 function istanbulToday(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
 }
@@ -103,6 +119,7 @@ export function OfficialSetupFlow({
   initialExam,
   initialAlan,
   initialTopic = null,
+  gradeLevel,
   submit = defaultSubmit,
   onCreated,
 }: {
@@ -113,10 +130,13 @@ export function OfficialSetupFlow({
    * üniteler seçili, adım "Konular"; eşleşme yoksa yok sayılır ve kurulum bugünkü hâliyle sürer.
    */
   initialTopic?: string | null;
+  gradeLevel?: string | null;
   submit?: (body: OfficialSetupBody) => Promise<{ prepId?: string; error?: string }>;
   onCreated?: (prepId: string) => void;
 }) {
   const router = useRouter();
+  const [query, setQuery] = useState("");
+  const matching = matchingExams(query, gradeLevel);
   const [exam, setExam] = useState<SetupExam | null>(initialExam);
   const [step, setStep] = useState<Step>(initialExam ? "subjects" : "exam");
   const [tree, setTree] = useState<SetupTree | null>(null);
@@ -306,8 +326,21 @@ export function OfficialSetupFlow({
           <p className="osf-kicker">1 / 4 · Sınav</p>
           <h1 className="osf-title">Hangi sınava hazırlanıyorsun?</h1>
           <span aria-hidden="true" className="v2-gem v2-gem-2 exam-orbit" />
+          <div className="osf-field osf-search">
+            <input type="search" aria-label="Sınav ara" placeholder="Sınav adı veya kısaltması" value={query}
+              maxLength={80} onChange={event => setQuery(event.target.value)} />
+            <LessonDictation draft={query} edit={value => setQuery(value.slice(0, 80))} search />
+          </div>
+          {!matching.length && (
+            <div className="osf-note">
+              <p role="status">Bu sınavı listede bulamadım.</p>
+              <Link href="/deneme-sinavlari/olustur?mod=sinav" className="inline-flex min-h-11 items-center underline">
+                Kendi dersimle başla
+              </Link>
+            </div>
+          )}
           <div className="osf-cards">
-            {SETUP_EXAMS.map((id) => (
+            {matching.map((id) => (
               <button
                 key={id}
                 type="button"

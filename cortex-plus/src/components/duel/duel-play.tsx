@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
   DUEL_SECONDS,
+  duelRank,
   duelRules,
   type DuelAnswer,
   type DuelPublicQuestion,
@@ -367,7 +368,7 @@ export function DuelPlay({
 
   if (stage === "result" && result) {
     const versus = bot
-      ? headToHead({ studentScore: result.score, studentAnswers: answers, correctIndexes: duelCorrectIndexes(result, answers), bot })
+      ? headToHead({ studentCorrect: result.correct, studentScore: result.score, studentAnswers: answers, correctIndexes: duelCorrectIndexes(result, answers), bot })
       : null;
     return (
       <section {...studioScreen(49)} className="cp-duel-card">
@@ -550,7 +551,7 @@ function Leaderboard({ rows, code, signedIn }: { rows: BoardRow[]; code: string;
       <ol>
         {visible.map((row, i) => (
           <li key={row.runId ?? `${row.name}-${i}`} className={row.runId && !row.own ? "has-actions" : undefined}>
-            <b>{i + 1}</b>
+            <b>{duelRank(visible, row)}</b>
             <span>{row.name}</span>
             <em>{row.correct} doğru</em>
             <strong>{row.score}</strong>

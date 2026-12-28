@@ -9,6 +9,8 @@ import { asksPendulum } from "@/lib/lab/pendulum";
 import { historyLabFor } from "@/lib/lab/history-lab";
 import { heartLabFor } from "@/lib/lab/heart-atlas";
 import { planetLabFor } from "@/lib/lab/planet-lab";
+import { asksProjectile } from "@/lib/lab/projectile";
+import type { Flight } from "./projectile-lab";
 import type { Swing } from "./pendulum-lab";
 import { experimentFor } from "@/lib/lab/lesson-experiment";
 import { LessonExperiment, type ExperimentDraft } from "./lesson-experiment";
@@ -21,6 +23,7 @@ import { boardItems, boardKicker } from "@/lib/tutor/realtime/call-screen";
 import type { LessonBoard } from "@/lib/tutor/realtime/live-board";
 
 const CodeLab = lazy(() => import("./code-lab").then(m => ({default:m.CodeLab})));
+const ProjectileLab = lazy(() => import("./projectile-lab").then(m => ({default:m.ProjectileLab})));
 const PendulumLab = lazy(() => import("./pendulum-lab").then(m => ({default:m.PendulumLab})));
 const HeartAtlas = lazy(() => import("./heart-atlas").then(m => ({default:m.HeartAtlas})));
 const HistoryLab = lazy(() => import("./history-lab").then(m => ({default:m.HistoryLab})));
@@ -64,14 +67,21 @@ export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, tog
     !/cevabı (?:verme|söyleme)|ipucu|ben çözeyim/u.test(topic.toLocaleLowerCase("tr"));
   const experiment = canExplore ? experimentFor(question, title, card?.body ?? "") : null;
   const code = canExplore && codeFor(topic);
+  const projectile = canExplore && asksProjectile(topic);
   const pendulum = canExplore && asksPendulum(topic);
   const space = canExplore && planetLabFor(question,title);
   const heart = canExplore && heartLabFor(topic);
   const history = canExplore && historyLabFor(question,title);
-  const lab = code || pendulum || space || heart || history || experiment;
+  const lab = code || projectile || pendulum || space || heart || history || experiment;
+  const [flight, setFlight] = useState<Flight|null>(null);
   const [swing, setSwing] = useState<Swing|null>(null);
   const [project, setProject] = useState<Project|null>(null);
   const [exploring, setExploring] = useState(false);
+  const [observation, setObservation] = useState("");
+  function record(step: string) {
+    setObservation(step);
+    select(step);
+  }
   // Aynı sorunun tahtasına dönüldüğünde deneyi koru. Yeni soru veya hesapta taşınmaz.
   const [draft, setDraft] = useState<ExperimentDraft | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -209,16 +219,18 @@ export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, tog
           {lab && (
             <button type="button" className="cx-call-chip" aria-expanded={exploring}
               onClick={() => { setExploring(!exploring); setZoom(1); }}>
-              {exploring ? "Derse devam et" : code ? project ? "Koduma dön" : "Kodla dene" : draft || swing ? "Deneyime dön" : "Deneyerek gör"}
+              {exploring ? "Derse devam et" : code ? project ? "Koduma dön" : "Kodla dene" : draft || swing || flight ? "Deneyime dön" : "Deneyerek gör"}
             </button>
           )}
+          {lab && !exploring && observation && <p role="status" className="cx-call-question">Son çalışman · {observation}</p>}
           {lab && exploring ? <Suspense fallback={<p role="status">Çalışma açılıyor…</p>}>
-            {code ? <CodeLab initial={code} draft={project} onSave={setProject} onPoint={select} /> :
-              pendulum ? <PendulumLab draft={swing} onSave={setSwing} onPoint={select} /> :
-              history ? <HistoryLab key={question} topic={topic} onPoint={select} /> :
-              heart ? <HeartAtlas key={question} topic={topic} onPoint={select} /> :
-              space ? <PlanetLab key={question} topic={topic} onPoint={select} /> :
-              experiment ? <LessonExperiment key={experiment} kind={experiment} draft={draft} onSave={setDraft} onPoint={select} /> : null}
+            {code ? <CodeLab initial={code} draft={project} onSave={setProject} onPoint={record} /> :
+              projectile ? <ProjectileLab draft={flight} onSave={setFlight} onPoint={record} /> :
+              pendulum ? <PendulumLab draft={swing} onSave={setSwing} onPoint={record} /> :
+              history ? <HistoryLab key={question} topic={topic} onPoint={record} /> :
+              heart ? <HeartAtlas key={question} topic={topic} onPoint={record} /> :
+              space ? <PlanetLab key={question} topic={topic} onPoint={record} /> :
+              experiment ? <LessonExperiment key={experiment} kind={experiment} draft={draft} onSave={setDraft} onPoint={record} /> : null}
           </Suspense> :
             visual ? <LessonVisual board={board} onPoint={onPoint} selected={selected} /> : <>
           <BoardFigure board={board} />

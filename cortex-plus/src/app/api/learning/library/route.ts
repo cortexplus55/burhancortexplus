@@ -45,6 +45,7 @@ export async function GET(request: Request) {
   const query = params.get("q")?.trim() ?? "";
   const doc = params.get("doc");
   const readyOnly = params.get("ready") === "1";
+  const all = !query && !readyOnly && params.get("saved") === "1";
   const n = Number(params.get("page"));
   if (query.length > 100 || (doc !== null && (!uuid.safeParse(doc).success || !page.safeParse(n).success))) {
     return errorResponse(400, "invalid_input");
@@ -88,7 +89,7 @@ export async function GET(request: Request) {
       .eq("user_id", userId).eq("event_type", "offline_repeat").in("exam_prep_id", ids)
       .order("created_at", { ascending: false }).limit(500),
   ]);
-  if (quotes.error && !query && !readyOnly) return unavailable();
+  if (quotes.error && !query && !readyOnly && !all) return unavailable();
   const courses = preps.map(prep => ({
     id: prep.id, name: name(prep),
     last: [
@@ -148,7 +149,7 @@ export async function GET(request: Request) {
       items.push({ courseId, key: row.id, title: row.title, type: "Deneme", source, ready: true, href: `${base}/deneme/${row.id}` });
     }
   }
-  const groups = groupLibrary(courses, items, query, readyOnly);
+  const groups = groupLibrary(courses, items, query, readyOnly, all);
   return reply({
     groups,
     partial: [activity, docs, nodes, podcasts, exams, videos, quotes, repeats].some(result => Boolean(result.error) || result.data?.length === 500) ||

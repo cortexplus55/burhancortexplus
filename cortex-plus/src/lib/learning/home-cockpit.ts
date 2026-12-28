@@ -152,6 +152,15 @@ export async function loadHomeCockpit(
     const steps = rows.filter((row) => !skipKinds.has(String(row.kind)));
     const cardNodes = steps.map(cardNode);
     const next = step(nextPrepStep(id, cardNodes, skipKinds));
+    const tracking = parsePersistedTracking(prep.learning_tracking);
+    const dayProgress = process.env.MOBILE_GUEST_LESSON?.trim().toLowerCase() === "on" ? {
+      ready: nextPrepSteps(id, cardNodes.filter(node => node.status === "ready"), skipKinds, 6)
+        .filter(entry => !lockedHrefs.has(entry.href)),
+      done: steps.filter(row => row.status === "done").map(row => examPrepNodeHref(id, row.id)),
+      needsSupport: !!tracking && (tracking.openMisconceptions > 0 ||
+        (tracking.measuredTopicCount > 0 && tracking.topicMasteryPct != null && tracking.topicMasteryPct < 60)),
+      needsReview: !!tracking?.measuredTopicCount && Date.parse(tracking.updatedAt) <= Date.now() - 7 * 86_400_000,
+    } : null;
     const examDate = prep.exam_date ? String(prep.exam_date).slice(0, 10) : null;
     const topics: CockpitTopic[] = (topicsByPrep.get(id) ?? [])
       .slice()
@@ -184,6 +193,7 @@ export async function loadHomeCockpit(
       next,
       // Mobil ana ekranın kartı (10 Aralık 2026): sıradaki iki adım, aynı satırlardan (yeni sorgu yok).
       upcoming: nextPrepSteps(id, cardNodes, skipKinds, 2),
+      ...(dayProgress ? { dayProgress } : {}),
       topics,
       currentTopic: nextTopic >= 0 ? nextTopic : firstOpen >= 0 ? firstOpen : 0,
       href: `/deneme-sinavlari/${id}`,
@@ -192,7 +202,7 @@ export async function loadHomeCockpit(
       readinessPct: storedReadinessPct((prep as { learning_tracking?: unknown }).learning_tracking),
       // Mobil ana ekranın sabit satırları (P4, 12 Aralık 2026): hedef puan ve biten ders sayısı, aynı satırlardan.
       targetScore: targetScoreOf((prep as { target_score?: unknown }).target_score),
-      lessonsDone: steps.filter((row) => row.kind === "lesson" && row.status === "completed").length,
+      lessonsDone: steps.filter((row) => (row.kind === "lesson" && row.status === "completed") || (row.kind === "lesson" && row.status === "done")).length,
     };
   });
   return orderCockpitPreps(built);

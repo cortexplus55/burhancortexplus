@@ -90,6 +90,8 @@ import {
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { CheckDot, DIAL_TICKS_MAJOR, DIAL_TICKS_MINOR, Icon, type IconName } from "@/components/native/first-run/first-run-icons";
 import { GuestLesson } from "./guest-lesson";
+import { GuestGoalInput } from "./guest-goal-input";
+import { parseGuestGoal, type GuestTarget } from "@/lib/platform/guest-goal";
 import { notePreview } from "@/lib/platform/sample-continuity";
 import { approvePlanTransfer, finishPlanTransfer, planDestination, PLAN_TRANSFER_PATH } from "@/lib/platform/guest-plan-transfer";
 import { rememberGuest, resumeGuest, SAMPLES, type GuestDraft } from "@/lib/platform/guest-lesson";
@@ -239,6 +241,9 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [appleNative, setAppleNative] = useState(false);
   // U1 (bayrak ui.v2.ilkdeneyim, genel): beş adım; sonra doğrudan "Planını kaydet". Yapılandırma gelmeden 12 adım.
   const [guided, setGuided] = useState(false);
+  const [examBranch, setExamBranch] = useState<"exam" | "school" | "central">("exam");
+  const [preferred, setPreferred] = useState<GuestTarget["sample"]>();
+  const [moreSignup, setMoreSignup] = useState(false);
   const [draft, setDraft] = useState<GuestDraft | null>(null);
   const [resume, setResume] = useState(false);
   const [saveApproved, setSaveApproved] = useState(false);
@@ -463,6 +468,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     const { step } = latest.current.ui;
     if (guided) {
       if (step === STEP.welcome) {
+        setExamBranch("exam");
+        setPreferred(undefined);
         setResume(false);
         setDraft(null);
         setSaveApproved(false);
@@ -470,7 +477,6 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
         finishPlanTransfer();
         setAnswers(EMPTY_ANSWERS);
         rememberGuest(null);
-        go(STEP.goal, "f");
       } else if (step === STEP.goal && latest.current.answers.goal !== "genel") {
         go(STEP.detail, "f");
       } else if (step === STEP.name) {
@@ -514,11 +520,15 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       openSheet("preview");
       return true;
     }
+    if (guided && step === STEP.goal && examBranch !== "exam") {
+      setExamBranch("exam");
+      return true;
+    }
     const previous = guided && step === STEP.goal ? STEP.welcome : previousStep(step, latest.current.answers.goal);
     if (previous === null) return false;
     go(previous, "b");
     return true;
-  }, [closeSheet, go, guided, draft, login.loading, openSheet, patch, signupBusy]);
+  }, [closeSheet, go, guided, draft, examBranch, login.loading, openSheet, patch, signupBusy]);
 
   useEffect(() => {
     setNativeBackHandler(back);
@@ -578,7 +588,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   }, [ui.sheet]);
 
   // Klavye açılınca sayfa klavyenin üstünde kalır (iOS görünür alanı küçültür; Android'de sayfa zaten küçülür).
-  const watchKeyboard = sheetOpen || ui.step === STEP.name;
+  const watchKeyboard = sheetOpen || ui.step === STEP.name || (guided && ui.step === STEP.goal);
   useEffect(() => {
     const root = rootRef.current;
     const viewport = typeof window !== "undefined" ? window.visualViewport : null;
@@ -879,7 +889,14 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const progressLabel = `adım ${stepIndex + 1} / ${steps.length}`;
   const progress = Math.round(segments.fills.reduce((sum, fill) => sum + fill, 0) / segments.fills.length);
   const showTop = step >= STEP.name && !building;
-  const showBottom = step !== STEP.commit && !building;
+  const pickingGoal = guided && (step === STEP.goal || (step === STEP.welcome && !draft));
+  const showBottom = step !== STEP.commit && !building && !pickingGoal;
+  const groupedSignup = guided && ui.sheet === "save" && platform === "ios" && oauthProviders.includes("apple");
+  const collapsedSignup = groupedSignup && !moreSignup;
+  const displayedProviders = !guided || ui.sheet !== "save" ? oauthProviders
+    : collapsedSignup ? oauthProviders.filter(provider => provider === "apple")
+    : platform === "android" && oauthProviders.includes("google") ? oauthProviders.filter(provider => provider === "google")
+    : oauthProviders;
   const blocked = nextBlocked(step, answers);
   const moment = step === STEP.welcome || step === STEP.ready;
   const slots = daySlots(answers.goal);
@@ -908,7 +925,62 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
 
   let screen: ReactNode = null;
 
-  if (step === STEP.welcome) {
+  function chooseTarget({ goal, detail, sample }: GuestTarget) {
+    if (busy.current) return;
+    void triggerHaptic("light");
+    finishPlanTransfer();
+    notePreview(null, false);
+    setResume(false);
+    setSaveApproved(false);
+    setMoreSignup(false);
+    setPreferred(sample);
+    setAnswers({ ...EMPTY_ANSWERS, goal, detail });
+    if (goal === "genel" || detail) openSheet("preview");
+    else go(STEP.detail, "f");
+  }
+
+  if (pickingGoal) {
+    const start = step === STEP.welcome;
+    const choice = (title: string, icon: GoalId, action: () => void) => (
+      <button type="button" className="opt big e" onClick={action}>
+        <span className="tl" data-hue={GOALS.find(g => g.id === icon)?.hue}><Icon name={GOAL_ICON[icon]} /></span>
+        <span className="tx"><b>{title}</b></span>
+        <Icon name="arrow" size={18} />
+      </button>
+    );
+    screen = <div className="scr goal-screen" key={examBranch}>
+      <Headline source={start ? "~Hedefini seç./Bilge ile *dene.*" : examBranch === "exam"
+        ? "~Hangi sınava/*hazırlanıyorsun?*" : examBranch === "school" ? "~Hangi/*ders sınavı?*" : "~Hangi/*merkezî sınav?*"} id="cpfr-title" />
+      {start && <p className="sub e">Hedefine uygun 30 saniyelik ücretsiz örnekle başla.</p>}
+      <div className="goal-options">
+        {start ? <>
+          {choice("Bir sınava hazırlanıyorum", "yks", () => go(STEP.goal, "f"))}
+          {choice("Bir konuyu öğrenmek istiyorum", "genel", () => chooseTarget({goal:"genel", detail:""}))}
+          <button type="button" className="lk" onClick={event => openSheet("login", event.currentTarget)}>
+            {COPY.haveAccount} <b>{COPY.login}</b>
+          </button>
+        </> : examBranch === "exam" ? <>
+          {choice("Okul veya üniversite sınavı", "okul", () => setExamBranch("school"))}
+          {choice("Merkezî sınav", "yks", () => setExamBranch("central"))}
+          {!sheetOpen && <GuestGoalInput onChoose={text => {
+            const target = parseGuestGoal(text);
+            if (!target) return false;
+            chooseTarget(target);
+            return true;
+          }} />}
+        </> : examBranch === "school" ? <>
+          {choice("Yazılı", "okul", () => chooseTarget({goal:"okul",detail:""}))}
+          {choice("Vize veya final", "uni", () => chooseTarget({goal:"uni",detail:""}))}
+        </> : <div className="fr2-directory grid grid-cols-2 gap-2">
+          {[{id:"yks",title:"YKS"}, {id:"lgs",title:"LGS"}, ...DETAILS.akad].map(item =>
+            <button key={item.id} type="button" className="opt tile tall e" onClick={() =>
+              chooseTarget({goal:item.id === "yks" || item.id === "lgs" ? "yks" : "akad",detail:item.id})}>
+              <span className="tx"><b>{item.title}</b></span>
+            </button>)}
+        </div>}
+      </div>
+    </div>;
+  } else if (step === STEP.welcome) {
     screen = (
       <div className="scr" style={{ paddingTop: 6 }}>
         <div className="e" style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -1756,7 +1828,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
                   <Icon name="cross" size={16} width={2.4} />
                 </button>
-                {guided ? <GuestLesson answers={answers} closing={ui.sheetOut || ui.leaving} resume={resume ? draft : null}
+                {guided ? <GuestLesson answers={answers} preferred={preferred} closing={ui.sheetOut || ui.leaving} resume={resume ? draft : null}
                   onSave={next => {
                     setDraft(next);
                     setSaveApproved(approvePlanTransfer(next));
@@ -2027,21 +2099,25 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                       `/kayit/tamamla` (web'deki kayıtla aynı yol). */}
                   <SocialSignInButtons
                     variant="first-run"
-                    providers={oauthProviders}
+                    providers={displayedProviders}
                     appleNative={appleNative}
                     next={ui.sheet === "login" ? invite ?? (saveApproved ? PLAN_TRANSFER_PATH : "/ogretmen") : "/kayit/tamamla"}
                     prepare={ui.sheet === "login" ? prepareLogin : () => prepareSignup() !== null}
                     onBusyChange={setAuthBusy}
                     onStart={() => void triggerHaptic("light")}
                   />
-                  <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => {
+                  {groupedSignup && <button type="button" className="gh" aria-expanded={moreSignup}
+                    disabled={authBusy} onClick={() => setMoreSignup(value => !value)}>
+                    {moreSignup ? "Diğer seçenekleri gizle" : "Diğer kayıt seçenekleri"}
+                  </button>}
+                  {!collapsedSignup && <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => {
                       if (ui.sheet === "login") patch({ sheet: "email" });
                       else if (requireSignupReady()) patch({ sheet: "signup" });
                     }}
                   >
                     <Icon name="mail" size={18} width={1.8} />
                     {COPY.withEmail}
-                  </button>
+                  </button>}
                 </div>
                 {/* Kayıtta onay açık ve okumalı (yukarıdaki kutular); bu satır yalnız girişte. */}
                 {ui.sheet === "login" ? (

@@ -1,5 +1,7 @@
+import { samplePrompt } from "@/lib/platform/guest-plan-transfer";
 import { isVoiceConversationTitle } from "@/lib/tutor/realtime/voice-recap";
 import { randomUUID } from "node:crypto";
+import { draftScope } from "@/lib/student/draft-scope";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { loadTeacherDocument } from "@/lib/tutor/teacher-document";
@@ -58,7 +60,7 @@ export const metadata = { title: "Sor" };
 export default async function OgretmenPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sohbet?: string; belge?: string }>;
+  searchParams: Promise<{ sohbet?: string; belge?: string; ilk?: string }>;
 }) {
   const { supabase, user } = await requireStudentArea();
   const params = await searchParams;
@@ -274,6 +276,7 @@ export default async function OgretmenPage({
   const mobileHome = native ? (
     <MobileHome
       preps={mobilePreps}
+      dayScope={process.env.MOBILE_GUEST_LESSON?.trim().toLowerCase() === "on" ? draftScope(user.id) : undefined}
       lastPrepId={lastStudiedId ?? mobilePreps[0]?.prepId ?? null}
       rememberedPrepId={rememberedPrepId}
       characterName={teacherCharacter(user.user_metadata?.teacher_character).name}
@@ -318,6 +321,7 @@ export default async function OgretmenPage({
         initialDocumentsOnly={document?.status === "selected" && document.documentsOnly}
         initialDocumentUnavailable={document?.status === "unavailable"}
         initialMessages={initialMessages}
+        initialStudyPrompt={!params.sohbet && !params.belge ? samplePrompt(params.ilk) : ""}
         hasDocuments={(count ?? 0) > 0}
         chatCreditCost={chatCost ?? undefined}
         isPremium={isPremium}
@@ -360,7 +364,7 @@ export default async function OgretmenPage({
       userName={parityShellName(profile?.full_name, user.email)}
       avatarEmoji={avatar && !avatar.startsWith("http") ? avatar : null}
       streak={streak}
-      account={account}
+      account={{ ...account, draftScope: draftScope(user.id) }}
       entitlements={{ firstLesson, examDaysLeft: countdown?.state === "countdown" ? countdown.daysLeft : null }}
       emailUnverified={!account?.isAdmin && emailUnverifiedFromMetadata(user.app_metadata)}
       recentConversations={conversations}

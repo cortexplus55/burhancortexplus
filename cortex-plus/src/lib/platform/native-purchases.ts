@@ -204,3 +204,26 @@ export const STORE_PURCHASE_COPY = {
   failed:
     "Satın alma doğrulanamadı. Tekrar denemeden önce mağazadaki satın alma geçmişini kontrol et.",
 } as const;
+
+// Uygulama ödeme sırasında kapanmışsa yalnız aynı hesap, ürün ve zaman
+// aralığında tek bir işlem aranır. Bu çağrı yeni bir satın alma başlatmaz.
+export async function recoverStoreTransaction(userId: string, productId: string, kind: StorePurchaseKind, startedAt: number) {
+  if (!userId || userId !== configuredFor || storePurchaseKind(productId) !== kind) return null;
+  try {
+    const { Purchases } = await plugin();
+    if (configuredFor !== userId) return null;
+    await Purchases.invalidateCustomerInfoCache();
+    const { customerInfo } = await Purchases.getCustomerInfo();
+    if (configuredFor !== userId) return null;
+    const history = kind === "subscription"
+      ? Object.values(customerInfo.subscriptionsByProductIdentifier ?? {}).map(s => ({
+          productIdentifier: s.productIdentifier, purchaseDate: s.purchaseDate, transactionIdentifier: s.storeTransactionId,
+        }))
+      : customerInfo.nonSubscriptionTransactions ?? [];
+    const matches = history.filter(t => matchesStoreProduct(t.productIdentifier, productId) &&
+      Date.parse(t.purchaseDate) >= startedAt && Date.parse(t.purchaseDate) <= Date.now());
+    return matches.length === 1 ? matches[0].transactionIdentifier?.trim() || null : null;
+  } catch {
+    return null;
+  }
+}

@@ -13,12 +13,10 @@ for (const [width, height, platform] of [[320,568,"ios"],[360,640,"android"],[39
       await page.goto("/kayit");
       const flow = page.locator(".cpfr");
       await expect(flow.getByRole("heading", { name: /Hedefini seç/ })).toBeVisible({ timeout: 30_000 });
-      await flow.locator(".bot .cta").tap();
       const press = (name: string | RegExp) => flow.getByRole("button", {name, exact: typeof name === "string"}).tap();
-      await press(/YKS & LGS/);
-      await press("Devam");
-      await press("TYT");
-      await press("Devam");
+      await press("Bir sınava hazırlanıyorum");
+      await press("Merkezî sınav");
+      await press("YKS");
       await press("Matematik");
       await press("Sessiz başla");
       await press("Örneği göster");

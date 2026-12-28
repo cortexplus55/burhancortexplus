@@ -252,7 +252,7 @@ export default async function ExamPrepDetailPage({
     openCount,
     [{ data: pathAttemptRows }, { data: gapRows }, { data: openMissRows }],
     topicWarnings,
-    mockResults,
+    allMockResults,
   ] = await Promise.all([
     sourceIds.length
       ? supabase
@@ -498,6 +498,7 @@ export default async function ExamPrepDetailPage({
       .map((t) => String(t.label ?? "").trim())
       .filter(Boolean);
 
+    const mockResults = allMockResults.filter(row => !row.practiceOnly);
     let mockScorePct: number | null = null;
     if (mockAttempt?.total) {
       mockScorePct = Math.round(
@@ -631,7 +632,7 @@ export default async function ExamPrepDetailPage({
     targetScore: typeof prep.target_score === "number" ? prep.target_score : null,
     dailyMinutes: typeof prep.daily_minutes === "number" ? prep.daily_minutes : null,
     measuredReadinessPct: learningTrackingView?.examReadinessPct ?? null,
-    mockResults,
+    mockResults: allMockResults,
   });
 
   // Yol kartında final adımının konusu (30 Ekim 2026, Paket I #8): açılışta sunucunun seçeceği konuyla aynı

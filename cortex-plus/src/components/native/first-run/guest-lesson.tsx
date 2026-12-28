@@ -11,6 +11,7 @@ type Props = {
   answers: FirstRunAnswers;
   closing: boolean;
   resume: GuestDraft | null;
+  preferred?: SampleId;
   onSave: (draft: GuestDraft) => void;
 };
 
@@ -19,12 +20,13 @@ function audioPreference() {
   catch { return false; }
 }
 
-export function GuestLesson({ answers, closing, resume, onSave }: Props) {
+export function GuestLesson({ answers, closing, resume, preferred, onSave }: Props) {
   const { goal, detail } = resume ?? answers;
   const subjects = guestSubjects({ goal, detail });
-  const [sample, setSample] = useState<SampleId>(resume?.sample ?? subjects[0]);
+  const chosen = preferred && subjects.includes(preferred) ? preferred : undefined;
+  const [sample, setSample] = useState<SampleId>(resume?.sample ?? chosen ?? subjects[0]);
   const [stage, setStage] = useState<"subject" | "sound" | "lesson" | "plan">(
-    resume ? "plan" : subjects.length > 1 ? "subject" : "sound",
+    resume ? "plan" : !chosen && subjects.length > 1 ? "subject" : "sound",
   );
   const [audio, setAudio] = useState(audioPreference);
   const lesson = SAMPLES[sample];

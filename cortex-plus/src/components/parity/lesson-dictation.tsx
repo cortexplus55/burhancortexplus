@@ -14,7 +14,7 @@ type LocalSpeech = {
   available(options: { langs: string[]; processLocally: true }): Promise<string>;
 };
 
-export function LessonDictation({ draft, edit }: { draft: string; edit: (text: string) => void }) {
+export function LessonDictation({ draft, edit, search = false }: { draft: string; edit: (text: string) => void; search?: boolean }) {
   const turn = useRef<Recognition | null>(null);
   const deadline = useRef<number | undefined>(undefined);
   const [hint, setHint] = useState("");
@@ -48,14 +48,14 @@ export function LessonDictation({ draft, edit }: { draft: string; edit: (text: s
       setHint("");
       return;
     }
-    const unavailable = "Cihazda Türkçe dikte açılamadı. Yanıtını yazabilirsin.";
+    const unavailable = search ? "Cihazda Türkçe dikte açılamadı. Sınav adını yazabilirsin." : "Cihazda Türkçe dikte açılamadı. Yanıtını yazabilirsin.";
     const Speech = (window as Window & { SpeechRecognition?: LocalSpeech }).SpeechRecognition;
     if (!Speech?.available || !Speech.prototype || !("processLocally" in Speech.prototype)) return setHint(unavailable);
     let rec: Recognition;
     try { rec = new Speech(); } catch { return setHint(unavailable); }
     turn.current = rec;
     setActive(true);
-    setHint("Dinliyorum. Dökümü kontrol etmeden göndermeyeceğim.");
+    setHint(search ? "Sınavın adını söyle." : "Dinliyorum. Dökümü kontrol etmeden göndermeyeceğim.");
     function finish(message: string) {
       if (turn.current !== rec) return;
       window.clearTimeout(deadline.current);
@@ -89,7 +89,7 @@ export function LessonDictation({ draft, edit }: { draft: string; edit: (text: s
         const merged = [draft, words].filter(Boolean).join(" ");
         if (!words || changed.current !== draft || merged.length > 600) return finish("Yazını korudum. Duyamadığım kısmı yazar mısın?");
         edit(merged);
-        finish("Duyduğumu yazdım. Düzeltip kendin gönderebilirsin.");
+        finish(search ? "Duyduğumu yazdım. Sınavı listeden seçebilirsin." : "Duyduğumu yazdım. Düzeltip kendin gönderebilirsin.");
       };
       rec.onerror = () => finish(unavailable);
       rec.onend = () => finish("Net duyamadım. Yazabilir veya yeniden deneyebilirsin.");
@@ -97,7 +97,7 @@ export function LessonDictation({ draft, edit }: { draft: string; edit: (text: s
     } catch { finish(unavailable); }
   }
   return <>
-    <button className="als-secondary min-h-11" type="button" onClick={dictate}>{active ? "Dikteyi iptal et" : "Sesle yaz · cihazda"}</button>
+    <button className="als-secondary min-h-11" type="button" onClick={dictate}>{active ? "Dikteyi iptal et" : search ? "Sesle ara · cihazda" : "Sesle yaz · cihazda"}</button>
     {hint && <small role="status">{hint}</small>}
   </>;
 }

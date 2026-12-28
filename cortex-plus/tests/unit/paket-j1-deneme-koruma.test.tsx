@@ -420,6 +420,65 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     expect(Array.from(cells, cell => cell.textContent)).toEqual(["2", "3"]);
   });
 
+  it("K025 · teslim özetinden yalnız boş ve işaretli sorulara tek turda döner", async () => {
+    useFakeClock();
+    const questions = Array.from({ length: 8 }, (_, i) => ({ ...PHYSICS[0], id: String(i + 1) }));
+    fakeFetch(() => startReply({
+      answers: { 1: "Pascal", 3: "Pascal", 4: "Pascal", 6: "Pascal", 7: "Pascal", 8: "Pascal" },
+      flaggedIds: ["5", "8"], cursorIndex: 7,
+    }));
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={questions} />);
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: "Sınavı bitir" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Kalan süre 12:34");
+    const targets = screen.getAllByRole("button", { name: /için geri dön/ });
+    expect(targets.map(b => b.textContent)).toEqual(["2", "5", "8"]);
+    fireEvent.click(screen.getByRole("button", { name: "Kontrol et" }));
+    expect(screen.getByText("Soru 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Newton/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    expect(screen.getByText("Soru 5")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(screen.getByText("Soru 8")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Önceki" }));
+    expect(screen.getByText("Soru 5")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Soru haritasını aç" }));
+    fireEvent.click(screen.getByRole("button", { name: "3" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    expect(screen.getByText("Soru 4")).toBeTruthy();
+  });
+
+  it("K025 · çevrimdışıyken süre bitince düzenlemeyi kapatır, ağ dönüşünde bir kez teslim eder", async () => {
+    useFakeClock();
+    const online = vi.spyOn(window.navigator, "onLine", "get");
+    const net = fakeFetch(url => url.includes("action=start")
+      ? startReply({ timeLeftSec: 1, lease: Q[2], answers: { [Q[0]]: "Pascal" } })
+      : { data: { ok: true } });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    online.mockReturnValue(false);
+    await tick(1000);
+    expect(screen.getByText(/Bağlantı geri geldiğinde/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Newton/ })).toBeNull();
+    expect(net.grades()).toHaveLength(0);
+    online.mockReturnValue(true);
+    fireEvent(window, new Event("online"));
+    fireEvent(window, new Event("online"));
+    await tick();
+    expect(net.grades()).toMatchObject([{ lease: Q[2], answers: { [Q[0]]: "Pascal" } }]);
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])("K024 · açık uçlu dikte yalnız öğretici çalışmada görünür (öğretici=%s)", async untimed => {
+    useFakeClock();
+    fakeFetch(() => startReply({ untimed, cursorIndex: 2 }));
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    expect(Boolean(screen.queryByText("Sesle yaz · cihazda"))).toBe(untimed);
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    expect(screen.queryByText("Sesle yaz · cihazda")).toBeNull();
+  });
+
   it("öğretici çalışmada yalnız görünen sorunun yöntem ipucunu açar", async () => {
     useFakeClock();
     fakeFetch(() => startReply({ timeLeftSec: null, deadlineAt: null, untimed: true }));

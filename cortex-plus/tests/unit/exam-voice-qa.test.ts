@@ -32,7 +32,7 @@ it("açılışta konu dışı uzun anlatımı keser, biçim işaretlerini temizl
 });
 
 it("hitaplı kısa komutlar cevap değildir, cümle içinde geçen sözü cevaptan çıkarmaz", () => {
-  const commands = ["Bilge, devam et.", "Sürdür", "Bilge, atla", "Soruyu tekrarlar mısın?", "Tekrar sorar mısın?"];
+  const commands = ["Bilge, devam et.", "Sürdür", "Bilge, atla", "Soruyu daha yavaş okur musun?", "Cevap vermeden devam edelim.", "Soruyu tekrarlar mısın?", "Tekrar sorar mısın?"];
   const history = commands.flatMap(text => [teacher, user(text)]);
   expect(qaAnswerCount(history)).toBe(0);
   expect(qaAnswerCount([...history, teacher, user("Üretim devam ettiği için arz artar.")])).toBe(1);

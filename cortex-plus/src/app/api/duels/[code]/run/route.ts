@@ -103,14 +103,14 @@ export async function POST(
       .from("prep_duel_runs")
       .select("id", { count: "exact", head: true })
       .eq("duel_id", duel.id)
-      .gt("score", result.score),
+      .or(`correct.gt.${result.correct},and(correct.eq.${result.correct},score.gt.${result.score})`),
   ]);
 
   // Doğru şıklar yalnız hesaplı oyuncuya (6 Kasım 2026): misafir hesap açmadan oynayıp cevap anahtarını
   // alıyor ve paylaşabiliyordu (sıralama tablosu bozulur). Misafire soru başına yalnız doğru/yanlış gider.
   const perQuestion = playerId
     ? { answers: result.perQuestion.map((item) => item.answer) }
-    : { results: result.perQuestion.map((item, index) => parsed.data.answers[index]?.choice === item.answer) };
+    : { results: result.perQuestion.map(item => item.points > 0) };
 
   return NextResponse.json({
     correct: result.correct,

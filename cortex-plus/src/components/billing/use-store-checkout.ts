@@ -4,14 +4,15 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { restoreAccountPurchases, restoreMessage, type RestoreOutcome } from "@/lib/billing/store-billing";
+import { loadStoreIntent, saveStoreIntent } from "@/lib/billing/pending-store";
 import { GO_PASS } from "@/lib/billing/store-products";
 import { refreshCredits } from "@/lib/credits/wallet-store";
 import {
-  buyStoreProduct, ensureStorePurchases, restoreStorePurchases, STORE_PURCHASE_COPY,
+  buyStoreProduct, ensureStorePurchases, recoverStoreTransaction, restoreStorePurchases, STORE_PURCHASE_COPY,
   type StorePurchaseKind,
 } from "@/lib/platform/native-purchases";
 
-type Order = { userId: string; productId: string; kind: StorePurchaseKind; transactionId: string | null; returnTo: string | null };
+type Order = { startedAt?: number; userId: string; productId: string; kind: StorePurchaseKind; transactionId: string | null; returnTo: string | null };
 type Confirmation = "pass" | "credits" | "subscription" | "trial" | "refunded" | "pending";
 const POLL_MS = 2500;
 const TRIES = 8;
@@ -82,7 +83,14 @@ function subscribe(listener: () => void) {
 }
 
 function current(userId: string | null) {
-  return sessions.get(userId) ?? idle;
+  if (!userId || typeof window === "undefined") return idle;
+  const active = sessions.get(userId);
+  if (active) return active;
+  const intent = loadStoreIntent(userId);
+  if (!intent) return idle;
+  const resumed = { ...idle, pending: { ...intent, userId, transactionId: null } };
+  sessions.set(userId, resumed);
+  return resumed;
 }
 
 function update(userId: string | null, checkout: Checkout) {
@@ -107,7 +115,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null, r
 
   async function buy(productId: string, kind: StorePurchaseKind): Promise<boolean> {
     if (!apiKey || !userId || occupied()) return false;
-    if (pending && (pending.productId !== productId || pending.kind !== kind || !pending.transactionId)) return false;
+    if (pending && (pending.productId !== productId || pending.kind !== kind || (!pending.transactionId && !pending.startedAt))) return false;
     const task = new AbortController();
     lock.current = task;
     update(userId, { ...checkout, buying: productId });
@@ -116,6 +124,8 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null, r
       if (!order) {
         const ready = await ensureStorePurchases(apiKey, userId);
         if (task.signal.aborted) return false;
+        const startedAt = Date.now();
+        if (ready) saveStoreIntent(userId, { productId, kind, returnTo, startedAt });
         const outcome = ready ? await buyStoreProduct(productId, kind) : "unavailable";
         if (typeof outcome === "string") {
           if (task.signal.aborted) return false;
@@ -124,8 +134,19 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null, r
           return false;
         }
         // Kapanmış ekranın mesajını bastır ama mağazanın sonradan döndürdüğü işlemi koru.
-        order = { productId, kind, userId, transactionId: outcome.transactionId, returnTo };
+        order = { productId, kind, userId, transactionId: outcome.transactionId, returnTo,
+          startedAt: loadStoreIntent(userId)?.startedAt };
         if (task.signal.aborted) return false;
+      } else if (!order.transactionId && order.startedAt) {
+        const ready = await ensureStorePurchases(apiKey, userId);
+        if (!ready || task.signal.aborted) return false;
+        const transactionId = await recoverStoreTransaction(userId, productId, kind, order.startedAt);
+        if (task.signal.aborted) return false;
+        if (!transactionId) {
+          toast("Mağazada doğrulanabilir bir işlem henüz bulunamadı. Ödemeyi tekrarlama.");
+          return false;
+        }
+        order = { ...order, transactionId };
       }
       toast(STORE_PURCHASE_COPY.processing);
       const state = await confirm(order, task.signal);
@@ -146,6 +167,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null, r
       return true;
     } finally {
       if (lock.current === task) lock.current = null;
+      if (!order) saveStoreIntent(userId, null);
       update(userId, { ...idle, pending: order });
     }
   }

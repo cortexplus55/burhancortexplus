@@ -1,4 +1,4 @@
-import { DETAILS, GOALS, type FirstRunAnswers } from "./first-run";
+import { goalDetail, GOALS, type FirstRunAnswers } from "./first-run";
 
 // Guest data is local, short-lived, and restricted to catalog IDs. Never persist a name,
 // transcript, answer text, PDF or credential before the student decides to save.
@@ -90,7 +90,7 @@ export function readGuest(raw: string | null, now: number): GuestDraft | null {
     const { goal, detail, sample, at } = JSON.parse(raw);
     if (!Number.isSafeInteger(at) || at > now || now - at >= GUEST_TTL) return null;
     if (!GOALS.some(g => g.id === goal)) return null;
-    if (goal === "genel" ? detail !== "" : !DETAILS[goal as keyof typeof DETAILS].some(d => d.id === detail)) return null;
+    if (goal === "genel" ? detail !== "" : !goalDetail(goal, detail)) return null;
     if (!guestSubjects({ goal, detail }).includes(sample)) return null;
     return { goal, detail, sample };
   } catch { return null; }

@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
+import { SAMPLE_START_OPTIONS, parseSampleStatus, sampleStartHref } from "@/lib/platform/guest-plan-transfer";
 import { useState } from "react";
 import { togglePlanTask } from "@/app/actions";
 
 type Task = { id: string; title: string; completed: boolean };
 
-export function FirstPlan({ id, title, tasks }: { id: string; title: string; tasks: Task[] }) {
+export function FirstPlan({ id, title, tasks, status }: { id: string; title: string; tasks: Task[]; status?: string }) {
+  const draft = status ? parseSampleStatus(status) : null;
   const [items, setItems] = useState(tasks);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -26,6 +29,10 @@ export function FirstPlan({ id, title, tasks }: { id: string; title: string; tas
       <input className="size-5" type="checkbox" disabled={busy} checked={task.completed} onChange={() => void toggle(task)} />
       <span className={task.completed ? "line-through" : undefined}>{task.title}</span>
     </label>)}
+    {draft && items.some(t => !t.completed) && <div className="mt-3 flex flex-col gap-2">
+      {SAMPLE_START_OPTIONS.map(({key, label}) => <Link className="cp-exam-continue" key={key} prefetch={false}
+        href={sampleStartHref(draft, key)}>{label}</Link>)}
+    </div>}
     {error && <p role="alert">İlerleme kaydedilemedi. Yeniden deneyebilirsin.</p>}
   </section>;
 }

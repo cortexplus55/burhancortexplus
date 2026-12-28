@@ -359,7 +359,7 @@ async function exercise(browser, subject, index, quiz = false) {
     state.attempt.total = quizQuestions.length;
   }
   const context = await browser.newContext({ viewport: { width: subject.width, height: 800 }, serviceWorkers: "block",
-    ...(visual ? { isMobile: true, hasTouch: true, reducedMotion: "reduce", deviceScaleFactor: 1,
+    ...(visual ? { colorScheme: "dark", isMobile: true, hasTouch: true, reducedMotion: "reduce", deviceScaleFactor: 1,
       userAgent: subject.width === 360 ? "Mozilla/5.0 (Linux; Android 14) Chrome/129.0.0.0 Mobile CortexPlusApp/1 (android)" :
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 CortexPlusApp/1 (ios)" } : {}) });
   let boardDown = 0;

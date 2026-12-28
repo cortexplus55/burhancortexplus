@@ -1,6 +1,6 @@
 import { readGuest, rememberGuest, resumeGuest, SAMPLES, type GuestDraft } from "./guest-lesson";
 import { bindPreview } from "./sample-continuity";
-import { DETAILS } from "./first-run";
+import { goalDetail } from "./first-run";
 
 export const PLAN_TRANSFER_PATH = "/deneme-sinavlari/planimi-kaydet";
 export const SAVED_PLAN_PATH = "/deneme-sinavlari/hazirliklarim";
@@ -81,7 +81,7 @@ export function matchingPlan(draft: GuestDraft, existing: UnfinishedPlan[]) {
 
 export function samplePlan(draft: GuestDraft) {
   const sample = SAMPLES[draft.sample];
-  const detail = draft.goal && DETAILS[draft.goal].find(d => d.id === draft.detail);
+  const detail = draft.goal && goalDetail(draft.goal, draft.detail);
   const label = detail ? detail.title : "Kendi hızımda";
   return {
     title: `${label} · ${sample.subject}`,
@@ -91,7 +91,41 @@ export function samplePlan(draft: GuestDraft) {
 }
 
 export function parseSampleStatus(status: string) {
-  const [prefix, goal, detail, sample] = status.split(":");
-  if (prefix !== "sample-v1") return null;
+  const [prefix, goal, detail, sample, trailing] = status.split(":");
+  if (prefix !== "sample-v1" || trailing !== undefined) return null;
   return readGuest(JSON.stringify({goal, detail, sample, at: 0}), 0);
+}
+
+export type SampleStart = "notlar" | "hazir";
+export const SAMPLE_START_OPTIONS = [
+  { key: "notlar", label: "Ders notlarımı yükle" },
+  { key: "hazir", label: "Notum olmadan başla" },
+] as const;
+
+/** Only catalog keys are shared with the next screen. A link cannot submit a paid prompt. */
+export function sampleStartHref(draft: GuestDraft, mode: SampleStart) {
+  const params = new URLSearchParams({ilk: samplePlan(draft).status});
+  if (draft.goal === "genel") {
+    params.set("gonder", mode === "notlar" ? "dosya" : "yaz");
+    return "/ogretmen?" + params;
+  }
+  params.set("mod", mode);
+  return "/deneme-sinavlari/olustur?" + params;
+}
+
+export function sampleSetup(key: unknown, mode: unknown) {
+  if (typeof key !== "string" || (mode !== "notlar" && mode !== "hazir")) return null;
+  const draft = parseSampleStatus(key);
+  if (!draft?.goal || draft.goal === "genel") return null;
+  const detail = goalDetail(draft.goal, draft.detail);
+  if (!detail) return null;
+  return { subject: SAMPLES[draft.sample].subject, gradeLevel: detail.gradeLevel,
+    profileGoal: detail.learningGoal, curriculum: mode === "hazir" };
+}
+
+export function samplePrompt(key: unknown) {
+  const draft = typeof key === "string" ? parseSampleStatus(key) : null;
+  if (draft?.goal !== "genel") return "";
+  const sample = SAMPLES[draft.sample];
+  return sample.subject + " dersinde “" + sample.topic + "” konusunu bir örnekle anlat.";
 }

@@ -1,5 +1,6 @@
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { OfficialSetupFlow } from "@/components/parity/official-setup-flow";
+import { getSessionUserContext } from "@/lib/auth/session-context";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { isSetupExam, isYksAlan } from "@/lib/curriculum/yks-alan";
@@ -14,7 +15,10 @@ export default async function OfficialSetupRoute({
   searchParams: Promise<{ sinav?: string; alan?: string; konu?: string }>;
 }) {
   const { supabase, user } = await requireStudentArea();
-  const shell = await loadParityShellProps(supabase, user.id, user.email);
+  const [shell, { profile }] = await Promise.all([
+    loadParityShellProps(supabase, user.id, user.email),
+    getSessionUserContext(user.id, { client: supabase }),
+  ]);
   const params = await searchParams;
   const exam = isSetupExam(params.sinav) ? params.sinav : null;
   const alan = exam === "yks" && isYksAlan(params.alan) ? params.alan : null;
@@ -22,7 +26,7 @@ export default async function OfficialSetupRoute({
   const topic = exam && typeof params.konu === "string" && /^[\p{L} ]{3,40}$/u.test(params.konu.trim()) ? params.konu.trim() : null;
   return (
     <ParitySorShell {...shell} chrome="focus" backHref="/deneme-sinavlari/resmi">
-      <OfficialSetupFlow initialExam={exam} initialAlan={alan} initialTopic={topic} />
+      <OfficialSetupFlow initialExam={exam} initialAlan={alan} initialTopic={topic} gradeLevel={profile?.grade_level} />
     </ParitySorShell>
   );
 }

@@ -2,8 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Pin, PinOff, FolderPlus } from "lucide-react";
+import { useStudentShellAccount } from "@/lib/student/student-shell-context";
+import { markKey, readMarks, updateMark, type LibraryMark } from "@/lib/learning/library-marks";
 import { RUNNING_JOBS_EVENT, RUNNING_JOBS_KEY } from "@/lib/learning/running-jobs";
 import type { LibraryEntry, LibraryGroup } from "@/lib/learning/library";
+import { StudyPrint } from "@/components/learning/study-print";
 import { OfflineOpen } from "@/components/native/offline-study";
 import { SourcePageButton } from "@/components/parity/source-page-drawer";
 import "@/styles/library-search.css";
@@ -48,9 +52,56 @@ function NotebookItem({ item }: { item: LibraryEntry }) {
   );
 }
 
+function LibraryActions({ item, mark, save }: { item: LibraryEntry; mark?: LibraryMark; save: (change: LibraryMark) => boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [folder, setFolder] = useState("");
+  const PinIcon = mark?.pinned ? PinOff : Pin;
+  return <>
+    <button type="button" title={mark?.pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
+      aria-label={(mark?.pinned ? "Sabitlemeyi kaldır · " : "Sabitle · ") + item.title}
+      aria-pressed={Boolean(mark?.pinned)} onClick={() => save({ pinned: !mark?.pinned })}><PinIcon size={17} aria-hidden /></button>
+    <button type="button" title="Klasör" aria-label={"Klasör · " + item.title} aria-expanded={editing}
+      onClick={() => { setEditing(!editing); setFolder(mark?.folder ?? ""); }}><FolderPlus size={17} aria-hidden /></button>
+    {mark?.folder && !editing ? <small>{mark.folder}</small> : null}
+    {editing ? <form onSubmit={e => {
+      e.preventDefault();
+      if (save({ folder: folder.trim() })) setEditing(false);
+    }}>
+      <input aria-label="Klasör adı" placeholder="Klasör adı" list="cx-saved-folders" maxLength={36}
+        value={folder} onChange={e => setFolder(e.target.value)} />
+      <button type="submit" disabled={!mark?.folder && !folder.trim()}>{folder.trim() ? "Kaydet" : "Klasörden çıkar"}</button>
+      <small>Klasörler ve sabitlenenler yalnız bu cihazda tutulur.</small>
+    </form> : null}
+  </>;
+}
+
 export function LibrarySearch() {
+  const scope = useStudentShellAccount()?.draftScope ?? "";
+  return <LibraryContents key={scope} scope={scope} />;
+}
+
+function LibraryContents({ scope }: { scope: string }) {
+  const [marks, setMarks] = useState(() => readMarks(scope));
+  const [filter, setFilter] = useState("");
+  const [storageError, setStorageError] = useState(false);
+  const folders = Array.from(new Set(Array.from(marks.values()).flatMap(m => m.folder ? [m.folder] : [])));
+  useEffect(() => {
+    if (!scope) return;
+    const sync = (event: StorageEvent) => {
+      if (!event.key || event.key === markKey(scope)) setMarks(readMarks(scope));
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [scope]);
+  function save(key: string, change: LibraryMark) {
+    const next = updateMark(scope, key, change);
+    setStorageError(!next);
+    if (!next) return false;
+    setMarks(next);
+    return true;
+  }
   const [value, setValue] = useState("");
-  const [view, setView] = useState<"search" | "notes" | "ready">("search");
+  const [view, setView] = useState<"search" | "notes" | "ready" | "saved">("search");
   const [reload, setReload] = useState(0);
   const [results, setResults] = useState<{ groups: LibraryGroup[]; partial?: boolean } | null>(null);
   const [error, setError] = useState(false);
@@ -77,7 +128,7 @@ export function LibrarySearch() {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch("/api/learning/library?" + new URLSearchParams({ q: query, ready: view === "ready" ? "1" : "0" }), {
+        const res = await fetch("/api/learning/library?" + new URLSearchParams({ q: query, saved: view === "saved" ? "1" : "0", ready: view === "ready" ? "1" : "0" }), {
           cache: "no-store", signal: controller.signal,
         });
         if (!res.ok) throw new Error();
@@ -90,6 +141,16 @@ export function LibrarySearch() {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [active, query, reload, view]);
 
+  const pinned = (item: LibraryEntry) => Number(Boolean(marks.get(item.key)?.pinned));
+  const groups = results?.groups.map(group => ({
+    ...group,
+    items: group.items.filter(item => {
+      if (view !== "saved") return true;
+      const mark = marks.get(item.key);
+      return filter ? mark?.folder === filter : Boolean(mark?.pinned);
+    }).sort((a, b) => pinned(b) - pinned(a)),
+  })).filter(group => group.items.length) ?? [];
+
   return (
     <section className="cx-lib-search" aria-label="Kayıtlı çalışmalar">
       <div>
@@ -97,22 +158,45 @@ export function LibrarySearch() {
           onChange={event => { setValue(event.target.value); setView("search"); }} />
         <button type="button" aria-pressed={view === "notes"} onClick={() => { setView(view === "notes" ? "search" : "notes"); setValue(""); }}>Konu defterim</button>
         <button type="button" aria-pressed={view === "ready"} onClick={() => { setView(view === "ready" ? "search" : "ready"); setValue(""); }}>Hazır olanlar</button>
+        {scope && (marks.size || view === "saved") ? (
+          <select aria-label="Sabitlenenler ve klasörler" value={view === "saved" ? filter || "pinned" : ""}
+            onChange={e => {
+              const choice = e.target.value;
+              setView(choice ? "saved" : "search");
+              setValue("");
+              setFilter(choice.startsWith("folder:") ? choice.slice(7) : "");
+            }}>
+            <option value="">Sabitlenenler ve klasörler</option>
+            <option value="pinned">Sabitlenenler</option>
+            {folders.concat(filter && !folders.includes(filter) ? [filter] : []).map(name =>
+              <option key={name} value={"folder:" + name}>{name}</option>)}
+          </select>
+        ) : null}
       </div>
+      {scope ? <datalist id="cx-saved-folders">{folders.map(name => <option key={name} value={name} />)}</datalist> : null}
+      {storageError ? <p role="alert">Bu cihaza kaydedilemedi. Depolama iznini ve boş alanı kontrol et.</p> : null}
       {view === "ready" ? <OfflineOpen /> : null}
       {active ? error ? <p role="alert">Kayıtlar açılamadı. Tekrar deneyebilirsin.</p>
         : !results ? <p role="status">Aranıyor…</p> : (
           <>
             {results.partial ? <p role="status">Bazı kayıtlar listelenemedi.</p> : null}
-            {!results.groups.length && !results.partial ? <p role="status">{view === "notes" ? "Henüz bir alıntı kaydetmedin." : view === "ready" ? "Henüz hazır içerik yok." : "Eşleşen içerik yok."}</p> : null}
-            {results.groups.map((group, i) => (
+            {!groups.length && !results.partial ? <p role="status">{view === "notes" ? "Henüz bir alıntı kaydetmedin." : view === "ready" ? "Henüz hazır içerik yok." : "Eşleşen içerik yok."}</p> : null}
+            {view === "notes" && groups.length > 0 && <StudyPrint title="Konu defterim" items={groups.flatMap(group =>
+              group.items.filter(item => !!item.quote).map(item => ({
+                id: item.key, title: group.name + " · " + item.type + " · " + item.source, text: item.title,
+              })))} />}
+            {groups.map((group, i) => (
               <section key={group.id}>
                 <h3>{group.name}</h3>
                 {group.last && i === 0 ? <small>En son çalıştığın eşleşme</small> : null}
-                {group.items.map(item => item.quote
-                  ? <NotebookItem key={item.key} item={item} />
-                  : <Link key={item.key} href={item.href!} prefetch={false}>
-                      <span>{item.title}</span><small>{item.type} · {item.source}{item.repeated ? " · Çevrimdışı tekrar tamamlandı" : ""}</small>
-                    </Link>)}
+                {group.items.map(item => <div className="cx-lib-item" key={item.key}>
+                  {item.quote
+                    ? <NotebookItem item={item} />
+                    : <Link href={item.href!} prefetch={false}>
+                        <span>{item.title}</span><small>{item.type} · {item.source}{item.repeated ? " · Çevrimdışı tekrar tamamlandı" : ""}</small>
+                      </Link>}
+                  {scope ? <LibraryActions item={item} mark={marks.get(item.key)} save={change => save(item.key, change)} /> : null}
+                </div>)}
               </section>
             ))}
           </>

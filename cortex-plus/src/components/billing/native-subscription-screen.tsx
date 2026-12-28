@@ -240,10 +240,10 @@ export function NativeSubscriptionScreen({
         {pending ? (
           <div className="cx-store-note" role="status">
             {pendingLabel ? <strong>{pendingLabel} · </strong> : null}
-            {pending.transactionId
+            {pending.transactionId || pending.startedAt
               ? "Ödemeyi tekrarlamadan aynı işlemi kontrol edebilirsin."
               : "İşlem numarası alınamadı. Yeniden ödeme yapmadan önce mağazadaki satın alma geçmişini kontrol et."}
-            {pending.transactionId ? (
+            {pending.transactionId || pending.startedAt ? (
               <button type="button" className="cx-store-restore" disabled={!!buying || restoring}
                 onClick={() => void buy(pending.productId, pending.kind)}>
                 {buying ? "Kontrol ediliyor…" : "Tekrar kontrol et"}

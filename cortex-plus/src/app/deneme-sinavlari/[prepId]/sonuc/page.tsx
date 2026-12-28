@@ -10,7 +10,7 @@ import { ParitySorShell } from "@/components/parity/sor-shell";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
-import { cn } from "@/lib/utils";
+import { ProgressRing } from "@/components/ui/progress-ring";
 import { rowVerdict, rowVerdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
@@ -230,96 +230,25 @@ export default async function ExamPrepSonucPage({
               {excluded} soru iptal edildi. İptal nedeniyle puanın düşmez.
             </p>
           )}
-          <div className={cn("mt-4 grid grid-cols-2 gap-3", partial ? "sm:grid-cols-5" : "sm:grid-cols-4")}>
-            {[
-              ["Doğru", correct],
-              ...(partial ? [["Kısmen", partial]] : []),
-              ["Yanlış", wrong],
-              ["Boş", blank],
-              [
-                "Harcanan süre",
-                mockElapsedLabel(
-                  attempt.practice_exams.started_at,
-                  attempt.completed_at,
-                  attempt.duration_seconds ?? null,
-                ),
-              ],
-            ].map(([label, value]) => (
-              <div
-                key={String(label)}
-                className="exam-result-stat rounded-2xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-4 text-center"
-              >
-                <div className="exam-result-stat-label text-xs text-[color:var(--cp-muted)]">{label}</div>
-                <div className="exam-result-stat-value mt-1 text-lg font-semibold tabular-nums">{value}</div>
-              </div>
-            ))}
-          </div>
-
-          {topicReport.length ? (
-            <section className="exam-result-panel mt-6 rounded-2xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-5">
-              <h2 className="text-base font-semibold">Konu konu karne</h2>
-              <ul className="mt-4 space-y-3">
-                {topicReport.map((row) => {
-                  const tone = row.percent >= 80 ? "success" : row.percent >= 50 ? "warning" : "danger";
-                  const bar =
-                    tone === "success"
-                      ? "var(--pm-success,#22c55e)"
-                      : tone === "warning"
-                        ? "#f59e0b"
-                        : "var(--pm-danger,#ef4444)";
-                  return (
-                    <li key={row.topicLabel}>
-                      <div className="mb-1 flex items-center gap-2 text-sm">
-                        <span className="font-medium">{row.topicLabel}</span>
-                        {row.examHeavy ? (
-                          <span className="exam-result-heavy rounded-full bg-[color:color-mix(in_srgb,var(--cp-gold)_20%,transparent)] px-2 py-0.5 text-[10px] text-[color:var(--cp-gold)]">
-                            Sınavda ağırlıklı
-                          </span>
-                        ) : null}
-                        <span className="ml-auto tabular-nums text-[color:var(--cp-muted)]">
-                          {row.correct}/{row.total} · %{row.percent}
-                        </span>
-                        <Link
-                          href={`/deneme-sinavlari/${prepId}/deneme/${attempt.exam_id}/incele?topic=${encodeURIComponent(row.topicLabel)}`}
-                          className="exam-result-topic-link text-[color:var(--cp-muted)]"
-                          aria-label={`${row.topicLabel} incele`}
-                        >
-                          <ArrowRight className="h-4 w-4" />
-                        </Link>
-                      </div>
-                      <div className="exam-result-track h-2 overflow-hidden rounded-full bg-white/5">
-                        <div
-                          className="exam-result-fill h-full rounded-full"
-                          data-tone={tone}
-                          // Yeni görünümde renk token'dan (CSS); eski görünüm satır içi rengini korur.
-                          style={deneme ? { width: `${row.percent}%` } : { width: `${row.percent}%`, background: bar }}
-                        />
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ) : null}
-
-          {nextSteps.length ? (
-            <section className="exam-result-panel mt-6 rounded-2xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-5">
-              <h2 className="text-base font-semibold">Önerilen sonraki adımlar</h2>
-              <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">
-                {nextSteps.map((step) => (
-                  <li key={step.label}>
-                    <Link href={step.href} className="exam-result-step-link text-action hover:underline">
-                      {step.label}
-                    </Link>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          ) : null}
-
+          {!deneme && (
+            <div className="mt-4 grid grid-cols-4 gap-1.5">
+              {[
+                ["Doğru", correct],
+                ["Kısmen", partial],
+                ["Yanlış", wrong],
+                ["Boş", blank],
+              ].map(([label, value]) => (
+                <div key={String(label)}
+                  className="exam-result-stat rounded-2xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] px-1 py-3 text-center">
+                  <div className="exam-result-stat-label text-xs text-[color:var(--cp-muted)]">{label}</div>
+                  <div className="exam-result-stat-value mt-1 text-lg font-semibold tabular-nums">{value}</div>
+                </div>
+              ))}
+            </div>
+          )}
           {deneme ? null : (
-          <div className="mt-6 flex flex-col gap-2">
-            {wrong + partial > 0 && <Link className="cp-exam-continue cp-exam-continue--primary inline-flex min-h-12 items-center justify-center rounded-full text-sm font-semibold"
+          <div className="mt-4 flex flex-col gap-2">
+            {wrong + blank + partial > 0 && <Link className="cp-exam-continue cp-exam-continue--primary inline-flex min-h-12 items-center justify-center rounded-full text-sm font-semibold"
               href={`/deneme-sinavlari/${prepId}/deneme/${attempt.exam_id}/incele?filtre=yanlis`}>Eksiklerimi çalış</Link>}
             <Link
               href={`/deneme-sinavlari/${prepId}/deneme/${attempt.exam_id}/incele`}
@@ -328,6 +257,78 @@ export default async function ExamPrepSonucPage({
               <ListChecks className="h-4 w-4" />
               Soruları incele
             </Link>
+          </div>
+          )}
+          <details className="mt-4">
+            <summary className="min-h-11 cursor-pointer py-3">Sonuç ayrıntıları</summary>
+            <p className="text-sm text-[color:var(--cp-muted)]">
+              Harcanan süre · {mockElapsedLabel(attempt.practice_exams.started_at, attempt.completed_at, attempt.duration_seconds ?? null)}
+            </p>
+            {topicReport.length ? (
+              <section className="exam-result-panel mt-6 rounded-2xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-5">
+                <h2 className="text-base font-semibold">Konu konu karne</h2>
+                <ul className="mt-4 space-y-3">
+                  {topicReport.map((row) => {
+                    const tone = row.percent >= 80 ? "success" : row.percent >= 50 ? "warning" : "danger";
+                    const bar =
+                      tone === "success"
+                        ? "var(--pm-success,#22c55e)"
+                        : tone === "warning"
+                          ? "#f59e0b"
+                          : "var(--pm-danger,#ef4444)";
+                    return (
+                      <li key={row.topicLabel}>
+                        <div className="mb-1 flex items-center gap-2 text-sm">
+                          <span className="font-medium">{row.topicLabel}</span>
+                          {row.examHeavy ? (
+                            <span className="exam-result-heavy rounded-full bg-[color:color-mix(in_srgb,var(--cp-gold)_20%,transparent)] px-2 py-0.5 text-[10px] text-[color:var(--cp-gold)]">
+                              Sınavda ağırlıklı
+                            </span>
+                          ) : null}
+                          <span className="ml-auto tabular-nums text-[color:var(--cp-muted)]">
+                            {row.correct}/{row.total} · %{row.percent}
+                          </span>
+                          <Link
+                            href={`/deneme-sinavlari/${prepId}/deneme/${attempt.exam_id}/incele?topic=${encodeURIComponent(row.topicLabel)}`}
+                            className="exam-result-topic-link text-[color:var(--cp-muted)]"
+                            aria-label={`${row.topicLabel} incele`}
+                          >
+                            <ArrowRight className="h-4 w-4" />
+                          </Link>
+                        </div>
+                        <div className="exam-result-track h-2 overflow-hidden rounded-full bg-white/5">
+                          <div
+                            className="exam-result-fill h-full rounded-full"
+                            data-tone={tone}
+                            // Yeni görünümde renk token'dan (CSS); eski görünüm satır içi rengini korur.
+                            style={deneme ? { width: `${row.percent}%` } : { width: `${row.percent}%`, background: bar }}
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
+
+            {nextSteps.length ? (
+              <section className="exam-result-panel mt-6 rounded-2xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface)] p-5">
+                <h2 className="text-base font-semibold">Önerilen sonraki adımlar</h2>
+                <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">
+                  {nextSteps.map((step) => (
+                    <li key={step.label}>
+                      <Link href={step.href} className="exam-result-step-link text-action hover:underline">
+                        {step.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ) : null}
+
+          </details>
+          {deneme ? null : (
+          <div className="mt-4 flex flex-col gap-2">
             <Link
               href={`/deneme-sinavlari/${prepId}/deneme/kurulum`}
               className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-[color:var(--cp-border)] bg-[color:var(--cp-surface-2)] text-sm font-semibold"
@@ -385,8 +386,10 @@ function ExamResultV2({
         <h1 className="cx-exam-result-title">{title}</h1>
       </div>
       <div>
-        <p className="cx-exam-result-score cx-t-num-l">{score ?? "—"}</p>
-        <p className="cx-exam-result-of">{EXAM_RESULT_COPY.outOf}</p>
+        <ProgressRing value={score ?? 0} size={140} color="var(--cx-text-brand)" trackColor="var(--cx-bg-2)">
+          <p className="cx-exam-result-score cx-t-num-l">{score ?? "—"}</p>
+          <p className="cx-exam-result-of">{EXAM_RESULT_COPY.outOf}</p>
+        </ProgressRing>
       </div>
       {bar.cells.length ? (
         <div>
@@ -414,10 +417,16 @@ function ExamResultV2({
       <Link className="cx-exam-result-cta" href={needsWork > 0 ? `${review}?filtre=yanlis` : review} data-exam-result-cta="">
         {needsWork > 0 ? "Eksiklerimi çalış" : EXAM_RESULT_COPY.review}
       </Link>
-      <div className="cx-exam-result-links">
+      {needsWork > 0 && <div className="cx-exam-result-links">
+        <Link href={review}>{EXAM_RESULT_COPY.review}</Link>
+      </div>}
+      <details>
+        <summary className="min-h-11 cursor-pointer py-3">Diğer seçenekler</summary>
+        <div className="cx-exam-result-links">
         <Link href={`/deneme-sinavlari/${prepId}/deneme/kurulum`}>{EXAM_RESULT_COPY.again}</Link>
         <Link href={`/deneme-sinavlari/${prepId}/degerlendirme`}>{EXAM_RESULT_COPY.readiness}</Link>
-      </div>
+        </div>
+      </details>
     </section>
   );
 }

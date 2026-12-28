@@ -428,6 +428,7 @@ function ChatPanelSession({
   initialDocumentsOnly = false,
   initialDocumentUnavailable = false,
   initialMessages = [],
+  initialStudyPrompt = "",
   hasDocuments,
   variant = "default",
   greetingLine,
@@ -506,6 +507,7 @@ function ChatPanelSession({
   initialDocumentsOnly?: boolean;
   initialDocumentUnavailable?: boolean;
   initialMessages?: Message[];
+  initialStudyPrompt?: string;
   hasDocuments: boolean;
   variant?: "default" | "parity";
   greetingLine?: string;
@@ -590,7 +592,7 @@ function ChatPanelSession({
   // Kapı aboneyi kabuktan da tanır (CreditGate ile aynı sıra); cümle ona göre seçilir.
   const gatePremium = isPremium ?? shellAccount?.isPremium ?? false;
   const [messages, setMessages] = useState<Message[]>(initialMessages);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialStudyPrompt);
   // Faz 3B: hak bitmişken gönderilen metin silinmez (402 yolunda yazma alanına geri konur; OTONOM §9 karar 7).
   const typedRef = useRef<string | null>(null);
   const openFromRefusal = useOpenFromRefusal();
@@ -933,7 +935,7 @@ function ChatPanelSession({
   }
 
   useEffect(() => {
-    if (initialMessages.length > 0) return;
+    if (initialMessages.length > 0 || initialStudyPrompt) return;
     try {
       const pending = sessionStorage.getItem("cortex-entry-prompt");
       if (pending?.trim()) {
@@ -956,7 +958,7 @@ function ChatPanelSession({
     } catch {
       /* ignore */
     }
-  }, [initialMessages.length]);
+  }, [initialMessages.length, initialStudyPrompt]);
 
   const isParity = variant === "parity";
   const isMinimalSor = isParity && composerMode === "minimal";

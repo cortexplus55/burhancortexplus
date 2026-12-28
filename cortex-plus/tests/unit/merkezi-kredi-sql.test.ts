@@ -122,6 +122,7 @@ describe("merkezi kredi göçü (PGlite)", () => {
     await db.exec(migration(PARTIAL_REFUND));
     previousCallback = await callback();
     await db.exec(migration(PARENT_MATCH));
+    await db.exec(migration("20261228200000_credit_reservation_scope"));
   }, 120_000);
   afterAll(() => db.close());
 
@@ -232,6 +233,31 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect(exempt).toMatchObject({ ok: true, exempt: true, charged: 0 });
     const preview = await deduct(previewer, 500, "test:preview:1");
     expect(preview).toMatchObject({ ok: false, error: "INSUFFICIENT_CREDITS" });
+  });
+
+  it("ortak işlem adı iki hesabı birbirine bağlamaz, eski rezervasyon iade edilebilir", async () => {
+    const one = "11110000-0000-4000-8000-000000000011";
+    const two = "11110000-0000-4000-8000-000000000012";
+    const reserve = async (id: string, key: string) => (await db.query<{r: string}>(
+      "SELECT credit_reserve_amount($1, 'QUIZ_GENERATE', 4, $2) AS r", [id,key])).rows[0].r;
+    await db.exec(`INSERT INTO credit_wallets(user_id,bonus_topup_credits) VALUES ('${one}',20), ('${two}',20);
+      CREATE UNIQUE INDEX credit_ledger_purchase_key ON credit_ledger(idempotency_key) WHERE idempotency_key IS NOT NULL;`);
+    await db.exec(read("supabase/rollback/20261228200000_credit_reservation_scope.sql"));
+    const prior = await reserve(one,"old");
+    await db.exec(migration("20261228200000_credit_reservation_scope"));
+    expect(await reserve(one,"old")).toBe(prior);
+    await db.query("SELECT credit_refund($1)",[prior]);
+    expect((await wallet(one)).bonus_topup_credits).toBe(20);
+    const a = await reserve(one,"same");
+    const b = await reserve(two,"same");
+    expect(a).not.toBe(b);
+    expect(await reserve(one,"same")).toBe(a);
+    await db.query("SELECT credit_commit($1), credit_refund($2)",[a,b]);
+    expect((await wallet(one)).bonus_topup_credits).toBe(16);
+    expect((await wallet(two)).bonus_topup_credits).toBe(20);
+    expect(await reserve(two,"same")).not.toBe(b);
+    await reserve(two,"same:attempt:2");
+    expect((await wallet(two)).bonus_topup_credits).toBe(12);
   });
 
   // Same SQL as the wallet regression suite. PGlite has a single connection.

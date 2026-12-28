@@ -520,6 +520,22 @@ describe("etkin denemede tek doğru şık", () => {
     { ...valid, id: "missing", correct_answer: null },
   ];
 
+  it.each([0, 40])("K023 · yalnız öğretici çalışmanın notunu konu ölçümünden ayırır (%s dk)", async duration => {
+    const service = fakeService({
+      practice_exams: { ...exam, duration_minutes: duration },
+      practice_exam_questions: [{ ...valid, topic_label: "Matematik" }],
+      practice_exam_attempts: { id: "a1" },
+    });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() },
+      service: service as never, userId: "u1", examId: "e1", answers: { ok: "x" },
+    });
+    expect(result).toMatchObject({ ok: true, score: 0, wrong: 1 });
+    const attempt = service.inserted.practice_exam_attempts[0] as { analysis: string };
+    expect(JSON.parse(attempt.analysis).practiceOnly === true).toBe(duration === 0);
+    expect(Boolean(service.inserted.weak_topics)).toBe(duration > 0);
+    expect(service.inserted.practice_exam_item_reviews[0]).toEqual([expect.objectContaining({ verdict: "yanlis" })]);
+  });
+
   it("çıkarılan soruları puandan, kaydedilen cevaplardan, işaretlerden ve incelemeden ayırır", async () => {
     const service = fakeService({
       practice_exams: exam,
