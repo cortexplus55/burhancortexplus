@@ -102,6 +102,8 @@
 
 - **K051, K100, 10.2, 8.10 · [acd8c224](https://github.com/cortexplus55/burhancortexplus/commit/acd8c22483ba4070bb6cc4b71c5da61e1d621e0f) sonrası** · Önceki yayın kontrolü galeri ile genel onayı yeterli sayabiliyordu. Eksik ders tasarımı kararı, eksik fatura doğrulaması ve sınır altındaki net marj için üç olumsuz örnek önce başarısız oldu. [Denetim](../scripts/release-acceptance.mjs) sonrasında [yayın](../tests/unit/release-acceptance.test.ts) ve iki finans dosyasında 41/41 geçti. Hiçbir gerçek onay veya fatura kaydı üretilmedi. Fiyat, yapılandırma ve canlı ortam değişmedi.
 
+- **10.2 · Görsel testin tekrarı** · [390 koyu temada](https://github.com/cortexplus55/burhancortexplus/actions/runs/52388391419/job/162046385609) ilk ölçüm 43,99998474121094 px, tekrar 44 çıktı. Chromium’da giriş hareketinin 0–220 ms aralığında aynı değer yeniden üretildi. [Test](../tests/e2e/sor-orkestrasyon.spec.ts) CSS boyutunu hemen, görünür kutuyu yatışınca ölçüyor. Beş dokunma merkezinin de erişilebilir olması şart. 390 ve 1280 px, iki tema, üçer tur, sıfır tekrar hakkıyla 12/12 geçti. Uygulama, eşik, CSS ve referanslar değişmedi.
+
 ## Bilge ve ders akışı · 28 Aralık ek denetimi
 
 [0f291da sürümünün kontrollerinde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295561) 14.143 birim ve bileşen testi geçti, biri atlandı. Genel tarayıcı grubunda 1.115 senaryo geçti, 380 senaryo atlandı. [Mobil deneme](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295621) Android emülatörü ve iOS simülatöründe örnek veriyle ikinci karta ulaştı. Bunlar aşağıdaki düzeltmelerden **önceki** sonuçlardır. Yeni sürüm için [#942 kontrollerine](https://github.com/cortexplus55/burhancortexplus/pull/942/checks) bakılmalıdır.
