@@ -6,11 +6,13 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 
-const [reference, candidate, out] = process.argv.slice(2);
-assert.equal(process.argv.length, 5);
+const [reference, candidate, out, scope] = process.argv.slice(2);
+assert.ok(process.argv.length === 5 || (process.argv.length === 6 && scope === "--dated"));
+const steps = scope === "--dated" ? ["intro", "example", "apply", "result"] :
+  ["defter", "ogretmen", "tahta", "donus", "kavrama"];
 await mkdir(out, { recursive: true });
 assert.equal(new Set(await Promise.all([reference, candidate, out].map(p => realpath(p)))).size, 3);
-for (const step of ["defter", "ogretmen", "tahta", "donus", "kavrama"]) {
+for (const step of steps) {
   for (const width of [360, 390]) {
     const file = step + "-" + width + ".png";
     const pair = new PNG({width: width * 2, height: 800});

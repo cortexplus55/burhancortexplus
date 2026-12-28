@@ -26,3 +26,16 @@
 [Kaynak](../../../../public/ornek/fotosentez-ders-notu.pdf) kişisel veri içermeyen gerçek PDF. Dosya seçicisindeki baytlar ve kaynak bağlantısının döndürdüğü baytlar aynı. Bu örneğin içeriği dosya özetiyle eşlenen önceden hazırlanmış dersten geliyor. [Yükleme sürücüsü](../../../../tests/local/upload-route.mjs) ek olarak başka sayfalardaki dört kişisel verisiz PDF’yi sınayabiliyor. Kimlik, Supabase HTTP hizmeti ve model taklit. Yüzler uygulamadaki portreler. Tahta sessiz. Fiziksel telefon veya ücretli üretim ölçülmedi.
 
 [Boyut kontrolü](../../../../tests/local/lesson-design.mjs) açık ve koyu sistem teması, %100 ve %125 kök yazı boyutunda 360/390/430 px için genişliği, yatay taşmayı, başlık yazı tipini, 16/C arka planını ve 24 px kareleri denetledi. Kısa anlatım, öğretmen seçimi, tahta ve örneğe dönüşte 48, kavramaya katılan 360 ve 390 px üzerinde 8 ek durum çalıştı. 430 px akışı uygulamayı geçerek puan verilmediğini denetledi. Dikey kaydırma gerekebilir. Fiziksel cihazda işletim sistemi yazı büyütme davranışı açık.
+
+## Tarihli LessonV3 kontrolü
+
+Aynı [öğrenci rotası denetimi](../../../../tests/local/student-route.mjs) bu kez yerel PDF deneme kapısı kapalıyken, kayıtlı ve tarihli bir dersin dört adımını açtı. Solda #941, sağda 132fdc1d var. Sentetik öğrenci, hazırlanmış fotosentez içeriği, 360 px Android ve 390 px iOS kullanıcı aracı, Chromium. Bu bölüm bir fotoğraf veya model okumasını ölçmez.
+
+| Adım | 360 × 800 | 390 × 800 | Fark |
+| --- | --- | --- | --- |
+| Anlatım | [Aç](tarihli/intro-360.png) | [Aç](tarihli/intro-390.png) | 0 ve 0 |
+| Örnek | [Aç](tarihli/example-360.png) | [Aç](tarihli/example-390.png) | 0 ve 0 |
+| Kavrama | [Aç](tarihli/apply-360.png) | [Aç](tarihli/apply-390.png) | 0 ve 0 |
+| Sonuç | [Aç](tarihli/result-360.png) | [Aç](tarihli/result-390.png) | 0 ve 0 |
+
+İlk çalıştırmada önbellekte kalan Local yazı tipi ile sekiz karşılaştırma başarısız oldu. İki taraf aynı yazı tipleriyle temizden derlenip aynı Chromium’da yeniden açıldığında mevcut sıfır fark denetimi 8/8 geçti. [#891 ile bağımsız iş akışı](https://github.com/cortexplus55/burhancortexplus/actions/runs/52381531531) önceki 29f06a39 sürümünde ayrıca başarılı.
