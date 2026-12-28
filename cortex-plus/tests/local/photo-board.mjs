@@ -157,6 +157,19 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
         await start.tap();
         await page.locator(".cx-board-paper").waitFor();
         await shot("tahta");
+        // The first frame can still be blank. Confirm both visible operations
+        // in the finished board, independently of the solution response.
+        const show = page.locator("[data-board-show-all]");
+        await show.tap();
+        await show.waitFor({ state: "detached" });
+        const math = page.locator(".cx-board-formula-body:visible");
+        await math.nth(1).waitFor();
+        await page.waitForFunction(() => Array.from(document.querySelectorAll(".cx-board-formula"))
+          .every(el => getComputedStyle(el).opacity === "1" && getComputedStyle(el).visibility === "visible"));
+        await shot("yazili");
+        const seen = (await math.allInnerTexts()).map(s => s.replaceAll("−", "-").replaceAll(/\s+/g, ""));
+        assert.deepEqual(seen, ["g(2)=4-1=3", "f(3)=6+3=9"]);
+        console.log("PASS visible photo equations 3 and 9", width);
         assert.equal(calls.length,3);
         assert.equal(calls[2].question,question);
         assert.equal(calls[2].approvedCredits, 5);

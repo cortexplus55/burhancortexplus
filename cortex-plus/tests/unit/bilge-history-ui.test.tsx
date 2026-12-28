@@ -272,3 +272,23 @@ it.each(["Bu PDF’den 5 kart hazırla", "Bu PDF’den 5 veya 7 kart hazırla", 
     expect(orders()).toHaveLength(0);
   },
 );
+
+it.each([true, false])("K051 · telefonda PDF onayı doğrudan düzenlenebilir öğretmen taslağını açar · v2 %s", async teacherV2 => {
+  native = true;
+  const initialStudyPrompt = "Bu PDF’yi sınavsız öğrenmek istiyorum.";
+  const { container } = render(panel({
+    teacherV2, initialConversationId: undefined, initialMessages: [],
+    initialDocumentId: PDF, initialDocumentTitle: "Ders.pdf", initialPdfIntro: true, initialStudyPrompt,
+    mobileHome: <div>İlk notunu yükle</div>, homeCockpit: <div>Başka bir hazırlık</div>,
+  }));
+  expect(container.querySelector(".cxm-home-stage, .cx-home-stage")).toBeNull();
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(initialStudyPrompt);
+  if (teacherV2) expect(screen.getByRole("button", { name: /Bağlam: Ders.pdf/ })).toBeTruthy();
+  expect(typed).toHaveLength(0);
+  expect(client.deps.getUserMedia).not.toHaveBeenCalled();
+  await sendText();
+  expect(typed).toHaveLength(1);
+  expect(typed[0]).toMatchObject({ message: "Konuyu açıkla.", imageDocumentId: PDF, pdfIntro: true, useDocuments: true });
+  expect(typed[0]).not.toHaveProperty("contextPrepId");
+  expect(typed[0]).not.toHaveProperty("welcomeAnswer");
+});

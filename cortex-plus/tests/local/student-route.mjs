@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { runUploads, attachUploads } from "./upload-route.mjs";
 import { runGeneral } from "./general-route.mjs";
 import { runPractice } from "./practice-route.mjs";
-import { createServer } from "node:http";
+import { createServer, request as localRequest } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -143,12 +143,19 @@ const mock = createServer(async (req, res) => {
       "access-control-allow-headers": "authorization,apikey,x-client-info,content-type,prefer,accept-profile" });
     res.end(JSON.stringify(value));
   };
+  // The browser can only connect to its own loopback origin under the
+  // production CSP. Keep auth, DB and object storage here. Forward the
+  // remaining application routes to the fixed local Next listener only.
+  if (upload && state?.pdfRequest && !/^\/(auth|rest|storage)\/v1\//.test(url.pathname)) {
+    const forward = localRequest({ hostname: host, port: 3178, path: url.pathname + url.search,
+      method: req.method, headers: req.headers }, response => {
+      res.writeHead(response.statusCode, response.headers);
+      response.pipe(res);
+    });
+    forward.on("error", () => res.headersSent ? res.destroy() : send({ error: "next_unavailable" }, 502));
+    return req.pipe(forward);
+  }
   if (upload && state?.pdfRequest && url.pathname.startsWith("/storage/v1/object/upload/sign/documents/")) {
-    if (req.method === "OPTIONS") {
-      res.writeHead(204, { "access-control-allow-origin": base, "access-control-allow-methods": "PUT",
-        "access-control-allow-headers": req.headers["access-control-request-headers"] || "content-type" });
-      return res.end();
-    }
     try {
       assert.equal(req.method, "PUT");
       const body = await new Request(url, { method: "PUT", headers: req.headers, body: req, duplex: "half" }).formData();

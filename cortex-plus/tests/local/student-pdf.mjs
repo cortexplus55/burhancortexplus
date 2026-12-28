@@ -11,9 +11,13 @@ export async function studentPdf(args, fresh) {
   const { base, api, browser, restart } = args;
   await restart(false);
   const bytes = await readFile("tests/fixtures/sinav-seti/AYT-Biyoloji-Insan-Fizyolojisi.pdf");
-  const pdf = await getDocument({ data: new Uint8Array(bytes), useSystemFonts: true, isEvalSupported: false }).promise;
-  const pageCount = pdf.numPages;
-  await pdf.destroy();
+  const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: true, isEvalSupported: false });
+  let pageCount;
+  try {
+    pageCount = (await task.promise).numPages;
+  } finally {
+    await task.destroy();
+  }
   assert.equal(pageCount, 65);
   const fileName = "Fizyoloji.pdf", mimeType = "application/pdf";
   for (const width of [360, 390, 430]) {
@@ -24,11 +28,12 @@ export async function studentPdf(args, fresh) {
       ...(width === 360 ? {} : { userAgent: "Mozilla/5.0 (Linux; Android 14) Chrome/129 Mobile CortexPlusApp/1 (android)" }),
     });
     const calls = [], errors = [];
+    row.chat = width === 390;
     row.pdfRequest = async (target, form) => {
-      calls.push("storage");
       assert.equal(target, "/storage/v1/object/upload/sign/documents/" + path);
       const file = [...form.values()].find(value => typeof value !== "string");
       assert.ok(file && bytes.equals(Buffer.from(await file.arrayBuffer())), "PDF bytes changed");
+      calls.push("storage");
       return { Key: path };
     };
     await context.addCookies([row.cookie]);
@@ -37,6 +42,7 @@ export async function studentPdf(args, fresh) {
       if (![base, api].includes(url.origin)) return route.abort();
       const reply = json => route.fulfill({ json });
       if (p === "/api/consent/status") return reply({ ok: true, missing: [], ageNeeded: false, safetyAsk: false });
+      if (p === "/api/consent/cookies") return reply({ ok: true });
       if (req.method() !== "POST") return route.continue();
       try {
         if (p.startsWith("/api/documents/")) {
@@ -48,7 +54,10 @@ export async function studentPdf(args, fresh) {
             return reply({ documentId, path, token: "local-only", mimeType });
           }
           assert.deepEqual(body, { documentId });
-          if (op === "upload/complete") return reply({ documentId });
+          if (op === "upload/complete") {
+            assert.deepEqual(calls, ["upload/prepare", "storage", "upload/complete"]);
+            return reply({ documentId });
+          }
           if (op === "preflight") return reply({ documentId, pageCount, completedPdf: false, scanPricing: true, fits: true });
           if (op === "process") {
             row.tables.documents = [{ id: documentId, user_id: userId, deleted_at: null, file_name: fileName,
@@ -86,7 +95,7 @@ export async function studentPdf(args, fresh) {
       await file.setFiles({ name: fileName, mimeType, buffer: bytes });
     };
     try {
-      await page.goto(base + "/ogretmen");
+      await page.goto(api + "/ogretmen");
       if (width === 360) {
         await button("Reddet").tap();
         await page.locator(".cp-first-step .cp-first-step-card-link:visible").first().tap();
@@ -108,9 +117,12 @@ export async function studentPdf(args, fresh) {
       assert.deepEqual(calls, ["upload/prepare", "storage", "upload/complete", "preflight"]);
       await shot("fiyat");
       await tap("Onayla ve öğretmenle aç");
-      await page.waitForURL(base + "/ogretmen?mod=sinavsiz&belge=" + documentId);
+      await page.waitForURL(api + "/ogretmen?mod=sinavsiz&belge=" + documentId);
       const input = page.locator("textarea:visible").last();
       await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some(el => el.value.includes("Bu PDF")));
+      assert.equal(await page.locator(".cxm-home-stage, .cx-home-stage").count(), 0);
+      if (row.chat) await page.getByRole("button", { name: /Bağlam: Fizyoloji.pdf/ }).waitFor();
+      assert.ok(await input.isEditable());
       assert.match(await input.inputValue(), /Bu PDF.*İlk konuyu anlat, bir örnek göster.*bekle/);
       assert.deepEqual(calls, ["upload/prepare", "storage", "upload/complete", "preflight", "process"]);
       assert.deepEqual(errors, []);

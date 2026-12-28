@@ -599,7 +599,13 @@ function ChatPanelSession({
   const allowAdvanced = shellAccount?.audience === "sigma";
   // Kapı aboneyi kabuktan da tanır (CreditGate ile aynı sıra); cümle ona göre seçilir.
   const gatePremium = isPremium ?? shellAccount?.isPremium ?? false;
-  const [messages, setMessages] = useState<Message[]>(initialMessages);
+  // Onaylı sınavsız PDF, Başla ile açılan aynı yerel karşılamaya gelir.
+  // Boş ana ekran telefonda yazma alanını gizler. Taslağı yalnız öğrenci gönderir.
+  const pdfStudyDraft = Boolean(initialDocumentId && initialPdfIntro && initialStudyPrompt &&
+    !initialConversationId && !initialMessages.length && !prepId && !examChrome);
+  const [messages, setMessages] = useState<Message[]>(() => pdfStudyDraft
+    ? [{ role: "assistant", content: startGreeting ?? "", local: true }]
+    : initialMessages);
   const [input, setInput] = useState(initialStudyPrompt);
   // Faz 3B: hak bitmişken gönderilen metin silinmez (402 yolunda yazma alanına geri konur; OTONOM §9 karar 7).
   const typedRef = useRef<string | null>(null);
@@ -2148,7 +2154,7 @@ function ChatPanelSession({
       setDocumentUnavailable(false);
     }
     // Mobil karşılama öğrenme tarzı sormaz. “Fotosentez” gibi yalın konu adını da normal ders isteği olarak gönder.
-    const welcomeAnswer = v3 && (options?.welcomeAnswer ?? (!nativeApp && messages.length > 0 && messages.every((item) => item.local)));
+    const welcomeAnswer = v3 && (options?.welcomeAnswer ?? (!nativeApp && !(pdfStudyDraft && introDocumentId.current) && messages.length > 0 && messages.every((item) => item.local)));
     if (v3) stopSpeaking();
     // Belgeyle konuşurken ders etiketi eklenmez: konu belgeden belli.
     const prefixed =
