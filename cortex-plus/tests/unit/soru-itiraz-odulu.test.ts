@@ -230,3 +230,24 @@ describe("K044 · rapor ucu", () => {
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 });
+
+it("geri alma ve yeniden kurulum ödenen ödülü korur, aynı bildirim tekrar ödenmez", async () => {
+  const id = await report(first);
+  expect(await settle(id, first)).toBe("awarded");
+  const paid = { credits: 2, entries: 1, stars: 20, rewards: 1 };
+  const probe = async () => (await db.query(`
+    SELECT to_regprocedure('public.settle_question_report_reward(uuid,uuid,integer,integer,integer)') IS NOT NULL AS current_fn,
+           to_regprocedure('public.claim_question_report_reward(uuid,text,integer)') IS NOT NULL AS previous_fn
+  `)).rows[0];
+  const undo = readFileSync("supabase/rollback/20261228235000_question_report_reward.sql", "utf8");
+  try {
+    await db.exec(undo);
+    expect(await probe()).toEqual({ current_fn: false, previous_fn: true });
+    expect(await balances(first)).toEqual(paid);
+  } finally {
+    await db.exec(migration("20261228235000_question_report_reward"));
+  }
+  expect(await probe()).toEqual({ current_fn: true, previous_fn: true });
+  expect(await settle(id, first)).toBe("already");
+  expect(await balances(first)).toEqual(paid);
+});

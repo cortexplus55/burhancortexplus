@@ -5,6 +5,10 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261228235000_question_report_reward
+-- Sunucuyu önceki sürüme döndürdükten sonra 20261228235000_question_report_reward.sql
+-- yalnız yeni ödeme işlevini kaldırır. Ödenmiş ödüller ve önceki işlev korunur.
+
 -- ── 20261228234000_daily_digest_claim
 -- Önce eski özet göndericisine dönün. 20261228234000_daily_digest_claim.sql
 -- günlük gönderim işlevini ve benzersiz dizini kaldırır. Denetim kayıtları korunur.

@@ -212,6 +212,13 @@ satir(sira, goc, kontrol, tamam, deger) AS (
        WHERE p.oid=to_regprocedure('public.claim_daily_digest(date)')
          AND has_function_privilege('service_role',p.oid,'EXECUTE')
          AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')), NULL),
+  (55, 'question_report_reward', 'itiraz ödülü yalnız hizmet rolü tarafından kesinleştirilir',
+     EXISTS (SELECT 1 FROM pg_proc p
+       WHERE p.oid=to_regprocedure('public.settle_question_report_reward(uuid,uuid,integer,integer,integer)')
+         AND p.prosecdef AND p.prorettype = 'text'::regtype
+         AND has_function_privilege('service_role',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
          AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
