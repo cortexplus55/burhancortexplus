@@ -87,6 +87,8 @@
 
 - **10.3** · [Puanlayıcıya](../tests/live/bilge-pedagogy.ts) aynı sayıları yanlış işlemle birleştiren yeni yanıtlar verildi. Önce 12 sınama kaldı. Örneğin “8 + 4 = 32” geçebiliyordu. İşlem simgeleri kaldırılmadan önce mevcut hesap denetimi çalışıyor. Çarpanlar, tekrarlı toplama ve ipucusuz soru da ayrı denetleniyor. [Yerel taşıma ve puanlayıcı](../tests/unit/bilge-wire.test.ts) dahil Bilge 45 dosyada 950/950 geçti. STT ve LLM yanıtları örnek. Gerçek model çağrısı yapılmadı.
 
+- **K051, K045 ve 10.2** · [16ae710f](https://github.com/cortexplus55/burhancortexplus/commit/16ae710f678d10ebec9de1ee01e50ec6a6170333) üzerinde [20 telefon karşılaştırması ve fotoğraf yolu](kabul/2026-12-28/defter/16ae710f/README.md). #941’de elle Defter seçildi, adayda doğrudan açıldı. Son koşuda 12 sınavsız ve 8 tarihli çiftte sıfır piksel farkı. Duraklatılmış tahta önceki iki denemede farklıydı. Bu kez Hepsini göster ile tamamlanan yazım da iki genişlikte karşılaştırıldı. 17 adım × iki sistem teması × iki yazı boyutu geçti. 360 px iptal, 390 px tahta, 430 px okunamadı uyarısı gerçek Next rotasında yerel yanıtlarla sınandı. Tasarım reddi Burhan onayına kadar sürüyor.
+
 ## Bilge ve ders akışı · 28 Aralık ek denetimi
 
 [0f291da sürümünün kontrollerinde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295561) 14.143 birim ve bileşen testi geçti, biri atlandı. Genel tarayıcı grubunda 1.115 senaryo geçti, 380 senaryo atlandı. [Mobil deneme](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295621) Android emülatörü ve iOS simülatöründe örnek veriyle ikinci karta ulaştı. Bunlar aşağıdaki düzeltmelerden **önceki** sonuçlardır. Yeni sürüm için [#942 kontrollerine](https://github.com/cortexplus55/burhancortexplus/pull/942/checks) bakılmalıdır.

@@ -1,5 +1,7 @@
 # Sınavsız PDF dersi · Burhan’ın görsel kararı bekleniyor
 
+**29 Aralık ek ölçümü** · [16ae710f üzerinde tamamlanmış tahta çizimi dahil 20 çift ve ayrı fotoğraf yolu](16ae710f/README.md). Bu denemede 20/20 çiftte piksel farkı sıfırdı. Duraklatma anının farklı koşulardaki değişkenliği aşağıda kayıtlı. Burhan’ın görsel kararı açık.
+
 **Solda [#941](https://github.com/cortexplus55/burhancortexplus/commit/ec01b49d3ef32181836ab13213ee64fe0a4c5391) üzerinde öğrencinin Defter’i seçtiği ekran, sağda [#942](https://github.com/cortexplus55/burhancortexplus/commit/132fdc1dc711ba973853f60cd34d52b6153d5c46) üzerinde ilk açılış** var. Aynı ders, aynı kaynak ve aynı telefon ölçüsü kullanıldı. Sol sütun eski uygulamanın sunduğu Defter görünümüdür. Eski uygulamanın otomatik ilk seçimi Gece idi. Bu karşılaştırma ayrıca bir görsel onay sağlamaz.
 
 | Öğrenci adımı | 360 × 800 | 390 × 800 | İki yarı arasında değişen piksel sayısı |
