@@ -245,6 +245,7 @@ function PodcastBody({
   const expectedRef = useRef(0);
   const completeRef = useRef(false);
   const waitingRef = useRef(false);
+  const waitingOffsetRef = useRef(0);
   const playRef = useRef<(index: number, offsetMs?: number) => void>(() => {});
   const timelineRef = useRef<TimedLine[]>([]);
   const totalRef = useRef(0);
@@ -279,6 +280,7 @@ function PodcastBody({
     expectedRef.current = 0;
     completeRef.current = false;
     waitingRef.current = false;
+    waitingOffsetRef.current = 0;
     setPlaying(false);
     setPositionMs(0);
     setHeard(false);
@@ -314,7 +316,7 @@ function PodcastBody({
         else if (!(Number.isFinite(saved) && saved > 800)) playRef.current(0);
       } else if (waitingRef.current && index === indexRef.current) {
         waitingRef.current = false;
-        playRef.current(index);
+        playRef.current(index, Math.min(waitingOffsetRef.current, Math.max(0, line.durationMs - 1)));
       }
     };
     const total = normalized.reduce((sum, chapter) => sum + chapter.lines.length, 0);
@@ -521,8 +523,13 @@ function PodcastBody({
     (index: number, offsetMs = 0) => {
       const line = linesRef.current[index];
       if (!line) {
+        // Öğrenci henüz yüklenmeyen bölüme atladı. Önceki cümlenin
+        // sesi ve gecikmiş olayları yeni konumu değiştirmesin.
+        tokenRef.current += 1;
         waitingRef.current = true;
+        waitingOffsetRef.current = offsetMs;
         indexRef.current = index;
+        elementRef.current?.pause();
         if (completeRef.current) {
           // Gelmeyen bölüm atlanır: sesin kalanı yine çalar.
           const later = linesRef.current.findIndex((item, at) => at > index && Boolean(item));
@@ -530,8 +537,12 @@ function PodcastBody({
             playRef.current(later);
             return;
           }
+          waitingRef.current = false;
           setPlaying(false);
           setHeard(true);
+        } else {
+          // Beklerken sistem duraklatması ve Bilge sorusu isteği iptal edebilsin.
+          setPlaying(true);
         }
         return;
       }
@@ -539,6 +550,7 @@ function PodcastBody({
       const token = ++tokenRef.current;
       indexRef.current = index;
       waitingRef.current = false;
+      waitingOffsetRef.current = 0;
 
       let element = elementRef.current;
       if (!element) {
@@ -596,6 +608,7 @@ function PodcastBody({
               return;
             }
             waitingRef.current = true;
+            waitingOffsetRef.current = 0;
             indexRef.current = index + 1;
             return;
           }

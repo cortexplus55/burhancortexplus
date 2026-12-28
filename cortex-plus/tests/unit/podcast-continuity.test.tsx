@@ -150,9 +150,12 @@ it("K047 · kilit ekranı komutları aynı sesle bölüm ve saniye değiştirir,
     }));
     const ui=render(<ExamPodcastPlayer title="Podcast" chapters={parts} onFinish={vi.fn()}/>);
     await playing();
-    const trigger=(action:MediaSessionAction,seekTime?:number)=>act(async()=>handlers.get(action)?.({action,seekTime}));
+    const trigger=async (action:MediaSessionAction,seekTime?:number)=>{
+      await waitFor(()=>expect(handlers.get(action)).toBeTypeOf("function"));
+      await act(async()=>handlers.get(action)!({action,seekTime}));
+    };
     await trigger("nexttrack");
-    expect((elements[0] as unknown as HTMLAudioElement).src).toBe(lines[1].url);
+    await waitFor(()=>expect((elements[0] as unknown as HTMLAudioElement).src).toBe(lines[1].url));
     await trigger("previoustrack");
     expect((elements[0] as unknown as HTMLAudioElement).src).toBe(lines[0].url);
     await trigger("seekto",89);
@@ -179,4 +182,49 @@ it("depolama izni reddedilse de oynatma ve duraklatma sürer",async()=>{
     expect(button("Oynat")).toBeTruthy();
     expect(post).toHaveBeenCalledTimes(1);
   } finally { read.mockRestore();save.mockRestore(); }
+});
+
+it.each(["devam", "saniye", "Bilge", "duraklat"])("K047 · geç gelen bölüme atlarken eski ses durur · %s", async mode => {
+  const handlers = new Map<MediaSessionAction, MediaSessionActionHandler | null>();
+  Object.defineProperty(navigator, "mediaSession", { configurable: true, value: {
+    setActionHandler: (name: MediaSessionAction, handler: MediaSessionActionHandler | null) => handlers.set(name, handler),
+    setPositionState: vi.fn(),
+  }});
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  try {
+    const parts = chapters[0].lines.map((line, i) => ({ title: i ? "Sıvılar" : "Katılar", lines: [line] }));
+    vi.stubGlobal("fetch", vi.fn(async (_path: string, options: RequestInit) => {
+      const chapter = JSON.parse(String(options.body)).chapters[0];
+      const index = chapter.title === "Sıvılar" ? 1 : 0;
+      if (index === 1) await delayed;
+      return new Response(JSON.stringify({ type: "done", lines: [lines[index]] }) + "\n");
+    }));
+    const allLoaded = vi.fn();
+    render(<ExamPodcastPlayer title="Podcast" chapters={parts} onFinish={vi.fn()} onCreditsSpent={allLoaded} />);
+    await playing();
+    await waitFor(() => expect(handlers.get("nexttrack")).toBeTypeOf("function"));
+    const sound = elements[0] as Sound & HTMLAudioElement;
+    const oldTick = sound.ontimeupdate;
+    const pauses = sound.pause.mock.calls.length;
+    await act(async () => handlers.get("nexttrack")!({ action: "nexttrack" }));
+    expect(sound.pause.mock.calls.length).toBeGreaterThan(pauses);
+    await act(async () => oldTick?.call(sound, new Event("timeupdate")));
+    expect(screen.getByRole("slider")).toHaveProperty("value", "85000");
+    if (mode === "saniye") await act(async () => handlers.get("seekto")!({ action: "seekto", seekTime: 85.5 }));
+    if (mode === "Bilge") fireEvent.click(button("Bilge’ye sor"));
+    if (mode === "duraklat") await act(async () => handlers.get("pause")!({ action: "pause" }));
+    await act(async () => { release(); });
+    await waitFor(() => expect(allLoaded).toHaveBeenCalledTimes(1));
+    if (mode === "devam" || mode === "saniye") {
+      expect(sound.src).toBe(lines[1].url);
+      expect(sound.play).toHaveBeenCalledTimes(2);
+      expect(sound.currentTime).toBeCloseTo(mode === "saniye" ? 0.5 : 0);
+    } else {
+      expect(sound.play).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    release();
+    Reflect.deleteProperty(navigator, "mediaSession");
+  }
 });
