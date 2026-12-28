@@ -2393,15 +2393,20 @@ function ChatPanelSession({
     abortRef.current?.abort();
   }
 
+  // Onay bekleyen veya iptal edilen görev yanıtsız bir sohbet sorusu değildir.
+  // Eski sesli komutlar da "Tekrar sor" ile yeniden satın alınmamalı.
+  function isStudyTask(content: string) {
+    if (!allowDecks) return false;
+    const text = displayUserText(content);
+    return Boolean(readDeckCommand(text) || asksForPdfDeck(text) || readPodcastCommand(text) || explanationDeckMessage(text));
+  }
+
   function regenerateLast() {
     if (loading || sendLock.held) return;
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     if (!lastUser?.content) return;
     const last = messages.at(-1);
-    // Eski sesli sohbetin yazıya dökülmüş bir komutunu "yenile" ile tekrar satın alma.
-    if (allowDecks && !last?.deckRequest && (readDeckCommand(displayUserText(lastUser.content)) ||
-        asksForPdfDeck(displayUserText(lastUser.content)) || readPodcastCommand(displayUserText(lastUser.content)) ||
-        explanationDeckMessage(displayUserText(lastUser.content)))) return;
+    if (!last?.deckRequest && isStudyTask(lastUser.content)) return;
     if (last?.deckRequest) {
       if (decks.state?.status === "loading") return;
       // Yenileme ilk isteği ve onun işlem kimliğini taşır. Yeni bir sohbet başlatmaz.
@@ -3421,7 +3426,7 @@ function ChatPanelSession({
                   <VoiceRecapChips conversationId={voiceRecap.conversationId} />
                 </div>
               ) : null}
-              {!loading && !welcomeOpen && messages[lastIndex]?.role === "user" ? (
+              {!loading && !welcomeOpen && messages[lastIndex]?.role === "user" && !isStudyTask(messages[lastIndex].content) ? (
                 <div className="cx-v3-unanswered" role="status">
                   <span>Bu soruya cevap gelmedi.</span>
                   <button type="button" className="cx-v3-chip" onClick={regenerateLast}>

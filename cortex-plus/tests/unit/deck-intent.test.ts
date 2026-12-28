@@ -227,3 +227,37 @@ it("cevap, ses tercihi, öğretmenin görev yanıtı ve açıklama talebi son de
   const next = user("Bilge, fotosentez nasıl gerçekleşir?");
   expect(resolveDeckTopic(podcast, [lesson, next, user("Örnekle anlat")])).toBe(next.text);
 });
+
+it.each(["Kaydettiğim notlardan", "Geçen dersten", "Geçen haftaki derslerden",
+  "Başarısız olduğum konulardan", "Yanlış çıkanlardan", "Kaynaklarımdan", "Hocanın notlarından"])(
+  "erişilemeyen bir kaynağı genel konuya çevirmek yerine netleştirir · %s", source => {
+    const deck = source + " beş kart oluştur";
+    const podcast = source + " kısa bir podcast hazırla";
+    expect(readDeckCommand(deck)).toBeNull();
+    expect(unclearDeckRequest(deck)).toBe(true);
+    expect(readPodcastCommand(podcast)).toBeNull();
+    expect(unclearPodcastRequest(podcast)).toBe(true);
+    expect(resolveDeckTopic(here, [user(source)])).toBeNull();
+  },
+);
+
+it.each(["Sanırım kloroplast", "Galiba ışık enerjisi", "Fikrim yok", "Çözemedim", "Yanlış oldu", "Bir daha söyle"])(
+  "öğrencinin yanıtı veya tekrar isteği kart ve podcast konusu olmaz · %s", answer => {
+    const lesson = user("Fotosentez nasıl gerçekleşir?");
+    const check = teacher("Fotosentez hangi organelde gerçekleşir?");
+    const history = [lesson, check, user(answer), teacher("Fotosentez kloroplastlarda gerçekleşir.")];
+    expect(resolveDeckTopic(here, [user(answer)])).toBeNull();
+    expect(resolveDeckTopic(here, history)).toBe(lesson.text);
+    expect(resolveDeckTopic(readPodcastCommand("Bu konudan bir podcast hazırla")!, history)).toBe(lesson.text);
+  },
+);
+
+it("kavrama sorusunun kısa cevabını yeni konu sanmaz, açık konu değişikliğini korur", () => {
+  const lesson = user("Fotosentez nasıl gerçekleşir?");
+  const check = teacher("Fotosentez hangi organelde gerçekleşir?");
+  expect(resolveDeckTopic(here, [lesson, check, user("Kloroplast")])).toBe(lesson.text);
+  expect(resolveDeckTopic(here, [check, user("Kloroplast")])).toBeNull();
+  expect(resolveDeckTopic(here, [lesson, check, user("Mitozu anlatır mısın?")])).toBe("Mitozu anlatır mısın?");
+  expect(resolveDeckTopic(here, [teacher("Hangi konuyu çalışalım?"), user("Newton yasaları")])).toBe("Newton yasaları");
+  expect(resolveDeckTopic(here, [user("Işık enerjisi")])).toBe("Işık enerjisi");
+});

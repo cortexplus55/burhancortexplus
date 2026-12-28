@@ -43,7 +43,7 @@ export function PracticeTools({practice,lines,send}: {
     {scope && language && <small className="flex shrink-0 items-center" role="status">
       {count===null ? "Kartlar kaydedilemedi" :
         count ? "Çalışma Kartlarım · "+count+" kelime · Bu cihazda 7 gün" :
-          "Sözlükteki kelimeler bu cihazda 7 gün saklanır"}
+          "Öğretilen kelimeler bu cihazda 7 gün saklanır"}
     </small>}
   </>;
 }

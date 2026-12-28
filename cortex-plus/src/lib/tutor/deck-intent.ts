@@ -22,7 +22,7 @@ const FILLER = /^(?:bana|lutfen|bilge|hocam|simdi)$/u;
 const EXTERNAL = /(?:^| )(?:pdf|dosya|dokuman|belge|fotograf|gorsel|ekran goruntu|yukledigim|paylastigim)[\p{L}'’]*(?: |$)/u;
 const REPORTED = /(?:^| )(?:soyledim|soylemistim|soyledi|yazdim|kosul olarak|der ki|diyor ki|demis|demistim)[\p{L}'’]*(?: |$)/u;
 // Geçmişteki birkaç konuşma satırı öğrencinin yanlış defteri, sınavı veya kendi notları sayılmaz.
-const PERSONAL_SOURCE = /(?:^| )(?:yanlis(?:larim|im| defteri| yaptigim| cozdugum| cevapladigim| yanitladigim)|eksiklerim|hatalarim|hata yaptigim|yaptigim hatalar|calistigim|isledigim|cozdugum|yanitlarim|cevaplarim|notlarim|notum|ders notlari|defter|kitabim|kitabimiz|dunku ders|dunku sinav|denemem|denemelerim|sinavim|sinav sonuc|sonuclarim|karnem|kutuphanem|odevim|odevlerim|destem|gecmisim|calismalarim|yapamadigim|cozemedigim|zorlandigim|bilmedigim|anlamadigim|eksik oldugum|zayif oldugum)\p{L}*(?: |$)/u;
+const PERSONAL_SOURCE = /(?:^| )(?:yanlis(?:larim|im| defteri| yaptigim| cozdugum| cevapladigim| yanitladigim)|eksiklerim|hatalarim|hata yaptigim|yaptigim hatalar|calistigim|isledigim|cozdugum|yanitlarim|cevaplarim|notlarim|notum|ders notlari|defter|kitabim|kitabimiz|dunku ders|dunku sinav|denemem|denemelerim|sinavim|sinav sonuc|sonuclarim|karnem|kutuphanem|odevim|odevlerim|destem|gecmisim|calismalarim|yapamadigim|cozemedigim|zorlandigim|bilmedigim|anlamadigim|eksik oldugum|zayif oldugum|basarisiz oldugum|yanlis cikan|kaynaklarim|(?:kaydettigim|hocanin|ogretmenin|hocamin|ogretmenimin) notlar|gecen(?: haftaki| ayki| yilki)? (?:ders|sinav|deneme))\p{L}*(?: |$)/u;
 const POST_TOPIC = / (?:bu|su|o|ayni) (?:konudan|konuda|konu uzerinden|dersten)$/u;
 const TF = "dogruyanlis";
 const FORBIDDEN = /(?:^| )(?:iptal|vazgec\p{L}*|dur|bekle|hayir|yok|degil|istem\p{L}*|yapma\p{L}*|olusturma|hazirlama|uretme|asla|sakin|orne\p{L}*|mesela|diyelim|desem|diye|dedi\p{L}*|alinti|nasil|neden|nicin|kac|ne|kadar|ucret\p{L}*|kredi\p{L}*|fiyat\p{L}*|para|eger|belki|veya|yahut|ama|sonra|once|daha|fazla|az|yaklasik|en|mi|mu|tavsiye\p{L}*|yardim\p{L}*|dene|deneme|simdilik|ya|merhaba|selam|arkadas\p{L}*|izinsiz|ucretsiz|sil|vazgectim|hatirlat|demek|diyerek|soz|gec|asil|hic|kimin|kim|hangi|kime|kendi\p{L}*|oyun|odeme\p{L}*|onaysiz|bedava|sansina)(?: |$)/u;
@@ -34,7 +34,15 @@ function subject(raw: string): string | null | undefined {
   const qualifier = / (?:konusundan|konusunda|konusu icin|konulu|hakkinda|uzerine|uzerinden|ile ilgili|ilgili|icin|konusuyla ilgili|konusu hakkinda)$|['’]?(?:dan|den|tan|ten)$/u.exec(fold(raw));
   if (!qualifier) return undefined;
   const noun = raw.slice(0, qualifier.index).trim();
-  const topic = qualifier[0] === " ilgili" && /(?:larla|lerle)$/u.test(fold(noun)) ? noun.slice(0, -2) : noun;
+  // "Şu anki dersle" bir konu adı değil. "Kütle" ve "cümle" gibi
+  // kelimelerin sonunu kesmeden açık araç hâli eklerini kaldır.
+  const related = qualifier[0] === " ilgili";
+  const form = fold(noun);
+  if (related && (/^(?:su anki|simdiki|mevcut|isledigimiz|calistigimiz) (?:dersle|konuyla)$/u.test(form) || DEICTIC.test(form))) return null;
+  const topic = !related ? noun
+    : /[aeiou]y(?:la|le)$/u.test(form) ? noun.slice(0, -3)
+    : /(?:lar|ler|z)(?:la|le)$/u.test(form) ? noun.slice(0, -2)
+    : noun;
   const key = fold(topic);
   if (DEICTIC.test(key)) return null;
   // “Bu konu” yalnız başına ders bağlamına işaret eder. Önündeki bilinmeyen
@@ -178,7 +186,7 @@ export function readDeckCommand(message: string): DeckCommand | null {
   const item = tail.join(" ");
   if (kind === "true_false") {
     if (!/^(?:kart(?:i)?|soru(?:su)?|ifade(?:si)?|testi)?$/u.test(item)) return null;
-  } else if (!/^(?:(?:calisma|bilgi|hafiza|flas|flash|soru cevap) )?kart(?:i)?$|^flashcards?$/u.test(item)) return null;
+  } else if (!/^(?:(?:calisma|bilgi|hafiza|flas|flash|soru cevap) )?kart(?:i)?$|^flashcards?$|^tekrar karti$/u.test(item)) return null;
 
   let first = 0;
   while (first < keys.length && FILLER.test(keys[first]!)) first++;
@@ -191,7 +199,8 @@ export function readDeckCommand(message: string): DeckCommand | null {
   // Yalnız açık, olumlu defter isteği. Kişisel kaynaklar genel bir konuya
   // dönüşmez. Başlık öğrenciye gösterilir, asıl kapsamı sunucu okur.
   if (/^(?:(?:yanlis|hata) yaptigim (?:konulardan|sorulardan)|yanlislarimdan|yanlis(?:lar)? defterimden|yaptigim hatalardan)$/u.test(fold(raw))) {
-    if (command[0].startsWith(" cikar") && (!fresh || !/^(?:bilgi|calisma|hafiza) karti$/u.test(item))) return null;
+    // "Tekrar kartı" kart türü, "kartı çıkar" veya "tekrar kartını çıkar" silme anlamına gelebilir.
+    if (command[0].startsWith(" cikar") && item !== "tekrar karti" && (!fresh || !/^(?:bilgi|calisma|hafiza) karti$/u.test(item))) return null;
     return { kind, count, topic: "Yanlışlar Defteri · Açık konular", fromMistakes: true };
   }
   const topic = subject(raw);
@@ -203,7 +212,7 @@ export function readDeckCommand(message: string): DeckCommand | null {
 export function readPdfDeckCommand(message: string): DeckCommand | null {
   if (typeof message !== "string" || message.length > 480) return null;
   const line = fold(message.normalize("NFC").trim());
-  const match = /^(?:(?:bana|lutfen|bilge|hocam|simdi|peki)[ ,]+)*(?:su an +)?(?:bu|sectigim|secili(?: +olan)?) +pdf['’ ]?(?:den|ten|yi +kullanarak) +(.+)$/u.exec(line);
+  const match = /^(?:(?:bana|lutfen|bilge|hocam|simdi|peki)[ ,]+)*(?:su an +)?(?:bu|sectigim|secili(?: +olan)?) +pdf['’ ]?(?:den|ten|yi +kullan(?:arak|ip)) +(.+)$/u.exec(line);
   if (!match) return null;
   const command = readDeckCommand("Bu konudan " + match[1]);
   return command?.topic === null ? command : null;
@@ -270,7 +279,9 @@ export function resolveDeckTopic(
 ): string | null {
   if (command.topic) return command.topic.trim().slice(0, 300) || null;
   let explanation: string | null = null;
-  for (const turn of history.slice(-8).reverse()) {
+  const recent = history.slice(-8);
+  for (let i = recent.length - 1; i >= 0; i--) {
+    const turn = recent[i]!;
     const text = turn.text.replace(/\s+/gu, " ").trim();
     if (text.length < 3 || /https?:|@|[<>]|\d{7}/iu.test(text) || readDeckCommand(text) || readPodcastCommand(text) || explanationDeckMessage(text) || asksForPdfDeck(text)) continue;
     const plain = fold(text).replace(/[^\p{L}\d]+/gu, " ").trim();
@@ -278,7 +289,18 @@ export function resolveDeckTopic(
     const key = turn.role === "user"
       ? plain.replace(/^(?:(?:bilge|hocam|lutfen) )+/u, "")
       : plain;
-    if (turn.role === "user" && /^(?:bence|cevabim|yanitim|cevap olarak|tahminim) /u.test(key) && !TOPIC_CUE.test(key)) continue;
+    if (turn.role === "user" && !TOPIC_CUE.test(key)) {
+      if (/^(?:bence|sanirim|galiba|cevabim|yanitim|cevap olarak|tahminim) /u.test(key) ||
+          /^(?:fikrim yok|cozemedim|bilemedim|yanlis oldu|bir daha soyle(?:r misin)?)(?: lutfen)?$/u.test(key)) continue;
+      // “Kloroplast” tek başına bir başlık olabilir. Bir kavrama sorusunun
+      // hemen ardından gelirse önceki dersi koru. Konu seçimini ayır.
+      const previous = recent[i - 1];
+      if (previous?.role === "assistant" && !text.endsWith("?") && key.split(" ").length <= 3) {
+        const question = fold(previous.text.trim().split(/[.!]/u).at(-1) ?? "").trim();
+        if (question.endsWith("?") && /(?:^| )(?:hangi|hangisi|kac|nerede|nedir|nasil|neden|ne|kim)[ ?]/u.test(question)
+          && !/(?:^| )(?:konu|ders|baslik|calisalim|anlatayim|ogrenmek|inceleyelim)\p{L}*(?:[ ?]|$)/u.test(question)) continue;
+      }
+    }
     if (FOLLOW_UP.test(key) || PERSONAL_SOURCE.test(key) || /(?:^| )podcast\p{L}*(?: |$)/u.test(key)) continue;
     if (NON_LESSON.test(key) || AUDIO_CHECK.test(key) || /^(?:test|deneme|ses|test test)$/u.test(key) || subject(key) === null) continue;
     const words = key.split(" ");

@@ -495,15 +495,21 @@ test("Bilge · yanlış konularında açık onay ve boş defterde ücretsiz dön
   await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
   const input = page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...");
   const offer = page.getByRole("group", { name: "Kart üretimi onayı" });
+  const unanswered = page.getByText("Bu soruya cevap gelmedi.", { exact: true });
+  const repeat = page.getByRole("button", { name: "Tekrar sor", exact: true });
   for (const accept of [false, true]) {
     await input.fill(message);
     await page.getByRole("button", { name: "Gönder", exact: true }).click();
     await expect(offer).toContainText("Yanlışlar Defteri · Açık konular");
     const confirm = offer.getByRole("button", { name: /5 kart hazırla · 3 Kredi/ });
     await expect(confirm).toBeVisible();
+    await expect(unanswered).toHaveCount(0);
+    await expect(repeat).toHaveCount(0);
     expect(requests).toHaveLength(0);
     await (accept ? confirm : offer.getByRole("button", { name: "Vazgeç" })).click();
     await expect(offer).toHaveCount(0);
+    await expect(unanswered).toHaveCount(0);
+    await expect(repeat).toHaveCount(0);
   }
   await expect(page.getByText(detail, { exact: true })).toBeVisible();
   expect(requests).toEqual([{ message, operationId: expect.any(String), history: [] }]);

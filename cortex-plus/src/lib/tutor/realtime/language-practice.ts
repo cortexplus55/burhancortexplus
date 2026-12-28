@@ -69,6 +69,9 @@ export function languagePractice(turns: readonly { role: string; text: string; u
   if (!active) return null;
   const context = [
     language ? "Hedef dil " + language + "." : "Hedef dil belirtilmediyse önce sor.",
+    language && process.env.NEXT_PUBLIC_BILGE_LABS === "on"
+      ? `Öğrenci kelime veya anlam istediğinde en çok üç kelime öğret. Her biri için yalnızca şu kalıbı kullan: ${language} “hedef kelime”, Türkçede “Türkçe karşılık” demek. Tek sözcüklük karşılığı kesin bilmiyorsan bu kalıbı kullanma. Özel adları ve kişisel bilgileri örnek verme.`
+      : "",
     level ? "Sözcükleri ve cümle boyunu " + level + " düzeyine uyarla." : "Öğrencinin kurabildiği cümlelerin düzeyini izle.",
     scene ? practiceScenes[scene] : "",
   ].filter(Boolean).join(" ");
@@ -76,7 +79,7 @@ export function languagePractice(turns: readonly { role: string; text: string; u
     active:true, language, scene, level,
     chips: [hints[step], "Devam et", defer ? "Cümle bitince düzelt" : "Düzeltmeleri sona bırak"],
     instruction: context + " " + (help >= 0 ? instructions[help] :
-      "Dil pratiğinde öğrencinin seçtiği rol ve dilde sırayla konuş. Bir seferde tek kısa cümle söyle. " +
+      "Dil pratiğinde öğrencinin seçtiği rol ve dilde sırayla konuş. Diyalogda bir seferde tek kısa cümle söyle. " +
       (defer ? "Öğrenci düzeltmeleri sona bıraktı. Şimdi düzeltme yapmadan rolü sürdür. " :
         "Cümlesi bitince yalnız anlamı değiştiren hatada öğrencinin ifadesiyle doğru ifadeyi kısaca karşılaştır ve doğru ifadeyi seslendir. " +
         "Örneğin sadece sıkıldığını söylüyorsa I’m boring yerine I’m bored de. Kendisini sıkıcı buluyorsa I’m boring doğrudur. ") +
