@@ -585,7 +585,7 @@ export function ParityExamRunner({
           {!showBlankAlert && <Timer className="h-4 w-4" />}
           {untimed ? "Süresiz" : timeLeft == null ? "…" : formatClock(timeLeft)}
           {showBlankAlert && (
-            <button type="button" className="min-h-10 text-xs font-semibold" aria-label={`${blanks} boş soruyu göster`}
+            <button type="button" className="min-h-11 min-w-11 text-xs font-semibold" aria-label={`${blanks} boş soruyu göster`}
               onClick={() => { setBlankMap(true); setShowMap(true); }}>
               <span className="hidden sm:inline">Son 2 dk · </span>{blanks} boş
             </button>
