@@ -3,7 +3,7 @@ import { z } from "zod";
 import { errorResponse, withUser, type ApiContext } from "@/lib/api/guards";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
-import { NOTE_PERMISSION_FIELD, NOTE_CHANGE_FIELD, newNoteConsent, noteConsent } from "@/lib/tutor/note-permission";
+import { NOTE_PERMISSION_FIELD, NOTE_CHANGE_FIELD, VOICE_NOTE_FIELD, grantVoiceNotes, newNoteConsent, noteConsent, voiceNoteRevision } from "@/lib/tutor/note-permission";
 import { deleteTutorNotes, listTutorNotes, validTutorNote, tutorNoteMatches, TUTOR_NOTES_TABLE } from "@/lib/tutor/memory-notes";
 import { forgetTutorContext } from "@/lib/tutor/student-context";
 
@@ -25,7 +25,10 @@ export async function GET(request: Request) {
   if (!on) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const notes = await listTutorNotes(service, userId);
   if (!notes) return errorResponse(503, "notes_unavailable");
-  return NextResponse.json({ notes, enabled: Boolean(noteConsent(guard.ctx.userMetadata)) }, { headers: NO_STORE });
+  return NextResponse.json({
+    notes, enabled: Boolean(noteConsent(guard.ctx.userMetadata)),
+    voiceEnabled: Boolean(voiceNoteRevision(guard.ctx.userMetadata)),
+  }, { headers: NO_STORE });
 }
 
 export async function DELETE(request: Request) {
@@ -51,6 +54,7 @@ async function invalidateOlderWrites(ctx: ApiContext) {
 
 const patch = z.union([
   z.object({ enabled: z.boolean() }).strict(),
+  z.object({ voiceEnabled: z.boolean() }).strict(),
   z.object({
     id: z.string().uuid(),
     topic: z.string().trim().min(3).max(48).regex(/^[\p{L}\p{N} '-]+$/u),
@@ -66,10 +70,18 @@ export async function PATCH(request: Request) {
   if (!on) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const parsed = patch.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
+  if ("voiceEnabled" in parsed.data) {
+    const { voiceEnabled } = parsed.data;
+    const grant = voiceEnabled ? grantVoiceNotes(guard.ctx.userMetadata) : null;
+    if (voiceEnabled && !grant) return errorResponse(409, "notes_disabled");
+    const { error } = await supabase.auth.updateUser({ data: { [VOICE_NOTE_FIELD]: grant } });
+    if (error) return errorResponse(503, "notes_unavailable");
+    return NextResponse.json({ voiceEnabled }, { headers: NO_STORE });
+  }
   if ("enabled" in parsed.data) {
     const { enabled } = parsed.data;
     const { error } = await supabase.auth.updateUser({
-      data: { [NOTE_PERMISSION_FIELD]: enabled ? newNoteConsent() : null },
+      data: { [NOTE_PERMISSION_FIELD]: enabled ? newNoteConsent() : null, [VOICE_NOTE_FIELD]: null },
     });
     if (error) return errorResponse(503, "notes_unavailable");
     forgetTutorContext(userId);

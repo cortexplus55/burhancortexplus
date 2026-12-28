@@ -1,6 +1,7 @@
 import { errorResponse } from "@/lib/api/guards";
 import { outcomeResponse, realtimeGuard, routeDeps } from "@/lib/tutor/realtime/route-guard";
 import { authorizeVoiceReply, loadVoiceTurnState } from "@/lib/tutor/realtime/session";
+import { voiceTutorNotes } from "@/lib/tutor/realtime/voice-tutor-notes";
 import { voiceTurnDeps } from "@/lib/tutor/realtime/voice-turn-deps";
 import { parseVoiceTurnForm } from "@/lib/tutor/realtime/voice-turn-request";
 import { voiceTurnStream } from "@/lib/tutor/realtime/voice-turn-response";
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
   // A4 eki (bayrak prep_station_context): web aramasına yalnız konu gider.
   const topicOnlySearch = await isFeatureEnabled(service, PREP_STATION_CONTEXT_FLAG, userId).catch(() => false);
   const { deps, flushUsage } = voiceTurnDeps(service, userId, topicOnlySearch ? { topicOnlySearch } : {});
+  deps.teachingCue = voiceTutorNotes(guard.ctx);
   if (metered) deps.authorizeReply = (signal, phase) => authorizeVoiceReply(service, ledger, userId, sessionId, signal, phase);
   return voiceTurnStream({ body: parsed.value, state: session.state, deps, flushUsage, requestSignal: request.signal });
 }

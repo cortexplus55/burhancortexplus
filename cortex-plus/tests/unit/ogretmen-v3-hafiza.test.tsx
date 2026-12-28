@@ -199,7 +199,7 @@ describe("öğretmen notları ucu (liste ve silme)", () => {
     expect(ops(service.calls[0])).toContain(`eq:"user_id""${USER}"`);
     expect(ops(service.calls[0])).toContain(`limit:${NOTES_LIST_LIMIT}`);
     setup(() => ({ data: null, error: { code: "42P01", message: "relation does not exist" } }));
-    expect(await (await memoryRoute.GET(new Request("http://x/api/teacher/memory-notes"))).json()).toEqual({ notes: [], enabled: false });
+    expect(await (await memoryRoute.GET(new Request("http://x/api/teacher/memory-notes"))).json()).toEqual({ notes: [], enabled: false, voiceEnabled: false });
     setup(() => ({ data: null, error: { code: "500", message: "down" } }));
     expect((await memoryRoute.GET(new Request("http://x/api/teacher/memory-notes"))).status).toBe(503);
   });
@@ -248,7 +248,14 @@ describe("öğretmen notları ucu (liste ve silme)", () => {
     };
     const access = () => notePermission(USER, metadata, async () => ({ id: USER, user_metadata: metadata }));
     expect(access()).toBeNull();
+    const { voiceNoteRevision } = await import("@/lib/tutor/note-permission");
+    expect((await patch({ voiceEnabled: true })).status).toBe(409);
     expect((await patch({ enabled: true })).status).toBe(200);
+    expect(voiceNoteRevision(metadata)).toBeNull();
+    expect((await patch({ voiceEnabled: true })).status).toBe(200);
+    expect(voiceNoteRevision(metadata)).toBeTruthy();
+    expect((await patch({ voiceEnabled: false })).status).toBe(200);
+    expect(voiceNoteRevision(metadata)).toBeNull();
     const before = access();
     expect(await before?.stillAllowed()).toBe(true);
     expect((await patch({ id: NOTE_ID, topic: "Kesirler", text: "Telefonu 05551234567" })).status).toBe(400);
@@ -325,6 +332,10 @@ describe("Ayarlar · Öğretmenin seni nasıl tanıyor", () => {
     expect(requests).toHaveLength(0);
     await act(async () => { fireEvent.click(allow); });
     expect(allow.checked).toBe(true);
+    const voice = screen.getByRole("checkbox", { name: /Sesli öğretmenler/ }) as HTMLInputElement;
+    expect(voice.checked).toBe(false);
+    await act(async () => { fireEvent.click(voice); });
+    expect(voice.checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /Notu düzenle: Kısa adım/ }));
     fireEvent.change(screen.getByLabelText("İlgili konu"), { target: { value: "Kesirler" } });
     fireEvent.change(screen.getByLabelText("Öğrenme notu"), { target: { value: "Çizimle daha rahat anlıyor" } });
@@ -332,7 +343,8 @@ describe("Ayarlar · Öğretmenin seni nasıl tanıyor", () => {
     expect(screen.getByText("[Kesirler] Çizimle daha rahat anlıyor")).toBeTruthy();
     await act(async () => { fireEvent.click(allow); });
     expect(allow.checked).toBe(false);
-    expect(requests).toEqual([{ enabled: true }, { id: NOTE_ID, topic: "Kesirler", text: "Çizimle daha rahat anlıyor" }, { enabled: false }]);
+    expect(screen.queryByRole("checkbox", { name: /Sesli öğretmenler/ })).toBeNull();
+    expect(requests).toEqual([{ enabled: true }, { voiceEnabled: true }, { id: NOTE_ID, topic: "Kesirler", text: "Çizimle daha rahat anlıyor" }, { enabled: false }]);
   });
 
   it("notlar sade liste: tür etiketi, metin, her satırda sil; tek not silinince listeden düşer", async () => {

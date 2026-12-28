@@ -24,7 +24,7 @@ const cards = [
 
 type Row = Record<string, unknown>;
 function table(db: PGlite, name: string) {
-  if (!["flashcard_sets", "flashcards", "credit_reservations", "documents", "document_pages"].includes(name)) throw new Error(name);
+  if (!["flashcard_sets", "flashcards", "credit_reservations", "documents", "document_pages", "mistake_entries"].includes(name)) throw new Error(name);
   const column = (field: string) => {
     if (!/^[a-z_]+$/.test(field)) throw new Error(field);
     return field;
@@ -62,7 +62,10 @@ function table(db: PGlite, name: string) {
     },
     insert(data: Row[] | Row) { add = Array.isArray(data) ? data : [data]; return builder; },
     delete() { remove = true; return builder; },
-    order(key: string) { order = " ORDER BY " + column(key); return builder; },
+    order(key: string, options?: { ascending?: boolean }) {
+      order += (order ? ", " : " ORDER BY ") + column(key) + (options?.ascending === false ? " DESC" : " ASC");
+      return builder;
+    },
     async maybeSingle() {
       const { data } = await execute();
       if (data.length > 1) throw new Error("duplicate");
@@ -75,8 +78,8 @@ function table(db: PGlite, name: string) {
   return builder;
 }
 
-async function voiceRequest(documentId?: string) {
-  const text = documentId ? "Bu PDF’den beş kart hazırla." : "Daha basit anlat ve bu konudan bana beş kart oluştur.";
+async function voiceRequest(documentId?: string, notebook = false) {
+  const text = notebook ? "Yanlış yaptığım konulardan beş kart oluştur." : documentId ? "Bu PDF’den beş kart hazırla." : "Daha basit anlat ve bu konudan bana beş kart oluştur.";
   const events: VoiceTurnEvent[] = [];
   const deps: VoiceTurnDeps = {
     now: () => 0, log() {}, usage() {}, ttsModel: "fixture",
@@ -88,12 +91,16 @@ async function voiceRequest(documentId?: string) {
   await runVoiceTurn({
     kind: "speech", audioParts: [new File(["test"], "input.wav")], priorText: [],
     ...(documentId ? { source: { mode: "only" as const, documentIds: [documentId], documentNames: { [documentId]: "Alistirma.pdf" } } } : {}),
-    greeting: "", history: [{ role: "user", text: documentId ? "Eski konu: Hücre bölünmesi" : topic }], seedHistory: [], imageDataUrl: null, speed: 1,
+    greeting: "", history: [{ role: "user", text: documentId || notebook ? "Eski konu: Hücre bölünmesi" : topic }], seedHistory: [], imageDataUrl: null, speed: 1,
     voice: "marin", instructions: buildVoiceInstructions({ prep: null }), deckOperationId: crypto.randomUUID(),
   }, deps, event => events.push(event), new AbortController().signal);
   const offers = events.filter(e => e.t === "deck_request");
   expect(offers).toHaveLength(1);
   expect(events.findIndex(e => e.t === "audio")).toBeGreaterThan(-1);
+  if (notebook) {
+    expect(offers[0].request).toMatchObject({ history: [], message: text });
+    return offers[0].request;
+  }
   if (documentId) {
     expect(offers[0].request).toMatchObject({ documentId, history: [], message: text });
     return offers[0].request;
@@ -230,4 +237,42 @@ export async function checkBilgeTask(db: PGlite) {
   expect(await (await send(pdfRequest)).json()).toEqual({ ...pdfCards, credits: 0 });
   expect(calls).toBe(before + 1);
   expect(await balance()).toBe(remaining - CREDIT_COSTS.flashcards);
+
+  // Öğrenilmiş, başka hesaba ait, etiketsiz veya güvenilmez konuya geçiş yok.
+  const notebook = readFileSync("supabase/migrations/20260905120000_mistake_notebook.sql", "utf8");
+  await db.exec(definition(notebook, "CREATE TABLE public.mistake_entries"));
+  const other = crypto.randomUUID();
+  await db.query("INSERT INTO profiles(id) VALUES ($1)", [other]);
+  const mistake = (owner: string, label: string | null, done: boolean) => db.query(
+    `INSERT INTO mistake_entries(user_id,source,source_question_id,topic_label,question_text,mastered_at)
+     VALUES ($1,'quiz',gen_random_uuid(),$2,'Kişisel soru metni',CASE WHEN $3 THEN now() ELSE NULL END)`,
+    [owner, label, done]);
+  await mistake(other, "Başkasının konusu", false);
+  await mistake(student, "Öğrenilmiş konu", true);
+  await mistake(student, null, false);
+  await mistake(student, "deneme@example.com", false);
+  const noteRequest = await voiceRequest(undefined, true);
+  const noteBalance = await balance();
+  const noteCalls = calls;
+  const empty = await send(noteRequest);
+  expect(empty.status).toBe(422);
+  expect(await empty.json()).toMatchObject({ code: "deck_mistakes_empty" });
+  expect(await balance()).toBe(noteBalance);
+  expect(calls).toBe(noteCalls);
+  await mistake(student, topic, false);
+  await mistake(student, "ÜSLÜ SAYILAR", false);
+  prompts.length = 0;
+  const actual = await send({ ...noteRequest, history: [{ role: "user", text: "Hücre bölünmesi" }] });
+  expect(actual.status).toBe(200);
+  const deck = await actual.json();
+  expect(deck.cards).toHaveLength(5);
+  expect(deck.credits).toBe(CREDIT_COSTS.flashcards);
+  expect(prompts[0]).toContain(JSON.stringify([topic]));
+  expect(prompts.join(" ")).not.toMatch(/Kişisel|Başkasının|Hücre|Öğrenilmiş|example.com|ÜSLÜ SAYILAR/);
+  expect((await db.query("SELECT id FROM flashcards WHERE set_id=$1", [deck.setId])).rows).toHaveLength(5);
+  await db.query("UPDATE mistake_entries SET mastered_at=now() WHERE user_id=$1", [student]);
+  expect(await (await send(noteRequest)).json()).toEqual({ ...deck, credits: 0 });
+  expect((await send({ ...noteRequest, operationId: crypto.randomUUID() })).status).toBe(422);
+  expect(await balance()).toBe(noteBalance - CREDIT_COSTS.flashcards);
+  expect(calls).toBe(noteCalls + 1);
 }

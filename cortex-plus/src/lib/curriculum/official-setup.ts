@@ -152,3 +152,26 @@ export function subjectForPlannedUnit(
   const estCount = est ? questionCount(def.key, est.exam, est) : null;
   return est && estCount ? { key: def.key, exam: est.exam, questionCount: estCount, estimated: true } : null;
 }
+
+/**
+ * Resmî testteki dersin göreli payı. Kaynak katsayı veriyorsa katsayı,
+ * vermiyorsa aynı testteki soru payı kullanılır. Üniteye soru kotası veya
+ * yerleştirme puanı atfetmez. Tahmini dağılımlar planı değiştiremez.
+ */
+export function officialSubjectShare(exam: SetupExam, programId: string, part: string | null): number | null {
+  const def = setupSubjectDefs(exam).find(d => d.programIds.includes(programId) && (d.part ?? null) === part);
+  if (!def) return null;
+  const names = def.structure?.subjects ?? STRUCTURE_SUBJECTS[def.key];
+  if (!names?.length) return null;
+  const test = def.structure?.exam ?? def.part ?? "LGS";
+  const rows = CURRICULUM.examStructures.filter(row => row.exam === test && !row.estimate);
+  const coefficients = rows.every(row => row.weight != null && row.weight > 0);
+  let total = 0;
+  let own = 0;
+  for (const row of rows) {
+    const share = coefficients ? row.weight! : row.count;
+    total += share;
+    if (names.includes(row.subject)) own += share;
+  }
+  return own > 0 && total > 0 ? own / total : null;
+}

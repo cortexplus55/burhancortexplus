@@ -46,7 +46,7 @@ export type OfficialSetupBody = {
   studyDays?: number[];
   availability?: StudyAvailability;
   hardTopics: string[];
-  topicOrderManual: true;
+  topicOrderManual: boolean;
   learningPreferences: Record<string, unknown>;
 };
 
@@ -271,7 +271,8 @@ export function OfficialSetupFlow({
       dailyMinutes: minutes,
       ...(availability ? { availability, studyDays } : {}),
       hardTopics: topics.filter((t) => ratings[t.unitId] === "zayif").map((t) => t.topic),
-      topicOrderManual: true,
+      // Bu ekranda ünite seçilir, sırası elle değiştirilmez.
+      topicOrderManual: false,
       learningPreferences: {
         examTrack: treeDef ? EXAM_TRACK[exam] : exam === "lgs" ? "lgs" : alan === "tyt" ? "tyt" : "yks",
         studyBand: exam === "lgs" ? "ortaokul" : exam === "tus" || exam === "dus" || exam === "ales" ? "universite" : "sinav",

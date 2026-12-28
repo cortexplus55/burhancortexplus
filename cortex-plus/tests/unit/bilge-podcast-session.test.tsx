@@ -38,3 +38,43 @@ it("K048 · konuşmadan sohbete taşınan onay, tek istekle kayıtlı bölüme g
   expect(screen.queryByRole("link")).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
+
+const pdf = "10000000-0000-4000-a000-000000000789";
+function FocusOffer() {
+  const commandText = "Bu PDF'deki yanlışlarımdan kısa podcast hazırla";
+  const session = usePodcastSession(initial);
+  return <PodcastOffer request={{ operationId: initial, history: [], message: commandText, documentId: pdf }}
+    command={readPodcastCommand(commandText)!} session={session} close={vi.fn()} onStart={vi.fn()} />;
+}
+
+it("K048 · konu ve bedel önceden görünür, kapsam değişirse yeni onay ister", async () => {
+  let topics = ["Genetik aktarım", "Protein sentezi"];
+  const fetcher = vi.fn(async (_path: string, opts: RequestInit) =>
+    opts.method === "POST" ? Response.json({ code: "focus_changed" }, { status: 409 })
+      : Response.json({ total: 60, price: 30, weakTopics: topics }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<FocusOffer />);
+  await screen.findByText("Genetik aktarım · Protein sentezi");
+  expect(fetcher.mock.calls[0][0]).toBe("/api/learning/podcast/generate?weakDocumentId=" + pdf);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Podcast hazırla · 30 Kredi"));
+  await screen.findByText(/Konular değişti/);
+  expect(JSON.parse(String(fetcher.mock.calls[1][1].body))).toEqual({
+    topic: "Seçili PDF", approvedCredits: 30, length: "ozet", documentId: pdf, weakTopics: topics, clientRequestId: initial,
+  });
+  topics = ["Protein sentezi"];
+  fireEvent.click(screen.getByText("Konuları ve ücreti kontrol et"));
+  await screen.findByText("Protein sentezi");
+  expect(screen.getByText("Podcast hazırla · 30 Kredi")).toBeTruthy();
+  expect(fetcher.mock.calls.filter(([, req]) => req.method === "POST")).toHaveLength(1);
+});
+
+it("K048 · PDF'de açık yanlış yokken genel üretim düğmesi sunmaz", async () => {
+  const fetcher = vi.fn(async () => Response.json({ total: 60, price: 30, weakTopics: [] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<FocusOffer />);
+  await screen.findByText(/açık yanlış bulamadım/);
+  expect(screen.queryByText(/Podcast hazırla/)).toBeNull();
+  fireEvent.click(screen.getByText("Vazgeç"));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

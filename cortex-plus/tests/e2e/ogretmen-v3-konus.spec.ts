@@ -442,3 +442,34 @@ test("Bilge · onaylı podcast görüşme bitince sohbete taşınır @public", a
   expect(operationId).toHaveLength(36);
   expect(requests).toEqual([{ topic: "Üslü sayılar", length: "ozet", approvedCredits: 30, clientRequestId: operationId }]);
 });
+
+test("Bilge · yanlış konularında açık onay ve boş defterde ücretsiz dönüş @public", async ({ page }) => {
+  await offlineStudent(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const message = "Yanlış yaptığım konulardan beş kart oluştur.";
+  const requests: unknown[] = [];
+  let chat = 0;
+  await page.route("**/api/ai/chat**", route => { chat++; return route.abort(); });
+  const detail = "Yanlışlar Defteri’nde çalışabileceğim açık bir konu bulamadım. Kredi kullanılmadı.";
+  await page.route("**/api/tutor/study-deck", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ status: 422, json: { code: "deck_mistakes_empty", detail } });
+  });
+  await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
+  const input = page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...");
+  const offer = page.getByRole("group", { name: "Kart üretimi onayı" });
+  for (const accept of [false, true]) {
+    await input.fill(message);
+    await page.getByRole("button", { name: "Gönder", exact: true }).click();
+    await expect(offer).toContainText("Yanlışlar Defteri · Açık konular");
+    const confirm = offer.getByRole("button", { name: /5 kart hazırla · 3 Kredi/ });
+    await expect(confirm).toBeVisible();
+    expect(requests).toHaveLength(0);
+    await (accept ? confirm : offer.getByRole("button", { name: "Vazgeç" })).click();
+    await expect(offer).toHaveCount(0);
+  }
+  await expect(page.getByText(detail, { exact: true })).toBeVisible();
+  expect(requests).toEqual([{ message, operationId: expect.any(String), history: [] }]);
+  expect(chat).toBe(0);
+  await expect(input).toBeEditable();
+});

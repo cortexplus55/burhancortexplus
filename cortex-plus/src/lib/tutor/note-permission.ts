@@ -47,3 +47,20 @@ export function notePermission(
     },
   };
 }
+
+// Eski yazılı izin, ses geçmişi ve öğretmen seçimi tek başlarına yeterli değildir.
+// Ses izni ana iznin o anki sürümüne bağlıdır. Kapatıp açmak erişimi geri getirmez.
+export const VOICE_NOTE_FIELD = "tutor_note_voice_v1";
+const voiceGrant = z.object({ parent: z.string().uuid(), revision: z.string().uuid() }).strict();
+
+export function grantVoiceNotes(metadata?: Record<string, unknown>) {
+  const parent = consent.safeParse(metadata?.[NOTE_PERMISSION_FIELD]);
+  return parent.success ? { parent: parent.data.revision, revision: crypto.randomUUID() } : null;
+}
+
+export function voiceNoteRevision(metadata?: Record<string, unknown>): string | null {
+  const current = noteConsent(metadata);
+  const voice = voiceGrant.safeParse(metadata?.[VOICE_NOTE_FIELD]);
+  if (!current || !voice.success || voice.data.parent !== current.revision.split(".")[0]) return null;
+  return current.revision + ":" + voice.data.revision;
+}

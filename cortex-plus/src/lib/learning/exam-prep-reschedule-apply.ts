@@ -23,6 +23,7 @@ import {
 } from "@/lib/learning/exam-prep-plan";
 import { isBonusStep } from "@/lib/learning/topic-step-coverage";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
+import { refreshOfficialOrder } from "@/lib/curriculum/official-plan-priority";
 import { reportPrepError } from "@/lib/observability/prep-error";
 
 /**
@@ -261,6 +262,7 @@ export async function rebuildPrepSchedule(
   const plan = pendingWorkPlan(input.nodes.filter((n) => !protectedNodes.some((p) => p.id === n.id)));
   const growth = input.growth ?? "redistribute";
   const completed = completedRefsFromDoneNodes(protectedNodes);
+  const topics = await refreshOfficialOrder(service, input).catch(() => input.topics);
   const rebuilt = redistributeRemainingSchedule({
     previous: input.previous,
     completed,
@@ -268,7 +270,7 @@ export async function rebuildPrepSchedule(
     studyDays: input.studyDays,
     availability: input.availability,
     daysToExam: daysUntilExam(input.examDate),
-    topics: input.topics,
+    topics,
     targetScore: input.targetScore,
     pendingWork: plan.pendingWork,
     growth,

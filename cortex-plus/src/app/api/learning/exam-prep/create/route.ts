@@ -43,7 +43,8 @@ import { getProgram } from "@/lib/curriculum/registry";
 import { reportPrepError } from "@/lib/observability/prep-error";
 import { queuePrepJob } from "@/lib/learning/prep-jobs";
 import { PREP_SPINE_SHADOW_FLAG } from "@/lib/learning/spine/spine";
-import { orderOfficialUnits, type OrderableUnit } from "@/lib/curriculum/official-plan-order";
+import type { OrderableUnit } from "@/lib/curriculum/official-plan-order";
+import { planOfficialUnits } from "@/lib/curriculum/official-plan-priority";
 import { officialUnitTopic, verifyPlannedUnits } from "@/lib/curriculum/official-setup";
 import { applySetupWrites, runPrepSetupFinish, saveSetupFinish } from "@/lib/learning/prep-setup-finish";
 import {
@@ -133,10 +134,9 @@ function checkedOfficialPlan<
   const units = verifyPlannedUnits(prefs.officialPlan.units);
   if (units.length !== prefs.officialPlan.units.length) return null;
   if (units.length !== topics.length || units.some((u, i) => u.topic !== topics[i])) return null;
-  // Öz değerlendirme sırayı belirler: Zayıf öne (ders içi sıra korunur), Biliyorum sona.
   // Eski istemciden gelen numaralı ünite adı ("· 2. Hikâye") yolda numarasız yazılır.
   const clean = units.map((u) => ({ ...u, topic: officialUnitTopic(u.unitId, u.topic) }));
-  return { ...prefs, officialPlan: { ...prefs.officialPlan, units: orderOfficialUnits(clean) } };
+  return { ...prefs, officialPlan: { ...prefs.officialPlan, units: clean } };
 }
 
 // Serbest metinler reddedilmez, kırpılır (Paket I #12): 43 karakterlik ders adı kurulumu 400 ile düşürüyordu.
@@ -218,6 +218,12 @@ export async function POST(request: Request) {
   // kalktı). Belgesiz ders yolu planı 2 Kredi (aşağıda); belgeli kurulumda belge ücreti iskeleti kapsar.
 
   const v2 = await isFeatureEnabled(service, PDF_LEARNING_V2_FLAG);
+  if (learningPreferences?.officialPlan) {
+    learningPreferences.officialPlan.units = await planOfficialUnits(
+      service, userId, learningPreferences.officialPlan,
+      { manualOrder: parsed.data.topicOrderManual === true },
+    );
+  }
   const officialUnits = learningPreferences?.officialPlan?.units ?? null;
   const requestedTopics = officialUnits ? officialUnits.map((u) => u.topic) : parsed.data.topics;
   const knownTopics = officialUnits ? officialUnits.filter((u) => u.rating === "iyi").map((u) => u.topic) : [];

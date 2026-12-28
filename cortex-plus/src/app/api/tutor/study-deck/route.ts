@@ -65,6 +65,7 @@ export async function POST(request: Request) {
   const outcome = await createTeacherDeck(service, {
     userId, operationId, topic, context, count: command.count, kind: command.kind, signal: request.signal,
     ...(pdf ? { pdf } : {}),
+    ...(command.fromMistakes ? { fromMistakes: true as const } : {}),
   });
   if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.extra ?? {});
   return NextResponse.json(outcome.deck, {

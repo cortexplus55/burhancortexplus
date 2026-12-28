@@ -1,5 +1,5 @@
 /** Öğrencinin açık deste isteği. Konu işaretle belirtilmişse ders bağlamından ayrıca çözülür. */
-export type DeckCommand = { kind: "true_false" | "flashcards"; count: number; topic: string | null };
+export type DeckCommand = { kind: "true_false" | "flashcards"; count: number; topic: string | null; fromMistakes?: true };
 
 const units = ["sifir", "bir", "iki", "uc", "dort", "bes", "alti", "yedi", "sekiz", "dokuz"];
 const tens = ["", "on", "yirmi", "otuz", "kirk", "elli", "altmis", "yetmis", "seksen", "doksan"];
@@ -50,6 +50,7 @@ export type PodcastCommand = {
   length: "diyalog" | "ozet" | "soru_cevap" | "basit" | "derin";
   topic: string | null;
   pdf: boolean;
+  weakFocus?: true;
 };
 
 const formats: Record<string, PodcastCommand["length"]> = {
@@ -74,6 +75,13 @@ export function readPodcastCommand(message: string): PodcastCommand | null {
   while (words.length && FILLER.test(fold(words.at(-1)!))) words.pop();
   const raw = words.join(" ");
   const key = fold(raw);
+  // Yalnız öğrencinin açıkça seçtiği PDF ile ilişkili yanlışları kullan.
+  // Sohbet geçmişi veya belge adı tek başına eksik konu kanıtı sayılmaz.
+  const focus = /^bu pdf['’ ]?(?:de|te|deki|teki|den|ten) (.+)$/u.exec(key)?.[1];
+  if (focus && (/^(?:eksiklerim|yanlislarim)(?:den|dan|e gore|a gore|le ilgili|la ilgili)$/u.test(focus) ||
+      /^(?:eksik konularimdan|(?:eksik kaldigim|eksik oldugum|zorlandigim|yanlis yaptigim) konulardan)$/u.test(focus))) {
+    return { kind: "podcast", pdf: true, topic: null, length, weakFocus: true };
+  }
   if (/^bu pdf['’ ]?(?:den|ten)$/u.test(key)) return { kind: "podcast", pdf: true, topic: null, length };
   if (EXTERNAL.test(key) || REPORTED.test(key) || /(?:\d|podcast|dakika|kart|degil|['’](?: |$))/u.test(key)) return null;
   const topic = subject(raw);
@@ -168,6 +176,12 @@ export function readDeckCommand(message: string): DeckCommand | null {
   // “Beş kartı çıkar” silme isteği olabilir. Kaynak veya konu olmadan üretim teklif etme.
   if (command[0].startsWith(" cikar") && ((!raw && !trailing) ||
       /(?:^| )(?:liste|deste|kutu|paket|grup|kutuphane|koleksiyon)\p{L}*(?: |$)/u.test(fold(raw)))) return null;
+  // Yalnız açık, olumlu defter isteği. Kişisel kaynaklar genel bir konuya
+  // dönüşmez. Başlık öğrenciye gösterilir, asıl kapsamı sunucu okur.
+  if (/^(?:(?:yanlis|hata) yaptigim konulardan|yanlislarimdan|yanlis(?:lar)? defterimden|yaptigim hatalardan)$/u.test(fold(raw))) {
+    if (command[0].startsWith(" cikar")) return null;
+    return { kind, count, topic: "Yanlışlar Defteri · Açık konular", fromMistakes: true };
+  }
   const topic = subject(raw);
   return topic === undefined ? null : { kind, count, topic };
 }

@@ -4,6 +4,7 @@ import { PREP_STATION_CONTEXT_FLAG } from "@/lib/learning/station-context";
 import { serveLiveVoice } from "@/lib/tutor/realtime/live-voice-server";
 import { realtimeGuard, routeDeps } from "@/lib/tutor/realtime/route-guard";
 import { authorizeVoiceReply, loadVoiceTurnState } from "@/lib/tutor/realtime/session";
+import { voiceTutorNotes } from "@/lib/tutor/realtime/voice-tutor-notes";
 import { voiceTurnDeps } from "@/lib/tutor/realtime/voice-turn-deps";
 
 export const runtime = "nodejs";
@@ -28,7 +29,9 @@ export async function GET(request: Request) {
     },
     async engine() {
       const topicOnlySearch = await isFeatureEnabled(service, PREP_STATION_CONTEXT_FLAG, userId).catch(() => false);
-      return voiceTurnDeps(service, userId, { topicOnlySearch });
+      const turn = voiceTurnDeps(service, userId, { topicOnlySearch });
+      turn.deps.teachingCue = voiceTutorNotes(guard.ctx);
+      return turn;
     },
   }), { maxPayload: 80_000 });
 }

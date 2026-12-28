@@ -168,9 +168,23 @@ it("açık ders isteğinde çıkarma ve nazik konuşma kalıplarını ayırır",
   }
 });
 
-it.each(["Yanlış yaptığım konulardan", "Yanlış defterimden", "Zorlandığım konular hakkında", "Sonuçlarımdan",
-  "Denemelerimden", "Notlarımdan", "Ders notlarımdan", "Yanlışlarımdan", "Cevaplarımdan", "Sınav sonuçlarımdan",
-  "Hata yaptığım konulardan", "Yapamadığım sorulardan", "Yaptığım hatalardan", "Çalıştığım konulardan",
+it.each(["Yanlış yaptığım konulardan", "Yanlış defterimden", "Yanlışlar Defterimden", "Yanlışlarımdan",
+  "Hata yaptığım konulardan", "Yaptığım hatalardan"])("açık defter isteği yalnız sunucu kaynağını seçer · %s", source => {
+  for (const [task, kind] of [["beş kart oluştur", "flashcards"], ["5 doğru yanlış sorusu hazırla", "true_false"]]) {
+    const message = "Bilge, " + source + " bana " + task;
+    expect(readDeckCommand(message)).toEqual({ fromMistakes: true, count: 5, kind, topic: "Yanlışlar Defteri · Açık konular" });
+    expect(resolveDeckTopic(here, [user(message)])).toBeNull();
+  }
+  expect(readPodcastCommand(source + " kısa bir podcast hazırlar mısın?")).toBeNull();
+  for (const blocked of ["Ali " + source, "İptal, " + source, "PDF'den " + source, source + " ve son dersten"]) {
+    expect(readDeckCommand(blocked + " beş kart oluştur")).toBeNull();
+  }
+  expect(readDeckCommand(source + " 5 kartı çıkar")).toBeNull();
+});
+
+it.each(["Zorlandığım konular hakkında", "Sonuçlarımdan",
+  "Denemelerimden", "Notlarımdan", "Ders notlarımdan", "Cevaplarımdan", "Sınav sonuçlarımdan",
+  "Yapamadığım sorulardan", "Çalıştığım konulardan",
   "Dünkü dersten", "Defterden", "Kitabımdan"])("kişisel kaynağa konu uydurmaz · %s", source => {
   const deck = source + " beş kart oluştur";
   const podcast = source + " kısa bir podcast hazırlar mısın?";

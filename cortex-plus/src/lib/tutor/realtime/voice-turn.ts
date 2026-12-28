@@ -97,6 +97,8 @@ export type VoiceTurnInput = {
 export type UsageRow = { kind: "stt" | "llm" | "tts" | "search" | "search_call"; model: string; tokensIn: number; tokensOut: number; costUsd?: number };
 
 export type VoiceTurnDeps = {
+  /** Tek bir kesinleşmiş söz için sunucudan sabit bir anlatım önerisi. Oturuma yazılmaz. */
+  teachingCue?: (question: string, signal: AbortSignal) => Promise<string>;
   /** Current paid sessions authorize generation after recognizing a real question. */
   authorizeReply?: (signal: AbortSignal, phase: "check" | "deliver") => Promise<RealtimeActivityResponse>;
   usedBackup?: () => boolean;
@@ -312,6 +314,7 @@ export async function runVoiceTurn(
   let uncertain: string[] = [];
   let check: ReturnType<typeof speechCheck> = null;
   let deckUncertain = Boolean(input.priorDeckUncertain);
+  let verifiedSubject = false;
   if (input.kind === "speech") {
     let results: Awaited<ReturnType<VoiceTurnDeps["stt"]>>[];
     try {
@@ -355,6 +358,9 @@ export async function runVoiceTurn(
       afterHoldMs: input.afterHoldMs ?? null,
     });
     userText = mergeUserText([...input.priorText, ...kept.map((result) => result.text)]);
+    // İstemcinin gönderdiği önceki sözler ile taslaklar kişisel not seçemez.
+    verifiedSubject = !input.priorText.length && !dropped.length && kept.length > 0 &&
+      kept.every(part => !part.uncertain.length && part.confidence != null && part.confidence >= 0.6 && part.confidence <= 1);
     uncertain = [...new Set(kept.flatMap((result) => result.uncertain))].slice(0, 3);
     // Komutla başlayan işlem için bir sayı ya da olumsuzluk kaçırmış olma riskini de denetle.
     if (input.deckOperationId) {
@@ -466,7 +472,7 @@ export async function runVoiceTurn(
         source.documentIds.length === 1 ? source.documentIds[0] : undefined;
       const selected = documentId && /\.pdf$/iu.test(source?.documentNames?.[documentId] ?? "")
         ? { documentId, ...(input.prepId ? { prepId: input.prepId } : {}) } : null;
-      const history = pdf ? [] : [...input.seedHistory, ...input.history].slice(-8)
+      const history = pdf || (command.kind !== "podcast" && command.fromMistakes) ? [] : [...input.seedHistory, ...input.history].slice(-8)
         .map(({ role, text }) => ({ role, text: text.slice(0, 1000) }));
       const missingSource = pdf ? (selected ? null : pdfDeck ? pdfDeckQuestion(pdfDeck) : "Podcast için tek bir PDF seçer misin?")
         : source?.mode === "only"
@@ -740,15 +746,29 @@ export async function runVoiceTurn(
     publish(stream.push(text));
   };
 
+  const mayAdapt = verifiedSubject && !uncertain.length && !deckUncertain && !screenFailed &&
+    !input.imageDataUrl && !input.pointedStep && !source?.unavailable && !notesOnly &&
+    !plan.web && !plan.documents && !grounding && !hintRequested &&
+    !input.instructions.includes("Bağımsız uygulama sürüyor") &&
+    (directExplanation || /(?:^| )(?:nedir|öğret|öğretir misin|örnek ver)[.!?]*$/iu.test(userText));
   const ask = async (list: VoiceChatMessage[], tools: boolean) => {
     let toolCall: { id: string; name: string; args: string } | null = null;
+    // Yeniden denemede izin ve konu tekrar okunur. Bir önceki denemenin önerisi
+    // araştırmaya, geçmişe veya başka bir konuşmaya taşınmaz.
+    const cue = mayAdapt && list === messages && deps.teachingCue
+      ? await deps.teachingCue(userText, signal).catch(() => "") : "";
+    if (!live()) return null;
+    const first = list[0];
+    const adapted: VoiceChatMessage[] = cue && first?.role === "system"
+      ? [{ role: "system", content: first.content + "\n" + cue }, ...list.slice(1)]
+      : list;
     await deps.llm({
-      messages: list,
-      tools,
+      messages: adapted,
+      tools: tools && !cue,
       signal,
       onEvent: (event) => {
         if (event.type === "text") takeText(event.text);
-        else if (event.type === "tool") toolCall ??= event;
+        else if (event.type === "tool") { if (!cue) toolCall ??= event; }
         else deps.usage({ kind: "llm", model: event.model, tokensIn: event.tokensIn, tokensOut: event.tokensOut });
       },
     });

@@ -91,6 +91,7 @@ jobs:
           sed "s/^major_version = .*/major_version = ${PG_MAJOR}/" supabase/config.toml > /tmp/prova/supabase/config.toml
           supabase db start --workdir /tmp/prova
           PROVA_DUMP="$RUNNER_TEMP/yedek/kaynak.dump" bash scripts/prova-sentetik.sh
+          python3 scripts/prova-sentetik-belge.py save
           # Ürün sahibinin canlıda çalıştıracağı salt okunur sayım raporu burada kaynak veritabanında koşar; çıktısı
           # provanın "beklenen" girdisi olur (rapor bozulursa ya da sayılar tutmazsa iş düşer).
           beklenen="$(psql "$PROVA_DB_URL" -v ON_ERROR_STOP=1 -X -At -F= -f scripts/kayit-sayilari.sql \
@@ -112,3 +113,5 @@ jobs:
         env:
           PROVA_GERI_AL: "1"
         run: PROVA_DUMP="$RUNNER_TEMP/yedek/cortex.dump" bash scripts/geri-yukleme-provasi.sh
+      - name: Örnek PDF içeriklerini ve öğrenci erişimini karşılaştır
+        run: python3 scripts/prova-sentetik-belge.py check

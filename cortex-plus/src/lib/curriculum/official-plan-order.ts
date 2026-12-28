@@ -1,21 +1,31 @@
+import { PRIORITY_V1 } from "@/lib/adaptive/config/mastery-v1";
 import type { UnitRating } from "@/lib/curriculum/official-setup-select";
 
-/**
- * Resmî kurulumda öz değerlendirmenin yola etkisi (1 Kasım 2026, PR #466 canlı testi).
- *
- * Kural (genel, sınav adına bakmaz):
- * 1. Ön koşul sırası ders içinde bozulmaz. "Ders" = aynı bölüm (TYT/AYT) ve aynı resmî program.
- * 2. "Zayıf" ünitesi olan her dersin, o üniteye kadarki üniteleri (ön koşullarıyla) yolun başına alınır;
- *    birden çok ders varsa bu zincirler sırayla dönüşümlü dizilir, böylece her Zayıf ünite erkenden gelir.
- *    Zincirdeki "Biliyorum" üniteleri zinciri uzatmaz (öğrenci biliyor; ön koşul sağlanmış sayılır).
- * 3. Kalan üniteler kurulumdaki sırasıyla gelir.
- * 4. "Biliyorum" üniteleri en sona alınır ve takvimde daha kısa süre alır (`selfKnown`).
- * Puan verilmemişse sıra hiç değişmez.
- */
 export type OrderableUnit = { topic: string; programId: string; part: string | null; rating?: UnitRating | null };
 
-export function orderOfficialUnits<U extends OrderableUnit>(units: readonly U[]): U[] {
-  if (!units.some((u) => u.rating === "zayif" || u.rating === "iyi")) return units.slice();
+export type OfficialUnitPriority = {
+  /** Pay ve risk 0–1 aralığında. Bilinmeyen değer öncelik kazandırmaz. */
+  examWeight: number | null;
+  forgettingRisk: number | null;
+};
+
+function score(input?: OfficialUnitPriority) {
+  const ratio = (v?: number | null) => v != null && Number.isFinite(v) ? Math.max(0, Math.min(v, 1)) : 0;
+  return PRIORITY_V1.importanceWeight * ratio(input?.examWeight) +
+    PRIORITY_V1.reviewUrgencyWeight * ratio(input?.forgettingRisk);
+}
+
+/**
+ * Aynı resmî program ve bölüm bir ön koşul zinciridir. Sıradaki zayıf ünite
+ * kendi ön koşullarını da öne alır. Eşitlikte eski dönüşümlü sıra korunur.
+ * Öz değerlendirme bir üniteyi kısaltabilir, fakat hiçbirini plandan silmez.
+ * Doğrulanmış tekrarın atlanmasına learned-skip sunucuda karar verir.
+ */
+export function orderOfficialUnits<U extends OrderableUnit>(
+  units: readonly U[],
+  options: { manualOrder?: boolean; priorities?: ReadonlyMap<U, OfficialUnitPriority> } = {},
+): U[] {
+  if (options.manualOrder || !units.some((u) => u.rating === "zayif" || u.rating === "iyi")) return units.slice();
   const groups = new Map<string, U[]>();
   for (const unit of units) {
     const key = `${unit.part ?? ""}|${unit.programId}`;
@@ -23,17 +33,23 @@ export function orderOfficialUnits<U extends OrderableUnit>(units: readonly U[])
     list.push(unit);
     groups.set(key, list);
   }
-  const chains: U[][] = [];
+  const chains: { unit: U; priority: number }[][] = [];
   for (const list of groups.values()) {
-    let last = -1;
-    list.forEach((u, i) => {
-      if (u.rating === "zayif") last = i;
-    });
-    if (last >= 0) chains.push(list.slice(0, last + 1).filter((u) => u.rating !== "iyi"));
+    const chain: { unit: U; priority: number }[] = [];
+    let priority: number | null = null;
+    for (let index = list.length - 1; index >= 0; index--) {
+      const unit = list[index]!;
+      if (unit.rating === "zayif") priority = score(options.priorities?.get(unit));
+      if (priority != null && unit.rating !== "iyi") chain.push({ unit, priority });
+    }
+    if (chain.length) chains.push(chain.reverse());
   }
   const front: U[] = [];
-  for (let step = 0; chains.some((c) => step < c.length); step += 1) {
-    for (const chain of chains) if (step < chain.length) front.push(chain[step]!);
+  while (chains.length) {
+    const best = Math.max(...chains.map(chain => chain[0]!.priority));
+    // Tek seferde her eşit zincirin yalnızca başı açılabilir.
+    for (const chain of chains) if (chain[0]!.priority === best) front.push(chain.shift()!.unit);
+    for (let i = chains.length - 1; i >= 0; i--) if (!chains[i]!.length) chains.splice(i, 1);
   }
   const placed = new Set(front);
   const middle = units.filter((u) => !placed.has(u) && u.rating !== "iyi");

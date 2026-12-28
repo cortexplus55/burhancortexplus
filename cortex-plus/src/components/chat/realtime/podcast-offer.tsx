@@ -8,8 +8,8 @@ import { studioPodcastReadyHref } from "@/lib/mobile/chat-production";
 import { resolveDeckTopic, type PodcastCommand } from "@/lib/tutor/deck-intent";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
 
-type Quote = { price: number; total: number };
-type Phase = "quote" | "ready" | "running" | "failed" | "unavailable" | "saved";
+type Quote = { price: number; total: number; weakTopics?: string[] };
+type Phase = "quote" | "ready" | "running" | "failed" | "unavailable" | "saved" | "no-focus" | "focus-changed";
 
 type Snapshot = { phase: Phase; quote: Quote | null; saved: string };
 
@@ -26,17 +26,24 @@ function newSession(operationId: string | undefined) {
       watchers.add(fn);
       return () => { watchers.delete(fn); };
     },
-    async loadQuote() {
+    async loadQuote(weakDocumentId?: string) {
       if (fetching || state.phase !== "quote") return;
       fetching = true;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 12000);
       try {
-        const res = await fetch("/api/learning/podcast/generate", { cache: "no-store", signal: controller.signal });
+        const query = weakDocumentId ? "?weakDocumentId=" + encodeURIComponent(weakDocumentId) : "";
+        const res = await fetch("/api/learning/podcast/generate" + query, { cache: "no-store", signal: controller.signal });
         const body = await res.json();
         if (!res.ok || !Number.isSafeInteger(body?.price) || body.price < 0 ||
           !Number.isSafeInteger(body.total) || body.total < 0) throw new Error();
-        this.update({ quote: { price: body.price, total: body.total }, phase: "ready" });
+        const weakTopics = weakDocumentId ? body.weakTopics : undefined;
+        if (weakDocumentId) {
+          if (!Array.isArray(weakTopics) || weakTopics.length > 3 ||
+              weakTopics.some(title => typeof title !== "string" || !title.trim())) throw new Error();
+          if (!weakTopics.length) return this.update({ quote: null, phase: "no-focus" });
+        }
+        this.update({ quote: { price: body.price, total: body.total, weakTopics }, phase: "ready" });
       } catch {
         this.update({ phase: "unavailable", quote: null });
       } finally {
@@ -67,12 +74,13 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
   const format = PODCAST_FORMAT_OPTIONS.find(option => option.id === command.length);
   const valid = session.operationId === request.operationId && Boolean(request.documentId) === command.pdf && Boolean(topic && topic.length >= 3);
   useEffect(() => {
-    if (valid && phase === "quote") void session.loadQuote();
-  }, [valid, phase, session]);
+    if (valid && phase === "quote") void session.loadQuote(command.weakFocus ? request.documentId : undefined);
+  }, [valid, phase, session, command.weakFocus, request.documentId]);
 
   if (!valid || !format) return null;
   async function start() {
-    if (!quote || phase !== session.get().phase || (phase !== "ready" && phase !== "failed")) return;
+    if (!quote || Boolean(command.weakFocus) !== Boolean(quote.weakTopics) ||
+        phase !== session.get().phase || (phase !== "ready" && phase !== "failed")) return;
     session.update({ phase: "running" });
     onStart();
     const controller = new AbortController();
@@ -81,9 +89,13 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
       const res = await fetch("/api/learning/podcast/generate", {
         method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ topic, documentId: request.documentId, length: command.length,
-          clientRequestId: request.operationId, approvedCredits: quote.price }),
+          clientRequestId: request.operationId, approvedCredits: quote.price, weakTopics: quote.weakTopics }),
       });
       const data = await res.json();
+      if (!res.ok && command.weakFocus && (data?.code === "focus_changed" || data?.code === "document_not_ready")) {
+        session.update({ phase: "focus-changed", quote: null });
+        return;
+      }
       if (!res.ok && (data?.code === "price_changed" || res.status === 402)) {
         session.update({ phase: "unavailable", quote: null });
         return;
@@ -102,15 +114,20 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
 
   return (
     <div className="min-w-0 shrink-0 text-sm" role="group" aria-label="Podcast isteği">
-      <p className="truncate" title={topic ?? ""}>{topic}</p>
+      <p className="truncate" title={topic ?? ""}>{command.weakFocus ? "Seçili PDF · Eksiklerim" : topic}</p>
+      {quote?.weakTopics ? <p className="break-words">{quote.weakTopics.join(" · ")}</p> : null}
       <p>{format.label} · {podcastMinutesLabel(command.length)} · {command.length === "ozet" || command.length === "basit" ? "Ada" : "Ada ve Kerem"}</p>
       {phase === "quote" ? <p role="status">Ücret kontrol ediliyor…</p> : null}
+      {phase === "no-focus" ? <p role="status">Bu PDF ile eşleşen açık yanlış bulamadım. Kredi harcanmadı.</p> : null}
+      {phase === "focus-changed" ? <p role="status">Konular değişti veya sayfalar doğrulanamadı. Kredi harcanmadı.</p> : null}
       {phase === "running" ? <p role="status">Podcast hazırlanıyor… Derse devam edebilirsin.</p> : null}
       {phase === "failed" ? <p role="status">Kayıt doğrulanamadı. Aynı işlemi tekrar kontrol edebilirsin.</p> : null}
       {phase === "ready" && quote ? <p>Bakiye {quote.total} Kredi · İşlem sonrası {Math.max(0, quote.total - quote.price)} Kredi</p> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-        {phase === "unavailable" ? (
-          <button type="button" className="cx-deck-retry" onClick={() => session.update({ phase: "quote" })}>Ücreti tekrar kontrol et</button>
+        {phase === "unavailable" || phase === "focus-changed" ? (
+          <button type="button" className="cx-deck-retry" onClick={() => session.update({ phase: "quote" })}>
+            {command.weakFocus ? "Konuları ve ücreti kontrol et" : "Ücreti tekrar kontrol et"}
+          </button>
         ) : null}
         {(phase === "ready" || phase === "failed") && quote ? (
           <button type="button" className="cx-deck-retry" disabled={phase === "ready" && quote.total < quote.price} onClick={() => void start()}>

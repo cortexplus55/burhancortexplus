@@ -28,6 +28,7 @@ type State =
 export function TutorMemoryCard() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [enabled, setEnabled] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [edit, setEdit] = useState<{ id: string; topic: string; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -47,6 +48,7 @@ export function TutorMemoryCard() {
       }
       const data = await response.json();
       setEnabled(data?.enabled === true);
+      setVoiceEnabled(data?.enabled === true && data?.voiceEnabled === true);
       setState({ kind: "ready", notes: parseTutorMemoryNotes(data) });
     } catch {
       setState({ kind: "error" });
@@ -57,7 +59,7 @@ export function TutorMemoryCard() {
     void load();
   }, [load]);
 
-  async function change(body: { enabled: boolean } | NonNullable<typeof edit>) {
+  async function change(body: { enabled: boolean } | { voiceEnabled: boolean } | NonNullable<typeof edit>) {
     if (busyId || clearing || state.kind !== "ready") return;
     setBusyId("id" in body ? body.id : "permission");
     try {
@@ -69,7 +71,10 @@ export function TutorMemoryCard() {
         return;
       }
       const data = await response.json();
-      if ("enabled" in body && data?.enabled === body.enabled) setEnabled(data.enabled);
+      if ("enabled" in body && data?.enabled === body.enabled) {
+        setEnabled(data.enabled);
+        setVoiceEnabled(false);
+      } else if ("voiceEnabled" in body && data?.voiceEnabled === body.voiceEnabled) setVoiceEnabled(body.voiceEnabled);
       else if ("id" in body && data?.id === body.id && typeof data.note === "string") {
         setState({ kind: "ready", notes: state.notes.map(row => row.id === body.id ? { ...row, note: data.note } : row) });
         setEdit(null);
@@ -138,6 +143,13 @@ export function TutorMemoryCard() {
             <input type="checkbox" checked={enabled} disabled={Boolean(busyId) || clearing}
               onChange={e => void change({ enabled: e.target.checked })} />
             <span className="cp-tmem-note">Öğretmenlerimin sohbet notlarını kaydetmesine ve kullanmasına izin veriyorum.</span>
+          </label>
+        )}
+        {state.kind === "ready" && enabled && (
+          <label className="cp-tmem-row">
+            <input type="checkbox" checked={voiceEnabled} disabled={Boolean(busyId) || clearing}
+              onChange={e => void change({ voiceEnabled: e.target.checked })} />
+            <span className="cp-tmem-note">Sesli öğretmenler de ilgili notlarıma göre anlatım biçimini uyarlayabilsin.</span>
           </label>
         )}
         {state.kind === "error" ? (

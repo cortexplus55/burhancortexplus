@@ -3,6 +3,7 @@ import { v5 as uuidv5 } from "uuid";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { parsePodcastLength } from "@/lib/learning/podcast-formats";
+import { coversPodcastFocus, weakPodcastFocus } from "@/lib/learning/podcast-weak-focus";
 import { runTeacherPodcast } from "@/lib/learning/teacher-podcast-run";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
 import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
@@ -16,9 +17,17 @@ export async function GET(request: Request) {
   const guard = await withUser(request, { scope: "podcast-quote", limit: 30 });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
+  const focusId = new URL(request.url).searchParams.get("weakDocumentId");
+  let weakTopics: string[] | undefined;
+  if (focusId !== null) {
+    if (!z.string().uuid().safeParse(focusId).success) return errorResponse(400, "invalid_input");
+    const focus = await weakPodcastFocus(service, userId, focusId);
+    if ("error" in focus) return errorResponse(focus.error === "document_not_ready" ? 409 : 503, focus.error);
+    weakTopics = focus.topics.map(item => item.title);
+  }
   const [wallet, tariff] = await Promise.all([readCreditWallet(service, userId), creditTariff(service, userId)]);
   if (!wallet) return errorResponse(503, "wallet_unavailable");
-  return NextResponse.json({ price: creditCostsFor(tariff).podcast, total: wallet.totalCredits },
+  return NextResponse.json({ price: creditCostsFor(tariff).podcast, total: wallet.totalCredits, weakTopics },
     { headers: { "Cache-Control": "private, no-store" } });
 }
 
@@ -35,6 +44,8 @@ const bodySchema = z.object({
    * birleşir (toplam ≤ 14 sayfa, bedel aynı). Yoksa tek konu (`topic`).
    */
   topics: studioTopicsSchema.optional(),
+  // Teklifte öğrencinin gördüğü, onayladığı başlıklar. Yetki ve kapsam aşağıda yeniden okunur.
+  weakTopics: z.array(z.string().min(3).max(120)).min(1).max(3).optional(),
 });
 
 /*
@@ -55,9 +66,11 @@ export async function POST(request: Request) {
 
   const parsedBody = bodySchema.safeParse(await request.json());
   if (!parsedBody.success) return errorResponse(400, "invalid_input");
-  const { documentId } = parsedBody.data;
-  const topics = parsedBody.data.topics ? uniqueTopics(parsedBody.data.topics) : undefined;
-  const topic = studioTopicLabel(parsedBody.data.topic, topics);
+  const { documentId, weakTopics } = parsedBody.data;
+  if (weakTopics && (!documentId || parsedBody.data.approvedCredits === undefined || parsedBody.data.topics ||
+      parsedBody.data.topic !== "Seçili PDF")) return errorResponse(400, "invalid_input");
+  const topics = weakTopics ?? (parsedBody.data.topics ? uniqueTopics(parsedBody.data.topics) : undefined);
+  const topic = studioTopicLabel(weakTopics?.[0] ?? parsedBody.data.topic, topics);
   const length = parsePodcastLength(parsedBody.data.length);
 
   // İstemci aynı üretimi tekrar istediğinde (yanıt kaybı dahil) aynı kaydı aç.
@@ -65,7 +78,7 @@ export async function POST(request: Request) {
   const clientRequestId = parsedBody.data.clientRequestId?.toLowerCase();
   if (parsedBody.data.approvedCredits !== undefined && !clientRequestId) return errorResponse(400, "missing_operation");
   const podcastId = clientRequestId
-    ? uuidv5(JSON.stringify(["studio-podcast", userId, clientRequestId, documentId, topic, topics, length]), uuidv5.URL)
+    ? uuidv5(JSON.stringify([weakTopics ? "weak-podcast" : "studio-podcast", userId, clientRequestId, documentId, topic, topics, length]), uuidv5.URL)
     : crypto.randomUUID();
   // Aynı onayın kapsamı değişirse kayıt kimliği değişir ama kredi anahtarı
   // değişmez. Eşzamanlı istekleri de merkezi ayırma/sahiplenme işlemi sınırlar.
@@ -97,13 +110,27 @@ export async function POST(request: Request) {
   }
 
   // Kredi ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
-  if (parsedBody.data.approvedCredits !== undefined && documentId) {
+  let confirmedFocus;
+  if (weakTopics && documentId) {
+    const focus = await weakPodcastFocus(service, userId, documentId);
+    if ("error" in focus) return errorResponse(focus.error === "document_not_ready" ? 409 : 503, focus.error);
+    if (focus.topics.length !== weakTopics.length || focus.topics.some((item, i) => item.title !== weakTopics[i])) {
+      return errorResponse(409, "focus_changed");
+    }
+    confirmedFocus = focus.topics;
+  } else if (parsedBody.data.approvedCredits !== undefined && documentId) {
     const pdf = await service.from("documents").select("id").eq("id", documentId).eq("user_id", userId)
       .eq("mime_type", "application/pdf").eq("status", "completed").is("deleted_at", null).maybeSingle();
     if (pdf.error || !pdf.data) return errorResponse(409, "document_not_ready");
   }
-  const source = await studioTeacherSource(service, { userId, topic, documentId, ...(topics ? { topics } : {}) });
-  if (!source) return errorResponse(409, "document_not_ready");
+  const selected = await studioTeacherSource(service, { userId, topic, documentId, ...(topics ? { topics } : {}) });
+  if (!selected) return errorResponse(409, "document_not_ready");
+  if (confirmedFocus && !coversPodcastFocus(selected, confirmedFocus)) return errorResponse(409, "focus_changed");
+  const source = confirmedFocus ? {
+    ...selected,
+    scopeLine: selected.scopeLine + " Her başlıkta karıştırılabilecek bir ayrımı kaynağa bağlı bir örnekle açıkla. " +
+      "Öğrenciye herhangi bir hata veya başarı düzeyi atfetme.",
+  } : selected;
 
   const outcome = await runTeacherPodcast(service, {
     userId,
@@ -118,7 +145,7 @@ export async function POST(request: Request) {
       if (error) throw new Error("podcast_save_failed");
     },
     topicLabel: topic,
-    prepTitle: source.fileName ?? topic,
+    prepTitle: confirmedFocus ? topic : source.fileName ?? topic,
     pages: source.pages,
     mode: source.mode,
     length,
