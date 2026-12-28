@@ -52,3 +52,20 @@ it("K046 · iki dersi birleştirmeden sabitler ve özel klasöre ekler, hesap de
   expect(readMarks("owner").size).toBe(1);
   expect(updateMark("", "1", {pinned:true})).toBeNull();
 });
+
+it("K046 · kayıtlı podcast’in kaldığı saniye yalnız kendi hesabında görünür ve mini oynatıcıyla yenilenir",async()=>{
+  const {savePodcastPosition}=await import("@/lib/learning/podcast-position");
+  const {act}=await import("@testing-library/react");
+  const episode={...entries[1],ready:true,resumeKey:"prep:topic:diyalog"};
+  const response=groupLibrary(courses,[episode],"",true);
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({groups:response})));
+  savePodcastPosition("other",episode.resumeKey,45000);
+  render(<LibrarySearch/>);
+  fireEvent.click(screen.getByText("Hazır olanlar"));
+  const link=await screen.findByRole("link");
+  expect(link.textContent).not.toContain("Kaldığın yer");
+  act(()=>savePodcastPosition("owner",episode.resumeKey,89000));
+  expect(link.textContent).toContain("Kaldığın yer 1:29");
+  act(()=>savePodcastPosition("owner",episode.resumeKey,0));
+  expect(link.textContent).not.toContain("Kaldığın yer");
+});

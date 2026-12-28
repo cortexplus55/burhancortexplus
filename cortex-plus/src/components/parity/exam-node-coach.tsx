@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowUp, GraduationCap } from "lucide-react";
 import { CreditGate } from "@/components/paywall/credit-gate";
+import type { ReviewTarget } from "@/lib/learning/mock-exam/coach";
 import { Markdown } from "@/components/markdown";
 import "@/styles/node-coach.css";
 
@@ -43,6 +44,7 @@ export function ExamNodeCoach({
   prepId,
   nodeId,
   itemText,
+  review,
   returnPath,
   onUsed,
   messages,
@@ -56,8 +58,6 @@ export function ExamNodeCoach({
    */
   embedded?: boolean;
   prepId: string;
-  nodeId: string;
-  itemText: string;
   returnPath: string;
   /**
    * Eğitmen cevap verdi (20 Ekim 2026). Oturum, soru cevaplanmadan önce gelen yardımı "ipuçlu"
@@ -68,15 +68,19 @@ export function ExamNodeCoach({
   messages: CoachMessage[];
   onMessagesChange: (update: CoachMessage[] | ((current: CoachMessage[]) => CoachMessage[])) => void;
   questionIndex: number;
-}) {
+} & (
+  | { nodeId: string; itemText: string; review?: never }
+  | { review: ReviewTarget; nodeId?: never; itemText?: never }
+)) {
   const [input, setInput] = useState("");
   // Keep late replies, the typing indicator and failures tied to their own question.
-  const scope = JSON.stringify([prepId, nodeId, questionIndex]);
+  const scope = JSON.stringify([prepId, nodeId, review?.reviewId, questionIndex]);
   const active = useRef(scope);
   const sending = useRef(new Set<string>());
   const retries = useRef(new Map<string, { body: string; id: string }>());
   const [pending, setPending] = useState<string[]>([]);
   const loading = pending.includes(scope);
+  const [reviewError, setReviewError] = useState("");
   const [paywall, setPaywall] = useState(false);
   const logRef = useRef<HTMLOListElement | null>(null);
   const thread = messages.filter((message) => message.role !== "marker" && questionOf(message) === questionIndex);
@@ -86,6 +90,7 @@ export function ExamNodeCoach({
     active.current = scope;
     setInput("");
     setPaywall(false);
+    setReviewError("");
     return () => { active.current = ""; };
   }, [scope]);
 
@@ -106,6 +111,7 @@ export function ExamNodeCoach({
     const clean = text.trim();
     if (!clean || loading || sending.current.has(scope)) return;
     sending.current.add(scope);
+    setReviewError("");
     const user: CoachMessage = { role: "user", content: clean, q: questionIndex };
     const next = [...messages, user];
     onMessagesChange((current) => [...current, user]);
@@ -115,7 +121,7 @@ export function ExamNodeCoach({
     const timer = setTimeout(() => abort.abort(), 120_000);
     let delivered = false;
     try {
-      const payload = { prepId, nodeId, itemText, messages: threadFor(next, questionIndex) };
+      const payload = { prepId, ...(review ? { review } : { nodeId, itemText }), messages: threadFor(next, questionIndex) };
       const body = JSON.stringify(payload);
       const prior = retries.current.get(scope);
       const requestId = prior?.body === body ? prior.id : globalThis.crypto?.randomUUID?.();
@@ -126,6 +132,12 @@ export function ExamNodeCoach({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, requestId }),
       });
+      if (review && (res.status === 409 || res.status === 402)) {
+        retries.current.delete(scope);
+        if (active.current === scope) setReviewError(res.status === 409
+          ? "Denemen güncellendi. İncelemeyi yenileyip tekrar dene." : "Bu mesaj için yeterli kredin yok.");
+        return;
+      }
       if (res.status === 402) {
         retries.current.delete(scope);
         if (active.current === scope) setPaywall(true);
@@ -134,7 +146,8 @@ export function ExamNodeCoach({
       const data = await res.json().catch(() => null);
       if (!res.ok || data?.ok === false || typeof data?.reply !== "string" ||
           !data.reply.trim() || data.reply.length > 2200) {
-        if (active.current === scope) toast.error("Eğitmen yanıtlayamadı. Mesajını tekrar gönderebilirsin.");
+        if (review && active.current === scope) setReviewError("Bilge yanıtlayamadı. Mesajını tekrar gönderebilirsin.");
+        else if (active.current === scope) toast.error("Eğitmen yanıtlayamadı. Mesajını tekrar gönderebilirsin.");
         return;
       }
       retries.current.delete(scope);
@@ -147,7 +160,8 @@ export function ExamNodeCoach({
       });
       if (!data.safety && data.creditsUsed !== 0) onUsed?.();
     } catch {
-      if (active.current === scope) toast.error("Bağlantı kesildi. Mesajını tekrar gönderebilirsin.");
+      if (review && active.current === scope) setReviewError("Bağlantı kesildi. Mesajını tekrar gönderebilirsin.");
+      else if (active.current === scope) toast.error("Bağlantı kesildi. Mesajını tekrar gönderebilirsin.");
     } finally {
       clearTimeout(timer);
       sending.current.delete(scope);
@@ -162,7 +176,7 @@ export function ExamNodeCoach({
   return (
     <section {...studioScreen(38)} className={embedded ? "cp-exam-coach cp-exam-coach--embedded" : "cp-exam-coach"} aria-label="Eğitmen">
       {embedded ? (
-        !thread.length && !loading ? <p className="cp-coach-intro">Nerede takıldın? Cevabı vermeden birlikte ilerleyelim.</p> : null
+        !thread.length && !loading ? <p className="cp-coach-intro">{review ? "Hangi adımı birlikte inceleyelim?" : "Nerede takıldın? Cevabı vermeden birlikte ilerleyelim."}</p> : null
       ) : (
         <header className="cp-coach-head">
           <span className="cp-coach-avatar" aria-hidden>
@@ -179,7 +193,7 @@ export function ExamNodeCoach({
         <ol className="cp-exam-coach-log" ref={logRef} aria-live="polite">
           {thread.map((msg, index) => (
             <li key={`${msg.role}-${index}`} className={`cp-exam-coach-msg cp-exam-coach-msg--${msg.role}`}>
-              <em>{msg.role === "user" ? "Sen" : "Eğitmen"}</em>
+              <em>{msg.role === "user" ? "Sen" : review ? "Bilge" : "Eğitmen"}</em>
               {msg.role === "assistant" ? (
                 <div className="cp-coach-bubble">
                   <Markdown content={msg.content} variant="parity" />
@@ -202,6 +216,7 @@ export function ExamNodeCoach({
         </ol>
       ) : null}
 
+      {review && reviewError && <p role="alert">{reviewError}</p>}
       <div className="cp-coach-asks" role="group" aria-label="Hızlı istekler">
         {COACH_ASKS.map((ask, i) => (
           <button key={ask.label} type="button" className="cp-exam-coach-chip" aria-label={ask.label} disabled={loading} onClick={() => void send(ask.message)}>

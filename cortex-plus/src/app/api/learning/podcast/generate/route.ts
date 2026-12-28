@@ -7,8 +7,23 @@ import { runTeacherPodcast } from "@/lib/learning/teacher-podcast-run";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
 import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
 import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
+import { creditCostsFor } from "@/lib/credits/config";
+import { readCreditWallet } from "@/lib/credits/service";
+import { creditTariff } from "@/lib/credits/tariff";
+
+// Bilge yalnız onay verildikten sonra POST yapar. Teklif kredi ayırmaz.
+export async function GET(request: Request) {
+  const guard = await withUser(request, { scope: "podcast-quote", limit: 30 });
+  if (!guard.ok) return guard.response;
+  const { userId, service } = guard.ctx;
+  const [wallet, tariff] = await Promise.all([readCreditWallet(service, userId), creditTariff(service, userId)]);
+  if (!wallet) return errorResponse(503, "wallet_unavailable");
+  return NextResponse.json({ price: creditCostsFor(tariff).podcast, total: wallet.totalCredits },
+    { headers: { "Cache-Control": "private, no-store" } });
+}
 
 const bodySchema = z.object({
+  approvedCredits: z.number().int().nonnegative().optional(),
   clientRequestId: z.string().uuid().optional(),
   topic: z.string().min(3).max(300),
   /** "Belgem" kaynağı: senaryo yalnızca bu belgeden. */
@@ -51,10 +66,18 @@ export async function POST(request: Request) {
   const podcastId = clientRequestId
     ? uuidv5(JSON.stringify(["studio-podcast", userId, clientRequestId, documentId, topic, topics, length]), uuidv5.URL)
     : crypto.randomUUID();
+  const key = 'studio-podcast:' + userId + ':' + podcastId;
+  async function committed() {
+    const { data, error } = await service.from("credit_reservations")
+      .select("status").eq("user_id", userId).eq("idempotency_key", key).eq("action_code", "PODCAST_GENERATE").maybeSingle();
+    return !error && data?.status === "committed";
+  }
   if (clientRequestId) {
     const { data: saved, error } = await service.from("podcasts")
       .select("title,tagline,chapters").eq("id", podcastId).eq("user_id", userId).maybeSingle();
     if (error) return errorResponse(503, "podcast_cache_unavailable");
+    // Yazım ile kredi kesinleşmesi arasında yapılan yeniden deneme henüz teslim değildir.
+    if (saved && !await committed()) return errorResponse(409, "operation_pending");
     if (saved) return NextResponse.json({
       ...saved, podcastId, length, cached: true, creditsSpent: 0,
       source: documentId ? { kind: "document", documentId } : { kind: "topic" },
@@ -62,13 +85,19 @@ export async function POST(request: Request) {
   }
 
   // Kredi ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
+  if (parsedBody.data.approvedCredits !== undefined && documentId) {
+    const pdf = await service.from("documents").select("id").eq("id", documentId).eq("user_id", userId)
+      .eq("mime_type", "application/pdf").eq("status", "completed").is("deleted_at", null).maybeSingle();
+    if (pdf.error || !pdf.data) return errorResponse(409, "document_not_ready");
+  }
   const source = await studioTeacherSource(service, { userId, topic, documentId, ...(topics ? { topics } : {}) });
   if (!source) return errorResponse(409, "document_not_ready");
 
   const outcome = await runTeacherPodcast(service, {
     userId,
     actionCode: "PODCAST_GENERATE",
-    idempotencyKey: `studio-podcast:${userId}:${podcastId}`,
+    ...(parsedBody.data.approvedCredits !== undefined ? { approvedCredits: parsedBody.data.approvedCredits } : {}),
+    idempotencyKey: key,
     saveEpisode: async (episode) => {
       const { error } = await service.from("podcasts").insert({
         id: podcastId, user_id: userId, document_id: documentId ?? null, topic,
@@ -88,6 +117,7 @@ export async function POST(request: Request) {
   if (!outcome.ok) return errorResponse(outcome.status, outcome.error, {
     settlement: outcome.settlement ?? "not_charged", refunded: outcome.settlement === "refunded", ...outcome.credit,
   });
+  if (clientRequestId && !await committed()) return errorResponse(409, "operation_pending");
   const episode = {
     title: outcome.episode.title,
     tagline: outcome.episode.chapters[0]?.title ?? topic,

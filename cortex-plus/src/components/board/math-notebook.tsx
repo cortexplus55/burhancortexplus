@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, PenLine, Undo2, X } from "lucide-react";
 import { saveNotebook, type NotebookDraft } from "@/lib/board/notebook-draft";
+import { Listen } from "@/components/parity/lesson-listen";
 import { MathText } from "@/components/learning/math-text";
 import { creditLabel } from "@/lib/credits/config";
 import { WORK_MAX_LINES } from "@/lib/learning/mock-exam/work-steps";
@@ -28,7 +29,7 @@ function struggled({ result }: Attempt) {
 
 // Yalnızca çözüm denetimi tamamlandıktan sonra göster. İlk çözümün
 // denetimde değiştiği durumda eski satır ipucunu ekranda bırakma.
-function Feedback({ attempt, reveal }: { attempt: Attempt; reveal?: () => void }) {
+function Feedback({ attempt, reveal, locate }: { attempt: Attempt; reveal?: () => void; locate?: (line:number)=>void }) {
   const { result: { solution, status }, shown } = attempt;
   const check = solution.studentCheck;
   if (!check || status === "uncertain" || !solution.readable) {
@@ -46,6 +47,10 @@ function Feedback({ attempt, reveal }: { attempt: Attempt; reveal?: () => void }
       ) : <strong>{CHECK_STATE_TITLE[check.state]}</strong>}
       <p><MathText text={check.explanation} /></p>
       {check.question && <p className="cx-math-hint"><MathText text={check.question} /></p>}
+      {first && <div className="flex flex-wrap gap-2">
+        <Listen className="min-h-11" text={["İlk hatalı satır " + first.n + ".",check.explanation,check.question].filter(Boolean).join(" ")} />
+        {locate && <button type="button" onClick={()=>locate(first.n)}>Satırı seç</button>}
+      </div>}
       {check.state !== "no_work" && steps.length > 0 && (
         <>
           {shown > 0 && (
@@ -210,6 +215,7 @@ export default function MathNotebook({ question, teacherName, open, onClose, sto
         {initial?.note && <section>
           <h3>Kaydedilen öğretmen notu</h3>
           <p><MathText text={initial.note} /></p>
+          <Listen className="min-h-11" text={initial.note} />
         </section>}
         {error && <p role="alert">{error}</p>}
         {last && (
@@ -221,7 +227,12 @@ export default function MathNotebook({ question, teacherName, open, onClose, sto
                 {last.mode === "pen" ? <NotebookInk value={last.value} /> : <p>{last.value}</p>}
               </details>
             )}
-            <Feedback attempt={last} reveal={() => setAttempts((items) => items.map((item) =>
+            <Feedback attempt={last} locate={mode==="type" && sameWork(last,work) ? line=>{
+              const row = Array.from(text.matchAll(/[^\n]+/gu)).filter(m=>m[0].trim())[line-1];
+              if (!row || !input.current) return;
+              input.current.focus();
+              input.current.setSelectionRange(row.index,row.index+row[0].length);
+            } : undefined} reveal={() => setAttempts((items) => items.map((item) =>
               item === last ? { ...item, shown: item.shown + 1 } : item))} />
           </section>
         )}

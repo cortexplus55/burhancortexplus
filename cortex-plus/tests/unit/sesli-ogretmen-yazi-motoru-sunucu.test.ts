@@ -828,3 +828,48 @@ describe("sunucu kimliği ve güvenli ses sırası", () => {
       }
     });
 });
+
+describe("Bilge · doğrudan üretim yerine onay", () => {
+  const deckOperationId = "00000000-0000-4000-8000-000000000022";
+  const history = [{ role: "user" as const, text: "Üslü sayılar" }];
+  const audioParts = (text: string) => [new File([text], "ders.wav", { type: "audio/wav" })];
+  it.each(["Bu konudan kısa bir podcast hazırla.", "Üslü sayılar hakkında podcast oluşturur musun?",
+    "Hocam, bana bir dakikalık podcast yap."])("tek konu ve işlem kimliği korunur · %s", async text => {
+    const h = turnHarness();
+    const events = await run(h, baseInput({ deckOperationId, history, audioParts: audioParts(text) }));
+    expect(events.filter(event => event.t === "deck_request")).toEqual([
+      { t: "deck_request", request: { operationId: deckOperationId, message: text, history } },
+    ]);
+    expect(h.llmCalls).toHaveLength(0);
+  });
+  it.each(["Daha basit anlat ve beş kart hazırla", "Bir örnekle açıkla, ardından bu konuda 5 kart yap",
+    "Bilge, anlamadım, bir de bu konudan kısa bir podcast hazırla"])("önce açıklama · %s", async text => {
+    const h = turnHarness({ llm: [{ text: ["İkinin karesi iki çarpı ikidir."] }] });
+    const events = await run(h, baseInput({ deckOperationId, history, audioParts: audioParts(text) }));
+    const sound = events.findIndex(e => e.t === "audio");
+    expect(sound).toBeGreaterThan(-1);
+    expect(events.findIndex(e => e.t === "deck_request")).toBeGreaterThan(sound);
+    expect(JSON.stringify(h.llmCalls[0].messages.at(-1))).not.toMatch(/kart|podcast/iu);
+  });
+  it.each(["Podcast hazırlama", "Bu PDF’den podcast hazırla", "Ali podcast hazırla dedi", "Üç veya dört podcast yap",
+    "Bir podcast yap ve beş kart oluştur", "Podcast hazırla ama şimdi değil"])("belirsiz, olumsuz veya eksik kaynak · %s", async text => {
+    const events = await run(turnHarness(), baseInput({ deckOperationId, history, audioParts: audioParts(text) }));
+    expect(events.some(e => e.t === "deck_request")).toBe(false);
+  });
+});
+
+it("K087 · yalnız notlar kipinde iki sayfanın çelişkisini gösterir, üçüncü değer üretmez", async () => {
+  const docs = [
+    { documentId: "a", documentName: "Birinci.pdf", pageNumber: 4, content: "Deney süresi: 45 dakika." },
+    { documentId: "b", documentName: "İkinci.pdf", pageNumber: 9, content: "Deney süresi: 60 dakika." },
+  ];
+  const h = turnHarness({ searchDocuments: async () => docs });
+  const events = await run(h, baseInput({ source: { mode: "only", documentIds: ["a", "b"] },
+    audioParts: [new File(["Notlarımda deney süresi kaç dakika?"], "not.wav", { type: "audio/wav" })] }));
+  const card = events.find(e => e.t === "card");
+  expect(card?.card.body).toContain("Birinci.pdf · s. 4 · 45 dakika");
+  expect(card?.card.body).toContain("İkinci.pdf · s. 9 · 60 dakika");
+  expect(events.at(-1)).toMatchObject({ t: "done", text: expect.stringContaining("farklı değerler") });
+  expect(h.llmCalls).toHaveLength(0);
+  expect(h.searchWeb).not.toHaveBeenCalled();
+});

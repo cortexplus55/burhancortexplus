@@ -15,7 +15,8 @@ const chapters = [{ title: "Basınç", lines: [
 const lines = chapters[0].lines.map((line, i) => ({
   ...line, chapterIndex: 0, durationMs: i ? 10000 : 85000, url: `https://invalid.example/${i}.mp3`,
 }));
-const post = vi.fn(async (path: string, _options: RequestInit) => {
+const post = vi.fn(async (path: string, options: RequestInit) => {
+  if (options.method !== "POST") throw new Error("Beklenmeyen istek");
   if (path === "/api/ai/chat") return new Response("Bu nedenle ince çiviler kolay batar.");
   return new Response(JSON.stringify({ type: "done", lines }) + "\n");
 });
@@ -111,4 +112,71 @@ describe("Podcast kesintisiz dinleme", () => {
     await waitFor(() => expect(first.pause.mock.calls.length).toBeGreaterThan(pauses + 2));
     expect(screen.queryByRole("complementary")).toBeNull();
   });
+});
+
+it("K047 · sistem duraklatmasında son ses işaretini ve hızı saklar, yeniden açınca aynı konuma gelir",async()=>{
+  const first=render(full);
+  await playing();
+  await act(async()=>fireEvent.change(screen.getByRole("slider"),{target:{value:"89000"}}));
+  fireEvent.click(button(/^Hız/));
+  const sound=elements[0] as unknown as HTMLAudioElement;
+  expect(sound.playbackRate).toBe(1.25);
+  sound.currentTime=4.73;
+  Object.defineProperty(sound,"paused",{value:true,configurable:true});
+  act(()=>sound.onpause?.(new Event("pause")));
+  expect(button("Oynat")).toBeTruthy();
+  expect(localStorage.getItem("cp-pod-pos:prep:topic:5")).toBe("89730");
+  first.unmount();
+  render(full);
+  await waitFor(()=>expect(screen.getByRole("slider")).toHaveProperty("value","89730"));
+  fireEvent.click(button("Oynat"));
+  await playing();
+  expect(elements.at(-1)?.currentTime).toBeCloseTo(4.73);
+  expect((elements.at(-1) as unknown as HTMLAudioElement).playbackRate).toBe(1.25);
+});
+
+it("K047 · kilit ekranı komutları aynı sesle bölüm ve saniye değiştirir, Bilge sorusunda bekler",async()=>{
+  const handlers=new Map<MediaSessionAction,MediaSessionActionHandler|null>();
+  const setPositionState=vi.fn();
+  Object.defineProperty(navigator,"mediaSession",{configurable:true,value:{
+    setActionHandler:(name:MediaSessionAction,handler:MediaSessionActionHandler|null)=>handlers.set(name,handler),setPositionState,
+  }});
+  try {
+    const parts=chapters[0].lines.map((line,i)=>({title:i?"Sıvılar":"Katılar",lines:[line]}));
+    vi.stubGlobal("fetch",vi.fn(async(_path:string,options:RequestInit)=>{
+      const chapter=JSON.parse(String(options.body)).chapters[0];
+      const line=lines.find(item=>item.text===chapter.lines[0].text);
+      return new Response(JSON.stringify({type:"done",lines:[line]})+"\n");
+    }));
+    const ui=render(<ExamPodcastPlayer title="Podcast" chapters={parts} onFinish={vi.fn()}/>);
+    await playing();
+    const trigger=(action:MediaSessionAction,seekTime?:number)=>act(async()=>handlers.get(action)?.({action,seekTime}));
+    await trigger("nexttrack");
+    expect((elements[0] as unknown as HTMLAudioElement).src).toBe(lines[1].url);
+    await trigger("previoustrack");
+    expect((elements[0] as unknown as HTMLAudioElement).src).toBe(lines[0].url);
+    await trigger("seekto",89);
+    expect(elements[0].currentTime).toBeCloseTo(4);
+    expect(setPositionState).toHaveBeenLastCalledWith(expect.objectContaining({position:89,duration:95}));
+    fireEvent.click(button("Bilge’ye sor"));
+    const count = elements[0].play.mock.calls.length;
+    await trigger("play");await trigger("previoustrack");
+    expect(elements[0].play).toHaveBeenCalledTimes(count);
+    ui.unmount();
+    expect(handlers.get("previoustrack")).toBeNull();
+  } finally {
+    Reflect.deleteProperty(navigator,"mediaSession");
+  }
+});
+
+it("depolama izni reddedilse de oynatma ve duraklatma sürer",async()=>{
+  const read=vi.spyOn(Storage.prototype,"getItem").mockImplementation(()=>{throw new Error("denied");});
+  const save=vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new Error("denied");});
+  try {
+    render(full);
+    await playing();
+    fireEvent.click(button("Duraklat"));
+    expect(button("Oynat")).toBeTruthy();
+    expect(post).toHaveBeenCalledTimes(1);
+  } finally { read.mockRestore();save.mockRestore(); }
 });

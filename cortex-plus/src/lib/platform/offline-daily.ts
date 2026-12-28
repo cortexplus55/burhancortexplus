@@ -1,5 +1,5 @@
 import { Network } from "@capacitor/network";
-import type { DailyBundle } from "../../../mobile/www/offline-study.js";
+import { compactEntry, type DailyBundle } from "../../../mobile/www/offline-study.js";
 
 const WIFI = "İndirmek için Wi-Fi bağlantısı gerekli. Eski kayıtların korundu.";
 const FULL = "Paket seçtiğin alana sığmadı. Eski kayıtların korundu.";
@@ -28,12 +28,17 @@ export async function downloadDaily(megabytes: number, stopped: AbortSignal): Pr
     const pack = await res.json() as DailyBundle & { entries: ({ kind: string; tracks?: string[] })[] };
     await wifi();
     if (!pack.entries?.length) throw new Error("Bugün indirilebilecek hazır içerik bulunamadı.");
+    if (!/^[a-f0-9]{64}$/.test(pack.owner) || !Array.isArray(pack.entries) || pack.entries.length>16 ||
+      pack.entries.filter(entry=>entry.kind==="podcast").length>1) throw new Error(FAILED);
+    const entries = pack.entries.map(compactEntry);
+    if (entries.some(entry=>!entry.ticket)) throw new Error(FAILED);
     const spoken = pack.entries.find(entry => entry.kind === "podcast") as { tracks?: string[] } | undefined;
     const audio: Uint8Array[] = [];
     // Şifreli metin, yerel kuyruk, sesin şifreleme ve Base64 payı dahil.
     let remaining = Math.floor((megabytes * 1024 * 1024 - 256 * 1024) * 0.75) - 128;
     for (const url of spoken?.tracks ?? []) {
-      if (new URL(url).protocol !== "https:") throw new Error(FAILED);
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) throw new Error(FAILED);
       await wifi();
       const stream = await fetch(url, {
         cache: "no-store", signal: controller.signal, redirect: "error", credentials: "omit", referrerPolicy: "no-referrer",
@@ -60,7 +65,7 @@ export async function downloadDaily(megabytes: number, stopped: AbortSignal): Pr
     }
     await wifi();
     if (spoken && !audio.length) throw new Error(FAILED);
-    return { owner: pack.owner, entries: pack.entries, today: pack.today, missingAudio: pack.missingAudio, audio };
+    return { owner: pack.owner, entries, today: pack.today, missingAudio: pack.missingAudio, audio };
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
     if (controller.signal.aborted || reason === WIFI) throw new Error(WIFI);

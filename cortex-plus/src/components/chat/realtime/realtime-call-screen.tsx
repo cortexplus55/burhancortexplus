@@ -1,5 +1,6 @@
 "use client";
 
+import { PracticeTools } from "./practice-tools";
 import { languagePractice } from "@/lib/tutor/realtime/language-practice";
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -10,6 +11,7 @@ import { MicBars, PushToTalk } from "./push-to-talk";
 import { RealtimeCallBoard } from "@/components/chat/realtime/realtime-call-board";
 import { GENERAL_CONTEXT_LABEL } from "@/lib/mobile/teacher-context";
 import { TEACHER_CHARACTERS } from "@/lib/teacher/characters";
+import { REPHRASE_LINE, RESUME_SOLUTION } from "@/lib/tutor/realtime/lesson-point";
 import { currentPhrase, visibleLesson } from "@/lib/tutor/realtime/board-pages";
 import type { BoardCard } from "@/lib/tutor/realtime/config";
 import {
@@ -57,7 +59,6 @@ export type CallScreenProps = {
   lines: CallLines;
   previousMessages?: readonly { role: "assistant" | "user"; content: string }[];
   pointedStep?: string | null;
-  explainedStep?: string | null;
   onPoint?: (step: string | null) => void;
   boardPreference?: { closed: string | null; setClosed: (value: string | null) => void };
   card: BoardCard | null;
@@ -113,7 +114,8 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   const { tutor, lines, preview, card } = props;
   const practice = languagePractice((lines.recent ?? []).filter(row => row.final && !row.uncertain && !row.interrupted));
   const chips = practice?.chips.length ? practice.chips : CALL_CHIPS;
-  const board = props.deckPanel && !props.deckShortcut ? null : visibleLesson(lines, card);
+  const practicing = process.env.NEXT_PUBLIC_BILGE_LABS === "on" && practice?.active && !props.deckPanel;
+  const board = practicing || (props.deckPanel && !props.deckShortcut) ? null : visibleLesson(lines, card);
   const [more, setMore] = useState(false);
   const [captions, setCaptions] = useState(true);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -359,7 +361,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           )}
         </div>
   );
-  const followUp = !props.pointedStep && props.explainedStep && tutor.status === "listening" && !tutor.reconnecting;
+  const followUp = !props.pointedStep && lines.focus?.answered && tutor.status === "listening" && !tutor.reconnecting;
   const hasSelection = open && !!(props.pointedStep || followUp);
   const showTools = open && more;
   const screen = (
@@ -403,8 +405,9 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           <RealtimeCallBoard
             key={(props.prepId ?? "") + ":" + board.key}
             prepId={props.prepId}
+            onLeaveStudio={()=>props.onPoint?.(null)}
             board={board}
-            selected={props.pointedStep ?? props.explainedStep}
+            selected={props.pointedStep ?? lines.focus?.step}
             onPoint={props.onPoint && live ? (step) => {
               props.onPoint?.(step.trim().slice(0, 160));
               if (canInterrupt && !tutor.paused) tutor.togglePause?.();
@@ -413,7 +416,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             open={open}
             onToggle={toggleBoard}
             toggleRef={toggleRef}
-            waiting={mode === "thinking" || mode === "speaking"}
+            waiting={!lines.focus && (mode === "thinking" || mode === "speaking")}
           />
         ) : null}
         {dialogue}
@@ -431,15 +434,16 @@ export function RealtimeCallScreen(props: CallScreenProps) {
                 {chip}
               </button>
             ))}
+            {practicing && practice && <PracticeTools practice={practice} lines={lines.recent ?? []} send={text=>tutor.sendText(text)} />}
           </div>
         ) : null}
       </div>
 
       {hasSelection && followUp ? (
         <div className="cx-lesson-point" role="group" aria-label="Açıklanan adım">
-          <span><small>Bu satır</small><b>{props.explainedStep}</b></span>
-          <button type="button" onClick={() => tutor.sendText("Kaldığımız yerden devam et.")}>Devam et</button>
-          <button type="button" onClick={() => tutor.sendText("Bu satırı farklı anlat.")}>Farklı anlat</button>
+          <span><small>Bu satır</small><b>{lines.focus?.step}</b></span>
+          <button type="button" onClick={() => tutor.sendText(RESUME_SOLUTION)}>Devam et</button>
+          <button type="button" onClick={() => tutor.sendText(REPHRASE_LINE, lines.focus?.step)}>Farklı anlat</button>
         </div>
       ) : hasSelection && (
         <div className="cx-lesson-point" role="group" aria-label="Seçilen adım">

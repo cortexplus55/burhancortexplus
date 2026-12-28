@@ -9,7 +9,7 @@ import {
 } from "@/lib/ai/realtime-speech";
 import { speechFallbackModel } from "@/lib/ai/speech";
 import { teacherCharacter } from "@/lib/teacher/characters";
-import { buildVoiceInstructions } from "@/lib/tutor/realtime-instructions";
+import { buildVoiceInstructions, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 import { REALTIME_DEFAULT_SPEED, VOICE_STT_MODEL, type VoiceTurnEvent } from "@/lib/tutor/realtime/config";
 import type { RealtimeSessionState } from "@/lib/tutor/realtime/store";
 import type { UsageRow, VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
@@ -57,7 +57,8 @@ function levelDbfs(pcm: Buffer) {
 }
 
 // İlk cümle ham PCM olarak akar, diğerlerinin WAV dosyaları sıra dışı gelebilir.
-function collectAnswer(events: VoiceTurnEvent[]) {
+export type LessonTrial = { prompt: string; history: VoiceHistoryTurn[] };
+function collectAnswer(events: VoiceTurnEvent[], trial?: LessonTrial) {
   const failure = events.find((e) => e.t === "error");
   if (failure) throw new Error(failure.code);
   const stt = events.find((e) => e.t === "stt");
@@ -65,7 +66,7 @@ function collectAnswer(events: VoiceTurnEvent[]) {
   expect(stt?.fallback).toBe(false);
   expect(stt?.ignored).toBeUndefined();
   expect(stt?.text.trim().length).toBeGreaterThan(0);
-  expect(verbatimScore(question, stt!.text)).toBeGreaterThanOrEqual(VERBATIM_MIN_SCORE);
+  expect(verbatimScore(trial?.prompt ?? question, stt!.text)).toBeGreaterThanOrEqual(VERBATIM_MIN_SCORE);
 
   const done = events.at(-1);
   if (done?.t !== "done") throw new Error("voice_done_missing");
@@ -73,8 +74,9 @@ function collectAnswer(events: VoiceTurnEvent[]) {
   const clips = events.filter((e) => e.t === "audio");
   const chunks = events.filter((e) => e.t === "audio_chunk");
   expect(done.text).toBe(sentences.map((s) => s.text).join(" "));
-  const text = checkAnswer(done.text);
-  expect(sentences).toHaveLength(2);
+  const text = trial ? done.text : checkAnswer(done.text);
+  if (trial) expect(sentences.length).toBeGreaterThan(0);
+  else expect(sentences).toHaveLength(2);
   expect(clips.length).toBe(sentences.length);
   expect(chunks.length).toBeGreaterThan(0);
   expect(chunks.every((c) => c.index === 0 && c.pcm.length > 0)).toBe(true);
@@ -93,7 +95,7 @@ function collectAnswer(events: VoiceTurnEvent[]) {
   return { text, levelsDbfs: parts.map(levelDbfs), wav: wavFromPcm16(Buffer.concat(parts), STORED_PCM_RATE) };
 }
 
-export async function runBilgeTurn() {
+export async function runBilgeTurn(trial?: LessonTrial) {
   const bilge = teacherCharacter("bilge");
   expect(bilge.voice).toBe("marin");
   const now = Date.now();
@@ -118,7 +120,7 @@ export async function runBilgeTurn() {
   const signal = AbortSignal.timeout(90_000);
   const speed = REALTIME_DEFAULT_SPEED;
   // Sağlayıcı hatasının gövdesini (başlık, anahtar veya ham ses) rapora yazma.
-  const prompt = await deps.tts({ text: question, voice: bilge.voice, speed, signal })
+  const prompt = await deps.tts({ text: trial?.prompt ?? question, voice: bilge.voice, speed, signal })
     .catch((error: unknown) => {
       throw new Error("question_tts_failed_" + (error instanceof RealtimeSpeechError ? error.code : "unknown"));
     });
@@ -127,6 +129,7 @@ export async function runBilgeTurn() {
   const form = new FormData();
   form.set("kind", "speech");
   form.set("sessionId", state.id);
+  if (trial) form.set("history", JSON.stringify(trial.history));
   form.set("stream", "1");
   form.set("speed", String(speed));
   form.set("audio", asFile(prompt.audio));
@@ -141,17 +144,22 @@ export async function runBilgeTurn() {
       return deps.llm(input);
     },
     async tts(input) {
-      if (++ttsCalls > 2 || input.text.length > 160 || input.voice !== bilge.voice) throw new Error("tts_budget_or_voice");
+      if (++ttsCalls > (trial ? 4 : 2) || input.text.length > 160 || input.voice !== bilge.voice) throw new Error("tts_budget_or_voice");
       return deps.tts(input);
     },
   };
   const events: VoiceTurnEvent[] = [];
   const start = performance.now();
   let firstAudioMs: number | undefined;
+  const timeline: { type: string; ms: number; index?: number }[] = [];
   await postVoiceTurn({
     url: "https://cortex.invalid/api/tutor/realtime-session/turn", body: form, signal,
     onEvent: (event) => {
-      if (event.t === "audio_chunk") firstAudioMs ??= Math.round(performance.now() - start);
+      const ms = Math.round(performance.now() - start);
+      if (event.t === "audio_chunk") firstAudioMs ??= ms;
+      if (event.t !== "audio_chunk" || !timeline.some(point => point.type === "audio_chunk")) {
+        timeline.push({ type: event.t, ms, ...("index" in event ? { index: event.index } : {}) });
+      }
       events.push(event);
     },
     fetch: async (url, init) => {
@@ -162,7 +170,7 @@ export async function runBilgeTurn() {
     },
   });
   await Promise.all(pending.splice(0));
-  const reply = collectAnswer(events);
+  const reply = collectAnswer(events, trial);
   expect(llmCalls).toBe(1);
   expect(ttsCalls).toBe(events.filter((e) => e.t === "sentence").length);
   expect(rows.some((r) => r.kind === "stt" && r.model === models.stt && r.tokensIn > 0)).toBe(true);
@@ -170,11 +178,16 @@ export async function runBilgeTurn() {
   expect(rows.some((r) => r.kind === "tts" && r.model === models.tts + "-audio" && r.tokensOut > 0)).toBe(true);
   const heard = await deps.stt(asFile(reply.wav), signal);
   expect(heard.fallback).toBe(false);
-  const overlap = verbatimScore(reply.text, checkAnswer(heard.text));
+  const overlap = verbatimScore(reply.text, trial ? heard.text : checkAnswer(heard.text));
   expect(overlap).toBeGreaterThanOrEqual(VERBATIM_MIN_SCORE);
   return {
     id: state.id,
     wav: reply.wav,
+    text: reply.text,
+    heard: heard.text,
+    cards: events.filter(e => e.t === "card").map(e => e.card),
+    timeline,
+    durationMs: Math.round((reply.wav.length - 44) * 500 / STORED_PCM_RATE),
     summary: { models, voice: bilge.voice, overlap, firstAudioMs, levelsDbfs: reply.levelsDbfs, wavBytes: reply.wav.length, llmCalls, ttsCalls },
   };
 }

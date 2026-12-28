@@ -11,3 +11,7 @@
 @keyframes cxbeat {0%,42%,100%{transform:scale(1);} 16%{transform:scale(.958);} 27%{transform:scale(.99);} }
 @keyframes cxflow {to{stroke-dashoffset:-16;}}
 @media (prefers-reduced-motion: reduce) { .flow,.pulse { animation:none; } }
+.paper .turn {display:flex; align-items:center; gap:8px; justify-content:center; font-size:14px;}
+.turn input {width:54%; min-height:44px; accent-color:#413669;}
+.turn span {min-width:4ch; text-align:end;}
+.diagram polygon {cursor:pointer;}

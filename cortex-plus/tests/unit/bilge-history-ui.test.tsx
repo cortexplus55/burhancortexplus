@@ -173,9 +173,18 @@ const orders = () => vi.mocked(globalThis.fetch).mock.calls
   .filter(([path]) => path === "/api/tutor/study-deck")
   .map(([, init]) => JSON.parse(String(init?.body)));
 
+async function confirmOrder() {
+  const before = orders().length;
+  const button = await screen.findByRole("button", { name: /5 kart hazırla · 3 Kredi/ });
+  expect(orders()).toHaveLength(before);
+  fireEvent.click(button);
+  fireEvent.click(button);
+}
+
 it.each([true, false])("seçili PDF'den kart isteği ayrı bir sohbet ücreti veya eski bağlam taşımaz · yalnız %s", async only => {
   render(panel({ initialDocumentId: PDF, initialDocumentsOnly: only }));
   orderCards();
+  await confirmOrder();
   await waitFor(() => expect(orders()).toHaveLength(1));
   expect(orders()[0]).toEqual({
     message: "Bu PDF’den 5 kart hazırla", history: [], documentId: PDF, operationId: expect.any(String),
@@ -183,6 +192,7 @@ it.each([true, false])("seçili PDF'den kart isteği ayrı bir sohbet ücreti ve
   expect(typed).toHaveLength(0);
   await screen.findByText(/Sonuç doğrulanamadı/);
   orderCards();
+  await confirmOrder();
   await waitFor(() => expect(orders()).toHaveLength(2));
   expect(orders()[1]).toEqual(orders()[0]);
 });
@@ -190,9 +200,11 @@ it.each([true, false])("seçili PDF'den kart isteği ayrı bir sohbet ücreti ve
 it("aynı mesaj yeni ekle gönderilince eski PDF ve işlem kullanılmaz", async () => {
   render(panel({ initialDocumentId: PDF }));
   orderCards();
+  await confirmOrder();
   await screen.findByText(/Sonuç doğrulanamadı/);
   act(() => dispatchComposerAttach({ type: "remote", doc: { documentId: NEW, fileName: "Yeni.pdf" } }));
   orderCards();
+  await confirmOrder();
   await waitFor(() => expect(orders()).toHaveLength(2));
   expect(orders()[1]).toMatchObject({ documentId: NEW, history: [] });
   expect(orders()[1].operationId).not.toBe(orders()[0].operationId);
@@ -213,6 +225,7 @@ it("hazırlığın seçili PDF'si ile çift Enter tek istek ve ekranda beş kart
   expect(screen.getByText(/5 kartlık set/).textContent).toContain("Ders.pdf · 5 kartlık set");
   fireEvent.keyDown(box, { key: "Enter" });
   fireEvent.keyDown(box, { key: "Enter" });
+  await confirmOrder();
   await screen.findByText("5 bilgi kartın hazır.");
   expect(screen.getByText("Deney 1")).toBeTruthy();
   expect(orders()).toEqual([{ message: "Bu PDF’den 5 kart hazırla", documentId: PDF, prepId: PREP,

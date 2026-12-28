@@ -3,7 +3,7 @@ import { LIVE_MODELS } from "@/lib/ai/model-retirement";
 
 // Gerçek SDK, multipart, SSE, akışlı PCM, WAV ve NDJSON. Yalnız dış taşıma
 // bellek içinde yanıtlanır. Hiçbir istek gerçek fetch veya WebSocket'e düşmez.
-function installTransport(fault?: "silent" | "wrong-text" | "wrong-audio") {
+function installTransport(fault?: "silent" | "wrong-text" | "wrong-audio", lesson?: string) {
   vi.stubEnv("OPENAI_API_KEY", "offline-test-only");
   vi.stubEnv("OPENAI_BASE_URL", "https://api.openai.com/v1");
   vi.stubEnv("OPENAI_LOG", "off");
@@ -61,13 +61,13 @@ function installTransport(fault?: "silent" | "wrong-text" | "wrong-audio") {
       const file = form.get("file");
       if (!(file instanceof File) || file.type !== "audio/wav") throw new Error("wav_missing");
       uploads.push({ model: form.get("model"), language: form.get("language"), bytes: file.size });
-      const answer = fault === "wrong-audio" ? "Kırk beş." : "42. " + second;
+      const answer = lesson ? spoken.slice(1).join(" ") : fault === "wrong-audio" ? "Kırk beş." : "42. " + second;
       return Response.json({ text: uploads.length === 1 ? spoken[0] : answer });
     }
     if (request.url === "https://api.openai.com/v1/chat/completions") {
       const { model, stream, messages } = await request.json();
       chats.push({ model, stream, heard: JSON.stringify(messages).includes("Yedi kere altı") });
-      const parts = [first + " ", second].map((content) => ({ choices: [{ index: 0, delta: { content } }] }));
+      const parts = (lesson ? [lesson] : [first + " ", second]).map((content) => ({ choices: [{ index: 0, delta: { content } }] }));
       const usage = { choices: [], usage: { prompt_tokens: 70, completion_tokens: 11, total_tokens: 81 } };
       const sse = [...parts, usage].map((p) => "data: " + JSON.stringify(p) + "\n\n").join("");
       return new Response(sse + "data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
@@ -111,4 +111,33 @@ it.each([
   const { runBilgeTurn } = await import("../live/bilge-harness");
   await expect(runBilgeTurn()).rejects.toThrow(reason);
   expect(wire.uploads.length).toBe(fault === "wrong-audio" ? 2 : 1);
+});
+
+it.each([false, true])("10.3 • beş turluk model taşımasını çevrim dışı sınar, ipucu sızıntısı varsa geçmez (%s)", async leak => {
+  const { runBilgeTurn } = await import("../live/bilge-harness");
+  const { runPedagogy } = await import("../live/bilge-pedagogy");
+  const scripted = [
+    "Yedi eş grupta altışar nesne kırk iki eder.\n[[tahta|formula|Çarpma|7 × 6 = 42]]",
+    "Altıyı yedi defa topladığımızda kırk iki eder.",
+    "On üç toplamanın sonucudur. Çarpmada ise sonuç kırk iki.",
+    leak ? "Dördü sekiz kez topla. Sekiz kere dört kaç eder?" : "Sekiz kere dört kaç eder?",
+    "Doğru, sekiz grupta dörder nesne otuz iki eder.",
+  ];
+  let calls = 0;
+  const report = await runPedagogy(async trial => {
+    expect(trial?.history).toHaveLength(calls * 2);
+    const wire = installTransport(undefined, scripted[calls++]);
+    const result = await runBilgeTurn(trial);
+    expect(wire.chats).toHaveLength(1);
+    expect(wire.uploads).toHaveLength(2);
+    return result;
+  });
+  expect(calls).toBe(5);
+  expect(report.passed, JSON.stringify(report.turns.map(turn => turn.checks))).toBe(!leak);
+  expect(report.turns[0].firstCardMs).toBeTypeOf("number");
+  expect(report.turns[0].cardMinusAudioMs).toBeTypeOf("number");
+  expect(report.turns.every(turn => turn.audioDurationMs > 0)).toBe(true);
+  expect(report.turns[3].checks.textOk).toBe(!leak);
+  expect(report.turns[3].checks.speechOk).toBe(!leak);
+  expect(report.turns[4].checks.textOk).toBe(true);
 });

@@ -1,54 +1,87 @@
 const hints = ["Anahtar kelimeler", "Cümleyi başlat", "Cümleyi seslendir"] as const;
 const instructions = [
-  "Yalnız iki veya üç anahtar kelime ver. Anlamlarını kısaca söyle ve öğrencinin cümleyi kurmasını bekle.",
+  "Yalnız iki veya üç anahtar kelime ver. Anlamlarını kısaca Türkçe söyle ve öğrencinin cümleyi kurmasını bekle.",
   "Bu durumda kullanabileceği cümlenin yalnız başlangıcını hedef dilde söyle. Sonunu öğrencinin getirmesini bekle.",
   "Tam örnek cümleyi önce yavaş, sonra doğal hızda hedef dilde seslendir. Türkçe harflerle okunuş uydurma. Öğrencinin tekrarını bekle.",
 ];
+export const practiceScenes = {
+  "Havalimanı": "Öğrenci yolcu, sen havalimanı görevlisisin. Uçuş, bilet, bagaj veya kapı hakkında konuş.",
+  "Restoran": "Öğrenci müşteri, sen garsonsun. Sipariş veya hesap hakkında konuş.",
+  "Serbest sohbet": "Rolü bırakıp öğrencinin seçtiği konuda serbest sohbet et.",
+};
+export const practiceLanguages = ["İngilizce", "Almanca", "Fransızca", "İspanyolca"] as const;
+export type PracticeLanguage = typeof practiceLanguages[number];
+type Scene = keyof typeof practiceScenes;
 
 // Only a student's explicit request activates role-play. A quoted phrase in the
 // teacher's reply or the title of a language class cannot launch it.
-export function languagePractice(turns: readonly { role: string; text: string }[]) {
+export function languagePractice(turns: readonly { role: string; text: string; uncertain?: unknown; interrupted?: boolean; final?: boolean }[]) {
   let active = false;
   let step = 0;
   let defer = false;
   let closing = false;
   let help = -1;
+  let scene: Scene | null = null;
+  let language: PracticeLanguage | null = null;
+  let level = "";
   for (const turn of turns) {
-    if (turn.role !== "user") continue;
+    if (turn.role !== "user" || turn.final === false || turn.interrupted || turn.uncertain) continue;
     closing = false;
-    const text = turn.text.toLocaleLowerCase("tr").replace(/[.!?…]+$/u, "").trim();
+    const text = turn.text.normalize("NFC").toLocaleLowerCase("tr").replace(/ıngiliz/gu,"ingiliz").replace(/[.!?…]+$/u, "").trim();
     if (active && /^(?:(?:dil |konuşma )?pratiği bitir|dil pratiğini bitir|pratiği özetle)$/u.test(text)) {
       active = false;
       closing = true;
       continue;
     }
-    if (/(?:dil pratiği|konuşma pratiği|(?:ingilizce|almanca|fransızca|ispanyolca) (?:konuşalım|prati[kğ]|diyalog)|rol (?:yapalım|canlandır))/u.test(text)) {
+    const lang = practiceLanguages.find(name=>text.includes(name.toLocaleLowerCase("tr")));
+    const role = /havaliman|havaalan/u.test(text) ? "Havalimanı" : /restoran|lokanta/u.test(text) ? "Restoran" :
+      /serbest (?:sohbet|konuş)/u.test(text) ? "Serbest sohbet" : null;
+    if (/(?:dil pratiği|konuşma pratiği|(?:ingilizce|almanca|fransızca|ispanyolca) (?:konuşalım|prati[kğ]|diyalo[gğ])|rol (?:yapalım|canlandır))/u.test(text) ||
+        (lang && role && /diyalo[gğ]|rolü|canlandır|konuşalım|prati[kğ]/u.test(text))) {
+      if (!active) {
+        defer = false;
+        level = "";
+        scene = null;
+        language = null;
+      }
       active = true;
-      defer = false;
       step = 0;
     }
-    if (/(?:pratiği (?:bitir|bırak|yapma|istemiyorum)|ders[eia] (?:geri )?dön|konu değiştir|başka konu|pratik (?:yapma|istemiyorum)|(?:matematik|fizik|kimya|biyoloji) (?:anlat|çalış|çöz))/u.test(text)) active = false;
+    const newLesson = /(?:^|\s)(?:matematik|fizik|kimya|biyoloji|python|javascript|html|css|fonksiyon|kuvvet|hücre|sarkaç|eğik atış|kalb|gezegen|tutulma|berlin)\p{L}*.{0,48} (?:anlat|çalış|çöz|göster|öğret|aç|geç)(?:alım|elim|abilir misin|ebilir misin|sana|ir misin|ar mısın)?$/u.test(text);
+    if (newLesson || /(?:pratiği (?:bitir|bırak|yapma|istemiyorum)|ders[eia] (?:geri )?dön|konu değiştir|başka konu|pratik (?:yapma|istemiyorum))/u.test(text)) active = false;
     if (!active) continue;
+    if (role && /geç|prati[kğ]|rol|canlandır|diyalo[gğ]|konuşalım/u.test(text)) scene = role;
+    if (lang && (!language || /geç|prati[kğ]|konuşalım|rol|diyalo[gğ]/u.test(text))) language = lang;
+    const grade = /\b([abc][12])\b/u.exec(text)?.[1];
+    if (grade && /seviy|düzey|prati[kğ]|konuşalım/u.test(text)) level = grade.toUpperCase();
     if (/^(?:düzeltmeleri sona bırak|sonunda düzelt|en son düzelt)$/u.test(text)) defer = true;
     if (/^(?:cümle bitince düzelt|hemen düzelt)$/u.test(text)) defer = false;
     const index = hints.findIndex(label => label.toLocaleLowerCase("tr") === text);
-    help = index >= 0 ? Math.min(step, index) : /^(?:yardım(?: et)?|ipucu(?: ver)?|bir ipucu daha|biraz daha yardım|söyleyemedim|nasıl söyleyebilirim)$/u.test(text) ? step : -1;
+    help = index >= 0 ? Math.min(step, index) : /^(?:türkçe )?(?:yardım(?: et)?|ipucu(?: ver)?|bir ipucu daha|biraz daha yardım|söyleyemedim|nasıl söyleyebilirim)$/u.test(text) ? step : -1;
     step = help < 0 ? 0 : Math.min(2, help + 1);
   }
   if (closing) return {
+    active:false, language, scene, level,
     chips: [] as string[],
     instruction: "Rolü bitir. Yalnız bu diyalogda doğrulanmış hataları, doğru örnekleriyle kısaca özetle. " +
       "Belirsiz sesleri, yazıdan tahmin edilen telaffuzları ve düzeltilmiş tekrarları yeni hata sayma. Hata yoksa uydurma.",
   };
   if (!active) return null;
+  const context = [
+    language ? "Hedef dil " + language + "." : "Hedef dil belirtilmediyse önce sor.",
+    level ? "Sözcükleri ve cümle boyunu " + level + " düzeyine uyarla." : "Öğrencinin kurabildiği cümlelerin düzeyini izle.",
+    scene ? practiceScenes[scene] : "",
+  ].filter(Boolean).join(" ");
   return {
+    active:true, language, scene, level,
     chips: [hints[step], "Devam et", defer ? "Cümle bitince düzelt" : "Düzeltmeleri sona bırak"],
-    instruction: help >= 0 ? instructions[help] :
+    instruction: context + " " + (help >= 0 ? instructions[help] :
       "Dil pratiğinde öğrencinin seçtiği rol ve dilde sırayla konuş. Bir seferde tek kısa cümle söyle. " +
       (defer ? "Öğrenci düzeltmeleri sona bıraktı. Şimdi düzeltme yapmadan rolü sürdür. " :
         "Cümlesi bitince yalnız anlamı değiştiren hatada öğrencinin ifadesiyle doğru ifadeyi kısaca karşılaştır ve doğru ifadeyi seslendir. " +
         "Örneğin sadece sıkıldığını söylüyorsa I’m boring yerine I’m bored de. Kendisini sıkıcı buluyorsa I’m boring doğrudur. ") +
       "Belirsiz sesi hata sayma. Anlam belirsizse önce öğrencinin ne demek istediğini sor. " +
-      "Öğrenciye tekrar etme veya devam etme fırsatı ver. Küçük hataları pratiğin sonunda topluca ele al. Yazı dökümünden telaffuz hatası çıkarma.",
+      "Öğrenciye tekrar etme veya devam etme fırsatı ver. Küçük hataları pratiğin sonunda topluca ele al. " +
+      "Yazı dökümünden telaffuz hatası çıkarma. Öğrenci aynı sözcükte tekrarlandığını kendisi doğrularsa örneği yavaş ve doğal hızda seslendir. Puan verme."),
   };
 }

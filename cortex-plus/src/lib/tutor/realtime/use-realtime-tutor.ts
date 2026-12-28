@@ -214,7 +214,7 @@ export type RealtimeTutorController = {
   canReplay?: boolean;
   replay?: () => boolean;
   /** Çip cümlesi öğrencinin sözü olarak gider ("Daha basit anlat", "Örnek ver", "Beni yokla"). */
-  sendText: (text: string) => boolean;
+  sendText: (text: string, quotedStep?: string) => boolean;
 };
 
 export const DEFAULT_REALTIME_ENDPOINT = "/api/tutor/realtime-session";
@@ -423,6 +423,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const lastActivityRef = useRef(0);
   const statusRef = useRef<RealtimeTutorStatus>("idle");
 
+  const repeatedStep = useRef<string | undefined>(undefined);
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const depsRef = useRef<RealtimeClientDeps | null>(null);
@@ -1158,7 +1159,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       streamAudio: true,
       liveInput: endpoint === DEFAULT_REALTIME_ENDPOINT,
       speed: () => speedRef.current,
-      pointedStep: () => optionsRef.current.pointedStep,
+      pointedStep: () => repeatedStep.current ?? optionsRef.current.pointedStep,
       boardCardMax: answer.boardCardMax,
       onPrepared: currentSession.meter ? snapshot => {
         if (sessionRef.current === currentSession && !finishingRef.current) currentSession.meter?.prepared(snapshot);
@@ -1362,11 +1363,16 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     return true;
   };
 
-  const sendText = (text: string): boolean => {
+  const sendText = (text: string, quotedStep?: string): boolean => {
     const conversation = conversationRef.current;
     if (!conversation || finishingRef.current || !connectedRef.current) return false;
     deps().prime();
-    const sent = conversation.sendText(text);
+    // sendText takes its selection snapshot synchronously, before recording
+    // the user turn. A retry must not leak its quote into a future voice turn.
+    repeatedStep.current = quotedStep;
+    let sent: boolean;
+    try { sent = conversation.sendText(text); }
+    finally { repeatedStep.current = undefined; }
     if (sent) {
       // Çip veya yazılı soru bekleyen mikrofon sözünün yerine geçti.
       if (captureRef.current?.core.speaking) resetCapture();

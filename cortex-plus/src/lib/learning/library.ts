@@ -8,6 +8,7 @@ export type LibraryEntry = {
   href?: string;
   ready?: boolean;
   repeated?: boolean;
+  resumeKey?: string;
   quote?: { id: string; doc: string; file: string; page: number; target: number };
 };
 

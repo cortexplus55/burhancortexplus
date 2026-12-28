@@ -41,7 +41,7 @@ function normalized(s: string) {
 export function historyLabFor(question: string, title: string) {
   const text = normalized(question + " " + title);
   return !/cevabı (?:verme|söyleme)|ipucu|ben çözeyim/u.test(text)
-    && /berlin (?:duvar|mauer)|berlin.{0,28}(?:1961|1989|1990|bölünme|birleşme)|(?:doğu|batı) berlin|glienicke köpr|almanya.{0,16}(?:yeniden birleş|birleş.{0,12}1990)|bornholmer stra/u.test(text);
+    && (airliftFor(text) || /berlin (?:duvar|mauer)|berlin.{0,28}(?:1961|1989|1990|bölünme|birleşme)|(?:doğu|batı) berlin|glienicke köpr|almanya.{0,16}(?:yeniden birleş|birleş.{0,12}1990)|bornholmer stra/u.test(text));
 }
 
 export function initialHistory(topic:string): HistoryState {
@@ -62,4 +62,23 @@ export function historyScene(state:HistoryState) {
   const layer = state.climate ? "Berlin iklimi" : "Sınır ve ulaşım";
   const summary = [fact.date,state.city,layer,feature,crossing].join(" · ");
   return { fact, feature, crossing, open, layer, summary };
+}
+
+// The Berlin blockade affected access by land and canal. It is not the
+// 1961 border. These events need their own scale and route geometry.
+const airliftSources = {
+  archive:"https://history.state.gov/milestones/1945-1952/berlin-airlift",
+  city:"https://www.berlin.de/en/attractions-and-sights/4859718-3104052-berlin-airlift-monument.en.html",
+};
+export const airliftDates = [
+  {date:"24 Haziran 1948", road:false, air:false, source:airliftSources.archive,
+    event:"Soğuk Savaş’ın ilk Berlin krizinde Sovyet yönetimi batı bölgelerinden Batı Berlin’e kara, demir ve su yolu bağlantılarını kesti."},
+  {date:"26 Haziran 1948", road:false, air:true, source:airliftSources.archive,
+    event:"ABD hava köprüsü operasyonuna başladı. Batı Berlin’e gıda ve kömür gibi ihtiyaçlar uçaklarla taşındı."},
+  {date:"12 Mayıs 1949", road:true, air:true, source:airliftSources.city,
+    event:"Abluka kalktı. Batı Berlin’e kara ve demir yolu ulaşımı yeniden mümkün oldu. Bu tarih hava köprüsünün son uçuşunu göstermez."},
+] as const;
+
+export function airliftFor(topic:string) {
+  return /berlin.{0,28}(?:abluka|hava köprüsü|1948|1949)|(?:1948|1949).{0,16}berlin/u.test(normalized(topic));
 }

@@ -58,12 +58,12 @@ export async function maybeRescheduleMissedDays(
       .eq("exam_prep_id", prep.id);
 
     const hasPastPending = (nodeRows ?? []).some((n) => {
-      if (n.status === "done") return false;
+      if (n.status === "done" || n.status === "skipped") return false;
       const meta =
         n.session_meta && typeof n.session_meta === "object"
-          ? (n.session_meta as { calendarDate?: string })
+          ? (n.session_meta as { calendarDate?: string; outsideWindow?: boolean })
           : null;
-      return Boolean(meta?.calendarDate && meta.calendarDate < today);
+      return Boolean(meta?.calendarDate && !meta.outsideWindow && meta.calendarDate < today);
     });
     if (!hasPastPending && !options.force) continue;
 

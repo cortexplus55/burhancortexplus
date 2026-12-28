@@ -1,4 +1,5 @@
 import "server-only";
+import { onVerifiedPages, priorPdfAnalysis } from "./analysis-revision";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateJson, isPremiumUser } from "@/lib/ai/generate";
 import { planTier } from "@/lib/billing/entitlements";
@@ -101,10 +102,27 @@ function rememberAnalysis(documentId: string, analysis: TeacherAnalysis | null) 
  * analizi eski 2 sayfalık sınırla yazılmış, 10 konunun 8'inde "Sınavda sorulur"
  * maddesi yoktu ve hazır kayıt yüzünden kendiliğinden düzelmiyordu.
  */
+type AnalysisRunInput = { userId: string; fileName: string; mimeType?: string | null; force?: boolean };
+const running = new Map<string, Promise<TeacherAnalysisRun>>();
+
 export async function runTeacherAnalysis(
   service: SupabaseClient,
   documentId: string,
-  input: { userId: string; fileName: string; mimeType?: string | null; force?: boolean },
+  input: AnalysisRunInput,
+): Promise<TeacherAnalysisRun> {
+  const key = JSON.stringify([input.userId, documentId]);
+  const active = running.get(key);
+  if (active) return active;
+  const task = analyzeDocument(service, documentId, input);
+  running.set(key, task);
+  try { return await task; }
+  finally { running.delete(key); }
+}
+
+async function analyzeDocument(
+  service: SupabaseClient,
+  documentId: string,
+  input: AnalysisRunInput,
 ): Promise<TeacherAnalysisRun> {
   try {
     if (input.force) analysisCache.delete(documentId);
@@ -134,7 +152,7 @@ export async function runTeacherAnalysis(
 
     const { data: pageRows, error: pageError } = await service
       .from("document_pages")
-      .select("page_number, text_content")
+      .select("page_number, text_content, extraction_ok")
       .eq("document_id", documentId)
       .order("page_number", { ascending: true });
     if (pageError) {
@@ -158,8 +176,15 @@ export async function runTeacherAnalysis(
       })),
       { mimeType: input.mimeType, tier },
     );
-    const chunks = chunkPagesForAnalysis(pages);
-    if (!chunks.length) {
+    let revision = !input.force && input.mimeType === "application/pdf" && !pageRows?.some(p => p.extraction_ok === false)
+      ? await priorPdfAnalysis(service, { documentId, userId: input.userId, fileName: input.fileName, pages })
+      : null;
+    let chunks = chunkPagesForAnalysis(revision?.refresh ?? pages);
+    if (revision?.refresh.length && !chunks.length) {
+      revision = null;
+      chunks = chunkPagesForAnalysis(pages);
+    }
+    if (!revision && !chunks.length) {
       await save(service, documentId, { status: "skipped", error: "too_short" });
       reportAnalysis(documentId, "skipped", "too_short");
       return EMPTY;
@@ -171,7 +196,7 @@ export async function runTeacherAnalysis(
     const source = pages.map((page) => page.text).join("\n");
     const language = detectMaterialLanguage(source);
     const nonce = existing?.status === "failed" ? Date.now().toString(36) : "v1";
-    const isPremium = await isPremiumUser(service, input.userId);
+    const isPremium = chunks.length ? await isPremiumUser(service, input.userId) : false;
     const parts: TeacherAnalysis[] = [];
 
     for (const [index, chunk] of chunks.entries()) {
@@ -196,7 +221,10 @@ export async function runTeacherAnalysis(
           userPrompt: prompt.userPrompt,
           parse: (raw) => parseTeacherAnalysis(raw, language),
         });
-        if (outcome.ok && outcome.data) parts.push(outcome.data);
+        if (outcome.ok && outcome.data) {
+          const part = revision ? onVerifiedPages(outcome.data, new Set(chunk.map(p => p.pageNumber))) : outcome.data;
+          if (part.topics.length && part.objectives.length) parts.push(part);
+        }
       } catch (error) {
         console.error("teacher analysis chunk failed", {
           name: error instanceof Error ? error.name : "UnknownError",
@@ -204,7 +232,10 @@ export async function runTeacherAnalysis(
       }
     }
 
-    const merged = mergeTeacherAnalyses(parts);
+    // Yarım güncelleme eski kanıtı yeniymiş gibi göstermesin. Sadece yeni sürümün
+    // etkilenen bütün parçaları okunabildiğinde doğrulanmış eski maddeler eklenir.
+    const merged = revision && parts.length !== chunks.length ? null
+      : mergeTeacherAnalyses(revision ? [...parts, revision.keep] : parts);
     if (!merged) {
       await save(service, documentId, {
         status: "failed",

@@ -170,3 +170,17 @@ it("farklı örnek yoksa tereddüt için takvim kaydı sözü vermez", async () 
     expect(screen.queryByText(/Yarın farklı bir örnekle/)).toBeNull();
   } finally { vi.unstubAllGlobals(); }
 });
+
+it("K014 • gerekçeli örnekten sonraki ikinci yanlış dersi kilitlemez ve ilk yanıtı değiştirmez", async () => {
+  const { onFinish, grade } = mount(false);
+  await screen.findByText(/Yanlış/);
+  expect(screen.getByLabelText("Farklı örnek").textContent).toContain(example.solution);
+  fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Başla/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Bir/ }));
+  await screen.findByText(/Yanlış/);
+  expect(screen.queryByLabelText("Farklı örnek")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+  await waitFor(() => expect(onFinish).toHaveBeenCalledWith([2], { 2: { pick: 1 } }, { 2: { pick: 1 } }));
+  expect(grade).toHaveBeenCalledTimes(2);
+});

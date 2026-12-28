@@ -5,6 +5,8 @@ import LocalAuthentication
 import StoreKit
 import UIKit
 import WidgetKit
+import Vision
+import ImageIO
 
 /// Cortex Plus'ın kendi yerel köprüsü (26 Kasım 2026, mobil 1. adım). Sayfa `registerPlugin("CortexDevice")` ile
 /// çağırır (`src/lib/platform/native-device.ts`); köprü `CortexBridgeViewController` içinde kaydedilir.
@@ -21,6 +23,7 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "CortexDevicePlugin"
     public let jsName = "CortexDevice"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "readReportText", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openAppSettings", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "biometricStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "biometricVerify", returnType: CAPPluginReturnPromise),
@@ -44,6 +47,33 @@ public class CortexDevicePlugin: CAPPlugin, CAPBridgedPlugin {
     /// Süren yerel Apple girişi (10 Aralık 2026, G-2). Sistem sayfası kapanana kadar çağrı ve denetleyici tutulur.
     private var appleCall: CAPPluginCall?
     private var appleController: ASAuthorizationController?
+
+    @objc func readReportText(_ call: CAPPluginCall) {
+        guard let jpeg = call.getString("jpeg"), jpeg.utf8.count <= 6_000_000 else {
+            call.reject("Geçersiz görsel.")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let data = Data(base64Encoded: jpeg),
+                  let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let width = info[kCGImagePropertyPixelWidth] as? Int, (1...2048).contains(width),
+                  let height = info[kCGImagePropertyPixelHeight] as? Int, (1...2048).contains(height) else {
+                call.reject("Görsel okunamadı.")
+                return
+            }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
+            do {
+                try VNImageRequestHandler(data: data, options: [:]).perform([request])
+                let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                call.resolve(["text": lines.joined(separator: "\n")])
+            } catch {
+                call.reject("Net belgesi okunamadı.")
+            }
+        }
+    }
 
     @objc func openAppSettings(_ call: CAPPluginCall) {
         DispatchQueue.main.async {

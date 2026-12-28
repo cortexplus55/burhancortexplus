@@ -6,6 +6,33 @@ import { useLightLab } from "./light-lab";
 import { useState } from "react";
 import { experiments, observe, type Experiment } from "@/lib/lab/lesson-experiment";
 
+function Model({kind,value}:{kind:Experiment;value:number}) {
+  const ink = "var(--call-ink-blue,#7160ca)";
+  if (kind === "quadratic") return <svg viewBox="0 0 280 118" aria-hidden="true" className="max-h-40 w-full">
+    <path d="M18 6V100H264" stroke="currentColor" fill="none"/>
+    <path d="M18 100Q129 100 240 10" fill="none" stroke={ink} strokeWidth={2.5}/>
+    <path d={`M18 ${100-value*value*2.5}H${18+value*37}V100`} stroke="currentColor" strokeDasharray="2 3" fill="none"/>
+    <circle cx={18+value*37} cy={100-value*value*2.5} r="5" fill={ink}/>
+    <g fill="currentColor" fontSize="13">
+      <text x="26" y="20">{`(${value}, ${value*value})`}</text><text x="260" y="115">x</text>
+      {[1,2,3,4,5,6].map(x=><text key={x} x={14+x*37} y={115}>{x}</text>)}
+    </g>
+  </svg>;
+  if (kind === "light") return <svg viewBox="0 0 280 100" aria-hidden="true" className="max-h-36 w-full">
+    <path d={`M22 50L${22+38*value} ${50-value*7}v${14*value}Z`} fill="#e8b346" fillOpacity=".22" stroke="#c28d29"/>
+    <circle cx="22" cy="50" r="8" fill="#e8b346"/>
+    <path d={`M${22+38*value} 5v90`} stroke={ink} strokeWidth={3}/>
+    <text fill="currentColor" x="40" y="24">{value} m</text>
+  </svg>;
+  if (kind === "circuit") return <svg viewBox="0 0 280 100" aria-hidden="true" className="max-h-36 w-full">
+    <path d="M123 84H40V28H96m88 0H240V84H136 M123 68v30 M136 76v16" stroke="currentColor" strokeWidth="2" fill="none" />
+    <rect x={96} y={16} width={88} height={24} stroke={ink} fill="none" strokeWidth={2}/>
+    <text fill="currentColor" x="140" y="33" textAnchor="middle">{value} Ω</text>
+    <text fill="currentColor" x="128" y="61" textAnchor="middle">12 V</text>
+  </svg>;
+  return null;
+}
+
 export type ExperimentDraft = { kind: Experiment; value: number; prediction: string };
 export function LessonExperiment({ kind, onPoint, draft, onSave }: {
   kind: Experiment;
@@ -42,6 +69,7 @@ export function LessonExperiment({ kind, onPoint, draft, onSave }: {
         <option value="up">Artar</option><option value="same">Aynı kalır</option><option value="down">Azalır</option>
       </select>
     </label>}
+    {!light && <Model kind={kind} value={value}/>}
     {kind === "cell" && <CellCube edge={value} light={light} />}
     {light ? <p aria-live="polite">{output.summary}</p> : <div className="cx-experiment-bars" role="img" aria-label={output.summary}>
       {[previous,output].map((row,index) => <div key={index}>

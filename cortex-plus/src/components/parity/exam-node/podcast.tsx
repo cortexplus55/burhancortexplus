@@ -7,7 +7,7 @@ import type { PodcastLength } from "@/lib/learning/podcast-formats";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 
 export function PodcastPlay({ life }: { life: NodeLifecycle }) {
-  const { prepId, nodeId, router, topicLabel, stage, podcastLength, loading, payload, podcastCheckOpen, finish, chapters, podcastCheck, finishPodcast } = life;
+  const { prepId, nodeId, topicId, router, topicLabel, stage, podcastLength, loading, payload, podcastCheckOpen, finish, chapters, podcastCheck, finishPodcast } = life;
   return (
     <>
       {stage === "play" && payload.type === "podcast" && podcastCheckOpen && podcastCheck.length ? (
@@ -23,7 +23,8 @@ export function PodcastPlay({ life }: { life: NodeLifecycle }) {
           chapters={chapters}
           length={payload.length as PodcastLength | undefined}
           finishing={loading}
-          resumeKey={`${prepId}:${nodeId}:${payload.length ?? podcastLength}`}
+          resumeKey={`${prepId}:${topicId ?? nodeId}:${payload.length ?? podcastLength}`}
+          legacyResumeKey={`${prepId}:${nodeId}:${payload.length ?? podcastLength}`}
           scriptNote={
             typeof payload.scriptCredits === "number"
               ? payload.scriptCredits === 0

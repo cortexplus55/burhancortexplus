@@ -1,0 +1,113 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Volume2, X } from "lucide-react";
+import { CREDIT_COSTS, tutorSpeechCreditsV2 } from "@/lib/credits/config";
+import { singleExamKey } from "@/lib/learning/mock-exam/single-key";
+import { tutorSpeechLines, TUTOR_TTS_MAX_INPUT } from "@/lib/speech/tutor-speech-lines";
+import { playTutorVoice, primeTutorVoice } from "@/lib/teacher/tutor-voice";
+import { safeTutorText } from "@/lib/teacher/tutor-behavior";
+import { ExamNodeCoach, type CoachMessage } from "./exam-node-coach";
+import { RichBody } from "./lesson-rich-text";
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  examId: string;
+  prepId: string;
+  number?: number;
+  question?: {
+    id: string; question_text: string; options: string[]; question_type?: string | null;
+    correct_answer: string | null; correct_answers?: string[] | null; model_answer?: string | null;
+  };
+  review?: {
+    id: string; user_answer: string | null; explanation: string | null; pending?: boolean; keyFixed?: boolean;
+  };
+};
+
+function Listen({ text }: { text: string }) {
+  const [playing, setPlaying] = useState(false);
+  const [error, setError] = useState("");
+  const stop = useRef<() => void>(null);
+  useEffect(() => () => { stop.current?.(); }, []);
+  // Use one TTS request. Quote the higher tariff before playback. Cached
+  // sentences and the older tariff can only reduce this amount.
+  const chars = tutorSpeechLines(safeTutorText(text)).reduce((sum, line) => sum + line.length, 0);
+  if (!chars || text.length > TUTOR_TTS_MAX_INPUT) return null;
+  const max = Math.max(CREDIT_COSTS.tutor_speech, tutorSpeechCreditsV2(chars));
+  return <>
+    <button className="er-compare" type="button" onClick={() => {
+      if (playing) { stop.current?.(); setPlaying(false); return; }
+      setError("");
+      setPlaying(true);
+      primeTutorVoice();
+      stop.current = playTutorVoice(text, {
+        singleRequest: true,
+        onEnd: () => setPlaying(false),
+        onProblem: problem => {
+          setPlaying(false);
+          setError(problem === "insufficient_credits" ? "Ses için yeterli kredin yok." : "Ses açılamadı. Yazılı açıklama tahtada.");
+        },
+      });
+    }}><Volume2 size={17} aria-hidden /> {playing ? "Sesi durdur" : "Dinle · en çok " + max + " kredi"}</button>
+    {error && <p role="alert">{error}</p>}
+  </>;
+}
+
+export default function ReviewCoach({ open, onClose, prepId, examId, number, question, review }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [history, setHistory] = useState<Record<string, CoachMessage[]>>({});
+  const visible = open && !!question && !!review && !review.pending;
+  useEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    if (visible && !node.open) node.showModal();
+    if (!visible && node.open) node.close();
+  }, [visible, review?.id]);
+  if (!question || !review || review.pending || !number) return null;
+  const answer = singleExamKey(question) ?? question.model_answer ?? question.correct_answer;
+  const scope = JSON.stringify([review.id, question.id, !!review.keyFixed, answer]);
+  const messages = history[scope] ?? [];
+  const last = messages.findLast(message => message.role === "assistant");
+  const summary = [
+    review.user_answer ? "Yanıtın " + review.user_answer : "Bu soruyu boş bıraktın.",
+    answer && "Doğru yanıt " + answer, review.explanation !== answer && review.explanation,
+  ].filter(Boolean).join("\n");
+  const audio = last?.content || summary;
+  return (
+    <dialog ref={dialog} className="er-tools er-teacher" aria-label={'Bilge · Soru ' + number}
+      onClose={event => { if (!event.currentTarget.open) onClose(); }}>
+      <div>
+        <header><h3>Bilge · Soru {number}</h3>
+          <button type="button" aria-label="İncelemeye dön" onClick={() => dialog.current?.close()}>
+            <X size={20} aria-hidden />
+          </button>
+        </header>
+        <details key={scope} className="er-detail" open>
+          <summary>Soru ve yanıtın</summary>
+          <p><RichBody text={question.question_text} inline /></p>
+          {question.options?.length > 0 && <ol type="A">
+            {question.options.map((option, i) => <li key={i}><RichBody text={option} inline /></li>)}
+          </ol>}
+          <p>{review.user_answer ? <>Yanıtın · <RichBody text={review.user_answer} inline /></> : "Boş bıraktın."}</p>
+        </details>
+        <section className="er-board" aria-label="Çözüm tahtası">
+          {!last && <>
+            {answer && <p>Doğru yanıt · <RichBody text={answer} inline /></p>}
+            {review.explanation && review.explanation !== answer && <p><RichBody text={review.explanation} inline /></p>}
+          </>}
+          <ExamNodeCoach embedded prepId={prepId} review={{ examId, reviewId: review.id, questionId: question.id }}
+            returnPath={'/deneme-sinavlari/' + prepId + '/deneme/' + examId + '/incele'}
+            messages={messages} questionIndex={0}
+            onMessagesChange={change => setHistory(current => ({
+              ...current, [scope]: typeof change === "function" ? change(current[scope] ?? []) : change,
+            }))} />
+        </section>
+        <div className="er-coach-fee">
+          <span>Mesaj · {CREDIT_COSTS.chat_message} kredi</span>
+          {visible && audio && <Listen key={audio} text={audio} />}
+        </div>
+      </div>
+    </dialog>
+  );
+}

@@ -18,6 +18,7 @@ import {
   type SpeakerId,
   type TimedLine,
 } from "@/lib/learning/podcast-script";
+import { podcastPosition, podcastPositionKey, savePodcastPosition } from "@/lib/learning/podcast-position";
 import { PodcastMount, usePodcastTransport } from "@/components/parity/podcast-continuity";
 import { PodcastQuestion } from "@/components/parity/podcast-question";
 import { PodcastKaraokeLine } from "@/components/parity/podcast-karaoke";
@@ -119,6 +120,7 @@ function PodcastBody({
   finishing,
   embed = false,
   resumeKey,
+  legacyResumeKey,
   scriptNote,
   onCreditsSpent,
   onAudioReady,
@@ -133,6 +135,7 @@ function PodcastBody({
   embed?: boolean;
   /** Aynı hazırlık ve konuda kaldığı yerden devam. */
   resumeKey?: string;
+  legacyResumeKey?: string;
   /** Senaryo kredisinin ne zaman düştüğü. */
   scriptNote?: string;
   /** Ses üretimi bitince düşen kredi. 0 önbellektir. */
@@ -149,8 +152,10 @@ function PodcastBody({
   const chaptersKey = JSON.stringify(Array.isArray(chapters) ? chapters : []);
   const normalized = useMemo(() => normalizeChapters(JSON.parse(chaptersKey) as unknown), [chaptersKey]);
   // Kaldığı yer anahtarı ses isteğini yeniden başlatmaz; yalnız okunur.
-  const resumeKeyRef = useRef(resumeKey);
-  resumeKeyRef.current = resumeKey;
+  const account = useStudentShellAccount();
+  const scope = account?.draftScope ?? "";
+  const resumeKeyRef = useRef({scope,resumeKey,legacyResumeKey});
+  resumeKeyRef.current = {scope,resumeKey,legacyResumeKey};
   const [audio, setAudio] = useState<(AudioLine | null)[] | null>(null);
   const [progress, setProgress] = useState({ ready: 0, total: 0 });
   /*
@@ -174,7 +179,7 @@ function PodcastBody({
     Abone yine kendi hakkına bakar. Kabuk bağlamı yoksa abone sayılmaz.
   */
   const { report, slot } = usePodcastTransport();
-  const subscriber = useStudentShellAccount()?.isPremium === true;
+  const subscriber = account?.isPremium === true;
   /**
    * Ses isteği düşerse (ağ, sağlayıcı) oynatıcı kendiliğinden yeniden dener; "üretilemedi"
    * ancak iki denemeden sonra ve bir "yeniden dene" düğmesiyle görünür (19 Ekim 2026,
@@ -304,7 +309,7 @@ function PodcastBody({
         const retryFrom = retryFromRef.current;
         retryFromRef.current = null;
         const key = resumeKeyRef.current;
-        const saved = key ? Number(window.localStorage.getItem(`cp-pod-pos:${key}`)) : 0;
+        const saved = podcastPosition(key.scope,key.resumeKey,key.legacyResumeKey);
         if (retryFrom != null) playRef.current(retryFrom);
         else if (!(Number.isFinite(saved) && saved > 800)) playRef.current(0);
       } else if (waitingRef.current && index === indexRef.current) {
@@ -560,6 +565,18 @@ function PodcastBody({
         const start = timelineRef.current[index]?.startMs ?? 0;
         setPositionMs(start + element!.currentTime * 1000);
       };
+      element.onpause = () => {
+        if (token !== tokenRef.current || element!.ended || !element!.paused || waitingRef.current) return;
+        // Audio may pause without a Media Session action (e.g. an incoming call).
+        const row = timelineRef.current[index];
+        if (row && Number.isFinite(element!.currentTime)) {
+          const ms = Math.max(row.startMs,Math.min(row.endMs,row.startMs+element!.currentTime*1000));
+          setPositionMs(ms);
+          const key = resumeKeyRef.current;
+          if (key.resumeKey) savePodcastPosition(key.scope,key.resumeKey,ms);
+        }
+        setPlaying(false);
+      };
       element.onended = () => {
         if (token !== tokenRef.current) return;
         const total = expectedRef.current || linesRef.current.length;
@@ -616,33 +633,59 @@ function PodcastBody({
     if (elementRef.current) elementRef.current.playbackRate = speed;
   }, [speed]);
 
-  const resumeStorageKey = resumeKey ? `cp-pod-pos:${resumeKey}` : null;
+  const resumeStorageKey = resumeKey ? podcastPositionKey(scope,resumeKey) : null;
+  useEffect(()=>{
+    if (!resumeStorageKey) return;
+    try {
+      const previous = Number(localStorage.getItem(resumeStorageKey+":speed"));
+      const selected = SPEEDS.find(rate=>rate===previous);
+      if (selected) setSpeed(selected);
+    } catch { /* Browser storage is optional. */ }
+  },[resumeStorageKey]);
   const resumedRef = useRef(false);
   const savedSecondRef = useRef(-1);
 
   useEffect(() => {
     if (!resumeStorageKey || status !== "ready" || progress.total === 0 || progress.ready < progress.total || resumedRef.current) return;
     resumedRef.current = true;
-    const saved = Number(window.localStorage.getItem(resumeStorageKey));
+    const saved = podcastPosition(scope,resumeKey,legacyResumeKey);
     if (Number.isFinite(saved) && saved > 800 && saved < totalMs - 800) {
       setPositionMs(saved);
     }
-  }, [resumeStorageKey, status, totalMs, progress.ready, progress.total]);
+  }, [resumeStorageKey, scope, resumeKey, legacyResumeKey, status, totalMs, progress.ready, progress.total]);
 
   useEffect(() => {
-    if (!resumeStorageKey || positionMs < 800) return;
+    if (!resumeKey || status!=="ready") return;
+    if (heard && positionMs>=totalMs-80) {
+      savePodcastPosition(scope,resumeKey,0);
+      return;
+    }
+    if (positionMs<800) return;
     const second = Math.floor(positionMs / 1000);
     if (savedSecondRef.current === second) return;
     savedSecondRef.current = second;
-    window.localStorage.setItem(resumeStorageKey, String(Math.round(positionMs)));
-  }, [resumeStorageKey, positionMs]);
+    savePodcastPosition(scope,resumeKey,positionMs);
+  }, [resumeKey, scope, positionMs, heard, status, totalMs]);
+
+  // timeupdate can trail the actual audio when the system interrupts a
+  // sentence. Capture the media cursor before invalidating its callbacks.
+  function pauseAtCursor() {
+    const element = elementRef.current;
+    const row = timelineRef.current[indexRef.current];
+    if (element && row && !waitingRef.current && Number.isFinite(element.currentTime)) {
+      const ms = Math.max(row.startMs, Math.min(row.endMs, row.startMs + element.currentTime*1000));
+      setPositionMs(ms);
+      if (resumeKey) savePodcastPosition(scope,resumeKey,ms);
+    }
+    tokenRef.current++;
+    waitingRef.current=false;
+    element?.pause();
+    setPlaying(false);
+  }
 
   function askBilge() {
     if (!activeLine) return;
-    tokenRef.current += 1;
-    waitingRef.current = false;
-    elementRef.current?.pause();
-    setPlaying(false);
+    pauseAtCursor();
     // normalizeChapters splits every spoken sentence into a separate audio line.
     setCheckpoint(activeLine);
     setPanel("bilge");
@@ -661,6 +704,7 @@ function PodcastBody({
     const index = Math.max(0, lineAt(timeline, clamped));
     const start = timeline[index]?.startMs ?? 0;
     setPositionMs(clamped);
+    if (resumeKey && clamped<800) savePodcastPosition(scope,resumeKey,0);
     setHeard(false);
     playFromLine(index, clamped - start);
   }
@@ -669,9 +713,7 @@ function PodcastBody({
     // Ses yoksa oynatacak bir şey de yok; düğme zaten kapalı.
     if (!audio) return;
     if (playing) {
-      tokenRef.current += 1;
-      elementRef.current?.pause();
-      setPlaying(false);
+      pauseAtCursor();
       return;
     }
     if (totalMs > 0 && positionMs >= totalMs - 80) {
@@ -697,15 +739,23 @@ function PodcastBody({
     seekTo(prev?.startMs ?? 0);
   }
 
+  const nextChapter = timeline.find(row=>row.chapterIndex>(activeLine?.chapterIndex ?? 0));
+  function skipNext() {
+    if (nextChapter) seekTo(nextChapter.startMs);
+  }
   function cycleSpeed() {
     const index = SPEEDS.indexOf(speed);
-    setSpeed(SPEEDS[(index + 1) % SPEEDS.length]);
+    const next = SPEEDS[(index + 1) % SPEEDS.length];
+    setSpeed(next);
+    if (resumeStorageKey) {
+      try { localStorage.setItem(resumeStorageKey+":speed",String(next)); } catch { /* Optional. */ }
+    }
   }
 
-  const controlsRef = useRef({ toggle, seekTo, cycleSpeed });
+  const controlsRef = useRef({ toggle, seekTo, cycleSpeed, skipPrevious, skipNext });
   controlsRef.current = panel === "bilge"
-    ? { toggle: () => {}, seekTo: () => {}, cycleSpeed }
-    : { toggle, seekTo, cycleSpeed };
+    ? { toggle: () => {}, seekTo: () => {}, cycleSpeed, skipPrevious:()=>{}, skipNext:()=>{} }
+    : { toggle, seekTo, cycleSpeed, skipPrevious, skipNext };
   useEffect(() => {
     if (status === "ready" && (slot || !report)) onAudioReadyRef.current?.();
   }, [slot, report, status]);
@@ -724,8 +774,9 @@ function PodcastBody({
   useEffect(() => {
     if (status !== "ready" || typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
     const session = navigator.mediaSession;
-    session.metadata = new MediaMetadata({
-      title,
+    if (!session) return;
+    if (typeof MediaMetadata !== "undefined") session.metadata = new MediaMetadata({
+      title:studentSafeText(currentTitle),
       artist: "Cortex Plus",
       album: "Podcast",
     });
@@ -740,10 +791,12 @@ function PodcastBody({
       if (!playingRef.current) controlsRef.current.toggle();
     });
     bind("pause", () => {
-      if (!playingRef.current) return;
-      tokenRef.current += 1;
-      elementRef.current?.pause();
-      setPlaying(false);
+      if (playingRef.current) controlsRef.current.toggle();
+    });
+    bind("previoustrack", normalized.length>1 ? ()=>controlsRef.current.skipPrevious() : null);
+    bind("nexttrack", nextChapter ? ()=>controlsRef.current.skipNext() : null);
+    bind("seekto", detail=>{
+      if (typeof detail.seekTime==="number" && Number.isFinite(detail.seekTime)) controlsRef.current.seekTo(detail.seekTime*1000);
     });
     bind("seekbackward", () => controlsRef.current.seekTo(positionRef.current - SKIP_MS));
     bind("seekforward", () => controlsRef.current.seekTo(positionRef.current + SKIP_MS));
@@ -752,21 +805,33 @@ function PodcastBody({
       bind("pause", null);
       bind("seekbackward", null);
       bind("seekforward", null);
+      bind("seekto", null);
+      bind("previoustrack", null);
+      bind("nexttrack", null);
     };
-  }, [status, title]);
+  }, [status, currentTitle, normalized.length, nextChapter]);
+
+  useEffect(()=>{
+    const session = navigator.mediaSession;
+    if (status!=="ready" || !session || totalMs<=0) return;
+    try {
+      session.playbackState = playing ? "playing" : "paused";
+      session.setPositionState?.({duration:totalMs/1000,position:Math.min(totalMs,Math.max(0,positionMs))/1000,playbackRate:speed});
+    } catch { /* Some embedded browsers expose only play and pause. */ }
+  },[status,playing,totalMs,positionMs,speed]);
 
   // Mobil uygulama (26 Kasım 2026): Android'de kilit ekranı ve bildirim alanındaki denetimler; iOS'ta arka plan sesi.
   useNativeMediaControls(
     {
       active: status === "ready" && Boolean(audio),
-      title,
+      title:studentSafeText(currentTitle),
       album: "Podcast",
       playing,
       positionMs,
       durationMs: totalMs,
       rate: speed,
-      canPrevious: false,
-      canNext: false,
+      canPrevious: panel!=="bilge" && normalized.length>1,
+      canNext: panel!=="bilge" && !!nextChapter,
     },
     {
       play: () => {
@@ -775,6 +840,8 @@ function PodcastBody({
       pause: () => {
         if (playingRef.current) controlsRef.current.toggle();
       },
+      previoustrack: ()=>controlsRef.current.skipPrevious(),
+      nexttrack: ()=>controlsRef.current.skipNext(),
       seekbackward: () => controlsRef.current.seekTo(positionRef.current - SKIP_MS),
       seekforward: () => controlsRef.current.seekTo(positionRef.current + SKIP_MS),
       seekto: (ms) => {

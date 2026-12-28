@@ -15,7 +15,7 @@ import { env } from "@/lib/env";
 import { corePageRun } from "@/lib/learning/core-pages";
 import { oralTeacherStyleLine } from "@/lib/learning/oral-exam-chrome";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
-import { nextRecallQuestion, oralAssessment, pendingQuestion, qaAction, qaContinue, qaDirections, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
+import { formDirections, questionForm, nextRecallQuestion, oralAssessment, pendingQuestion, qaAction, qaContinue, qaDirections, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { loadStudentMemory, studentMemoryLines } from "@/lib/learning/student-memory";
 import { parseSessionMeta } from "@/lib/learning/teaching-standards";
@@ -163,6 +163,9 @@ export async function POST(request: Request) {
   const turnLines = [
     oral || action !== "hint" ? dialogue?.instruction : undefined,
     oral ? undefined : qaDirections(action),
+    !oral && (action === "ask" || action === "answer") ? formDirections(questionForm(
+      parseSessionMeta(node.session_meta)?.topicTitle || parsed.data.topicLabel, history, pages.slice(0, 3).map(p => p.text.slice(0, 1500)).join(" "),
+    )) : undefined,
     language === "en"
       ? "Reply only in spoken English. There is no visual board in this mode. Describe the relation aloud, without markup."
       : "Yalnız konuşma diliyle Türkçe yanıt ver. Bu modda görsel tahta yok. İlişkiyi sesle tarif et, kart veya işaretleme ekleme.",

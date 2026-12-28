@@ -5,6 +5,14 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261228232000_weekly_daily_plan
+-- Önce eski planlayıcıya dönün. 20261228232000_weekly_daily_plan.sql planı
+-- güncelleyen işlevi ve çizelge tetikleyicisini kaldırır. Geçmiş korunur.
+
+-- ── 20261228231000_education_notice_limit
+-- Önce eğitim bildirimi gönderen işleri durdurun. 20261228231000_education_notice_limit.sql
+-- günlük sınır tetikleyicisini kaldırır. İzinleri ve gönderilmiş bildirimleri korur.
+
 -- ── 20261228220000_referral_payment_guard
 -- Önce referral_v2 bayrağını kapatın. 20261228220000_referral_payment_guard.sql
 -- önceki davet ödeme işlevini geri getirir, geçmiş hakları değiştirmez.

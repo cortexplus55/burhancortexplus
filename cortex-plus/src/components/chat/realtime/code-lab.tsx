@@ -16,10 +16,12 @@ function tokens(source:string) {
   return source.split(/(\b(?:print|console|log|let|const|color|font-size)\b|<\/?[a-z0-9]+>|\d+|["'][^'"\n]*['"])/giu)
     .map((s,i)=>i%2 ? <span key={i} className={/^\d/u.test(s)?styles.number:styles.token}>{s}</span> : s);
 }
-export function CodeLab({initial,draft,onSave,onPoint}: {
+export function CodeLab({initial,draft,onSave,onPoint,prepId}: {
+  prepId?: string | null;
   initial: Language; draft:Project|null; onSave:(d:Project)=>void; onPoint:(s:string)=>void;
 }) {
-  const scope = useStudentShellAccount()?.draftScope ?? "";
+  const account = useStudentShellAccount()?.draftScope ?? "";
+  const scope = account && prepId ? account + ":" + prepId : account;
   const [restored] = useState(() => readProject(scope, initial));
   const [saved, setSaved] = useState<boolean | null>(restored ? true : null);
   const [confirm, setConfirm] = useState(false);

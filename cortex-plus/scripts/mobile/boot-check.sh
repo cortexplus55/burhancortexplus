@@ -119,6 +119,7 @@ case "${1:?android veya ios gerekli}" in
     sleep 5
     adb shell pidof "$app"
     check_screen android-resume "$started"
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then bash scripts/mobile/bilge-device.sh android; fi
     ;;
   ios)
     product=ios/build/Build/Products/Debug-iphonesimulator/App.app
@@ -141,6 +142,7 @@ case "${1:?android veya ios gerekli}" in
     xcrun simctl launch "$device" "$app"
     sleep 8
     check_screen ios-reopen "$started"
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then bash scripts/mobile/bilge-device.sh ios "$device"; fi
     ;;
   *) exit 2 ;;
 esac

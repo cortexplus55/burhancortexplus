@@ -839,4 +839,9 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect((await db.query("SELECT pg_temp.confirm_trial() AS ok")).rows).toEqual([{ ok: 10 }]);
     await db.exec(migration("20261228200000_credit_reservation_scope"));
   }, 30_000);
+  it("K015 · Bilge sesli komut, beş kayıt, tek ücret, yanıt kaybı ve tam iade", async () => {
+    const { checkBilgeTask } = await import("../local/bilge-task");
+    await checkBilgeTask(db);
+  }, 90_000);
+
 });

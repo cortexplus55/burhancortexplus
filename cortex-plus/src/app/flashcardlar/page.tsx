@@ -4,6 +4,7 @@ import { OfflineOpen } from "@/components/native/offline-study";
 import { AppShell } from "@/components/layout/app-shell";
 import { FlashcardGeneratePanel } from "@/components/learning/learning-generate-panels";
 import { libraryPlans } from "@/lib/learning/library-card-reviews";
+import { PracticeVocabulary } from "@/components/learning/practice-vocabulary";
 import { FlashcardLibrary } from "@/components/learning/flashcard-deck";
 import { EmptyState, SectionCard } from "@/components/ui-kit/empty-state";
 import { requireUser } from "@/lib/auth/session";
@@ -38,6 +39,14 @@ export default async function FlashcardlarPage() {
 
         {/* Merkezi Kredi kural D (3 Aralık 2026): kayıtlı desteyi açmak ve çalışmak 0 Kredi. */}
         {sets?.length ? <p className="text-sm text-[var(--cp-muted)]">{SAVED_LIST_NOTE}</p> : null}
+        <PracticeVocabulary empty={!sets?.length && (
+          <EmptyState
+            variant="parity"
+            icon={Layers}
+            title="Henüz kart setin yok"
+            description="Yukarıdan bir konu girerek ilk setini oluştur."
+          />
+        )} />
         {sets?.length ? (
           <FlashcardLibrary
             today={istanbulDay()}
@@ -55,14 +64,7 @@ export default async function FlashcardlarPage() {
                 })),
             }))}
           />
-        ) : (
-          <EmptyState
-            variant="parity"
-            icon={Layers}
-            title="Henüz kart setin yok"
-            description="Yukarıdan bir konu girerek ilk setini oluştur."
-          />
-        )}
+        ) : null}
       </div>
     </AppShell>
   );

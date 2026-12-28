@@ -19,7 +19,7 @@ import { renderActivation24h } from "@/lib/email/templates/activation-24h";
 import { renderWeeklyStudyDigest } from "@/lib/email/templates/weekly-study-digest";
 import { dedupeKeys } from "@/lib/notifications/dispatch-guard";
 import { loadPreferencesMap, type NotificationPreferences, type PreferenceKey } from "@/lib/notifications/preferences";
-import { daysBetween, istanbulClock, isoWeekOf } from "@/lib/notifications/schedule";
+import { daysBetween, isQuietHour, istanbulClock, isoWeekOf } from "@/lib/notifications/schedule";
 import { sendGuardedMail, type SendOutcome } from "@/lib/notifications/send";
 
 /**
@@ -181,6 +181,7 @@ export async function runExpiryReminders(context: JobContext): Promise<JobReport
 /* ───────────── 6 · Sınav arifesi (18:30, 48 ve 24 saat kala) ───────────── */
 
 export async function runExamEve(context: JobContext): Promise<JobReport> {
+  if (isQuietHour(context.now)) return emptyReport();
   const { service, now } = context;
   const today = istanbulClock(now).day;
   const dayAfter = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -339,6 +340,7 @@ export async function runActivation(context: JobContext): Promise<JobReport> {
 /* ───────────── 4 · 1. konu bitti (19:30; bir kez; YALNIZ kampanya izni + kampanya anahtarı açık) ───────────── */
 
 export async function runFreeFirstUnit(_context: JobContext): Promise<JobReport> {
+  void _context;
   // Merkezi Kredi (3 Aralık 2026, Burhan'ın kararı): ücretsiz hesabın "1. konu açık, gerisi Plus" kuralı kalktı; bu
   // satış e-postasının tetiği (`firstLessonStatus`) yok. Yeni kurala göre metin gelene kadar gönderilmez.
   return emptyReport();

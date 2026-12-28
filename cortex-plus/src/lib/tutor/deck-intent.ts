@@ -41,15 +41,55 @@ function subject(raw: string): string | null | undefined {
   return topic;
 }
 
-// K015: sadece mevcut derse dönük tek bir açıklama ve tek bir kart isteği.
-// Normal üretim ucu birleşik cümleyi kabul etmez. Ayrılan komut da ücret
-// gösterildikten sonra öğrencinin dokunuşuyla gönderilebilir.
+// Üretim eylemi asla serbest model metninden veya alıntıdan çıkarılmaz.
+export type PodcastCommand = {
+  kind: "podcast";
+  length: "diyalog" | "ozet" | "soru_cevap" | "basit" | "derin";
+  topic: string | null;
+  pdf: boolean;
+};
+
+const formats: Record<string, PodcastCommand["length"]> = {
+  "": "diyalog", diyalog: "diyalog", sohbet: "diyalog", kisa: "ozet", ozet: "ozet",
+  "bir dakikalik": "ozet", "1 dakikalik": "ozet", "soru cevap": "soru_cevap",
+  basit: "basit", "basit anlatimli": "basit", derinlemesine: "derin", detayli: "derin",
+};
+
+export function readPodcastCommand(message: string): PodcastCommand | null {
+  if (typeof message !== "string" || message.length > 480) return null;
+  const text = message.normalize("NFC").trim().replace(/[.!?…]+$/u, "").replace(/[, ]+/gu, " ");
+  if (!/^[\p{L}\d '’]+$/u.test(text)) return null;
+  const line = fold(text).replace(/(?: lutfen| hocam)$/u, "");
+  const verb = REQUEST.exec(line);
+  if (!verb) return null;
+  const prefix = line.slice(0, verb.index);
+  const ending = /(?:^| )(?:(?:bir )?(bir dakikalik|1 dakikalik|kisa|ozet|sohbet|diyalog|soru cevap|basit anlatimli|basit|detayli|derinlemesine) )?(?:bir )?podcast(?:i)?$/u.exec(prefix);
+  if (!ending) return null;
+  const length = formats[ending[1] ?? ""];
+  const words = text.slice(0, ending.index).trim().split(" ");
+  while (words.length && FILLER.test(fold(words[0]))) words.shift();
+  while (words.length && FILLER.test(fold(words.at(-1)!))) words.pop();
+  const raw = words.join(" ");
+  const key = fold(raw);
+  if (/^bu pdf['’ ]?(?:den|ten)$/u.test(key)) return { kind: "podcast", pdf: true, topic: null, length };
+  if (EXTERNAL_OR_REPORTED.test(key) || /(?:\d|podcast|dakika|kart|degil|['’](?: |$))/u.test(key)) return null;
+  const topic = subject(raw);
+  if (topic === undefined || (topic && topic.length < 3)) return null;
+  return { kind: "podcast", topic, pdf: false, length };
+}
+
+export const SIMPLIFY_LAST_STEP = "Anlamadım. Son anlattığın adımı daha basit bir örnekle açıklar mısın?";
+
+// Tek bir açıklama ve tek bir açık istek. İptal, alıntı, birden çok üretim
+// veya konu değişikliği varsa bir parçasını koparıp ücretli komuta dönüştürme.
 export function explanationDeckMessage(message: string): string | null {
   if (typeof message !== "string" || message.length > 480) return null;
-  const m = /^anlamad[ıi]m[,.!?]?\s+bir de\s+(.+)$/iu.exec(message.normalize("NFC").trim());
+  const text = message.normalize("NFC").trim().replace(/\s+/gu, " ");
+  const m = /^(?:(?:bilge|hocam)[, ]+)?(?:anlamadim|(?:bunu |bir daha |tekrar )?(?:daha basit |ornekle |bir ornekle |tekrar )?(?:anlat|acikla|anlatir misin|aciklar misin))[,.!?]? (?:bir de|ve|sonra|ardindan|ve sonra|ayrica) (.+)$/u.exec(fold(text));
   if (!m) return null;
-  const command = readDeckCommand(m[1]);
-  return command && !command.topic ? m[1] : null;
+  const part = text.slice(-m[1].length);
+  const command = readDeckCommand(part) ?? readPodcastCommand(part);
+  return command && !command.topic && !("pdf" in command && command.pdf) ? part : null;
 }
 
 /** Yalnız tamamı tek, olumlu, sayılı bir emir olan iletileri kabul et. Tahminî adetle işlem başlatma. */
@@ -175,14 +215,14 @@ const PROMPT_WORD = /^(?:ne|neden|nasil|hangi|kac|mi|mu|bir|ben|sen|bana|sana|iy
 const TOPIC_CUE = /(?:^| )(?:nedir|neden|nasil|nicin|hangi|kac|ne demek|nelerdir|anlat\p{L}*|acikla\p{L}*|ogret\p{L}*|farki|hakkinda)(?: |$)/u;
 
 export function resolveDeckTopic(
-  command: DeckCommand,
+  command: DeckCommand | PodcastCommand,
   history: readonly { role: "user" | "assistant"; text: string }[],
 ): string | null {
   if (command.topic) return command.topic.trim().slice(0, 300) || null;
   let explanation: string | null = null;
   for (const turn of history.slice(-8).reverse()) {
     const text = turn.text.replace(/\s+/gu, " ").trim();
-    if (text.length < 3 || /https?:|@|[<>]|\d{7}/iu.test(text) || readDeckCommand(text) || asksForPdfDeck(text)) continue;
+    if (text.length < 3 || /https?:|@|[<>]|\d{7}/iu.test(text) || readDeckCommand(text) || readPodcastCommand(text) || explanationDeckMessage(text) || asksForPdfDeck(text)) continue;
     const key = fold(text).replace(/[^\p{L}\d]+/gu, " ").trim();
     if (NON_LESSON.test(key) || AUDIO_CHECK.test(key) || /^(?:test|deneme|ses|test test)$/u.test(key) || subject(key) === null) continue;
     const words = key.split(" ");

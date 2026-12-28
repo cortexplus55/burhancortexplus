@@ -55,6 +55,8 @@ type ListenerHandle = { remove: () => Promise<void> };
 export type CortexDevicePlugin = {
   /** Yalnız Cortex Plus'ın sistem ayarlarını açar. İzinleri değiştirmez. */
   openAppSettings?(): Promise<void>;
+  /** K038. Öğrencinin seçtiği net belgesini cihazda tanı. Dosya veya ağ erişimi yok. */
+  readReportText?(data: {jpeg:string}): Promise<{text:string}>;
   biometricStatus(): Promise<BiometricStatus>;
   biometricVerify(options: { title?: string; reason?: string; cancelTitle?: string }): Promise<VerifyOutcome>;
   requestReview(): Promise<{ requested: boolean }>;

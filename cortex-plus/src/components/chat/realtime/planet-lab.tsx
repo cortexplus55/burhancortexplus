@@ -3,6 +3,8 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Pause, Play, ScanSearch, ZoomIn } from "lucide-react";
 import { comparedRadius, daylight, earthTilt, eclipse, fmt, initialLab, planets, scene, type LabMode } from "@/lib/lab/planet-lab";
+import { type StudioCache, useSaveStudio, useStudioStart, validFlag, validIndex, validNumber } from "./studio-view";
+import { useLightLab } from "./light-lab";
 import styles from "./planet-lab.module.css";
 
 const labels = {orbit:"Yörüngeler",compare:"Karşılaştır",tilt:"Eksen eğikliği",eclipse:"Tutulmalar"};
@@ -125,20 +127,27 @@ function Pick({value,onChange,label,except}: {value:number; onChange:(index:numb
   </select>;
 }
 
-export function PlanetLab({onPoint,topic}: {onPoint:(text:string)=>void; topic?: string}) {
-  const [start] = useState(()=>initialLab(topic));
+export function PlanetLab({onPoint,topic,cache,onPrediction}: {onPrediction?:(prediction:string)=>void;cache?:StudioCache;onPoint:(text:string)=>void; topic?: string}) {
+  const { light, toggle } = useLightLab();
+  const initial = initialLab(topic);
+  const key = ["sky",initial.mode,initial.first,initial.second,+initial.lunar].join("-");
+  const start = useStudioStart(cache,key,{...initial,real:false,zoom:0,days:0,speed:7,tilt:earthTilt,december:false,offset:0,prediction:""}, {
+    prediction:v=>["","12","16"].includes(v), mode:mode=>Object.hasOwn(labels,mode),first:validIndex(7),second:validIndex(7),lunar:validFlag,real:validFlag,
+    zoom:validIndex(100),days:validNumber(0,1e8),speed:v=>[1,7,30].includes(v),tilt:validNumber(0,45),december:validFlag,offset:validNumber(-56,56),
+  });
+  const [prediction,setPrediction] = useState<string>(start.prediction);
   const [mode, setMode] = useState<LabMode>(start.mode);
   const [first, setFirst] = useState(start.first);
-  const [second, setSecond] = useState(start.second);
-  const [real, setReal] = useState(false);
-  const [zoom, setZoom] = useState(0);
-  const [days, setDays] = useState(0);
-  const [speed, setSpeed] = useState(7);
+  const [second, setSecond] = useState(start.second === start.first ? (start.first+1)%planets.length : start.second);
+  const [real, setReal] = useState<boolean>(start.real);
+  const [zoom, setZoom] = useState(start.zoom);
+  const [days, setDays] = useState(start.days);
+  const [speed, setSpeed] = useState(start.speed);
   const [running, setRunning] = useState(false);
-  const [tilt, setTilt] = useState(earthTilt);
-  const [december, setDecember] = useState(false);
+  const [tilt, setTilt] = useState(start.tilt);
+  const [december, setDecember] = useState<boolean>(start.december);
   const [lunar, setLunar] = useState(start.lunar);
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState(start.offset);
   const a = planets[first], b = planets[second];
   const orbit = mode === "orbit", compare = mode === "compare", axis = mode === "tilt";
   const largest = Math.max(a.radius,b.radius);
@@ -152,14 +161,14 @@ export function PlanetLab({onPoint,topic}: {onPoint:(text:string)=>void; topic?:
     let last = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
-      const dt = Math.min(.25, (now-last)/1000);
+      const dt = Math.min(light ? .75 : .25, (now-last)/1000);
       last = now;
       if (document.hidden) return;
       if (mode === "orbit") setDays(value=>value+dt*speed);
       else if (mode === "eclipse") setOffset(value=>value >= 56 ? -56 : Math.min(56,value+dt*20));
-    }, 50);
+    }, light ? 500 : 50);
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange",stop); };
-  }, [running, speed, mode]);
+  }, [running, speed, mode, light]);
 
   const scale = real ? "Gerçek ölçek" : "Öğretim ölçeği";
   const note = orbit ? `${a.name} · ${fmt(a.au,2)} AB · Bir tur ${fmt(a.years*365.25)} gün.` :
@@ -168,6 +177,8 @@ export function PlanetLab({onPoint,topic}: {onPoint:(text:string)=>void; topic?:
     `${lunar?"Dünya’nın Ay üzerindeki":"Ay’ın Dünya üzerindeki"} gölgesi · ${shadow}.`;
   const observation = orbit ? `${scale}. ${note} Modelde ${fmt(days)} gün geçti.` :
     compare ? `${scale}. ${note}` : note;
+
+  useSaveStudio(cache,key,{mode,first,second,real,zoom,days,speed,tilt,december,lunar,offset,prediction},observation,running);
 
   return <section className={styles.lab} aria-label="Gezegen laboratuvarı">
     <div className={styles.row}>
@@ -186,7 +197,23 @@ export function PlanetLab({onPoint,topic}: {onPoint:(text:string)=>void; topic?:
           setRunning(false);setOffset(0);setLunar(e.target.value==="moon");
         }}><option value="sun">Güneş</option><option value="moon">Ay</option></select>}
     </div>
-    {orbit ? <Orbit first={first} real={real} days={days} zoom={zoom} /> :
+    {axis && (!prediction ? <label className={styles.note}>Eksen eğikliği sıfır olsa 40° kuzeyde haziran gündönümünde gündüz kaç saat sürer?
+      <select aria-label="Gündüz süresi tahmini" value="" onChange={e=>{
+        const answer=e.target.value;
+        if (!answer) return;
+        setPrediction(answer);
+        onPrediction?.(answer);
+        setTilt(0);setDecember(false);
+      }}>
+        <option value="">Tahmin et veya eğimi değiştir</option>
+        <option value="12">12 saat</option>
+        <option value="16">16 saat</option>
+      </select>
+    </label> : <div className={styles.row}>
+      <p aria-live="polite">{prediction==="12"?"Tahminin tuttu. ":""}0° eğimde gündüz 12 saat.</p>
+      <button type="button" onClick={()=>setPrediction("")}>Tekrar dene</button>
+    </div>)}
+    {light ? <p className={styles.note}>{orbit ? scale+" · "+fmt(days)+" gün" : compare ? scale : labels[mode]}</p> : orbit ? <Orbit first={first} real={real} days={days} zoom={zoom} /> :
       compare ? <Space label={note}>
         {[first,second].map((i,k)=><g key={i}>
           <Globe index={i} x={80+160*k} y={67} r={comparedRadius(planets[i],largest,real)}/>
@@ -221,6 +248,7 @@ export function PlanetLab({onPoint,topic}: {onPoint:(text:string)=>void; topic?:
       axis ? "Öğretim modeli · Dünya’nın eğikliği yaklaşık 23,4°. Işık soldan geliyor." :
       "Öğretim modeli · Ay’ın yörüngesi eğik olduğu için her ay tutulma olmaz."}</p>
     <div className={styles.row}>
+      {toggle}
       {mode==="eclipse" && <Run running={running} onToggle={()=>{
         if (!running && offset===0) setOffset(-56);
         setRunning(!running);

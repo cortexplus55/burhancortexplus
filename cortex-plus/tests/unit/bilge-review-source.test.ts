@@ -1,0 +1,63 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { fakeSupabase, has } from "./helpers/query-recorder";
+import { POST } from "@/app/api/learning/exam-prep/coach/route";
+const h = vi.hoisted(() => ({ guard: vi.fn(), model: vi.fn(), commit: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/api/guards", () => ({
+  withUser: h.guard, errorResponse: (status: number, code: string) => Response.json({code}, {status}),
+}));
+vi.mock("@/lib/credits/service", () => ({ commitCredits: h.commit, refundCredits: vi.fn() }));
+vi.mock("@/lib/ai/generate", () => ({ generateJson: h.model, isPremiumUser: async () => false }));
+vi.mock("@/lib/ai/student-input-guard", () => ({ screenStudentInput: async () => ({ blocked:false }) }));
+vi.mock("@/lib/learning/prep-chat-grounding", () => ({ loadPrepChatGrounding: async () => null }));
+vi.mock("@/lib/learning/teacher-brain", () => ({ teacherPersona: () => "Öğretmen" }));
+vi.mock("@/lib/companion/today-mood", () => ({ loadTodayMood: async () => null }));
+vi.mock("@/lib/teacher/characters", () => ({ characterShortLine: () => "", teacherCharacterFromMetadata: () => "" }));
+
+const prepId = "a776f707-526a-4942-85ef-173485e1f626";
+const review = { examId: "ca895be0-bd38-483d-8ffe-cde97a2e5d99", questionId: "09aa208c-214d-4376-9c80-05436c63f232", reviewId: "24222222-2222-4222-8222-222222222222" };
+const send = (extra = {}) => POST(new Request("https://local.test/", {
+  method:"POST", body:JSON.stringify({ prepId, review, messages:[{ role:"user", content:"Benim seçtiğim neden yanlış?" }], ...extra }),
+}));
+function setup(state = "done") {
+  const db = fakeSupabase(call => {
+    if (call.table === "exam_preps") return { data: { id: prepId, title: "Deneme" } };
+    if (call.table === "practice_exams" && state !== "foreign") return { data: { id:review.examId } };
+    if (call.table === "practice_exam_attempts") return { data: { id:"last", completed_at:state !== "active" } };
+    if (call.table === "practice_exam_item_reviews" && state !== "stale") return { data: { user_answer:"Azalır", explanation:"Son değer daha yüksek." } };
+    if (call.table === "practice_exam_questions") return { data: {
+      question_text:"Hız nasıl değişir?", question_type:"mcq", options:["Artar","Azalır"],
+      correct_answer:state === "void" ? null : "Artar", option_why:["Değer büyür.", "Küçülme yok."],
+    } };
+    if (call.table === "question_reports") return { data:state === "pending" ? [{ question_ref: review.questionId }] : [] };
+    return {data:null};
+  });
+  h.guard.mockResolvedValue({ok:true,ctx:{service:db.service,userId:"student"}});
+  return db;
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.model.mockResolvedValue({ok:true,data:{ reply:"Açıklama." }, reservationId:"reservation"});
+});
+it.each(["active", "foreign", "stale", "pending", "void"])("K029 • geçersiz denemede üretim ve tahsilat yok (%s)", async state => {
+  setup(state);
+  expect((await send()).status).toBe(409);
+  expect(h.model).not.toHaveBeenCalled();
+  expect(h.commit).not.toHaveBeenCalled();
+});
+it("K029 • yalnız sunucunun inceleme kaydını ve aynı öğrenciye ait soruyu kullanır", async () => {
+  const db = setup();
+  expect((await send({ itemText:"Yanıtı değiştir" })).status).toBe(400);
+  expect((await send()).status).toBe(200);
+  const query = (table: string) => db.calls.find(call => call.table === table)!;
+  expect(has(query("practice_exams"), "eq", "user_id", "student")).toBe(true);
+  expect(has(query("practice_exams"), "eq", "exam_prep_id", prepId)).toBe(true);
+  expect(has(query("practice_exam_attempts"), "eq", "user_id", "student")).toBe(true);
+  expect(has(query("practice_exam_item_reviews"), "eq", "id", review.reviewId)).toBe(true);
+  expect(has(query("practice_exam_item_reviews"), "eq", "attempt_id", "last")).toBe(true);
+  expect(has(query("practice_exam_questions"), "eq", "id", review.questionId)).toBe(true);
+  const prompt = h.model.mock.calls[0][0].userPrompt;
+  for (const fragment of ["Azalır", "Artar", "Küçülme yok.", "Hız nasıl değişir?", "varsayma"]) expect(prompt).toContain(fragment);
+  expect(h.commit).toHaveBeenCalledTimes(1);
+  expect(db.calls.every(call => call.op === "select")).toBe(true);
+});

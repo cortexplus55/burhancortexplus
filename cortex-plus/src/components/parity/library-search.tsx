@@ -1,16 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Pin, PinOff, FolderPlus } from "lucide-react";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { markKey, readMarks, updateMark, type LibraryMark } from "@/lib/learning/library-marks";
 import { RUNNING_JOBS_EVENT, RUNNING_JOBS_KEY } from "@/lib/learning/running-jobs";
 import { libraryTerms, type LibraryEntry, type LibraryGroup } from "@/lib/learning/library";
+import { podcastPosition, podcastPositionKey, PODCAST_POSITION_EVENT } from "@/lib/learning/podcast-position";
+import { formatClock } from "@/lib/learning/podcast-script";
 import { StudyPrint } from "@/components/learning/study-print";
 import { OfflineOpen } from "@/components/native/offline-study";
 import { SourcePageButton } from "@/components/parity/source-page-drawer";
 import "@/styles/library-search.css";
+
+function PodcastTime({scope,episode}:{scope:string;episode:string}) {
+  const subscribe = useCallback((refresh:()=>void)=>{
+    const key = podcastPositionKey(scope,episode);
+    const legacy = podcastPositionKey("",episode);
+    const watch = (event:Event)=>{
+      const changed = event instanceof StorageEvent ? event.key : (event as CustomEvent).detail;
+      if (!changed || changed===key || changed===legacy) refresh();
+    };
+    window.addEventListener("storage",watch);
+    window.addEventListener(PODCAST_POSITION_EVENT,watch);
+    return ()=>{
+      window.removeEventListener("storage",watch);
+      window.removeEventListener(PODCAST_POSITION_EVENT,watch);
+    };
+  },[scope,episode]);
+  const position = useSyncExternalStore(subscribe,()=>podcastPosition(scope,episode),()=>0);
+  return position>800 ? <> · Kaldığın yer {formatClock(position)}</> : null;
+}
 
 function NotebookItem({ item }: { item: LibraryEntry }) {
   const note = item.quote!;
@@ -197,7 +218,7 @@ function LibraryContents({ scope }: { scope: string }) {
                   {item.quote
                     ? <NotebookItem item={item} />
                     : <Link href={item.href!} prefetch={false}>
-                        <span>{item.title}</span><small>{item.type} · {item.source}{item.repeated ? " · Çevrimdışı tekrar tamamlandı" : ""}</small>
+                        <span>{item.title}</span><small>{item.type} · {item.source}{scope && item.resumeKey && <PodcastTime scope={scope} episode={item.resumeKey}/>}{item.repeated ? " · Çevrimdışı tekrar tamamlandı" : ""}</small>
                       </Link>}
                   {scope ? <LibraryActions item={item} mark={marks.get(item.key)} save={change => save(item.key, change)} /> : null}
                 </div>)}

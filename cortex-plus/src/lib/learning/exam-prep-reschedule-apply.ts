@@ -237,6 +237,7 @@ export async function rebuildPrepSchedule(
     examDate: string;
     dailyMinutes: number;
     studyDays: number[];
+    availability?: ScheduleBuildResult["availability"] | null;
     topics: ScheduleTopicInput[];
     previous: ScheduleBuildResult;
     nodes: PrepNodeForReschedule[];
@@ -265,6 +266,7 @@ export async function rebuildPrepSchedule(
     completed,
     dailyMinutes: input.dailyMinutes,
     studyDays: input.studyDays,
+    availability: input.availability,
     daysToExam: daysUntilExam(input.examDate),
     topics: input.topics,
     targetScore: input.targetScore,

@@ -4,7 +4,7 @@ import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
 import { randomUUID } from "node:crypto";
 import type { MasteryBadge } from "@/lib/learning/mastery-policy";
 import { officialPlanNote, officialSourceNote, readCurriculumRef } from "@/lib/curriculum/registry";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
 import { activePathNode } from "@/lib/learning/path-step-access";
 import { reindexEvictedForPrep } from "@/lib/documents/vector-lifecycle";
@@ -60,6 +60,7 @@ import { examTimeFromPreferences } from "@/lib/learning/exam-time";
 import { istanbulDay } from "@/lib/istanbul-day";
 import { daysBetween, isIsoDay } from "@/lib/learning/path-dates";
 import { savedPlanPrice } from "@/lib/learning/saved-plan-price";
+import { studyAvailabilitySchema } from "@/lib/learning/study-availability";
 import { prepDailyMinutes, prepStudyDays } from "@/lib/learning/exam-schedule-v2";
 import { shouldShowLevelNode } from "@/lib/learning/path-level";
 import { materialKindLabel, prepSourceDocumentIds } from "@/lib/learning/prep-source";
@@ -135,11 +136,11 @@ export default async function ExamPrepDetailPage({
   searchParams,
 }: {
   params: Promise<{ prepId: string }>;
-  searchParams: Promise<{ kilitli?: string }>;
+  searchParams: Promise<{ kilitli?: string; hatirlatma?: string }>;
 }) {
   const { prepId } = await params;
   // Kilitli adımın adresi açıldıysa o adım seçili gelir (düğüm sayfası buraya yönlendirir).
-  const { kilitli } = await searchParams;
+  const { kilitli, hatirlatma } = await searchParams;
   const { supabase, user } = await requireStudentArea();
   const service = createServiceClient();
 
@@ -680,10 +681,17 @@ export default async function ExamPrepDetailPage({
     ? (listedActiveTopic?.label ?? activeTopicRead?.label ?? null)
     : null;
 
+  // Eski hatırlatmaya basıldığında başka cihazda bitirilmiş adımı yeniden açma.
+  if (hatirlatma === "1" && ready && !examDatePassed(prep.exam_date as string | null, istanbulDay())) {
+    redirect(startHref);
+  }
+
   const scheduleV2 =
     prep.schedule_v2 && typeof prep.schedule_v2 === "object"
       ? (prep.schedule_v2 as {
           summary?: string;
+          availability?: unknown;
+          unscheduledCount?: number;
           requiredMinutes?: number;
           fits?: boolean;
           optionsIfTight?: string[];
@@ -703,6 +711,8 @@ export default async function ExamPrepDetailPage({
           .map((t) => String(t.label ?? "").trim())
           .filter(Boolean),
         preferences: parseLearningPreferences(prep.learning_preferences),
+        availability: studyAvailabilitySchema.safeParse(scheduleV2?.availability).data ?? null,
+        unscheduledCount: scheduleV2?.unscheduledCount,
         scheduleFits:
           typeof scheduleV2?.fits === "boolean" ? scheduleV2.fits : null,
         optionsIfTight: Array.isArray(scheduleV2?.optionsIfTight)
@@ -716,12 +726,18 @@ export default async function ExamPrepDetailPage({
   // Sınav günü geçince not sorusu / başarı kartı; not göçsüz `learning_preferences`'ta.
   const resultPrefs = parseLearningPreferences(prep.learning_preferences);
   const resultNow = new Date();
+  const examTime = examTimeFromPreferences(prep.learning_preferences).time;
   const resultToday = istanbulDay(resultNow);
   const examPassed = examDatePassed(prep.exam_date as string | null, resultToday);
   // Kaydedilmiş notun başlangıcı boşsa (eski kural ya da sonradan gelen kayıt) okurken yeniden hesaplanır (Paket J takip #2).
   const storedResult = resultPrefs.examResult;
   // K034 · Bayrağı yalnız sınavın son tekrar aralığında oku.
   const expressWin = expressWindow(prep.exam_date as string | null, resultNow, prep.learning_preferences);
+  const expressTopics = expressWin ? prepTopics.flatMap(topic => {
+    const view = masteryViews.get(topic.label);
+    return view && view.state !== "unmeasured" && view.badge !== "learned"
+      ? [{ title: topic.label, score: view.percent }] : [];
+  }).sort((a, b) => a.score - b.score).slice(0, 3) : [];
 
   // Sınav Radyosu (Faz 7, 20 Kasım 2026): sesi tamamen önbellekte olan kayıtlı podcast'ler, konu ve yol sırasıyla.
   // Dalga 4 ile aynı anda okunur; düşerse boş liste (düğme yok). Hiçbir şey üretilmez, kredi düşmez.
@@ -940,7 +956,16 @@ export default async function ExamPrepDetailPage({
         radioItems={radioItems}
         express={
           expressWin && expressOn
-            ? { days: expressWin.days, examDay: expressWin.examDay, active: Boolean(resultPrefs.expressMode) }
+            ? {
+                days: expressWin.days, examDay: expressWin.examDay, active: Boolean(resultPrefs.expressMode),
+                review: {
+                  due: dueReviews,
+                  weak: expressTopics.map(topic => topic.title),
+                  startsAt: examTime ? Date.parse(`${prep.exam_date}T${examTime}:00+03:00`) : null,
+                  checkedAt: resultNow.getTime(),
+                  examDate: String(prep.exam_date),
+                },
+              }
             : null
         }
       />

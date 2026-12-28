@@ -38,6 +38,7 @@ export default async function PrepPodcastPage({
     return (
       <ParitySorShell {...shell} chrome="focus" backHref={`/deneme-sinavlari/${prepId}`}>
         <PrepPodcastPicker
+          initialLength={parsePodcastLength(query.length)}
           prepId={prepId}
           topics={(topics ?? [])
             .filter((topic) => topic.id && topic.label)

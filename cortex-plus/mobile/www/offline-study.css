@@ -81,3 +81,6 @@
 @media print { .cp-off-study, .cp-off-save { display: none !important; } }
 
 .cp-off-study audio { width: 100%; min-width: 0; }
+.cp-off-study audio {width:100%; min-width:0;}
+.cp-off-study li[aria-current="step"] {color:#d7cbff; font-weight:650;}
+.cp-off-study .cp-off-nav select {min-width:72px; padding-inline:8px;}

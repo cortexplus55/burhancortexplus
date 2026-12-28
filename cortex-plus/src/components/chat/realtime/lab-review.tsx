@@ -3,8 +3,22 @@
 import { useEffect, useState } from "react";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import {
-  describeWork, LAB_RECORD_EVENT, labKinds, labQuestions, labScope, readLab, writeLab, type LabKind, type LabRecord,
+  describeWork, measuredChange, type LabWork, LAB_RECORD_EVENT, labKinds, labQuestions, labScope, readLab, writeLab, type LabKind, type LabRecord,
 } from "@/lib/lab/review";
+
+export function LabComparison({work}:{work:LabWork}) {
+  const measure = measuredChange(work);
+  if (!measure) return null;
+  const {name,unit,from,to} = measure;
+  const fmt = (value:number) => value.toLocaleString("tr",{maximumFractionDigits:2})+" "+unit;
+  return <div className="cx-experiment-bars text-sm" role="img" aria-label={name+" · "+fmt(from)+" → "+fmt(to)}>
+    {[from,to].map((value,index)=><div key={index}>
+      <span>{index ? "Şimdi" : "Başlangıç"}</span>
+      <i style={{width:value/Math.max(from,to)*100+"%"}}/>
+      <b>{fmt(value)}</b>
+    </div>)}
+  </div>;
+}
 
 export function LabCheck({ kind, solved }: { kind: LabKind; solved: () => void }) {
   const [hint, setHint] = useState(false);

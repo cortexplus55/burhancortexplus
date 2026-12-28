@@ -21,8 +21,12 @@ export function firstLessonUnits(
 /** Sadece açıkça etiketlenmiş sonuçlar. Kimlik, puan ve sıralama nete veya yüzdeye çevrilmez. */
 export function reportResult(text: string): string | null {
   const found = new Set<string>();
-  const fields = text.slice(0, 150_000).toLocaleLowerCase("tr-TR").matchAll(
-    /(?:^|\s)(toplam net|net sayısı|başarı yüzdesi|başarı oranı)\s*[:=]?\s*(%?)\s*(-?\d{1,3}(?:[,.]\d{1,3})?)(?![\d,.])(?:\s*(%))?/gu,
+  const fields = text.slice(0, 150_000).normalize("NFKC")
+    .toLocaleLowerCase("tr-TR")
+    .replace(/[−–]/g, "-")
+    .replace(/(\d)\s*([.,])\s*(?=\d)/g, "$1$2")
+    .replace(/\s+/g, " ").matchAll(
+    /(?:^|\s)(toplam net|net sayısı|başarı yüzdesi|başarı oranı)\s*[:=]?\s*(%?)\s*(-?\d{1,3}(?:[,.]\d{1,3})?)(?![\d,.\p{L}])(?:\s*(%))?/gu,
   );
   for (const [, field, before, raw, after] of fields) {
     const value = Number(raw?.replace(",", "."));

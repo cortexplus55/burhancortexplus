@@ -169,6 +169,8 @@ export type HomeNode = {
     activityMinutes?: number;
     role?: string;
     calendarDate?: string;
+    startTime?: string;
+    outsideWindow?: boolean;
     topicId?: string;
     topicTitle?: string;
     /** Uzun planın tarihe bağlı tekrarı (30 Ekim 2026); yolda "Aralıklı Tekrar ve Kontrol" bölümünde. */
@@ -2042,10 +2044,13 @@ function StudyPath({
           const kindTitle = stepLabels?.get(node.id) ?? PLAN_NODE_META[node.kind].title;
           const level = isLevelNode(node.id);
           // Bitmiş adım "Yarın" değil "Tamamlandı · 29 Eki" (30 Ekim 2026).
-          const dayLabel = pathNodeWhenLabel(
+          const dateLabel = pathNodeWhenLabel(
             { status: node.status, calendarDate: node.sessionMeta?.calendarDate },
             { today, doneOn: doneOn[node.id], weekday },
           );
+          const dayLabel = node.status === "done" ? dateLabel
+            : node.sessionMeta?.outsideWindow ? "Boş saat yok"
+            : node.sessionMeta?.startTime && dateLabel ? `${dateLabel} · ${node.sessionMeta.startTime}` : dateLabel;
           // Resmî tatil esnek gündür (28 Ekim 2026): yük yarıya iner, rozet söyler. Bitmiş adımda yok.
           const holiday =
             node.status !== "done" && node.sessionMeta?.calendarDate

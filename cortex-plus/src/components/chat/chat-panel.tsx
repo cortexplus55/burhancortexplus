@@ -6,7 +6,7 @@ import { studioScreen } from "@/lib/studio-screen";
 import { duringChat, INCOMPLETE_REPLY, readChatReply } from "@/lib/chat/read-chat-reply";
 import { dropSourceLabels } from "@/lib/ai/chat-answer-settle";
 import { ONE_MOVE_MAX_CHIPS } from "@/lib/ai/teacher-v2";
-import { useCallback, useContext, useRef, useState, useEffect, type ComponentProps } from "react";
+import { useCallback, useContext, useRef, useState, useEffect, useSyncExternalStore, type ComponentProps } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useLearningTimer } from "@/components/learning/use-learning-timer";
 import { isProblemQuestion, solvedLabel } from "@/lib/learning/solved-card";
@@ -103,10 +103,12 @@ import { TeacherV3Welcome } from "@/components/chat/teacher-v3/teacher-v3-welcom
 import { loadRealtimeParts, preloadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
 import { TeacherDeck } from "@/components/chat/realtime/teacher-deck";
 import { useTeacherDeck } from "@/lib/tutor/use-teacher-deck";
-import { asksForPdfDeck, deckIssue, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
+import { asksForPdfDeck, deckIssue, explanationDeckMessage, readPodcastCommand, resolveDeckTopic, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
+import { PodcastOffer } from "./realtime/podcast-offer";
 import { VoiceDeckOffer } from "./realtime/voice-deck-offer";
 import { CREDIT_COSTS } from "@/lib/credits/config";
+import { subscribeCredits, getCreditState } from "@/lib/credits/wallet-store";
 import { asksForExplanation } from "@/lib/tutor/realtime/live-board";
 import { VoiceRecapChips } from "@/components/chat/realtime/voice-recap-chips";
 import {
@@ -684,6 +686,7 @@ function ChatPanelSession({
   const decks = useTeacherDeck();
   const [voiceDeck, setVoiceDeck] = useState(false);
   const [voiceOffer, setVoiceOffer] = useState<DeckRequest | null>(null);
+  const podcastActive = useRef(false);
   const [deckMinimized, setDeckMinimized] = useState(false);
   const allowDecks = v3 && audience === "student" && !liveTalkSlot;
   /** Canlı sesli dersin üst bilgi şeridinin yuvası (ses çubuğu şeridi buraya çizer). */
@@ -1422,6 +1425,7 @@ function ChatPanelSession({
     typedRef.current = null;
     setVoiceRecap(null);
     decks.reset();
+    podcastActive.current = false;
     setVoiceOffer(null);
     setVoiceDeck(false);
     setLoading(false);
@@ -2141,8 +2145,13 @@ function ChatPanelSession({
     setLoading(true);
     setStatus(null);
     setInput("");
-    const pdfDeck = allowDecks ? readPdfDeckCommand(text) : null;
-    const deckCommand = pdfDeck ?? (allowDecks ? readDeckCommand(text) : null);
+    if (!podcastActive.current) setVoiceOffer(null);
+    const combined = allowDecks ? explanationDeckMessage(text) : null;
+    const task = combined ?? text;
+    const pdfDeck = allowDecks ? readPdfDeckCommand(task) : null;
+    const podcast = allowDecks ? readPodcastCommand(task) : null;
+    const deckCommand = pdfDeck ?? podcast ?? (allowDecks ? readDeckCommand(task) : null);
+    let afterExplanation: DeckRequest | null = null;
     if (!deckCommand && decks.state?.status !== "loading") decks.dismiss?.();
     setMessages((prev) => [...prev, { role: "user", content: prefixed }]);
 
@@ -2174,7 +2183,7 @@ function ChatPanelSession({
     try {
       const { useDocuments, documentsOnly } = documentMode;
       const request = {
-        message: prefixed,
+        message: combined ? SIMPLIFY_LAST_STEP : prefixed,
         actionCode: advanced && allowAdvanced ? "AI_CHAT_ADVANCED" : "AI_CHAT_STANDARD",
         conversationId: conversationId.current,
         useDocuments,
@@ -2190,7 +2199,7 @@ function ChatPanelSession({
         ...(welcomeAnswer ? { welcomeAnswer: true } : {}),
       };
       // Sunucu iletiyle birlikte belge, hazırlık, konuşma ve kipin tümünü karşılaştırır.
-      const key = JSON.stringify(request);
+      const key = JSON.stringify(combined ? [request, text] : request);
       const pending = chatOperationIds.current;
       const operationId = pending && pending.key === key ? pending.id : crypto.randomUUID();
       chatOperationIds.current = {
@@ -2198,11 +2207,12 @@ function ChatPanelSession({
         advanced: request.actionCode === "AI_CHAT_ADVANCED",
         singleImageId: options?.singleImage ? imageDocumentId : undefined,
       };
-      const pdfId = pdfDeck && useDocuments && !options?.singleImage ? requestDocumentId : undefined;
+      const pdfId = (pdfDeck || podcast?.pdf) && useDocuments && !options?.singleImage &&
+        (!activeDocumentTitle.current || /\.pdf$/iu.test(activeDocumentTitle.current)) ? requestDocumentId : undefined;
       const needsPdf = allowDecks && !pdfId && asksForPdfDeck(text);
-      if (needsPdf || (allowDecks && !deckCommand && unclearDeckRequest(text))) {
+      if ((podcast?.pdf && !pdfId) || needsPdf || (allowDecks && !deckCommand && unclearDeckRequest(text))) {
         setMessages((prev) => [...prev, { role: "assistant",
-          content: needsPdf ? pdfDeckQuestion(pdfDeck) :
+          content: podcast?.pdf ? "Podcast için tek bir PDF seçer misin?" : needsPdf ? pdfDeckQuestion(pdfDeck) :
             "Konuyu, kart türünü ve tek bir sayı yazar mısın? Örneğin “Fotosentezden 5 doğru yanlış kartı oluştur”." }]);
         chatOperationIds.current = null;
         completed = true;
@@ -2221,25 +2231,32 @@ function ChatPanelSession({
         const selected = pdfId ? { documentId: pdfId, ...(prepId ? { prepId } : {}) } : null;
         const deckRequest: DeckRequest = original && original.documentId === pdfId && original.prepId === selected?.prepId &&
           (original.operationId === operationId || (messages.at(-1)?.isError && original.message === text.trim()))
-          ? original : { operationId, message: text.trim(), history, ...selected };
+          ? original : { operationId: combined ? crypto.randomUUID() : operationId, message: text.trim(), history, ...selected };
         setVoiceDeck(false);
         if (!pdfId && (imageDocumentId || (useDocuments && documentsOnly))) {
           decks.dismiss?.();
           setMessages((prev) => [...prev, { role: "assistant", isError: true,
-            content: "Dosyaya özel kartlar için belgenin Kartlar aracını aç. Bu istekten kredi düşmedi." }]);
+            content: "Dosyayı kullanmam için “Bu PDF’den” diyerek isteğini tekrar yazar mısın?" }]);
           chatOperationIds.current = null;
           completed = true;
           return;
         }
-        const result = await decks.start(deckRequest, controller.signal);
-        if (!isCurrent()) return;
-        const content = result.status === "ready"
-          ? result.deck.cards.length + (result.deck.kind === "true_false" ? " doğru-yanlış kartın hazır." : " bilgi kartın hazır.")
-          : result.message;
-        setMessages((prev) => [...prev, { role: "assistant", content, deckRequest, isError: result.status === "error" }]);
-        if (result.status === "ready") chatOperationIds.current = null;
-        completed = true;
-        return;
+        const issue = deckCommand.kind === "podcast" ? null : deckIssue(deckCommand);
+        const topic = pdfId ? "Seçili PDF" : resolveDeckTopic(deckCommand, history);
+        if (issue || !topic || podcastActive.current || decks.state?.status === "loading") {
+          const content = issue ?? (!topic ? "Hangi konu için hazırlayayım?" : "İlk isteğini takip edebilirsin. Yeni bir işlem başlatmadım.");
+          setMessages((prev) => [...prev, { role: "assistant", content, local: true }]);
+          chatOperationIds.current = null;
+          completed = true;
+          return;
+        }
+        if (!combined) {
+          setVoiceOffer(deckRequest);
+          chatOperationIds.current = null;
+          completed = true;
+          return;
+        }
+        afterExplanation = deckRequest;
       }
       const res = await duringChat(controller.signal, fetch("/api/ai/chat", {
         method: "POST",
@@ -2334,6 +2351,7 @@ function ChatPanelSession({
       if (savedConversation) conversationId.current = savedConversation;
       const replyId = trailer?.messageId || messageId;
       renderReply(assistant, replyId);
+      if (afterExplanation) setVoiceOffer(afterExplanation);
       if (v3) completedReadRef.current = { content: assistant, id: replyId };
       chatOperationIds.current = null;
       completed = true;
@@ -2379,7 +2397,8 @@ function ChatPanelSession({
     const last = messages.at(-1);
     // Eski sesli sohbetin yazıya dökülmüş bir komutunu "yenile" ile tekrar satın alma.
     if (allowDecks && !last?.deckRequest && (readDeckCommand(displayUserText(lastUser.content)) ||
-        asksForPdfDeck(displayUserText(lastUser.content)))) return;
+        asksForPdfDeck(displayUserText(lastUser.content)) || readPodcastCommand(displayUserText(lastUser.content)) ||
+        explanationDeckMessage(displayUserText(lastUser.content)))) return;
     if (last?.deckRequest) {
       if (decks.state?.status === "loading") return;
       // Yenileme ilk isteği ve onun işlem kimliğini taşır. Yeni bir sohbet başlatmaz.
@@ -2733,6 +2752,7 @@ function ChatPanelSession({
    */
   function startLiveTalk() {
     if (loading || liveOn || sendLock.held || documentUnavailable) return;
+    if (podcastActive.current) { toast.info("Önce açık podcast isteğini tamamla."); return; }
     // Henüz gönderilmemiş ek varken dışarıdan gelen mikrofon olayı eski kaynakla görüşme açmasın.
     if (pendingFile || pendingRemote || attaching > 0) return;
     stopSpeaking();
@@ -2754,7 +2774,7 @@ function ChatPanelSession({
 
   /** Sesli ders bitti: kaydedilen konuşma sohbetin mesajlarına eklenir, yazma kapsülü geri gelir. */
   function endLiveTalk(result: RealtimeEndResult) {
-    setVoiceOffer(null);
+    if (!podcastActive.current) setVoiceOffer(null);
     const saved = result.conversationId && result.transcriptSaved !== false ? liveEntriesToMessages(liveEntriesRef.current) : [];
     if (result.conversationId) conversationId.current = result.conversationId;
     if (saved.length) {
@@ -3267,6 +3287,27 @@ function ChatPanelSession({
     const pdfTitle = draftPdf ? pendingFile?.name ?? pendingRemote?.fileName ??
       (useDocuments && activeDocumentId.current ? activeDocumentTitle.current : undefined) : undefined;
     const needsPdf = draftPdf && (pdfTitle ? !/\.pdf$/iu.test(pdfTitle) : !(useDocuments && activeDocumentId.current));
+    const podcast = voiceOffer ? readPodcastCommand(explanationDeckMessage(voiceOffer.message) ?? voiceOffer.message) : null;
+    const offer = allowDecks && voiceOffer ? podcast ? (
+      <PodcastOffer key={voiceOffer.operationId} command={podcast} request={voiceOffer}
+        onStart={() => { podcastActive.current = true; }}
+        close={() => { podcastActive.current = false; setVoiceOffer(null); }} />
+    ) : (
+      <ChatDeckOffer key={voiceOffer.operationId} request={voiceOffer} onDecision={(request) => {
+        setVoiceOffer(null);
+        if (!request) return;
+        setVoiceDeck(liveOn);
+        setDeckMinimized(false);
+        const generation = chatGeneration.current;
+        void decks.start(request).then((result) => {
+          if (liveOn || generation !== chatGeneration.current) return;
+          const content = result.status === "ready"
+            ? result.deck.cards.length + (result.deck.kind === "true_false" ? " doğru-yanlış kartın hazır." : " bilgi kartın hazır.")
+            : result.message;
+          setMessages((prev) => [...prev, { role: "assistant", content, deckRequest: request, isError: result.status === "error" }]);
+        });
+      }} />
+    ) : null;
     const deckPanel = decks.state && (decks.state.status !== "error" || voiceDeck) ? (
       <>
         {decks.busyNotice && voiceDeck ? (
@@ -3365,6 +3406,7 @@ function ChatPanelSession({
                   </article>
                 ),
               )}
+              {!liveOn ? offer : null}
               {!liveOn ? deckPanel : null}
               {!loading && !liveOn && realtimeParts?.LessonNotebook &&
                 (voiceRecap || (initialVoiceLesson && conversationId.current === initialConversationId)) && (
@@ -3443,22 +3485,17 @@ function ChatPanelSession({
                 ) : (
                 <realtimeParts.RealtimeVoiceBar
                   confirmStart
-                  onDeckRequest={allowDecks ? (request) => setVoiceOffer(request) : undefined}
+                  onDeckRequest={allowDecks ? (request) => {
+                    if (podcastActive.current) toast.info("Önce açık podcast isteğini tamamla.");
+                    else setVoiceOffer(request);
+                  } : undefined}
                   deckPanel={voiceDeck ? deckPanel : null}
-                  deckShortcut={allowDecks && voiceOffer ? (
-                    <VoiceDeckOffer key={voiceOffer.operationId} request={voiceOffer} onDecision={(request) => {
-                      setVoiceOffer(null);
-                      if (!request) return;
-                      setVoiceDeck(true);
-                      setDeckMinimized(false);
-                      void decks.start(request);
-                    }} />
-                  ) : voiceDeck && decks.state && deckMinimized ? (
+                  deckShortcut={offer ?? (voiceDeck && decks.state && deckMinimized ? (
                     <button type="button" className="cx-deck-retry" onClick={() => setDeckMinimized(false)}>
                       {decks.state.status === "ready" ? "Kartlara dön" : decks.state.status === "loading"
                         ? "Kartlar hazırlanıyor…" : "Kart isteğini kontrol et"}
                     </button>
-                  ) : null}
+                  ) : null)}
                   previousMessages={messages.filter((message) => !message.local && !message.isError && message.content.trim()).slice(-6)}
                   infoTarget={liveInfoSlot}
                   gift={voiceGiftEligible ? true : null}
@@ -3466,7 +3503,7 @@ function ChatPanelSession({
                   {...liveSource}
                   teacherFace={teacherFace}
                   onTranscript={(turn) => {
-                    if (turn.role === "user" && turn.final) setVoiceOffer(null);
+                    if (turn.role === "user" && turn.final && !podcastActive.current) setVoiceOffer(null);
                     if (turn.role === "user" && turn.final && asksForExplanation(turn.text)) {
                       setDeckMinimized(true);
                     }
@@ -5056,4 +5093,9 @@ function ChatPanelSession({
 export function ChatPanel(props: ComponentProps<typeof ChatPanelSession>) {
   const key = [props.initialConversationId, props.initialDocumentId, props.initialDocumentUnavailable, props.initialPdfIntro].join(":");
   return <ChatPanelSession key={key} {...props} />;
+}
+
+function ChatDeckOffer(props: ComponentProps<typeof VoiceDeckOffer>) {
+  const summary = useSyncExternalStore(subscribeCredits, getCreditState, () => null)?.summary;
+  return <VoiceDeckOffer {...props} balance={summary?.unlimited ? undefined : summary?.totalCredits} />;
 }

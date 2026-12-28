@@ -1,6 +1,7 @@
 import {
-  asksForPdfDeck, deckIssue, explanationDeckMessage, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest,
+  asksForPdfDeck, deckIssue, explanationDeckMessage, readPodcastCommand, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest,
 } from "@/lib/tutor/deck-intent";
+import { sourceDisagreement, CONFLICT_NOTICE } from "@/lib/ai/source-disagreement";
 import type { VoiceSource } from "./voice-source";
 import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./voice-note-selection";
 import { readBoardCommand } from "./board-command";
@@ -444,9 +445,10 @@ export async function runVoiceTurn(
   }
   // İstemci desteği açıkça bildirir. Modelin cevabı ve geçmiş tek başına işlem başlatamaz.
   if (input.kind === "speech" && input.deckOperationId && !input.imageDataUrl) {
-    const pdf = readPdfDeckCommand(userText);
+    const pdfDeck = readPdfDeckCommand(userText);
+    const pdf = pdfDeck ?? (readPodcastCommand(userText)?.pdf ? true : null);
     const combined = !pdf && explanationDeckMessage(userText);
-    const command = pdf ?? readDeckCommand(combined || userText);
+    const command = pdfDeck ?? readDeckCommand(combined || userText) ?? readPodcastCommand(combined || userText);
     const unclearPdf = !command && asksForPdfDeck(userText);
     if (!command && (unclearPdf || unclearDeckRequest(userText))) {
       const question = unclearPdf ? pdfDeckQuestion(null)
@@ -465,22 +467,23 @@ export async function runVoiceTurn(
         ? { documentId, ...(input.prepId ? { prepId: input.prepId } : {}) } : null;
       const history = pdf ? [] : [...input.seedHistory, ...input.history].slice(-8)
         .map(({ role, text }) => ({ role, text: text.slice(0, 1000) }));
-      const missingSource = pdf ? (selected ? null : pdfDeckQuestion(pdf))
+      const missingSource = pdf ? (selected ? null : pdfDeck ? pdfDeckQuestion(pdfDeck) : "Podcast için tek bir PDF seçer misin?")
         : resolveDeckTopic(command, history) ? null : "Hangi konu için istediğini de ekleyerek tekrar söyler misin?";
       const clarification = screenFailed
         ? "İsteğini şu an kontrol edemedim. Biraz sonra tekrar dener misin?"
         : deckUncertain
-          ? "Tam duyamadım. Konuyu, kart türünü ve sayısını tekrar söyler misin?"
-          : deckIssue(command) ?? missingSource;
+          ? command.kind === "podcast" ? "Tam duyamadım. Podcast isteğini tekrar söyler misin?" : "Tam duyamadım. Konuyu, kart türünü ve sayısını tekrar söyler misin?"
+          : command.kind === "podcast" ? missingSource : deckIssue(command) ?? missingSource;
       const request = { operationId: input.deckOperationId, message: userText, history, ...selected };
       if (combined && !clarification && !uncertain.length) {
         // Eşleştirmede tam ses dökümü kalır. Model sadece ders açıklamasını
         // yapar. Üretim için ayrı onay teklifi yanıtın sonunda gösterilir.
         afterExplanation = { t: "deck_request", request };
-        userText = "Anlamadım. Son anlattığın adımı daha basit bir örnekle açıklar mısın?";
+        userText = SIMPLIFY_LAST_STEP;
       } else {
         if (!clarification && !combined) send({ t: "deck_request", request });
-        const reply = clarification ?? (combined ? "Tekrar söyler misin?" : command.kind === "true_false"
+        const reply = clarification ?? (combined ? "Tekrar söyler misin?" : command.kind === "podcast"
+          ? "Podcast isteğini aldım. Konuyu ve ücreti kontrol edip onaylayabilirsin." : command.kind === "true_false"
           ? `${command.count} doğru yanlış sorusu istediğini anladım.`
           : `${command.count} çalışma kartı istediğini anladım.`);
         speak(reply);
@@ -562,6 +565,7 @@ export async function runVoiceTurn(
       .catch(() => undefined);
   };
   const focus = voiceFocus(userText, [...input.seedHistory, ...input.history]);
+  if (input.pointedStep && focus.changed) input = { ...input, pointedStep: undefined };
   const plan = planGrounding({ text: userText, uncertain });
   const { source } = input;
   const askedForNotes = plan.documents;
@@ -617,6 +621,21 @@ export async function runVoiceTurn(
       speak("Seçtiğin kaynakta bunu doğrulayamadım. İlgili sayfayı söyler misin?");
       await finish(spoken.join(" "));
       return;
+    }
+    if (notesOnly && grounding && !uncertain.length) {
+      const difference = sourceDisagreement(userText, grounding.documents);
+      if (difference) {
+        const rows = [difference.first, difference.second].map(({ page, value }, index) => {
+          const basename = page.documentName.split(/[\\/]/).pop()?.replace(/[^\p{L}\d ._-]/gu, "").trim().slice(0, 48);
+          const name = basename && !impersonates(basename, character) ? basename : "Not " + (index + 1);
+          return name + " · s. " + page.pageNumber + " · " + value;
+        });
+        const card = sanitizeBoardCard({ kind: "concept", title: "Kaynaklar farklı değerler veriyor", body: rows.join(" / ") });
+        if (card) send({ t: "card", card });
+        for (const sentence of CONFLICT_NOTICE.split(/(?<=\.) /u)) speak(sentence);
+        await finish(CONFLICT_NOTICE);
+        return;
+      }
     }
   }
 

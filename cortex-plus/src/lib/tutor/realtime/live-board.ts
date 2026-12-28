@@ -1,3 +1,4 @@
+import { RESUME_SOLUTION } from "./lesson-point";
 import { asksForPdfDeck, readDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
 import type { CallLines } from "@/lib/tutor/realtime/call-screen";
 import type { BoardCard } from "@/lib/tutor/realtime/config";
@@ -10,6 +11,7 @@ export function isMicrophoneQuestion(text: string) {
 // "Merhaba, neden yağmur yağıyor?" bir soru. Tek başına selam, ses kontrolü,
 // kısa onay ve oynatıcı komutları ise ders tahtasını değiştirmemeli.
 export function asksForExplanation(text: string): boolean {
+  if (text === RESUME_SOLUTION) return true;
   if (isMicrophoneQuestion(text) || readDeckCommand(text) || asksForPdfDeck(text) || unclearDeckRequest(text)) return false;
   const cue = text.toLocaleLowerCase("tr").normalize("NFC")
     .replace(/^[\s,!.]*(?:(?:bilge|duru|aras|hocam|merhaba|selam|hey|peki|tamam)[\s,!.]+)*/u, "")

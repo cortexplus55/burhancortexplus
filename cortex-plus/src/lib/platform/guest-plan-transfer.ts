@@ -68,7 +68,7 @@ export function examFamily(type: string, prefs: unknown): string | null {
   const label = track.toLowerCase().trim();
   if (/^(ayt|tyt|yks)\b/.test(label)) return "yks";
   if (/^(lgs|kpss|tus|dus|yds|ales|dgs)\b/.test(label)) return label.split(/\b/)[0]!;
-  const grade = /^(9|10|11|12)\.?\s*sınıf/.exec(label)?.[1];
+  const grade = /^([5-9]|10|11|12)\.?\s*sınıf/.exec(label)?.[1];
   return grade ? `s${grade}` : null;
 }
 

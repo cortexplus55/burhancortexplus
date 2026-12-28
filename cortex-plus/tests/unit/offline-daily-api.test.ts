@@ -68,3 +68,61 @@ describe("Günlük çevrimdışı paket API", () => {
     expect(fake.db.tables.adaptive_learning_events).toBeUndefined();
   });
 });
+
+describe("6.7 · takvimdeki gerçek kaynak",()=>{
+  const schedule = async()=>{
+    const { istanbulDay } = await import("@/lib/istanbul-day");
+    const day = istanbulDay();
+    fake.db.tables.exam_prep_nodes=[{id:"l",exam_prep_id:prep,status:"ready","session_meta->>calendarDate":day,
+      session_meta:{topicId:"document-topic",topicTitle:"Eski etiket",calendarDate:day}}];
+    fake.db.tables.exam_prep_topics=[
+      {id:"topic",exam_prep_id:prep,document_topic_node_id:"document-topic",label:"Basınç"},
+      {id:"other",exam_prep_id:prep,document_topic_node_id:"different",label:"Eski etiket"},
+    ];
+    fake.db.tables.exam_prep_node_attempts[0].topic_id="topic";
+    fake.db.tables.exam_prep_node_attempts[1].topic_id="topic";
+    fake.db.tables.exam_prep_node_attempts.push({...base,id:id(7),node_id:"else",topic_id:"other",
+      "payload->>type":"cards",payload:{type:"cards",cards:[{front:"Alakasız",back:"Arka"}]}});
+    fake.db.tables.exam_prep_podcasts=[
+      {...base,id:id(8),title:"Alakasız",topic_label:"Eski etiket",created_at:"2026-01-04",chapters:[{}]},
+      {...base,id:id(6),title:"Doğru ses",topic_label:"Basınç",created_at:"2026-01-01",chapters:[{}]},
+    ];
+  };
+  it("belgedeki konu düğümünü hazırlık kimliğine bağlar, aynı konunun hazır kartı ve podcast’ini alır",async()=>{
+    await schedule();
+    const pack=await (await GET(new Request(url))).json();
+    expect(pack.today).toBe(true);
+    expect(pack.entries.map((e:{kind:string})=>e.kind)).toEqual(["lesson","summary","cards","podcast"]);
+    expect(pack.entries[2].cards).toEqual([{front:"Ön",back:"Arka"}]);
+    expect(pack.entries[3].title).toBe("Doğru ses");
+    expect(JSON.stringify(pack)).not.toMatch(/Alakasız|yasak|document-topic|Eski etiket/u);
+    expect(await (await post(pack.entries[2].ticket)).json()).toMatchObject({synced:true});
+    expect(fake.db.tables.adaptive_learning_events[0].payload).toMatchObject({kind:"cards",source:id(4)});
+    expect(fake.reservations()).toHaveLength(0);
+  });
+  it("ayrı deste yoksa ders kartlarını olduğu gibi taşır, sınav cevabı ve başka konunun sesi pakete girmez",async()=>{
+    await schedule();
+    fake.db.tables.exam_prep_node_attempts[1].payload.building=true;
+    fake.db.tables.exam_prep_node_attempts[0].payload.lesson.sections[0].cards=[
+      {title:"Kuvvet",body:"Newton ile ölçülür.",answerKey:"gizli"},
+      {title:"Alan",body:"Metrekare ile ölçülür."},
+    ];
+    fake.db.tables.exam_prep_podcasts=fake.db.tables.exam_prep_podcasts.slice(0,1);
+    const pack=await (await GET(new Request(url))).json();
+    expect(pack.entries.map((e:{kind:string})=>e.kind)).toEqual(["lesson","summary","cards"]);
+    expect(pack.entries[2].cards[0]).toEqual({front:"Kuvvet",back:"Newton ile ölçülür."});
+    expect(JSON.stringify(pack)).not.toMatch(/gizli|yasak|Alakasız/u);
+  });
+  it("bugünkü podcast adımının hazır sesine öncelik verir ve bileti aynı adımdan doğrular",async()=>{
+    await schedule();
+    fake.db.tables.exam_prep_node_attempts.push({...base,id:id(9),node_id:"l",topic_id:"topic",
+      "payload->>type":"podcast",payload:{type:"podcast",title:"Bugünkü bölüm",chapters:[{}]}});
+    const pack=await (await GET(new Request(url))).json();
+    const episode=pack.entries.find((e:{kind:string})=>e.kind==="podcast");
+    expect(episode.title).toBe("Bugünkü bölüm");
+    expect((await post(episode.ticket)).status).toBe(200);
+    fake.db.tables.exam_prep_node_attempts=fake.db.tables.exam_prep_node_attempts.filter(row=>row.id!==id(9));
+    expect((await post(episode.ticket)).status).toBe(404);
+    expect(fake.reservations()).toHaveLength(0);
+  });
+});

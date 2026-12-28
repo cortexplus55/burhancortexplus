@@ -97,7 +97,7 @@ async function fetchParts(text: string, signal: AbortSignal): Promise<Part[] | T
 /** Okuma yarım kaldığında başarı bildirme. Önceki oynatıcının geç gelen olaylarını yok say. */
 export function playTutorVoice(
   text: string,
-  handlers: { onStart?: () => void; onEnd: () => void; onProblem: (problem: TutorVoiceProblem) => void },
+  handlers: { onStart?: () => void; onEnd: () => void; onProblem: (problem: TutorVoiceProblem) => void; singleRequest?: boolean },
 ): () => void {
   stopTutorVoice();
   const audio = audioElement();
@@ -166,7 +166,7 @@ export function playTutorVoice(
     queue.push(...cached.parts);
     playNext();
   } else {
-    const [head, tail] = splitForFastStart(clean);
+    const [head, tail] = handlers.singleRequest ? [clean, ""] : splitForFastStart(clean);
     const firstRequest = fetchParts(head || clean, controller.signal);
     const tailRequest = tail ? fetchParts(tail, controller.signal) : Promise.resolve([] as Part[]);
     void firstRequest.then(async (first) => {

@@ -526,6 +526,12 @@ describe("konuşma yöneticisi", () => {
     second.send({ t: "done", text: "" });
     await h.tick();
     expect(deckRequest).not.toHaveBeenCalled();
+    expect(h.conversation.transcriptForEnd().turns).toHaveLength(0);
+    h.conversation.sendText("Bu konudan beş kart oluştur");
+    await h.tick();
+    expect(JSON.parse(String(h.streams[2]!.form.get("history")))).toEqual([]);
+    h.streams[2]!.send({ t: "done", text: "" });
+    await h.tick();
   });
 
   it("ağ hatasında söz en çok 3 kez gönderilir (ek kredi yok); hep düşerse temiz uyarı, görüşme sürer", async () => {

@@ -13,13 +13,28 @@ export function matchGuestSubject(input: string, subjects: SampleId[]) {
   return found.length === 1 ? found[0] : undefined;
 }
 
+const grades = new Map([
+  ["besinci","5"], ["altinci","6"], ["yedinci","7"], ["sekizinci","8"],
+  ["dokuzuncu","9"], ["onuncu","10"], ["on birinci","11"], ["on ikinci","12"],
+]);
+
 export function parseGuestGoal(input: string): GuestTarget | null {
   const text = plain(input);
+  // Olumsuz hedef, cümlede sınıf veya sınav adı geçse bile tarihli plan açmaz.
+  if (/\b(?:sinavsiz|sinavim yok|sinav yok|sinav hedefim yok|sinav olmadan|sinava hazirlanmiyorum|sinav icin degil)\b/.test(text)) {
+    return {goal:"genel", detail:"", sample:matchGuestSubject(input, guestSubjects({goal:"genel",detail:""}))};
+  }
   const codes = new Set(text.split(" ").filter(word =>
     ["yks", "tyt", "ayt", "lgs"].includes(word) || DETAILS.akad.some(d => d.id === word)));
-  const grade = /\b(9|10|11|12)\s*(?:inci|uncu)?\s*sinif/.exec(text)?.[1];
+  if (codes.has("tyt") || codes.has("ayt")) codes.delete("yks");
+  const mentioned = new Set([...text.matchAll(/\b([5-9]|1[0-2])\s*(?:inci|uncu)?\s*sinif/g)].map(m => m[1]!));
+  for (const [name,number] of grades) if (new RegExp(`\\b${name} sinif`).test(text)) mentioned.add(number);
+  const grade = mentioned.size === 1 ? [...mentioned][0] : null;
   const university = /\b(?:vize|final|butunleme)/.test(text);
-  const school = /\byazili/.test(text) || !!grade;
+  const school = /\byazili(?:si|sina|sinda|sindan|m|ma|mda|mdan)?\b/.test(text) || mentioned.size > 0;
+  if (codes.size === 2 && codes.has("tyt") && codes.has("ayt") && !university) {
+    return { goal:"yks", detail:"yks", sample:matchGuestSubject(input, guestSubjects({goal:"yks",detail:"yks"})) };
+  }
   if (codes.size > 1 || (school && university)) return null;
   let goal: GoalId;
   let detail = "";

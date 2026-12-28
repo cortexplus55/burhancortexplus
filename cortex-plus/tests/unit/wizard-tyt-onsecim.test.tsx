@@ -153,3 +153,32 @@ it("sekme kapanınca son değişikliği beklemeden yalnız bir kez yazar", async
   await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
   expect(vi.mocked(fetch).mock.calls.filter(([,i]) => i?.method === "PUT")).toHaveLength(1);
 });
+
+it("3.8 · notu olmayan 10. sınıf fizik öğrencisi öneriyi daraltınca son planda yalnız seçili konular kalır", async () => {
+  render(<ExamCreateWizard gradeLevel="10. sınıf" firstSetup={{subject:"Fizik",curriculum:true}} onUseChat={vi.fn()} />);
+  const suggestion = await screen.findByTestId("school-suggestion");
+  expect(suggestion.textContent).toContain("kapsamı farklı olabilir");
+  const proposed = [...suggestion.querySelectorAll("li")].map(item => item.textContent);
+  expect(proposed.length).toBeGreaterThan(1);
+  fireEvent.click(within(suggestion).getByText("Konuları değiştir"));
+  const remove = await screen.findAllByRole("button", {name:"Konuyu kaldır"});
+  fireEvent.click(remove[0]!);
+  fireEvent.click(screen.getByRole("button",{name:"Devam et"}));
+  const focus = screen.queryByRole("button",{name:"Devam et"});
+  if (focus) fireEvent.click(focus);
+  const start = await screen.findByRole("button",{name:"Hadi öğrenmeye başlayalım"},{timeout:2500});
+  fireEvent.click(start);
+  const created = () => vi.mocked(globalThis.fetch).mock.calls.filter(([url])=>String(url).endsWith("/exam-prep/create"));
+  await waitFor(()=>expect(created()).toHaveLength(1));
+  const body = JSON.parse(String(created()[0]![1]?.body));
+  expect(body).toMatchObject({
+    topics:proposed.slice(1),documentIds:[],topicOrderManual:true,
+    learningPreferences:{curriculum:{examKey:"serbest",scenario:null}},
+  });
+  const { topicOnlyScheduleTopics } = await import("@/lib/learning/topic-only-schedule");
+  const { buildExamScheduleV2 } = await import("@/lib/learning/exam-schedule-v2");
+  const plan = buildExamScheduleV2({topics:topicOnlyScheduleTopics(body.topics,[],[]),
+    studyDays:[1,2,3,4,5,6,7], dailyMinutes:body.dailyMinutes, daysToExam:14});
+  const lessons = new Set(plan.sessions.filter(s=>s.role==="learn").map(s=>s.topicTitle));
+  expect(lessons).toEqual(new Set(proposed.slice(1)));
+});

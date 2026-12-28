@@ -179,3 +179,12 @@ it("hesap ve tahta komutları güvenlik denetiminin önüne geçemez", async () 
     expect(result.cards).toEqual([]);
   }
 });
+
+it("stüdyodan yeni konuya geçince önceki seçimi modele taşımaz", async () => {
+  const step = "Sarkaç açısı 18 derece";
+  const result = await turn("Hücreyi açıkla.", "Hücre canlıların temel yapı birimidir.", {
+    history: [{ role: "user", text: "Sarkaç nasıl çalışır?" }], pointedStep: step,
+  });
+  expect(result.messages.at(-1)?.content).toContain("Hücre");
+  expect(JSON.stringify(result.messages)).not.toContain(step);
+});

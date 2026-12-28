@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags";
+import { repeatedMissReviews } from "./repeated-miss";
 import { istanbulDay } from "@/lib/istanbul-day";
 import type { OralExamReport } from "@/lib/learning/oral-exam";
 import {
@@ -179,14 +180,18 @@ export async function scheduleReviewsAfterComplete(
       topicLabel: input.topicLabel,
       oralReport: input.oralReport,
     });
-    if (!drafts.length) return 0;
+    const retry = input.kind === "lesson" && !!input.answers.retryAnswers;
+    if (!drafts.length && !retry) return 0;
     const { data: prep, error } = await service
       .from("exam_preps")
-      .select("exam_date")
+      .select("exam_date, learning_preferences")
       .eq("id", input.prepId)
       .eq("user_id", input.userId)
       .maybeSingle();
     if (error || !prep) return 0;
+    const scheduledDrafts = retry
+      ? await repeatedMissReviews(service, input, prep.learning_preferences, drafts).catch(() => drafts)
+      : drafts;
     const { scheduled } = await recordReviewItems(service, {
       userId: input.userId,
       prepId: input.prepId,
@@ -194,7 +199,7 @@ export async function scheduleReviewsAfterComplete(
       attemptId: input.attemptId,
       topicId: input.topicId,
       examDate: ((prep as { exam_date?: string | null }).exam_date as string | null) ?? null,
-      drafts,
+      drafts: scheduledDrafts,
       now: input.now,
     });
     return scheduled;

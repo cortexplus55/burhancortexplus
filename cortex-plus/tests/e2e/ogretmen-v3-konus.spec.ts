@@ -191,7 +191,15 @@ for (const width of [390, 1280]) {
   });
 }
 
+// Üyelik yan istekleri bu dört komutun parçası değil. Kart, konuşma ve podcast
+// istekleri kendi senaryosunda ayrıca sayılır ve içeriklerine bakılır.
+async function offlineStudent(page: Page) {
+  await page.route(/\/api\/(?:rozetler|streak|teacher\/character|credits\/wallet)(?:[/?].*)?$/, route =>
+    route.fulfill({ status: 401, json: { code: "AUTH_REQUIRED" } }));
+}
+
 test("Öğretmen v3 · yazılı kart isteği tek işlemle sohbet içinde oynanır @public", async ({ page }) => {
+  await offlineStudent(page);
   await page.setViewportSize({ width: 320, height: 700 });
   await page.addInitScript(() => window.localStorage.setItem("cortex-gamification-v1", "1"));
   const message = "Fotosentez konusunda 5 tane doğru yanlış kartı oluştur";
@@ -220,7 +228,13 @@ test("Öğretmen v3 · yazılı kart isteği tek işlemle sohbet içinde oynanı
 
   await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
   await page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...").fill(message);
+  await expect(page.getByText("5 kartlık set · 3 Kredi")).toBeVisible();
   await page.getByRole("button", { name: "Gönder", exact: true }).click();
+  const offer = page.getByRole("group", { name: "Kart üretimi onayı" });
+  await expect(offer).toContainText("Fotosentez");
+  expect(requests).toHaveLength(0);
+  expect(chatCalls).toBe(0);
+  await offer.getByRole("button", { name: /5 doğru yanlış sorusu hazırla/ }).click();
   const deck = page.getByRole("region", { name: "Doğru / Yanlış" });
   await expect(deck).toContainText("Klorofil ışığı soğurur.");
   await expect(deck).toContainText("3 Kredi");
@@ -241,6 +255,7 @@ test("Öğretmen v3 · yazılı kart isteği tek işlemle sohbet içinde oynanı
 });
 
 test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta geri @public", async ({ page }) => {
+  await offlineStudent(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await setup(page);
   await page.addInitScript(() => window.localStorage.setItem("cortex-gamification-v1", "1"));
@@ -300,4 +315,78 @@ test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta ge
   await call.getByRole("button", { name: "Görüşmeyi bitir" }).click();
   await expect(call).toHaveCount(0);
   expect(requests).toHaveLength(1);
+});
+
+test("Bilge · podcast öncesi ücret, vazgeçme, kayıp yanıt ve tek işlem @public", async ({ page }) => {
+  await offlineStudent(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests: Record<string, unknown>[] = [];
+  const chat: unknown[] = [];
+  const podcastId = "10000000-0000-4000-8000-000000000123";
+  await page.route("**/api/ai/chat**", route => {
+    chat.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: { code: "unexpected_chat" } });
+  });
+  await page.route("**/api/learning/podcast/generate", route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { price: 30, total: 42 } });
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1) return route.abort("failed");
+    return route.fulfill({ json: { podcastId, length: "ozet", title: "Üslü sayılar", chapters: [{ title: "Taban", lines: [{ speaker: "ada", text: "Taban çarpılan sayıyı gösterir." }] }],
+      source: { kind: "topic" }, cached: true, creditsSpent: 0 } });
+  });
+  await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
+  const input = page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...");
+  const offer = page.getByRole("group", { name: "Podcast isteği" });
+  for (const cancel of [true, false]) {
+    await input.fill("Bilge, üslü sayılar hakkında kısa bir podcast hazırlar mısın?");
+    await page.getByRole("button", { name: "Gönder", exact: true }).click();
+    await expect(offer).toContainText("İşlem sonrası 12 Kredi");
+    expect(requests).toHaveLength(0);
+    if (cancel) {
+      await offer.getByRole("button", { name: "Vazgeç" }).click();
+      await expect(offer).toHaveCount(0);
+    }
+  }
+  expect(await offer.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await offer.getByRole("button", { name: "Podcast hazırla · 30 Kredi" }).click();
+  await expect(offer).toContainText("Kayıt doğrulanamadı");
+  await offer.getByRole("button", { name: /Aynı isteği tekrar dene/ }).click();
+  await expect(offer.getByRole("link")).toHaveAttribute("href", "/studio/podcast?podcastId=" + podcastId);
+  await offer.getByRole("button", { name: "Derse dön" }).click();
+  await expect(offer).toHaveCount(0);
+  expect(chat).toEqual([]);
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toEqual({ topic: "üslü sayılar", approvedCredits: 30, length: "ozet", clientRequestId: expect.any(String) });
+  expect(requests[0]).toEqual(requests[1]);
+});
+
+test("Bilge · yazılı açıklama biter, kart onayı iptal edilebilir @public", async ({ page }) => {
+  await offlineStudent(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const chat: string[] = [];
+  let produced = 0;
+  await page.route("**/api/ai/chat**", route => {
+    chat.push(route.request().postDataJSON().message);
+    return route.fulfill({ contentType: "text/plain", body: chat.length === 1 ?
+      "Bitkiler ışık enerjisiyle besin üretir." : "Yaprağı küçük bir mutfak gibi düşün." });
+  });
+  await page.route("**/api/tutor/study-deck", route => { produced++; return route.abort(); });
+  await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
+  const input = page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...");
+  const submit = page.getByRole("button", { name: "Gönder", exact: true });
+  await input.fill("Fotosentez nedir?");
+  await submit.click();
+  await expect(page.getByText(/Bitkiler ışık enerjisiyle/).first()).toBeVisible();
+  await input.fill("Anlamadım, bir de beş kart hazırla.");
+  await submit.click();
+  const offer = page.getByRole("group", { name: "Kart üretimi onayı" });
+  await expect(offer).toContainText("Fotosentez nedir?");
+  await expect(page.getByText(/Yaprağı küçük bir mutfak/).first()).toBeVisible();
+  expect(chat).toHaveLength(2);
+  expect(chat[1]).toContain("daha basit bir örnek");
+  expect(chat[1]).not.toContain("kart");
+  await offer.getByRole("button", { name: "Vazgeç" }).click();
+  await expect(offer).toHaveCount(0);
+  expect(produced).toBe(0);
+  await expect(input).toBeEditable();
 });

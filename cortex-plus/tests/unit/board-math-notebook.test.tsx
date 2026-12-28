@@ -185,3 +185,19 @@ it("çıkışta sekmedeki tüm ders taslakları temizlenir, diğer tercihler kor
   expect(sessionStorage.length).toBe(1);
   expect(sessionStorage.getItem("theme")).toBe("dark");
 });
+
+it("7.4 · yalnız sorunlu satırı seçer ve cihazdan ipucu dinlenirken yeni ücretli istek oluşturmaz", async()=>{
+  const submit = vi.fn<typeof fetch>().mockResolvedValueOnce(events());
+  vi.stubGlobal("fetch",submit);
+  render(<MathNotebook {...props}/>);
+  typeWork();
+  const field = screen.getByLabelText("Çözüm satırların") as HTMLTextAreaElement;
+  fireEvent.change(field,{target:{value:wrong+"\nx = 10"}});
+  fireEvent.click(check());
+  fireEvent.click(await screen.findByText("Satırı seç"));
+  expect(field.value.slice(field.selectionStart,field.selectionEnd)).toBe(wrong);
+  fireEvent.click(screen.getByText("Dinle · cihaz sesi"));
+  expect(await screen.findByText(/Yerel Türkçe ses kullanılamıyor/)).toBeTruthy();
+  expect(field.value).toBe(wrong+"\nx = 10");
+  expect(submit).toHaveBeenCalledTimes(1);
+});

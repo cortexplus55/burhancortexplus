@@ -1,3 +1,4 @@
+import { studyAvailabilitySchema } from "@/lib/learning/study-availability";
 import { NextResponse, after } from "next/server";
 import { DRAFT_OWNER_HEADER } from "@/lib/learning/exam-wizard-draft";
 import { recordPendingMaterials } from "@/lib/learning/pending-materials";
@@ -153,6 +154,7 @@ const bodySchema = z.object({
    * Hazırlığa bekleyen olarak yazılır, hazırlık sayfası okunup haritalanınca add-source ile ekler.
    */
   pendingDocumentIds: z.array(z.string().uuid()).max(PREP_DOCUMENT_REQUEST_MAX).optional(),
+  availability: studyAvailabilitySchema.optional(),
   dailyMinutes: z.number().int().min(5).max(480).optional(),
   studyDays: z.array(z.number().int().min(1).max(7)).max(7).optional(),
   hardTopics: z.array(lenientText(120)).max(PREP_TOPIC_CAP).optional(),
@@ -345,6 +347,7 @@ export async function POST(request: Request) {
     scheduleSummary = buildExamScheduleV2({
       daysToExam: daysUntilExam(parsed.data.examDate),
       dailyMinutes,
+      availability: parsed.data.availability,
       studyDays,
       topics: scheduleTopics,
       targetScore: parsed.data.targetScore,
@@ -434,6 +437,11 @@ export async function POST(request: Request) {
         ? {
             schedule_v2: {
               fits: scheduleSummary.fits,
+              ...(scheduleSummary.availability ? {
+                availability: scheduleSummary.availability,
+                slots: scheduleSummary.slots,
+                unscheduledCount: scheduleSummary.unscheduledCount,
+              } : {}),
               availableMinutes: scheduleSummary.availableMinutes,
               requiredMinutes: scheduleSummary.requiredMinutes,
               cutTopicIds: scheduleSummary.cutTopicIds,

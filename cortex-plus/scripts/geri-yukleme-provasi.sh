@@ -318,6 +318,17 @@ echo "Göç sonrası doğrulama dosyası: bütün satırlar tamam."
 
 if [ "${PROVA_GERI_AL:-0}" = "1" ]; then
   adim "Geri alma provası (bekleyen göçler sondan başa)"
+  sql -f supabase/rollback/20261228232000_weekly_daily_plan.sql
+  sql -f supabase/rollback/20261228231000_education_notice_limit.sql
+  sql <<'SQL'
+DO $$ BEGIN
+  IF to_regprocedure('public.refresh_study_day(uuid,uuid,uuid,date,jsonb,integer,text,jsonb)') IS NOT NULL
+    OR to_regprocedure('public.invalidate_study_day()') IS NOT NULL
+    OR to_regprocedure('public.guard_education_notice()') IS NOT NULL THEN
+    RAISE EXCEPTION 'Günlük plan veya bildirim sınırı geri alınamadı.';
+  END IF;
+END $$;
+SQL
   sql -f supabase/rollback/20261228220000_referral_payment_guard.sql
   sql -f supabase/rollback/20261228210000_unique_exam_review.sql
   sql -f supabase/rollback/20261228200000_credit_reservation_scope.sql

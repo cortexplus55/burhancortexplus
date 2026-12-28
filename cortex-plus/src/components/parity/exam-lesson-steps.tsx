@@ -7,6 +7,7 @@ import { dedupePathLabels } from "@/lib/learning/path-labels";
 import { Listen } from "./lesson-listen";
 import { LessonRevisit } from "./lesson-revisit";
 import { OfflineSave } from "@/components/native/offline-study";
+import { repairExamples } from "@/lib/learning/lesson-repair";
 import { lessonRevisit, markRevisit, type RevisitItem, type RevisitMarks } from "@/lib/learning/lesson-revisit";
 import { useLocalNotebookVoice, useNotebookVoice } from "./live-notebook/notebook-voice";
 import { LESSON_WAIT_LIMIT_MS, showsWaitStep } from "./lesson-wait";
@@ -1580,6 +1581,10 @@ export function ExamLessonSteps({
         : picked != null && answerIndex != null && picked === answerIndex),
   );
   const hasVerdict = Boolean(check && revealed && !ungradable && (gradeResult || answerIndex != null));
+  const repair = step.kind === "section" && hasVerdict && !correct && gradeResult && rawCheck
+    ? repairExamples(play, step.sectionIndex, [rawCheck.prompt, gradeResult.retryCheck?.prompt ?? ""], gradeResult, picked)
+      .find(candidate => !step.blocks.some(block => block.type === "example" && block.example.prompt === candidate.prompt))
+    : undefined;
 
   function resetAnswer() {
     pendingGrade.current = null;
@@ -2529,6 +2534,13 @@ export function ExamLessonSteps({
                 />
               </div>
             ) : null}
+            {repair && (
+              <section className="als-explain" aria-label="Farklı örnek">
+                <p className="als-explain-kicker">{language === "en" ? "Another example" : "Farklı örnek"}</p>
+                <p><RichBody text={repair.prompt} topicHint={mathTopicHint} inline /></p>
+                <RichBody text={repair.solution} topicHint={mathTopicHint} />
+              </section>
+            )}
             {/* Kalem ucu: kapsamın son çocuğu (adımın ilk-çocuk kuralları bozulmasın); süs, birim sayılmaz. */}
             {liveOn ? <LivePen key={stepKey} ref={livePenRef} /> : null}
           </div>

@@ -5,6 +5,8 @@ import { studioScreen } from "@/lib/studio-screen";
 import { OWN_DOCUMENT_NOTE } from "@/lib/billing/own-document-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { StudyAvailabilityFields } from "./study-availability-fields";
+import { studyAvailabilitySchema, type StudyAvailability } from "@/lib/learning/study-availability";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronDown, ChevronLeft, Landmark } from "lucide-react";
@@ -41,6 +43,8 @@ export type OfficialSetupBody = {
   topics: string[];
   examDate: string;
   dailyMinutes: number;
+  studyDays?: number[];
+  availability?: StudyAvailability;
   hardTopics: string[];
   topicOrderManual: true;
   learningPreferences: Record<string, unknown>;
@@ -150,6 +154,9 @@ export function OfficialSetupFlow({
   const [examDate, setExamDate] = useState("");
   const [datePick, setDatePick] = useState<string | null>(null);
   const [minutes, setMinutes] = useState(60);
+  const [availability, setAvailability] = useState<StudyAvailability | null>(null);
+  const [studyDays, setStudyDays] = useState([1, 2, 3, 4, 5, 6, 7]);
+  const invalidHours = availability && !studyAvailabilitySchema.safeParse(availability).success;
   const [busy, setBusy] = useState(false);
   const [withDocument, setWithDocument] = useState(false);
   const today = useMemo(istanbulToday, []);
@@ -262,6 +269,7 @@ export function OfficialSetupFlow({
       topics: topics.map((t) => t.topic),
       examDate,
       dailyMinutes: minutes,
+      ...(availability ? { availability, studyDays } : {}),
       hardTopics: topics.filter((t) => ratings[t.unitId] === "zayif").map((t) => t.topic),
       topicOrderManual: true,
       learningPreferences: {
@@ -664,6 +672,8 @@ export function OfficialSetupFlow({
               </button>
             ))}
           </div>
+          <StudyAvailabilityFields dailyMinutes={minutes} value={availability}
+            onChange={setAvailability} studyDays={studyDays} onStudyDays={setStudyDays} />
           <p className="osf-group-label">Nasıl çalışmak istersin?</p>
           <div className="osf-chips osf-source" role="radiogroup" aria-label="İçerik kaynağı" data-testid="setup-source">
             <button type="button" role="radio" aria-checked={!withDocument} className="osf-chip" data-on={!withDocument || undefined} onClick={() => setWithDocument(false)}>
@@ -685,7 +695,7 @@ export function OfficialSetupFlow({
           </p>
           <div className="osf-bar">
             {summary}
-            <button type="button" className="osf-cta" disabled={busy || !examDate || examDate <= today} onClick={create}>
+            <button type="button" className="osf-cta" disabled={busy || !examDate || examDate <= today || Boolean(invalidHours)} onClick={create}>
               {busy ? "Yolun kuruluyor…" : "Planımı Oluştur"}
             </button>
           </div>

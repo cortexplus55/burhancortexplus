@@ -92,6 +92,34 @@ export function nextRecallQuestion(history: Line[], topic: string, subtopics: st
     prompts.find(q => !past.at(-1)?.endsWith(words(q))) ?? topicQuestion(topic, english);
 }
 
+export type QuestionForm = "recall" | "numerical" | "written" | "scenario" | "comparison";
+
+/** Select the form, never the answer. A source is evidence for the question
+ * writer, never text to paste into the question as a hint. */
+export function questionForm(topic: string, history: Line[], source = ""): QuestionForm {
+  const label = words(topic);
+  const count = qaAnswerCount(history);
+  const comparison = /\b(?:karsilastir\w*|fark\w*|ayrim\w*|benzerlik\w*|ile|versus|vs|difference\w*)\b/u.test(label);
+  const calculation = /\b(?:hesap\w*|sayisal|islem\w*|oran\w*|kesir\w*|denklem\w*|yuzde\w*|olasilik\w*|turev\w*|integral\w*|hiz|ivme|alan|cevre|hacim|calculate|equation\w*|fraction\w*)\b/u.test(label)
+    || /\d\s*[+×÷=−-]\s*\d/u.test(source);
+  const scenario = /\b(?:vaka\w*|senaryo\w*|uygulama\w*|ornek olay|karar\w*|case|scenario\w*)\b/u.test(label);
+  const written = /\b(?:yaz\w*|gerekce\w*|aciklama\w*|neden\w*|sebep\w*|sonuc\w*|yorum\w*|explain|writing)\b/u.test(label);
+  const primary = comparison ? "comparison" : scenario ? "scenario" : written ? "written" : calculation ? "numerical" : "recall";
+  const cycle: QuestionForm[] = [primary, "written", "scenario", "recall"];
+  const unique = [...new Set(cycle)];
+  return unique[count % unique.length];
+}
+
+export function formDirections(form: QuestionForm) {
+  return {
+    recall: "Hatırlama sorusu. Tek bir kavramı veya işlevi doğrudan hatırlat. Yanıtı soruda verme.",
+    numerical: "Sayısal soru. Kısa bir işlem için gereken sayıları ve birimleri soruda ver. Kaynakta eksik sabit veya koşul uydurma.",
+    written: "Kısa yazılı veya sözlü yanıt. Bir ilişkinin nedenini öğrencinin kendi sözüyle tek cümlede açıklamasını iste.",
+    scenario: "Senaryo sorusu. Günlük bir olayda tek koşulu değiştir. Etkisini öğrenciden iste, sonucu söyleme.",
+    comparison: "Karşılaştırma sorusu. Konudaki iki kavramı bir ölçüte göre ayırt ettir. İki ayrı soru sorma.",
+  }[form] + " Verilenlerle soruyu tek cümlede birleştir. Öğrenci aynı ilişkiyi gerekçeli olarak doğru uyguladıysa bu kazanımı tekrar sınama. Yeni bağımsız örnekte ipucu verme.";
+}
+
 export function qaDirections(action: Action) {
   switch (action) {
     case "ask":
@@ -101,7 +129,7 @@ export function qaDirections(action: Action) {
     case "next":
       return "Öğrenci soruyu geçti, cevap vermedi. Puan, övgü veya onay verme. Aynı konudan başka bir kısa soru sor, cevabını söyleme.";
     case "answer":
-      return "Yalnızca son soruya verilen gerçek cevabı kaynakla karşılaştır. Eksik, ilgisiz veya belirsiz sözü doğru kabul etme. En fazla bir cümleyle somut geri bildirim ver. Sonra yalnız bir kısa soru sor ve bekle.";
+      return "Yalnızca son soruya verilen gerçek cevabı kaynakla karşılaştır. Eksik, ilgisiz veya belirsiz sözü doğru kabul etme. En fazla bir cümleyle somut geri bildirim ver. Gerekçeli doğru yanıtta bu kavrama dönme. İlk hatada hatalı bağı farklı bir örnekte göster, daha küçük bir adımı sor. İkinci hatada doğru ilişkiyi açıkla ve başka kazanıma geç. Sonra yalnız bir kısa soru sor ve bekle.";
     case "explain":
       return "Bu bir yardım isteği, cevap değil. Doğru veya yanlış değerlendirmesi yapma. Kısa ve anlaşılır yanıtla.";
     default:
@@ -123,7 +151,15 @@ export function pendingQuestion(previous: string | undefined, topic: string, eng
   const text = spokenReply(previous ?? "");
   // Do not repeat feedback from the previous turn as praise for a navigation command.
   const question = text.match(/(?:^|[.!?]\s+)((?:[^.!?]|\.(?=\d)){3,300}\?)$/u)?.[1]?.trim();
-  return question || topicQuestion(topic, english);
+  if (!question) return topicQuestion(topic, english);
+  // Keep the givens in a short two-sentence problem. A repeated "Kaç
+  // kilometre gitti?" without its speed and time cannot be answered.
+  const given = text.slice(0, -question.length).trim().match(/(?:^|[.!?]\s+)((?:[^.!?]|\.(?=\d)){3,200}[.!])$/u)?.[1];
+  if (given && !/^(?:dogru|yanlis|evet|hayir|bravo|cevap|yanit|sonuc|correct|wrong|answer)\b/u.test(words(given))
+      && (/\d/u.test(given) || /\b(?:eger|varsay|dusun|olsun|diyelim|suppose|imagine|if)\b/u.test(words(given)))) {
+    return given + " " + question;
+  }
+  return question;
 }
 
 /** Some lesson models answer their own question. Only send the prompt to the student. */

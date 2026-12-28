@@ -130,6 +130,7 @@ export async function GET(request: Request) {
         item.exam_prep_id === courseId && item.topic_label === topic.label && item.length === parsePodcastLength(attempt?.duration)
       )) continue;
       items.push({ courseId, key: row.id, title: row.title, type: types[row.kind] ?? "Çalışma", source: topic?.label || source, ready: true,
+        ...(row.kind==="podcast" ? {resumeKey:`${courseId}:${topic?.id ?? row.id}:${parsePodcastLength(attempt?.duration)}`} : {}),
         repeated: repeated.has(attempt?.id), href: examPrepNodeHref(courseId, row.id) });
     }
     for (const row of podcasts.data ?? []) {
@@ -137,6 +138,7 @@ export async function GET(request: Request) {
       const topic = courseTopics.find(item => item.label === row.topic_label);
       if (!topic) continue;
       items.push({ courseId, key: row.id, title: row.title, type: "Podcast", source: row.topic_label, ready: true,
+        resumeKey:`${courseId}:${topic.id}:${parsePodcastLength(row.length)}`,
         repeated: repeated.has(row.id), href: examPrepPodcastHref(courseId, topic.id, parsePodcastLength(row.length)) + "&kayitli=1" });
     }
     for (const row of videos.data ?? []) {

@@ -7,6 +7,7 @@ import type { UnitRating } from "@/lib/curriculum/official-setup-select";
 import { foldResponses, masteryLabel, scanRating } from "@/lib/level-check/mastery";
 import { httpLevelApi, type LevelApi } from "@/lib/level-check/types";
 import { reportResult } from "@/lib/level-check/first-lesson";
+import { readReport } from "@/lib/level-check/report-reader";
 import "@/styles/level-check.css";
 
 const RATING_LABEL = { iyi: "İyi", orta: "Orta", zayif: "Zayıf" };
@@ -29,29 +30,6 @@ function scanSummary(results: LevelResult[]): ScanUnitResult[] {
   });
 }
 
-/** Belge cihazda kalır. Sunucuya öğrencinin seçtiği zorluk yönü dışında veri gönderilmez. */
-async function readReport(file: File) {
-  if (!file.size || file.size > 8 * 1024 * 1024) throw new Error("size");
-  if (/\.txt$/i.test(file.name)) return reportResult(await file.text());
-  if (!/\.pdf$/i.test(file.name)) throw new Error("type");
-  const { loadPdfjs } = await import("@/components/parity/source-pdf-viewer");
-  const pdf = await loadPdfjs();
-  const task = pdf.getDocument({ data: await file.arrayBuffer() });
-  try {
-    const doc = await task.promise;
-    if (doc.numPages > 8) throw new Error("pages");
-    const text = [];
-    for (let i = 1; i <= doc.numPages; i++) {
-      const page = await doc.getPage(i);
-      const content = await page.getTextContent();
-      text.push(content.items.map(item => "str" in item ? item.str : "").join(" "));
-    }
-    return reportResult(text.join("\n"));
-  } finally {
-    await task.destroy();
-  }
-}
-
 export function FirstLessonLevel({ prepId, units, api = httpLevelApi }: { prepId: string; units: string[]; api?: LevelApi }) {
   const router = useRouter();
   const key = `cp-first-lesson-level:${prepId}`;
@@ -59,6 +37,7 @@ export function FirstLessonLevel({ prepId, units, api = httpLevelApi }: { prepId
   const [summary, setSummary] = useState<ScanUnitResult[]>([]);
   const [message, setMessage] = useState("");
   const [result, setResult] = useState<string | null>(null);
+  const [manual, setManual] = useState("");
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -79,7 +58,7 @@ export function FirstLessonLevel({ prepId, units, api = httpLevelApi }: { prepId
       setResult(value);
       setStage("report");
     } catch {
-      setMessage("Tek bir toplam net veya başarı yüzdesi okuyamadım. Metin içeren bir PDF ya da TXT seçebilirsin (en çok 8 MB, 8 sayfa).");
+      setMessage("Tek bir toplam net veya başarı yüzdesi okuyamadım. Toplam netini kendin yazabilir veya başka bir dosya seçebilirsin.");
     } finally { setBusy(false); }
   }
   async function adapt(direction: "easier" | "harder") {
@@ -100,12 +79,21 @@ export function FirstLessonLevel({ prepId, units, api = httpLevelApi }: { prepId
     {stage === "offer" && <>
       <p className="lc-kicker">İlk ders tamam · İsteğe bağlı</p>
       <h2 className="lc-q">Sonraki derslerin düzeyini birlikte ayarlayalım mı?</h2>
-      <p className="lc-note">Sonuç belgen yalnızca cihazında okunur. İstersen kısa bir çalışma yapabilirsin.</p>
-      <input ref={fileInput} type="file" hidden accept=".pdf,.txt" onChange={event => {
+      <p className="lc-note">PDF, fotoğraf veya TXT yalnızca cihazında okunur (en çok 8 MB, 8 sayfa). İstersen kısa bir çalışma yapabilirsin.</p>
+      <input ref={fileInput} type="file" hidden accept=".pdf,.txt,.jpg,.jpeg,.png,.webp,.heic,.heif" onChange={event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = "";
         if (file) void read(file);
       }} />
+      {message && <label className="cp-field">
+        Toplam net
+        <input type="text" inputMode="decimal" maxLength={8} value={manual} onChange={e => setManual(e.target.value)} />
+        <button disabled={busy} type="button" className="lc-skip" onClick={() => {
+          const value = /^-?\d{1,3}(?:[.,]\d{1,3})?$/.test(manual.trim()) && reportResult("Toplam Net: " + manual);
+          if (value) { setResult(value); setMessage(""); setStage("report"); }
+          else setMessage("Belgendeki toplam neti sayı olarak yaz.");
+        }}>Neti kontrol et</button>
+      </label>}
       <div className="lc-actions">
         <button className="lc-cta" type="button" disabled={busy} onClick={() => fileInput.current?.click()}>{busy ? "Okunuyor…" : "Sonuç belgesi yükle"}</button>
         <button className="lc-skip" type="button" disabled={busy} onClick={() => { setStage("scan"); setMessage(""); }}>Kısa seviye çalışması</button>
@@ -120,7 +108,7 @@ export function FirstLessonLevel({ prepId, units, api = httpLevelApi }: { prepId
         setStage("result");
       }} />}
     {stage === "report" && <>
-      <p className="lc-kicker">Belgende okuduğum sonuç</p>
+      <p className="lc-kicker">Kontrol edilecek sonuç</p>
       <h2 className="lc-q">{result}</h2>
       <p>Sonuç doğruysa bu hazırlıktaki tüm konuların düzeyini bir basamak değiştirebilirsin.</p>
       <div className="lc-actions">

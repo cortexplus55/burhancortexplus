@@ -20,3 +20,16 @@ it("Bilge | gerçek OpenAI ile Türkçe soru, ders yanıtı ve sesin yeniden dö
     await writeFile(`test-results/bilge-${id}.wav`, wav, { flag: "wx", mode: 0o600 });
   }
 });
+
+// Additional paid test. Requires both flags, at most five model turns, no
+// parallelism and no retry. This measures stream events, not device playback.
+it.skipIf(process.env.RUN_BILGE_PEDAGOGY !== "1")("Bilge | 10.3 · üç anlatım, bağımsız örnek ve gerekçeli yanıt", async () => {
+  if (process.env.RUN_BILGE_LIVE !== "1" || !process.env.OPENAI_API_KEY?.trim()) {
+    throw new Error("RUN_BILGE_LIVE=1 ve izole işte OPENAI_API_KEY gerekli.");
+  }
+  const { runPedagogy } = await import("./bilge-pedagogy");
+  const report = await runPedagogy(runBilgeTurn);
+  await mkdir("test-results", { recursive: true, mode: 0o700 });
+  await writeFile("test-results/bilge-pedagogy-" + Date.now() + ".json", JSON.stringify(report, null, 2), { flag:"wx", mode:0o600 });
+  if (!report.passed) throw new Error("bilge_pedagogy_failed");
+}, 480_000);

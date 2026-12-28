@@ -660,6 +660,10 @@ export const GOAL_SHORT: Record<GoalId, string> = { okul: "Lise", yks: "YKS & LG
 
 /** Hedefini YKS olarak anlatan öğrenciye TYT veya AYT varsayımı yapma. */
 export function goalDetail(goal: GoalId, id: string): Detail | null {
+  if (goal === "okul" && /^s[5-8]$/.test(id)) {
+    const title = `${id.slice(1)}. sınıf`;
+    return { id, title, gradeLevel: title, learningGoal: SCHOOL };
+  }
   if (goal === "yks" && id === "yks") return { id, title: "YKS", learningGoal: "YKS hazırlık" };
   return DETAILS[goal].find(item => item.id === id) ?? null;
 }

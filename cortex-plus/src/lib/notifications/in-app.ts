@@ -151,13 +151,10 @@ async function insertRows(
   let written = 0;
   const inserted: InsertedRow[] = [];
   if (plain.length) {
-    const { error } = await service.from("in_app_notifications").insert(plain);
-    if (error) {
-      if (!missingRelation(error)) throw new Error(error.message);
-      return { written: await insertLegacy(service, rows), inserted: rows };
-    }
-    written += plain.length;
-    inserted.push(...plain);
+    const result = await insertAllowed(service, plain);
+    if (result === "missing") return { written: await insertLegacy(service, rows), inserted: rows };
+    written += result.length;
+    inserted.push(...result);
   }
   if (keyed.length) {
     const result = await insertKeyed(service, keyed);
@@ -200,17 +197,25 @@ async function insertKeyed(service: SupabaseClient, rows: InsertedRow[]): Promis
     for (const item of (data ?? []) as { user_id?: string; dedupe_key?: string | null }[]) existing.add(pairKey(item));
   }
   const fresh = unique.filter((row) => !existing.has(pairKey(row)));
+  return insertAllowed(service, fresh);
+}
+
+/** K062. P0620 bir tercih veya kota engeli. Yalnız gerçekten yazılan satırlar telefona gider. */
+async function insertAllowed(service: SupabaseClient, fresh: InsertedRow[]): Promise<InsertedRow[] | "missing"> {
   if (!fresh.length) return [];
+  // Birden fazla kullanıcının kilidini her çağrıda aynı sırayla al.
+  fresh.sort((a, b) => a.user_id.localeCompare(b.user_id));
   const { error } = await service.from("in_app_notifications").insert(fresh);
   if (!error) return fresh;
   if (missingRelation(error)) return "missing";
-  if (error.code !== "23505") throw new Error(error.message);
+  if (error.code !== "23505" && error.code !== "P0620") throw new Error(error.message);
+  if (fresh.length === 1) return [];
   // Yarış: araya giren satır toplu eklemeyi düşürdü; kalanlar tek tek, çakışan atlanır.
   const written: InsertedRow[] = [];
   for (const row of fresh) {
     const single = await service.from("in_app_notifications").insert(row);
     if (!single.error) written.push(row);
-    else if (single.error.code !== "23505") throw new Error(single.error.message);
+    else if (single.error.code !== "23505" && single.error.code !== "P0620") throw new Error(single.error.message);
   }
   return written;
 }

@@ -292,6 +292,9 @@ export function openOfflineStudy({ entry, snapshot, onClose, prepare } = {}) {
   let busy = false;
   const stop = new AbortController();
   let stopAudio;
+  // Playback state is confined to the unlocked reader. Never write the
+  // chapter title, transcript, URL or position to an unencrypted cache.
+  const cursors = new Map();
   const origin = document.activeElement;
   const dialog = node("dialog", null, "cp-off-study");
   dialog.setAttribute("aria-label", "Çevrimdışı çalışmalarım");
@@ -304,6 +307,7 @@ export function openOfflineStudy({ entry, snapshot, onClose, prepare } = {}) {
     sequence++;
     stop.abort();
     stopAudio?.();
+    cursors.clear();
     items = [];
     password = "";
     document.removeEventListener("visibilitychange", onHidden);
@@ -396,26 +400,67 @@ export function openOfflineStudy({ entry, snapshot, onClose, prepare } = {}) {
         lines.before(player);
         let src;
         let playing = true;
+        const cursor = cursors.get(item.audio) ?? { index: 0, seconds: 0, speed: 1 };
         stopAudio = () => {
           playing = false;
+          if (src && !player.ended && Number.isFinite(player.currentTime)) {
+            cursors.set(item.audio, { ...cursor, seconds: player.currentTime });
+          }
           player.pause();
           if (src) URL.revokeObjectURL(src);
           player.onended = null;
+          player.onloadedmetadata = null;
           player.removeAttribute("src");
         };
         void readTracks(key, item.audio, password).then(tracks => {
           if (!playing || !active()) return;
-          let index = 0;
-          const play = () => {
+          if (!tracks.length || tracks.length !== item.lines.length) throw new Error(BAD_ITEM);
+          const nav = node("div", null, "cp-off-nav");
+          const marker = node("p");
+          const previous = action("Önceki", () => load(cursor.index-1,0,!player.paused));
+          const next = action("Sonraki", () => load(cursor.index+1,0,!player.paused));
+          const rate = node("select");
+          rate.setAttribute("aria-label","Dinleme hızı");
+          for (const speed of [1,1.25,1.5,2]) {
+            const option = node("option", speed.toLocaleString("tr")+"×");
+            option.value = String(speed);
+            rate.append(option);
+          }
+          rate.value = String(cursor.speed);
+          rate.onchange = () => {
+            cursor.speed = Number(rate.value);
+            player.playbackRate = cursor.speed;
+          };
+          nav.append(previous,rate,next);
+          player.after(nav,marker);
+          function load(index, seconds, autoplay) {
+            if (!playing || !active() || !tracks[index]) return;
+            cursor.index = index;
+            previous.disabled = index===0;
+            next.disabled = index===tracks.length-1;
+            marker.textContent = "Cümle " + (index+1) + " / " + tracks.length;
+            lines.querySelector("[aria-current]")?.removeAttribute("aria-current");
+            lines.children[index].setAttribute("aria-current","step");
             if (src) URL.revokeObjectURL(src);
             src = URL.createObjectURL(tracks[index]);
+            player.onloadedmetadata = () => {
+              if (!playing || cursor.index!==index) return;
+              if (seconds>0 && seconds<player.duration) player.currentTime = seconds;
+              player.playbackRate = cursor.speed;
+            };
             player.src = src;
-          };
-          play();
+            player.playbackRate = cursor.speed;
+            if (autoplay) void player.play().catch(() => {
+              if (playing && active()) status.textContent = "Devam etmek için oynat düğmesine dokun.";
+            });
+          }
+          load(cursor.index,cursor.seconds,false);
           player.onended = () => {
-            if (++index >= tracks.length) return finished(item);
-            play();
-            void player.play().catch(() => undefined);
+            if (cursor.index+1 >= tracks.length) {
+              cursors.delete(item.audio);
+              return finished(item);
+            }
+            load(cursor.index+1,0,true);
           };
         }).catch(() => {
           if (playing && active()) status.textContent = "Ses kaydı açılamadı. Wi-Fi üzerinden paketi yenileyebilirsin.";
@@ -524,7 +569,7 @@ export function openOfflineStudy({ entry, snapshot, onClose, prepare } = {}) {
       status.textContent = (pack.today ? "Günlük paket hazır." : "Bugüne ait ders bulunamadı. Son çalışmaların hazır.") +
         (pack.missingAudio ? " Sesi eksik podcast indirilmedi." : "");
     }), "cp-off-primary");
-    pane(node("h2", "Günlük paket"), node("p", "Bugünün hazır derslerini, özetlerini, kartlarını ve varsa son podcast’i indir. Bugün ders yoksa son çalışmaların alınır. Yeni paket eskisinin yerini alır. Elle kaydettiklerin korunur."),
+    pane(node("h2", "Günlük paket"), node("p", "Bugünün hazır derslerini, özetlerini, konu kartlarını ve varsa aynı konudaki hazır bir podcast’i indir. Bugün ders yoksa son çalışmaların alınır. Yeni paket eskisinin yerini alır. Elle kaydettiklerin korunur."),
       node("p", "Yalnız bu indirmeye izin verirsin. Wi-Fi kesilirse indirme durur. Tekrarların bağlantı gelince ücretsiz eşitlenir."),
       node("p", "Saklama sınırı"), size,
       ...(!password ? [node("p", "Hesap şifrenden farklı, en az 10 karakterlik bir parola seç. Çıkışta kopyalar silinir."), input, repeat] : []),

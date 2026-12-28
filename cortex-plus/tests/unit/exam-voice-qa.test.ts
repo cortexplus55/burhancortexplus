@@ -37,3 +37,25 @@ it("hitaplı kısa komutlar cevap değildir, cümle içinde geçen sözü cevapt
   expect(qaAnswerCount(history)).toBe(0);
   expect(qaAnswerCount([...history, teacher, user("Üretim devam ettiği için arz artar.")])).toBe(1);
 });
+
+it("K013 • sayısal ve senaryolu sorunun verileri korunur, çözüm gösterilmez", () => {
+  const task = "Bir araç 2 saatte 90 km gitti. Ortalama hızı kaçtır?";
+  expect(qaReply(task + " Hız 45 km/sa.", "ask", "Hız", false)).toBe(task);
+  const scenario = "Bir asansör düşün. Yukarı çıkarsa ne olur?";
+  expect(qaReply(scenario + " Açıklayayım.", "ask", "İvme", false)).toBe(scenario);
+});
+
+it("K013 • beş uygun soru türünü ayırır, yalnız gerçek yanıttan sonra tür değiştirir", async () => {
+  const { questionForm, formDirections } = await import("@/lib/learning/exam-voice-qa");
+  const topics = [
+    ["Kesirlerde toplama","numerical"], ["Bir metnin neden sonuç ilişkisi","written"], ["Hücrenin bölümleri","recall"],
+    ["Karar verme senaryosu","scenario"], ["Mitoz ile mayozun farkları","comparison"],
+  ] as const;
+  for (const [topic, expected] of topics) {
+    expect(questionForm(topic, [])).toBe(expected);
+    expect(questionForm(topic, [teacher,user("Bilmiyorum.")])).toBe(expected);
+    expect(questionForm(topic, [teacher,user("Devam et.")])).toBe(expected);
+    expect(formDirections(expected)).toContain("ipucu verme");
+    expect(questionForm(topic, [teacher,user("Çünkü talep artar.")])).not.toBe(expected);
+  }
+});

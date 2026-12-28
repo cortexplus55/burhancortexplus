@@ -177,7 +177,9 @@ export async function initLocalReminderTaps(navigate: (path: string) => void): P
       // Çalışma hatırlatması (61000–61099) ya da öğrencinin kendi hatırlatıcısı (62000–62099, L-5).
       if (!isReminderId(action.notification?.id) && !isCustomReminderId(action.notification?.id)) return;
       const path = pushActionPath({ url: (action.notification.extra as { path?: unknown } | undefined)?.path });
-      if (path) navigate(path);
+      // Genel çalışma hatırlatmasının etkin adımı dokunulduğu anda çözülür.
+      if (path) navigate(isReminderId(action.notification.id) && /^\/deneme-sinavlari\/[^/?#]+$/.test(path)
+        ? path + "?hatirlatma=1" : path);
     });
   } catch {
     listenerReady = false;

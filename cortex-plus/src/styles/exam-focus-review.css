@@ -186,3 +186,22 @@
 }
 .er-focus .er-practice button.er-option {min-height:48px; text-align:left;}
 .er-focus .er-plan:disabled {opacity:.65;}
+
+/* Completed exam only. Keep the review card and its scroll position beneath the board. */
+.er-focus .er-tools.er-teacher {
+  width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;
+  color:var(--v2-ink);background:var(--v2-bg);overscroll-behavior:contain;
+}
+.er-focus .er-teacher>div:first-child {
+  display:flex;flex-direction:column;gap:10px;max-width:42rem;min-height:100%;margin:auto;
+  padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+}
+.er-focus .er-teacher .er-detail {max-height:28dvh;overflow:auto;line-height:1.5;}
+.er-focus .er-teacher .er-detail ol {list-style:upper-alpha;padding-inline-start:26px;margin:8px 0;}
+.er-focus .er-teacher .er-board {flex:1;display:flex;flex-direction:column;padding:14px;gap:10px;}
+.er-focus .er-teacher .cp-exam-coach {flex:1;gap:12px;padding:0;margin:0;border:0;background:none;}
+.er-focus .er-teacher .cp-exam-coach-log {flex:1 1 160px;min-height:138px;max-height:64dvh;}
+.er-focus .er-teacher .cp-coach-asks {margin-top:auto;}
+.er-focus .er-teacher .cp-exam-coach-chip {min-height:44px;}
+.er-focus .er-coach-fee {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.855rem;color:var(--er-dim);}
+.er-focus .er-coach-fee button {display:inline-flex;align-items:center;gap:6px;}

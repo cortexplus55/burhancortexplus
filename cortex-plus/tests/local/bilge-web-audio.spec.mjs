@@ -65,6 +65,8 @@ for (const [width, opus] of [[360, true], [390, false]]) {
     expect(new URL(baseURL).hostname).toBe("127.0.0.1");
     await page.setViewportSize({ width, height: width === 360 ? 800 : 844 });
     const turns = [];
+    const activity = [];
+    let since = null, activeMs = 0;
     await page.addInitScript(monitorOutput);
     await page.addInitScript((useOpus) => {
       if (!useOpus) Object.defineProperty(window, "AudioDecoder", { value: undefined });
@@ -85,7 +87,15 @@ for (const [width, opus] of [[360, true], [390, false]]) {
       if (!path.startsWith("/api/")) return route.continue();
       if (!path.startsWith("/api/e2e/realtime-session/")) return route.abort();
       if (path.endsWith("/end")) return route.fulfill({ json: { ok: true, seconds: 14, saved: true, conversationId: null } });
-      if (path.endsWith("/connected")) return route.fulfill({ json: { ok: true, minute: 1, paidSeconds: 60, balance: 85, nextAffordable: true } });
+      if (path.endsWith("/connected")) return route.fulfill({ json: { ok: true, minute: 0, paidSeconds: 0, balance: 100, nextAffordable: true } });
+      if (path.endsWith("/activity")) {
+        const { active, sequence } = req.postDataJSON();
+        activity.push(active);
+        if (since !== null) activeMs += Date.now() - since;
+        since = active ? Date.now() : null;
+        return route.fulfill({ json: { ok: true, activeBilling: true, active, sequence, activeMs,
+          minute: 1, paidSeconds: 60, balance: 85, nextAffordable: true } });
+      }
       if (path.endsWith("/turn")) {
         const form = await new Response(req.postDataBuffer(), { headers: { "Content-Type": req.headers()["content-type"] } }).formData();
         const parsed = parseVoiceTurnForm(form);
@@ -103,23 +113,35 @@ for (const [width, opus] of [[360, true], [390, false]]) {
         return route.fulfill({ contentType: "application/x-ndjson", body: recordedTurn(kind === "speech", opus) });
       }
       return route.fulfill({ json: { ok: true, sessionId: "00000000-0000-4000-8000-0000000000aa",
-        voice: "marin", access: "paid", minuteSeconds: 60, minuteCredits: 15, warnSeconds: 15,
+        voice: "marin", activeBilling: true, access: "paid", minuteSeconds: 60, minuteCredits: 15, warnSeconds: 15,
         maxSeconds: 1800, tickLeadSeconds: 0, boardCardMax: 6 } });
     });
     await page.goto("/e2e/sesli-gorusme?baslat=0");
     await page.getByRole("button", { name: "Konuşmaya başla" }).click();
     const ready = page.locator('.cx-call[data-state="listening"]');
     await expect(ready).toBeVisible({ timeout: 15000 });
+    // Varsayılan Bas Konuş. Kayıt tek başına tur açmamalı.
+    const mic = page.getByRole("button", { name: "Basılı tut ve konuş" });
+    await expect(mic).toBeVisible();
+    await expect(ready.locator("[data-call-clock]")).toContainText("Kredi durdu");
+    expect(activity).toEqual([]);
+    const box = await mic.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await expect(mic).toHaveAttribute("aria-pressed", "true");
     await page.evaluate(async data => {
       window.__phase = "example";
-      await window.__playFixture(data);
+      await window.__playFixture(data, true);
     }, microphone);
+    await page.mouse.up();
     await page.waitForFunction(() => {
       const output = window.__output.example;
       return output && output.size >= 3.85 * output.rate;
     }, undefined, { timeout: 25000 });
     await expect(ready).toBeVisible();
     expect(turns).toEqual(["greeting", "speech"]);
+    await expect.poll(() => activity.at(-1)).toBe(false);
+    expect(activity).toContain(true);
     const recorded = await page.evaluate(() => {
       const { rate, frames } = window.__output.example;
       const pcm = new Int16Array(frames.flat().slice(0, Math.round(rate * 3.85))

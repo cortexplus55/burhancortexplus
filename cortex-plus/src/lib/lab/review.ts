@@ -2,13 +2,20 @@ import { experiments, observe, type Experiment } from "./lesson-experiment";
 import { period } from "./pendulum";
 import { projectile } from "./projectile";
 
-export type LabKind = Experiment | "pendulum" | "projectile";
+export type LabKind = Experiment | "pendulum" | "projectile" | "heart" | "sky";
 export type LabWork =
+  | { kind: "heart"; prediction:string }
+  | { kind: "sky"; prediction:string }
   | { kind: Experiment; value: number; prediction: string }
   | { kind: "pendulum"; length: number; g: number; prediction: string }
   | { kind: "projectile"; angle: number; prediction?: string };
 
 export const labQuestions = {
+  heart: { question:"Akciğer atardamarına kanı hangi odacık pompalar?", choices:["Sağ karıncık","Sol karıncık"], answer:0, clue:"Vücuttan dönen kan önce kalbin sağ tarafına gelir." },
+  sky: { question:"Eksen eğikliği sıfırsa 40° kuzeyde aralık ve haziran gündüzleri nasıl değişir?", choices:["Haziran daha uzun","İki süre eşit"], answer:1, clue:"Işınların yıl içindeki geliş açısını düşün." },
+  quadratic: { question: "f(x) = x² ise f(3) kaçtır?", choices:["6","9"], answer:1, clue:"3 sayısını kendisiyle çarp." },
+  light: { question: "Dik gelen ışıkta noktasal kaynağa uzaklık üç katına çıkarsa aydınlanma ne olur?", choices:["Üçte birine iner","Dokuzda birine iner"], answer:1, clue:"Uzaklığın karesi paydada." },
+  circuit: { question: "12 V gerilim altında 3 Ω dirençten geçen akım kaç amper?", choices:["4","36"], answer:0, clue:"Gerilimi dirence böl." },
   force: { question: "Net kuvvet sabitken kütle üç katına çıkarsa ivme ne olur?", choices:["Üç katına çıkar","Üçte birine iner"], answer:1, clue:"Aynı kuvvet daha büyük bir kütleyi hızlandırıyor." },
   solution: { question: "12 g şekerin bulunduğu 3 L çözeltinin derişimi nedir?", choices:["4 g/L","36 g/L"], answer:0, clue:"Toplam kütleyi litre sayısına böl." },
   cell: { question: "Küp modelin kenarı üç katına çıkarsa yüzeyin hacme oranı ne olur?", choices:["Üçte birine iner","Değişmez"], answer:0, clue:"Alan dokuz, hacim yirmi yedi katına çıkar." },
@@ -26,6 +33,8 @@ export function labScope(scope?: string, prepId?: string | null) {
 }
 
 export function describeWork(work: LabWork) {
+  if (work.kind === "heart") return "Kalp · Sol karıncık, kanı aort üzerinden vücuda pompalar.";
+  if (work.kind === "sky") return "Öğretim modeli · Eğim 0° iken 40° kuzeyde gündüz 12 saat.";
   if (work.kind === "projectile") return projectile(work.angle).summary;
   if (work.kind === "pendulum") return "Sarkaç · " + work.length + " cm, " + work.g.toLocaleString("tr") +
     " m/s² · Periyot " + period(work.length,work.g).toLocaleString("tr", {maximumFractionDigits:2}) + " sn";
@@ -36,6 +45,8 @@ export function describeWork(work: LabWork) {
 // result, mastery score, payment or order to call a model.
 function parameters(work: LabWork): LabWork | null {
   const prediction = work.prediction ?? "";
+  if (work.kind==="heart") return ["aorta","pulmonary"].includes(prediction) ? {kind:work.kind,prediction} : null;
+  if (work.kind==="sky") return ["12","16"].includes(prediction) ? {kind:work.kind,prediction} : null;
   if (!["", "up", "down", "same", "equal"].includes(prediction)) return null;
   if (work.kind === "projectile") {
     if (!Number.isInteger(work.angle) || work.angle < 5 || work.angle > 85) return null;
@@ -74,7 +85,18 @@ export function writeLab(scope: string, work: LabWork, review: boolean) {
 
 export function needsReview(work: LabWork, previous: boolean) {
   if (!work.prediction) return previous;
+  if (work.kind==="heart") return work.prediction!=="aorta";
+  if (work.kind==="sky") return work.prediction!=="12";
   if (work.kind === "projectile") return work.prediction !== "same";
-  if (work.kind === "pendulum") return work.prediction !== "up";
+  if (work.kind === "pendulum" || work.kind === "quadratic") return work.prediction !== "up";
   return work.prediction !== "down";
+}
+
+export function measuredChange(work:LabWork) {
+  if (work.kind==="heart" || work.kind==="sky") return null;
+  if (work.kind==="projectile") return {name:"Menzil",unit:"m",from:projectile(30).distance,to:projectile(work.angle).distance};
+  if (work.kind==="pendulum") return {name:"Periyot",unit:"sn",from:period(50,9.81),to:period(work.length,work.g)};
+  const output = observe(work.kind,work.value);
+  const spec = experiments[work.kind];
+  return {name:spec.result,unit:spec.unitOut,from:output.before,to:output.result};
 }

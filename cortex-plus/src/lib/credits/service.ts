@@ -41,6 +41,7 @@ export type ReservationResult =
       ok: false;
       reason:
         | "insufficient_credits"
+        | "price_changed"
         | "invalid_action"
         | "document_too_large"
         | "operation_in_progress"
@@ -115,6 +116,8 @@ export async function reserveCredits(
     amount?: number;
     /** K1: `credit_tariff_v2` açıkken çağıranın hesapladığı tutar (ör. 150 karakterlik ses birimi, taranmış belge). */
     amountV2?: number;
+    /** Onay tutarı fiyat belirlemez. Sunucu tarifesi değiştiyse kesinti öncesinde dur. */
+    approvedCredits?: number;
     metadata?: Record<string, unknown>;
   } = {},
 ): Promise<ReservationResult> {
@@ -125,6 +128,7 @@ export async function reserveCredits(
       ? (options.amountV2 ?? options.amount ?? actionCreditCost(actionCode, quantity, "v2"))
       : (options.amount ?? actionCreditCost(actionCode, quantity));
   if (amount === null) return { ok: false, reason: "document_too_large" };
+  if (options.approvedCredits !== undefined && amount !== options.approvedCredits) return { ok: false, reason: "price_changed" };
   // K4: ücretsiz planda (bayrak free_daily_credits) Pro'ya özel işler kredisi olsa bile kapalı.
   if (amount > 0 && (await freePlanLocks(service, userId, actionCode))) {
     return { ok: false, reason: "insufficient_credits", refusal: { kind: "plus_required" } };

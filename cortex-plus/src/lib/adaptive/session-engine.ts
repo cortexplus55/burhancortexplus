@@ -560,7 +560,7 @@ async function resolvePlanContext(
     const pending = items.filter(
       (item) => item.status === "pending" || item.status === "active",
     );
-    const ordered = pending.length ? pending : items;
+    const ordered = pending.length ? pending : items.filter(item => item.status !== "skipped");
     const planTopicKeys = ordered
       .map((item) => item.topicKey)
       .filter((key): key is string => Boolean(key));

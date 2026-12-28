@@ -185,7 +185,24 @@ satir(sira, goc, kontrol, tamam, deger) AS (
          AND strpos(p.prosrc,'unverified_device') > 0 AND strpos(p.prosrc,'same_device') > 0
          AND has_function_privilege('service_role',p.oid,'EXECUTE')
          AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
-         AND NOT has_function_privilege('anon',p.oid,'EXECUTE')), NULL)
+         AND NOT has_function_privilege('anon',p.oid,'EXECUTE')), NULL),
+  (52, 'education_notice_limit', 'eğitim bildirimi sınırı ekleme sırasında etkin',
+     EXISTS (SELECT 1 FROM pg_trigger t
+       WHERE t.tgrelid=to_regclass('public.in_app_notifications')
+         AND t.tgname='guard_education_notice' AND t.tgenabled IN ('O','A')
+         AND t.tgfoid=to_regprocedure('public.guard_education_notice()')
+         AND t.tgtype=7 AND NOT t.tgisinternal), NULL),
+  (53, 'weekly_daily_plan', 'haftalık çizelge değişimi günlük planı yeniler, yazma hizmet rolüne ait',
+     EXISTS (SELECT 1 FROM pg_trigger t
+       WHERE t.tgrelid=to_regclass('public.exam_preps')
+         AND t.tgname='invalidate_study_day' AND t.tgenabled IN ('O','A')
+         AND t.tgfoid=to_regprocedure('public.invalidate_study_day()')
+         AND t.tgtype=17 AND NOT t.tgisinternal)
+     AND EXISTS (SELECT 1 FROM pg_proc p
+       WHERE p.oid=to_regprocedure('public.refresh_study_day(uuid,uuid,uuid,date,jsonb,integer,text,jsonb)')
+         AND has_function_privilege('service_role',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

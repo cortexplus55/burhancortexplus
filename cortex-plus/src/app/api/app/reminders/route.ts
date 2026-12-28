@@ -28,7 +28,7 @@ export async function GET(request: Request) {
       loadNotificationPreferences(service, userId),
       service
         .from("exam_preps")
-        .select("id, title, exam_date, exam_type, created_at")
+        .select("id, title, exam_date, exam_type, created_at, study_days, availability:schedule_v2->availability")
         .eq("user_id", userId)
         .or(`exam_date.gte.${today},exam_date.is.null`)
         .order("created_at", { ascending: false })
@@ -45,7 +45,7 @@ export async function GET(request: Request) {
       now,
       inAppNotifications: preferences.inAppNotifications,
       studyHour: preferences.preferredStudyHour,
-      prep: prep ? { id: prep.id, title: prep.title, examDate: prep.exam_date } : null,
+      prep: prep ? { id: prep.id, title: prep.title, examDate: prep.exam_date, days: prep.study_days, availability: prep.availability } : null,
       studiedToday: last ? istanbulDay(new Date(last)) === today : false,
       classEves,
       reviewDueOn: !prep && preferences.inAppNotifications ? await nextGeneralReview(service, userId) : null,

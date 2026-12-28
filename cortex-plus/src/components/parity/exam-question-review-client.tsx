@@ -4,7 +4,7 @@ import { examFocusGroups } from "@/lib/learning/mock-exam/review-followup";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from "react";
 import "@/styles/exam-focus-review.css";
 import {
   CheckCircle2,
@@ -31,6 +31,8 @@ import type { RedPen } from "@/lib/learning/mock-exam/red-pen";
 import { RedPenSheet } from "@/components/parity/red-pen-sheet";
 import { NewPractice, isPracticeExample, type PracticeExample } from "./exam-review-practice";
 import { RichBody } from "@/components/parity/lesson-rich-text";
+
+const ReviewCoach = lazy(() => import("./exam-review-coach"));
 
 type ReviewFeedback = {
   met: string[];
@@ -223,6 +225,9 @@ export function ExamQuestionReviewClient({
   reviews: initialReviews, initialFilter = "all", excludedCount = 0, initialOutOfTime = [], recommendationsReady = true, reviewEnabled = false, children,
 }: ReviewProps) {
   const [score, setScore] = useState(initialScore);
+  // A closed board stays mounted across question changes. This keeps late
+  // replies and retries with their own review, outside the keyed card.
+  const [coach, setCoach] = useState<string | null>();
   const [rows, setQuestions] = useState(initialQuestions);
   const questions = useMemo(() => rows.filter(isUsableExamQuestion), [rows]);
   const excluded = excludedCount + rows.length - questions.length;
@@ -474,7 +479,7 @@ export function ExamQuestionReviewClient({
               <ReviewPractice key={item.question.id} question={item.question} review={item.review} />
             </>
           ) : item ? (
-            <ReviewCard {...item} canVerify={recommendationsReady && reviewEnabled} examId={examId} total={stats.total} outOfTime={outOfTime.has(item.question.id)}
+            <ReviewCard {...item} onCoach={() => setCoach(item.question.id)} canVerify={recommendationsReady && reviewEnabled} examId={examId} total={stats.total} outOfTime={outOfTime.has(item.question.id)}
               onPendingChange={value => setReviews(rows => rows.map(row => row.question_id === item.question.id ? { ...row, pending: value } : row))}
               onLike={(liked) => setReviews((rows) => rows.map((row) => row.id === item.review?.id ? { ...row, liked } : row))}
               onCorrection={(key, message, updatedScore) => {
@@ -509,6 +514,12 @@ export function ExamQuestionReviewClient({
             </section>
           )}
         </div>
+        {coach !== undefined && <Suspense fallback={<p role="status">Tahta açılıyor…</p>}>
+          <ReviewCoach key={examId} prepId={prepId} examId={examId}
+            open={!!item && item.question.id === coach && !overview && !practiceIds && !proposing}
+            question={item?.question} number={item?.displayNum} review={item?.review}
+            onClose={() => setCoach(null)} />
+        </Suspense>}
         <footer className="er-footer">
           {proposing && focus ? (
             <>
@@ -596,7 +607,8 @@ function VerifyCorrect({ examId, questionId }: { examId: string; questionId: str
   );
 }
 
-function ReviewCard({ question, review, verdict, displayNum, total, examId, onCorrection, onLike, outOfTime, onPendingChange, canVerify }: {
+function ReviewCard({ question, review, onCoach, verdict, displayNum, total, examId, onCorrection, onLike, outOfTime, onPendingChange, canVerify }: {
+  onCoach: () => void;
   canVerify: boolean;
   outOfTime: boolean;
   onPendingChange: (value: boolean) => void;
@@ -662,6 +674,7 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
             </div>
           ))}
           {explanation && explanation !== reasonFor(key) && <p><RichBody text={explanation} inline /></p>}
+          {review && <button className="er-compare" type="button" onClick={onCoach}>Bilge ile tahtada çalış</button>}
         </section>
       ) : showAll ? (
         <div className="er-options" aria-label="Tüm seçenekler">
@@ -752,6 +765,10 @@ function ReviewCard({ question, review, verdict, displayNum, total, examId, onCo
             <header><h3>Soru araçları</h3>
               <button type="button" onClick={() => tools.current?.close()} aria-label="Araçları kapat"><X size={20} aria-hidden /></button>
             </header>
+            {!review.pending && <button type="button" className="er-compare" onClick={() => {
+              tools.current?.close();
+              onCoach();
+            }}>Bilge ile tahtada çalış</button>}
             <ReviewTools text={speakText} initialLiked={Boolean(review.liked)} onLikedChange={onLike}
               likeHref="/api/learning/exam/review-like" likeBody={{ reviewId: review.id }}
               copyLabel="Açıklama kopyalandı." ariaLabel={`Soru ${displayNum} araçları`} />

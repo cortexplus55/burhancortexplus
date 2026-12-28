@@ -298,9 +298,6 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const gift = paidContinuation ? false : (props.gift ?? null);
 
   const [pointedStep, setPointedStep] = useState<string | null>(null);
-  // Satırı yalnız bir soruya ekle. Açıklamadan sonraki seçim, diğer isteklere karışmaz.
-  const [explainedStep, setExplainedStep] = useState<string | null>(null);
-  const waitingForLine = useRef<string | null>(null);
   const tutor = useRealtimeTutor({
     maxPaidMinutes: props.confirmStart && !props.lessonVoice ? maxPaidMinutes : undefined,
     pointedStep,
@@ -317,18 +314,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       setTyping(false);
     },
     onTranscript: (turn) => {
-      if (turn.final && turn.text.trim()) {
-        if (turn.role === "user") {
-          setSpeechReview(null);
-          waitingForLine.current = pointedStep || (turn.text === "Bu satırı farklı anlat." ? explainedStep : null);
-          setPointedStep(null);
-          setExplainedStep(null);
-        } else if (turn.role === "assistant" && waitingForLine.current) {
-          setExplainedStep(waitingForLine.current);
-          waitingForLine.current = null;
-        }
+      if (turn.final && turn.role === "user" && turn.text.trim()) {
+        setSpeechReview(null);
+        if (!turn.uncertain) setPointedStep(null);
       }
-      setCall((current) => applyCallUpdate(current.lines, turn, current.userIds));
+      setCall(current => applyCallUpdate(current.lines, turn, current.userIds, pointedStep));
       props.onTranscript(turn);
     },
     onBoardCard: (card) => {
@@ -447,8 +437,6 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     setExpanded(true);
     setClosedBoard(null);
     setPointedStep(null);
-    setExplainedStep(null);
-    waitingForLine.current = null;
     setCall({ lines: EMPTY_CALL_LINES, userIds: [] });
     // Yeni görüşme: seçilen ses artık bu görüşmenin sesi.
     setSessionVoice(chosenVoice);
@@ -637,12 +625,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       idleWarning={live && tutor.idleWarning}
       lines={call.lines}
       pointedStep={pointedStep}
-      explainedStep={explainedStep}
-      onPoint={step => {
-        waitingForLine.current = null;
-        setExplainedStep(null);
-        setPointedStep(step);
-      }}
+      onPoint={setPointedStep}
       card={call.lines.currentCard ?? null}
       previousMessages={props.previousMessages}
       boardPreference={{ closed: closedBoard, setClosed: setClosedBoard }}

@@ -58,7 +58,7 @@ import { IMAGE_TURN_TEXT, type ConversationStatus, type TranscriptUpdate } from 
       metin yazıya döküm yerine geçer); süren cevap varsa önce kesilir.
 */
 
-type Turn = { id: string; role: "user" | "assistant"; text: string; final: boolean; image?: boolean };
+type Turn = { id: string; role: "user" | "assistant"; text: string; final: boolean; image?: boolean; uncertain?: boolean };
 
 type Reply = {
   id: string;
@@ -624,7 +624,7 @@ export class VoiceConversation {
   private historyFor(excludeIds: (string | null)[]): RealtimeTranscriptTurn[] {
     const skip = new Set(excludeIds.filter(Boolean));
     return this.turns
-      .filter((turn) => !skip.has(turn.id) && turn.text.trim())
+      .filter((turn) => !skip.has(turn.id) && !turn.uncertain && turn.text.trim())
       .map((turn) => ({
         role: turn.role,
         text: turn.image ? "(Öğrenci bu noktada bir fotoğraf paylaştı.)" : turn.text.trim(),
@@ -944,10 +944,13 @@ export class VoiceConversation {
         const turn = this.turns.find((entry) => entry.id === active.userTurnId);
         if (turn) {
           turn.text = event.text.trim();
+          // Belirsiz dökümü o anda göster, onaylanmış bir ders veya yeni bir görev sayma.
+          turn.uncertain ||= Boolean(event.uncertain?.length || event.deckUncertain ||
+            (this.pending?.userTurnId === turn.id && this.pending.deckUncertain));
           turn.final = true;
           this.options.callbacks.transcript({
             id: turn.id, role: "user", text: turn.text, final: true,
-            ...(event.uncertain?.length || event.deckUncertain ? { uncertain: true } : {}),
+            ...(turn.uncertain ? { uncertain: true } : {}),
           });
         }
         // Birleşen sözlerin metni artık biliniyor: sonraki birleşmede ses yeniden gönderilmez.
@@ -1170,7 +1173,7 @@ export class VoiceConversation {
     turns: RealtimeTranscriptTurn[];
     cards: { kind: BoardCard["kind"]; title: string; body: string; afterTurn?: number }[];
   } {
-    const kept = this.turns.filter((turn) => turn.text.trim());
+    const kept = this.turns.filter((turn) => !turn.uncertain && turn.text.trim());
     const indexOf = new Map(kept.map((turn, index) => [turn.id, index] as const));
     return {
       turns: kept.map((turn) => ({ role: turn.role, text: turn.text.trim() })),

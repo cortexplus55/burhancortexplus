@@ -25,7 +25,7 @@ export type DatedPathNode = {
   id: string;
   kind: PlanNodeKind;
   sortOrder: number;
-  sessionMeta?: { calendarDate?: string | null; topicTitle?: string | null; adaptive?: unknown } | null;
+  sessionMeta?: { calendarDate?: string | null; outsideWindow?: boolean; startTime?: string; topicTitle?: string | null; adaptive?: unknown } | null;
 };
 
 export function isIsoDay(value: string | null | undefined): value is string {
@@ -154,6 +154,11 @@ export function applyDisplayDates<T extends DatedPathNode>(
   const finalSlots = ordered.filter((node, index) => inFinalSection(node.kind, node.sessionMeta) && index > lastTopicIndex);
   let finalSlot = 0;
   return ordered.map((node, index) => {
+    // Kullanıcının seçtiği boş saatleri takvim düzeltmesiyle taşımayalım.
+    if (node.sessionMeta?.outsideWindow) {
+      return { ...node, sessionMeta: { ...node.sessionMeta, calendarDate: undefined } };
+    }
+    if (node.sessionMeta?.startTime) return node;
     const stored = node.sessionMeta?.calendarDate;
     const inFinal = inFinalSection(node.kind, node.sessionMeta) && index > lastTopicIndex;
     let calendarDate = isIsoDay(stored) ? stored : spreadMissing(index, ordered.length, origin, examDate);
