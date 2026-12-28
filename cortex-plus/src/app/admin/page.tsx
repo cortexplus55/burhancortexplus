@@ -190,7 +190,7 @@ export default async function AdminPage() {
 
       <AdminCard
         title="🚩 Soruda hata bildirimleri"
-        desc={`Son ${reports.length} bildirim; ${pendingReports} tanesi denetim bekliyor. Karar modelden (soruyu kendisi çözer); geçerli bulunan soru öğrenciye tam puan, kayıt düzeltilir.`}
+        desc={`Görünen ${reports.length} bildirimden ${pendingReports} tanesi inceleme bekliyor. Belirsiz sorular uzman incelemesine ayrılır. Karar verilene kadar puan değişmez.`}
         bodyless
       >
         {reports.length ? (

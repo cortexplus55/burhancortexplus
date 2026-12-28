@@ -15,7 +15,7 @@ import {
   FX_FLAG,
   PARENT_PAYMENT_VIAS,
   quarantineRow,
-  reportRow,
+  reportQueue,
   supersededRow,
   type ConversionStats,
   type PaymentRow,
@@ -60,6 +60,7 @@ export type Cockpit = {
 
 const ROW_LIMIT = 5000;
 const QUEUE_LIMIT = 30;
+const REPORT_COLUMNS = "id, source, target_id, question_ref, prep_id, reason, note, question_snapshot, verdict, issue_kind, explanation, rewarded, created_at, resolved_at";
 const SUPERSEDED_LIMIT = 300;
 
 type Row = Record<string, unknown>;
@@ -89,7 +90,7 @@ export async function loadCockpit(service: SupabaseClient, now: Date = new Date(
   const windows = cockpitWindows(now);
   const failed: string[] = [];
 
-  const [profiles, totalUsers, attempts, { payments, collection }, plans, fx, spendToday, spendMonth, reportRows, quarantineRows, supersededRows, parentAudits] = await Promise.all([
+  const [profiles, totalUsers, attempts, { payments, collection }, plans, fx, spendToday, spendMonth, reportRows, expertRows, quarantineRows, supersededRows, parentAudits] = await Promise.all([
     settle<Row[]>("kayıtlar", failed, () => service.from("profiles").select("id, created_at").gte("created_at", windows.month).limit(ROW_LIMIT), []),
     settle<number | null>(
       "toplam kullanıcı",
@@ -117,9 +118,18 @@ export async function loadCockpit(service: SupabaseClient, now: Date = new Date(
       () =>
         service
           .from("question_reports")
-          .select("id, source, target_id, question_ref, prep_id, reason, note, question_snapshot, verdict, issue_kind, explanation, rewarded, created_at, resolved_at")
+          .select(REPORT_COLUMNS)
           .order("created_at", { ascending: false })
           .limit(QUEUE_LIMIT),
+      [],
+    ),
+    // Yeni başvurular eski, kararsız soruları görünümden düşürmesin.
+    settle<Row[]>(
+      "uzman incelemesi",
+      failed,
+      () => service.from("question_reports").select(REPORT_COLUMNS)
+        .eq("verdict", "pending").eq("issue_kind", "uncertain")
+        .order("created_at", { ascending: true }).limit(QUEUE_LIMIT),
       [],
     ),
     settle<Row[]>(
@@ -236,7 +246,7 @@ export async function loadCockpit(service: SupabaseClient, now: Date = new Date(
     },
     conversions,
     economics,
-    reports: reportRows.map(reportRow).filter((row): row is ReportRow => row !== null),
+    reports: reportQueue(expertRows, reportRows),
     quarantine: quarantineRows.map(quarantineRow).filter((row): row is QuarantineRow => row !== null),
     superseded: supersededRows
       .map((row) => supersededRow(row, contentStatus.get(typeof row.content_id === "string" ? row.content_id : "") ?? null))

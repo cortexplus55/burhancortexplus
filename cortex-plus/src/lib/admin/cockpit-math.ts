@@ -345,6 +345,16 @@ export type ReportRow = {
   question: { text: string; options: string[]; correct: string[] } | null;
 };
 
+/** İki sorguda görünen bildirimi tek göster. Bu sırada sonuçlandıysa kapanmış kararı koru. */
+export function reportQueue(expertRows: Record<string, unknown>[], recentRows: Record<string, unknown>[]): ReportRow[] {
+  const reports = new Map<string, ReportRow>();
+  for (const raw of [...expertRows, ...recentRows]) {
+    const row = reportRow(raw);
+    if (row) reports.set(row.id, row);
+  }
+  return [...reports.values()];
+}
+
 export function reportRow(raw: Record<string, unknown>): ReportRow | null {
   const id = str(raw.id);
   const source = raw.source === "mock" ? "mock" : raw.source === "node" ? "node" : raw.source === "demo" ? "demo" : null;
@@ -361,7 +371,8 @@ export function reportRow(raw: Record<string, unknown>): ReportRow | null {
     reason: str(raw.reason),
     note: typeof raw.note === "string" && raw.note.trim() ? raw.note : null,
     verdict,
-    verdictLabel: REPORT_VERDICT_LABEL[verdict] ?? verdict,
+    verdictLabel: verdict === "pending" && raw.issue_kind === "uncertain"
+      ? "Uzman incelemesi" : REPORT_VERDICT_LABEL[verdict] ?? verdict,
     issueKind: typeof raw.issue_kind === "string" ? raw.issue_kind : null,
     explanation: typeof raw.explanation === "string" && raw.explanation.trim() ? raw.explanation : null,
     rewarded: raw.rewarded === true,

@@ -1,6 +1,8 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { reportRow } from "@/lib/admin/cockpit-math";
+import { readReportDecision } from "@/lib/learning/question-report/decision";
 import { POST } from "@/app/api/learning/question-report/route";
 import { REPORT_DAILY_REWARD_CAP, REPORT_GIFT_CREDITS, REPORT_STARS, REPORT_REWARD_UNCONFIRMED } from "@/lib/learning/question-report/copy";
 
@@ -157,10 +159,17 @@ function routeFixture() {
       if (insert) {
         const rows = await db.query(
           `INSERT INTO question_reports(user_id, source, target_id, question_ref, reason, question_snapshot)
-           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+           VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id,source,target_id,question_ref) DO NOTHING RETURNING id`,
           [insert.user_id, insert.source, insert.target_id, insert.question_ref, insert.reason, JSON.stringify(insert.question_snapshot)],
         );
-        return { data: rows.rows[0] };
+        return rows.rows.length ? { data: rows.rows[0] } : { data: null, error: { code: "23505" } };
+      }
+      if (patch?.issue_kind === "uncertain") {
+        const rows = await db.query(
+          "UPDATE question_reports SET issue_kind=$1 WHERE id=$2 AND user_id=$3 AND verdict=$4 RETURNING id",
+          [patch.issue_kind, filters.get("id"), filters.get("user_id"), filters.get("verdict")],
+        );
+        return { data: rows.rows[0] ?? null };
       }
       if (patch) {
         await db.query(
@@ -197,6 +206,33 @@ function routeFixture() {
 }
 
 describe("K044 · rapor ucu", () => {
+  it("emin olunmayan itiraz reddedilmez, cevabı açıklamadan uzman incelemesinde tek kayıt kalır", async () => {
+    const { submit, rpc, attempt } = routeFixture();
+    const before = structuredClone(attempt);
+    const question = { type: "choice" as const, multi: false, ...attempt.payload.questions[0]! };
+    const raw = { valid: false, kind: "uncertain", explanation: "Anahtar 2 olabilir ama kaynak yok." };
+    const verdict = readReportDecision(raw, question);
+    auth.check.mockClear().mockResolvedValueOnce(verdict);
+    for (let i = 0; i < 2; i++) {
+      const response = await submit(first);
+      expect(response.status).toBe(200);
+      const result = await response.json();
+      expect(result).toMatchObject({ ok: true, verdict: "pending", rewarded: false });
+      expect(result.message).not.toMatch(/Anahtar|doğru görünüyor|2/);
+    }
+    expect(auth.check).toHaveBeenCalledTimes(1);
+    const saved = await db.query<Record<string, unknown>>("SELECT * FROM question_reports");
+    expect(saved.rows).toHaveLength(1);
+    expect(saved.rows[0]).toMatchObject({ verdict: "pending", issue_kind: "uncertain",
+      resolved_at: null, rewarded: false, reward_day: null, explanation: null });
+    expect(reportRow(saved.rows[0]!)).toMatchObject({ verdictLabel: "Uzman incelemesi" });
+    expect(attempt).toEqual(before);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(await balances(first)).toEqual({ credits: 0, entries: 0, stars: 0, rewards: 0 });
+    expect(readReportDecision({ ...raw, valid: true }, question)).toMatchObject({ action: "none", needsReview: true });
+    expect(readReportDecision({ ...raw, valid: true, kind: "ambiguous" }, question)).toMatchObject({ action: "void", valid: true });
+  });
+
   it.each(["database", "network"])("ödeme doğrulanamazsa ödül veya tavan sözü vermez, aynı soruyla yeniden dener (%s)", async failure => {
     const { submit, rpc } = routeFixture();
     if (failure === "network") rpc.mockRejectedValueOnce(Error("network"));

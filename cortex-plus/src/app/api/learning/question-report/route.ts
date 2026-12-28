@@ -141,6 +141,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: REPORT_UNAVAILABLE }, { status: 503 });
   }
 
+  if (decision.needsReview) {
+    // Kayıt ve soru görüntüsü zaten mevcut. İkinci başvuru aynı bekleyen kayda döner.
+    const { data, error } = await service.from("question_reports")
+      .update({ issue_kind: "uncertain" })
+      .eq("id", report.id).eq("user_id", userId).eq("verdict", "pending")
+      .select("id").maybeSingle();
+    if (error || !data) return NextResponse.json({ error: REPORT_UNAVAILABLE }, { status: 503 });
+    return NextResponse.json({ ok: true, verdict: "pending", message: REPORT_CHECKING, rewarded: false });
+  }
+
   if (!decision.valid) {
     await service
       .from("question_reports")
