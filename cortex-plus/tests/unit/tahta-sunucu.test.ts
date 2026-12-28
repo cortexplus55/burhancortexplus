@@ -255,6 +255,17 @@ describe("uçlar", () => {
     return { ok: true, ctx: { userId: USER, service, userMetadata: { teacher_character: "duru" } } };
   }
 
+  it("fotoğraf çözümünden gelen onay tutarı yalnız fiyat denetimine gider", async () => {
+    withUser.mockResolvedValue(ctx(prepService(true)));
+    runWithTeacherModel.mockResolvedValue({ ok: false, status: 409, error: "price_changed", reasons: [] });
+    const { POST } = await import("@/app/api/learning/board/route");
+    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST",
+      body: JSON.stringify({ question: "İvme nedir?", approvedCredits: 5 }) }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "price_changed" });
+    expect(runWithTeacherModel.mock.calls.at(-1)?.[1]).toMatchObject({ approvedCredits: 5 });
+  });
+
   it("tahta: yerleşimden geçmiş model, imzalı ses belirteci ve öğretmenin adı döner", async () => {
     withUser.mockResolvedValue(ctx(prepService(true)));
     const model = boardSampleModel("newton");

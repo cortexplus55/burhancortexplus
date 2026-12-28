@@ -56,6 +56,8 @@ async function runWithTeacherModelInner<R>(
     userId: string;
     actionCode: ActionCode;
     idempotencyKey: string;
+    /** Öğrencinin gördüğü tutar yalnız eşitlik kontrolü içindir. */
+    approvedCredits?: number;
     /**
      * Krediyi çağıran ayırdı (yazılı deneme: bir ücret, birçok konu). Verilirse burada
      * ayırma, kesinleştirme ve iade yok; kullanım bu ayrılışa yazılır.
@@ -97,7 +99,11 @@ async function runWithTeacherModelInner<R>(
     ? ({ ok: true, reservationId: held } as const)
     : free
       ? ({ ok: true, reservationId: null } as const)
-      : await reserveCredits(service, options.userId, options.actionCode, options.idempotencyKey);
+      : options.approvedCredits === undefined
+        ? await reserveCredits(service, options.userId, options.actionCode, options.idempotencyKey)
+        : await reserveCredits(service, options.userId, options.actionCode, options.idempotencyKey, 1, {
+          approvedCredits: options.approvedCredits,
+        });
   if (!reservation.ok) {
     return {
       ok: false,

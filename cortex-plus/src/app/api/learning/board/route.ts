@@ -46,6 +46,7 @@ const bodySchema = z.union([z.object({
   prepId: z.string().uuid().optional(),
   /** Çözüm kartından açıldıysa çözücünün çözümü (düz metin). */
   solution: z.string().max(4000).optional(),
+  approvedCredits: z.number().int().positive().optional(),
   /** Aynı isteğin iki kez gönderilmesinde tek ücret. */
   requestId: z.string().uuid().optional(),
 })]);
@@ -217,6 +218,7 @@ export async function POST(request: Request) {
     userId,
     actionCode: BOARD_ACTION_CODE,
     idempotencyKey: key,
+    ...(parsed.data.approvedCredits !== undefined ? { approvedCredits: parsed.data.approvedCredits } : {}),
     ...(delivery ? {
       hardDeadlineMs: 225_000,
       beforeCommit: (result: BoardResult, reservation: string) => delivery.save(result, reservation, characterId),

@@ -6,7 +6,7 @@ import { Send, X } from "lucide-react";
 import { BoardPlayer } from "@/components/board/board-player";
 import { BoardNotebook } from "@/components/board/board-notebook";
 import { primeBoardAudio } from "@/lib/board/audio-loader";
-import { BOARD_COPY, BOARD_SOLUTION_KEY } from "@/lib/board/copy";
+import { BOARD_COPY, BOARD_SOLUTION_KEY, boardCredits } from "@/lib/board/copy";
 import { exportBoardImage } from "@/lib/board/export";
 import type { BoardModel } from "@/lib/board/model";
 import "@/styles/board.css";
@@ -119,7 +119,9 @@ function BoardSession({
   const [notebook, setNotebook] = useState<"unused" | "open" | "closed">("unused");
   const [view, setView] = useState<ViewState>({ kind: "compose", shortfall: false });
   const usage = useEntitlementUi()?.usage ?? null;
+  const price = usage ? creditCostsFor(usage.tariff).board_lesson : boardCredits();
   const [draft, setDraft] = useState(initialQuestion);
+  const approvedPrice = useRef<number | undefined>(undefined);
   const startedRef = useRef(false);
   const solutionRef = useRef<string | null | undefined>(undefined);
   const busyRef = useRef(false);
@@ -128,7 +130,12 @@ function BoardSession({
     async (question: string, previousId?: string, recover?: BoardIntent) => {
       const text = question.trim();
       if ((!recover && text.length < 2) || busyRef.current) return;
-      if (!recover && fromSolution && solutionRef.current === undefined) solutionRef.current = readSolution();
+      // The solve card opens a draft. A changed question must not inherit the old answer.
+      if (!recover && fromSolution) {
+        if (solutionRef.current === undefined) solutionRef.current = readSolution();
+        if (text !== initialQuestion.trim()) solutionRef.current = null;
+        if (!previousId) approvedPrice.current = price;
+      }
       const known = readBoardIntent(intentKey);
       // Başka sekmede başlayıp henüz gösterilmemiş bir isteği ezme.
       if (known && known.requestId !== last?.requestId && !recover) {
@@ -160,6 +167,7 @@ function BoardSession({
           body: JSON.stringify({
             ...(recover ? { recoverOnly: true, tag: recover.tag } : {
               question: text,
+              ...(fromSolution ? { approvedCredits: approvedPrice.current } : {}),
               ...(solutionRef.current ? { solution: solutionRef.current } : {}),
             }),
             ...(prepId ? { prepId } : {}),
@@ -189,9 +197,15 @@ function BoardSession({
         }
         if (!response.ok) {
           const payload = await response.json().catch(() => null);
-          if (payload?.refunded === true) {
+          if (payload?.refunded === true || payload?.code === "price_changed") {
             clearBoardIntent(intentKey, requestId);
             setLast(null);
+          }
+          if (payload?.code === "price_changed") {
+            setDraft(text);
+            setView({ kind: "compose", shortfall: false, message:
+              "Tahta ücreti değişti. Kredi düşmedi. Sayfayı yenileyip yeni tutarı kontrol et." });
+            return;
           }
           setView({ kind: "error", question: text, requestId, refunded: payload?.refunded === true });
           return;
@@ -214,7 +228,7 @@ function BoardSession({
         busyRef.current = false;
       }
     },
-    [account, endpoint, fromSolution, intentKey, last, prepId],
+    [account, endpoint, fromSolution, initialQuestion, intentKey, last, prepId, price],
   );
 
   useEffect(() => {
@@ -225,8 +239,8 @@ function BoardSession({
       // Kapanıştan sonra adres eski soruyu taşısa bile ödeme otomatik başlamaz.
       dropQuestionFromUrl();
       setLast(prior);
-    } else if (initialQuestion.trim()) void start(initialQuestion);
-  }, [initialQuestion, intentKey, start]);
+    } else if (!fromSolution && initialQuestion.trim()) void start(initialQuestion);
+  }, [fromSolution, initialQuestion, intentKey, start]);
 
   const followUp = useCallback((question: string) => void start(question), [start]);
 
@@ -340,7 +354,7 @@ function BoardSession({
             />
             <button type="submit" className="cx-board-primary" disabled={pending || draft.trim().length < 2} data-board-start>
               {/* K2 (bayrak ui.v2.kullanim): bedel öğrencinin tarifesinden (K1'de tahta 25). */}
-              {usage ? `${BOARD_COPY.title} · ${creditLabel(creditCostsFor(usage.tariff).board_lesson)}` : BOARD_COPY.start()}
+              {BOARD_COPY.title} · {creditLabel(price)}
             </button>
             {view.shortfall ? <p className="cx-board-wait-line">{BOARD_COPY.shortfall}</p> : null}
             <Link href={demoHref} className="cx-board-link" data-board-demo>

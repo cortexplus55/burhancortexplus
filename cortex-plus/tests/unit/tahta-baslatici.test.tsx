@@ -90,7 +90,7 @@ describe("tahta başlatıcısı", () => {
     expect(screen.getByText("Aras")).toBeTruthy();
   });
 
-  it("adresten gelen soru bir kez gönderilir (StrictMode'da da); çözüm sekme belleğinden okunur ve silinir", async () => {
+  it("fotoğraf çözümü yalnız fiyatı gördükten sonra açık onayla bir kez gönderilir", async () => {
     window.sessionStorage.setItem(BOARD_SOLUTION_KEY, "Soru: x\n1. Adım");
     const fetchMock = vi.fn(async () => json(BOARD_BODY));
     vi.stubGlobal("fetch", fetchMock);
@@ -101,9 +101,13 @@ describe("tahta başlatıcısı", () => {
         </StrictMode>,
       );
     });
+    expect(boardCalls(fetchMock)).toHaveLength(0);
+    expect(sessionStorage.getItem(BOARD_SOLUTION_KEY)).toContain("1. Adım");
+    const confirm = screen.getByRole("button", { name: "Tahtada anlat · 5 Kredi" });
+    await act(async () => { fireEvent.click(confirm); fireEvent.click(confirm); });
     expect(boardCalls(fetchMock)).toHaveLength(1);
     const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
-    expect(body).toMatchObject({ question: "Limit nedir?", solution: "Soru: x\n1. Adım" });
+    expect(body).toMatchObject({ approvedCredits: 5, question: "Limit nedir?", solution: "Soru: x\n1. Adım" });
     expect(body.prepId).toBeUndefined();
     expect(window.sessionStorage.getItem(BOARD_SOLUTION_KEY)).toBeNull();
   });
@@ -232,6 +236,8 @@ describe("K066 · 8.5 · Tahta işlemi uygulama kapatıldıktan sonra", () => {
     }).mockResolvedValueOnce(json({ ...BOARD_BODY, question }));
     vi.stubGlobal("fetch", fetchMock);
     const first = render(page(question));
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(paid());
     expect(sent!).toMatchObject({ question, solution, account: owner, prepId: prep });
     expect(JSON.stringify(localStorage)).not.toContain(question);
     expect(JSON.stringify(localStorage)).not.toContain(solution);
@@ -310,12 +316,33 @@ describe("K066 · 8.5 · Tahta işlemi uygulama kapatıldıktan sonra", () => {
     expect(JSON.parse(boardCalls(send)[1][1].body)).toMatchObject({ question, solution, requestId: original.requestId });
   });
 
+  it("fotoğraftaki soruyu değiştirince eski çözümü göndermez, değişen fiyatı sessizce kabul etmez", async () => {
+    account.draftScope = owner;
+    sessionStorage.setItem(BOARD_SOLUTION_KEY, solution);
+    const send = vi.fn().mockResolvedValueOnce(json({ code: "price_changed" }, 409));
+    vi.stubGlobal("fetch", send);
+    render(page(question));
+    expect(send).not.toHaveBeenCalled();
+    const text = "Fotosentezde ışığın görevi nedir?";
+    fireEvent.change(document.querySelector("textarea")!, { target: { value: text } });
+    await act(async () => { fireEvent.click(paid()); });
+    expect(boardCalls(send)).toHaveLength(1);
+    const request = JSON.parse(boardCalls(send)[0][1].body);
+    expect(request).toMatchObject({ question: text, approvedCredits: 5 });
+    expect(request.solution).toBeUndefined();
+    expect(screen.getByText(/Tahta ücreti değişti/)).toBeTruthy();
+    expect(readBoardIntent(key)).toBeNull();
+    expect(document.querySelector("textarea")?.value).toBe(text);
+    expect(sessionStorage.getItem(BOARD_SOLUTION_KEY)).toBeNull();
+  });
+
   it("kalıcı kayıt yapılamıyorsa ücretli isteği göndermez", () => {
     account.draftScope = owner;
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
     const send = vi.fn();
     vi.stubGlobal("fetch", send);
     render(page(question));
+    fireEvent.click(paid());
     expect(screen.getByText(BOARD_COPY.storageError)).toBeTruthy();
     expect(send).not.toHaveBeenCalled();
   });

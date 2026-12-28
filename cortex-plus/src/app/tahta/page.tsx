@@ -16,8 +16,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * "Tahtada anlat" (11 Aralık 2026): öğretmen soruyu tahtada çizerek, sesli anlatır. Girişler: öğretmen sohbetindeki
- * "Tahtada anlat" çipi ve "+" menüsü, ana ekranın soru çubuğu, "+" sayfası ve soru çözümünün altı. Adres: `?soru=` (soru
- * varsa tahta hemen yazılır), `?hazirlik=` (öğrencinin notuna dayanır; sahiplik uçta da denetlenir), `?kaynak=cozum`
+ * "Tahtada anlat" çipi ve "+" menüsü, ana ekranın soru çubuğu, "+" sayfası ve soru çözümünün altı. Adres: `?soru=` (çözüm kartından gelen soru, ücretli başlatma onayına kadar taslakta kalır), `?hazirlik=` (öğrencinin notuna dayanır; sahiplik uçta da denetlenir), `?kaynak=cozum`
  * (çözücünün çözümü sekme belleğinden). Tam ekran oturum görünümü; Suspense yok.
  */
 export default async function TahtaPage({

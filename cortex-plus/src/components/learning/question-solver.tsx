@@ -444,7 +444,7 @@ export function QuestionSolver({
                 ? `${SOLVE_STAGE_LABEL[phase.stage]} ${seconds} sn`
                 : counting
                   ? SOLVE_STAGE_LABEL.counting
-                  : "Çöz"}
+                  : file ? `Çöz · Soru başına ${creditLabel(questionSolveCredits())}` : "Çöz"}
             </button>
           )}
           {phase.kind === "error" ? (
