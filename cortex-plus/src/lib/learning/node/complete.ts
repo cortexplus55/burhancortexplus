@@ -4,6 +4,8 @@
  */
 import { applyAnswerLocks } from "@/lib/learning/answer-lock";
 import "server-only";
+import { deferredReviewRef } from "@/lib/learning/mock-exam/deferred-review";
+
 import { meaningEnabled, withVerifiedMeanings } from "./meaning";
 import { readLessonV2 } from "@/lib/learning/lesson-v3";
 import { NextResponse } from "next/server";
@@ -65,6 +67,9 @@ import { requestDeviceHash } from "@/lib/abuse/device-id";
 
 export async function completeAction(context: NodeContext): Promise<NextResponse> {
   const { userId, service, parsed, prepId, nodeId, teachingV2, prep, node, sessionMeta, topic, kind, topicLabel, lessonReviewCards } = context;
+  // Bu tekrar için kalıcı cevap kanıtı yok. Eski sekmelerden gelen bitir
+  // çağrıları dahil, yolu tamamlama, yıldız ve başarı hesaplarına girmez.
+  if (deferredReviewRef(kind, node.session_meta)) return errorResponse(409, "review_only");
   const attempts = service.from("exam_prep_node_attempts");
   const columns = kind === "lesson" && meaningEnabled(userId)
     ? attempts.select("id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at, answer_meta")
@@ -84,6 +89,9 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
 
   if (attemptError) return errorResponse(503, "attempt_lookup_failed");
   if (!attempt) return errorResponse(409, "active_attempt_required");
+  if (kind === "focused" && attempt.payload?.type === "practice_empty" && attempt.payload.mockReview) {
+    return errorResponse(409, "review_only");
+  }
   // Sıradaki adım (Merkezi Kredi, 3 Aralık 2026: paket kilidi yok, Plus adımı atlanmaz; göç 20261203130000).
   const nextAfter = async () =>
     service

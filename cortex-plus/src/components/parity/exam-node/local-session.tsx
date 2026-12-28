@@ -19,7 +19,8 @@ export function LocalSessionPlay({ life }: { life: NodeLifecycle }) {
           <button type="button" className="cp-exam-continue" onClick={() => router.push(`/deneme-sinavlari/${prepId}`)}>
             Çalışma yoluna dön
           </button>
-          {payload.locked ? null : (
+          {payload.mockReview && <p>Bu tekrar puanlanmaz. İlerlemek için çalışma yolunda “Atla” seçeneğini kullanabilirsin.</p>}
+          {payload.locked || payload.mockReview ? null : (
             <button type="button" className="cp-exam-continue cp-exam-continue--primary" disabled={loading} onClick={() => void finish()}>
               Bu adımı tamamla
             </button>

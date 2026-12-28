@@ -199,5 +199,8 @@ export async function addMockRemediation(
       ...(input.mockReview ? { mockReview: input.mockReview } : {}),
     },
   });
+  // Yalnız aynı açık tekrarın eşzamanlı eklenmesi başarıya eşdeğerdir.
+  if (input.mockReview && insertError?.code === "23505" &&
+      insertError.message?.includes("exam_nodes_open_mock_review_key")) return "existing";
   return insertError ? "failed" : "added";
 }

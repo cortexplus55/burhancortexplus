@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ExamPrepHome, type HomeNode } from "@/components/parity/exam-prep-home";
 import { creditLabel } from "@/lib/credits/config";
 import { PATH_STEP_COPY, openStepLabel, stepChargeNow, stepCreditChip, stepCreditCost } from "@/lib/learning/path-step-access";
@@ -351,6 +351,44 @@ describe("path labels like kıyas ürünü", () => {
     fireEvent.click(screen.getByRole("button", { name: /Bugün başla/ }));
     expect(screen.getByRole("button", { name: /^Giriş Dersi, tamamlandı, %80/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Başka birini seç" })).toBeTruthy();
+  });
+
+  it("K030 · yeni ve eski ücretsiz adımlarda Atla açık kalır, yıldız veya 4 Kredi gösterilmez", () => {
+    const review: HomeNode = { ...podcast, kind: "focused", title: "Odaklı pratik · İvme",
+      sessionMeta: { adaptiveReason: "mock", mockReview: { examId: "e", firstQuestionId: "q" } } };
+    for (const openedNodeIds of [[], [review.id]]) {
+      const { container } = renderHome({ nodes: [{ ...lesson, status: "done" }, { ...review, status: "ready" }], openedNodeIds });
+      expect(screen.getByTestId("path-open-step").textContent).toContain(creditLabel(0));
+      expect(screen.getByTestId("path-skip-step")).toBeTruthy();
+      expect(container.querySelector(".cp-path-current-meta")?.textContent).toContain(creditLabel(0));
+      expect(container.querySelector(".cp-path-current-meta")?.textContent).not.toContain("YILDIZ");
+      expect(container.querySelector(".cp-path-next-meta")?.textContent).toContain("Puanlanmaz");
+      cleanup();
+    }
+    renderHome({ nodes: [lesson, review], lockedPickId: review.id });
+    expect(screen.getByTestId("path-locked-credit").textContent).toContain(creditLabel(0));
+    cleanup();
+    renderHome({ nodes: [lesson, { ...review, sessionMeta: null }], lockedPickId: review.id });
+    expect(screen.getByTestId("path-locked-credit").textContent).toContain(creditLabel(stepCreditCost("focused")));
+  });
+
+  it("K030 · açık tekrarı atladığında sıradaki etkinlik açılır ve tekrar ücretsiz ulaşılabilir kalır", async () => {
+    const review: HomeNode = { ...lesson, kind: "focused", title: "Deneme tekrarı",
+      sessionMeta: { adaptiveReason: "mock", mockReview: { examId: "e", firstQuestionId: "q" } } };
+    const post = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", post);
+    try {
+      renderHome({ nodes: [review, podcast], openedNodeIds: [review.id] });
+      fireEvent.click(screen.getByTestId("path-skip-step"));
+      await waitFor(() => expect(screen.getByTestId("path-skip-step").hasAttribute("disabled")).toBe(false));
+      expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ action: "skip", prepId: "prep-1", nodeId: review.id });
+      cleanup();
+      renderHome({ nodes: [{ ...review, status: "skipped" }, { ...podcast, status: "ready" }] });
+      expect(screen.getByTestId("path-open-step").getAttribute("href")).toContain(podcast.id);
+      fireEvent.click(screen.getByRole("button", { name: /Bilgi boşluklarını kapat/ }));
+      fireEvent.click(screen.getByRole("button", { name: /atlandı/i }));
+      expect(screen.getByTestId("path-open-skipped").textContent).toContain(creditLabel(0));
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("shows the lock card when a locked node's address was opened", () => {

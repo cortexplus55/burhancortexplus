@@ -1,5 +1,5 @@
 -- Göç sonrası doğrulama (17 Aralık 2026). SALT OKUNUR: yalnız katalog ve sayım okur, hiçbir satır içeriği döndürmez.
--- Bekleyen 23 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
+-- İzlenen 24 göçün her biri için "uygulandı ve doğru mu" sorusunu cevaplar. Supabase SQL ekranında, her göçten hemen
 -- sonra bütünüyle çalıştırılır; o göçün satırları `tamam` olmalı. Henüz uygulanmamış göçün satırı `EKSIK` görünür.
 -- Aynı dosya her PR'da sentetik provada koşar: göçlerden sonra bütün satırlar `tamam` değilse CI düşer.
 -- Sonuç sütunları: goc | kontrol | durum | deger (deger yalnız sayı ya da nesne adı).
@@ -163,7 +163,12 @@ satir(sira, goc, kontrol, tamam, deger) AS (
          AND strpos(p.prosrc, '''mk2:'' || p_user_id::text || '':'' || v_attempt::text') > 0
          AND has_function_privilege('service_role', p.oid, 'EXECUTE')
          AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
-         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')), NULL)
+         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')), NULL),
+  (36, '24 unique_exam_review', 'açık deneme tekrarı aynı plan ve soru için tekil',
+     EXISTS (SELECT 1 FROM pg_index i
+       WHERE i.indexrelid = to_regclass('public.exam_nodes_open_mock_review_key')
+         AND i.indrelid = to_regclass('public.exam_prep_nodes')
+         AND i.indisvalid AND i.indisunique AND i.indpred IS NOT NULL), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

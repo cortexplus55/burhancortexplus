@@ -83,6 +83,7 @@ import {
   stepChargeNow,
 } from "@/lib/learning/path-step-access";
 import { creditLabel } from "@/lib/credits/config";
+import { deferredReviewRef } from "@/lib/learning/mock-exam/deferred-review";
 import { pathStepLabels } from "@/lib/learning/path-step-labels";
 import { sectionSketchHref, type SectionMediaTopic } from "@/lib/learning/path-section-media";
 import { prepProgressScope } from "@/lib/learning/progress-freshness";
@@ -158,6 +159,8 @@ export type HomeNode = {
   /** Ücretsiz hesapta 1. konunun dışında (Paket J takip #1): tıklayınca Plus kartı anında açılır. */
   planLocked?: boolean;
   sessionMeta?: {
+    adaptiveReason?: string;
+    mockReview?: { examId: string; firstQuestionId: string };
     objective?: string;
     sourcePages?: number[];
     durationMinutes?: number;
@@ -183,6 +186,14 @@ export type HomeNode = {
  * adımlar aynı gri kilitti, yol tek renk bir diziydi. Şimdi tür simgesi soluk ve köşede küçük kilit; renk türden
  * (Çalışma Stüdyosu kartlarıyla aynı, `data-kind`).
  */
+function isExamReview(node: HomeNode): boolean {
+  return deferredReviewRef(node.kind, node.sessionMeta) !== null;
+}
+
+function stepPriceLabel(title: string, node: HomeNode) {
+  return isExamReview(node) ? `${title} · ${creditLabel(0)}` : stepCreditChip(title, node.kind);
+}
+
 function NodeGlyph({ node }: { node: HomeNode }) {
   if (isLevelNode(node.id)) return <Flag className="h-6 w-6" aria-hidden />;
   if (node.status === "locked") {
@@ -648,6 +659,7 @@ export function ExamPrepHome({
   const nextMinutes = nextNode
     ? activityDurationMinutes(nextNode.kind, { known: nextNode.sessionMeta?.activityMinutes })
     : LESSON_MIN_MINUTES;
+  const reviewStep = nextNode && isExamReview(nextNode);
   const nextStars = nextNode ? prepStars(nextNode.kind, null, null) : 10;
 
   useEffect(() => {
@@ -1115,7 +1127,7 @@ export function ExamPrepHome({
             stack
             primary={
               <Link href={openStepHref(skippedPick)} className="cp-exam-continue cp-exam-continue--primary" data-testid="path-open-skipped">
-                {openStepLabel(skippedPick.kind, openedIds.has(skippedPick.id))}
+                {openStepLabel(skippedPick.kind, isExamReview(skippedPick) || openedIds.has(skippedPick.id))}
               </Link>
             }
           >
@@ -1131,7 +1143,7 @@ export function ExamPrepHome({
               <Lock className="h-3 w-3" aria-hidden /> Kilitli
             </span>
             <span className="cp-prep-badge" data-testid="path-locked-credit">
-              {stepCreditChip(stepLabelOf(lockedPick), lockedPick.kind)}
+              {stepPriceLabel(stepLabelOf(lockedPick), lockedPick)}
             </span>
           </div>
           <h2 className="cp-path-next-title">{nodeHeading(lockedPick)}</h2>
@@ -1161,9 +1173,11 @@ export function ExamPrepHome({
           </h2>
           {nextNode ? (
             <p className="cp-path-next-meta">
-              <span>~{nextMinutes} dk</span>
-              <span aria-hidden>·</span>
-              <StarsBadge stars={nextStars} />
+              {reviewStep ? <span>Tek soru · Puanlanmaz</span> : <>
+                <span>~{nextMinutes} dk</span>
+                <span aria-hidden>·</span>
+                <StarsBadge stars={nextStars} />
+              </>}
             </p>
           ) : null}
           {revisitId && lastResult ? (
@@ -1180,9 +1194,9 @@ export function ExamPrepHome({
                 // "Aç" ve "Atla"da uygulamada hafif titreşim (4 Aralık 2026); web'de hiçbir şey yapmaz.
                 <span className="cp-step-actions" data-testid="path-step-actions" onClickCapture={() => void triggerHaptic("light")}>
                   <Link href={openStepHref(nextNode)} className="cp-exam-continue cp-exam-continue--primary" data-testid="path-open-step">
-                    {openedIds.has(nextNode.id) ? `Devam et (${creditLabel(stepChargeNow(nextNode.kind, true))})` : openStepLabel(nextNode.kind)}
+                    {openedIds.has(nextNode.id) ? `Devam et (${creditLabel(stepChargeNow(nextNode.kind, true))})` : openStepLabel(nextNode.kind, Boolean(reviewStep))}
                   </Link>
-                  {openedIds.has(nextNode.id) ? null : (
+                  {openedIds.has(nextNode.id) && !reviewStep ? null : (
                     <button
                       type="button"
                       className="cp-exam-continue cp-step-skip"
@@ -2060,7 +2074,7 @@ function StudyPath({
               ) : null}
               {node.status !== "done" && node.status !== "skipped" && node.id !== currentId ? (
                 <span className="cp-path-node-title" aria-hidden data-testid="path-node-title">
-                  {level ? "Seviye tespiti" : node.status === "locked" ? stepCreditChip(kindTitle, node.kind) : kindTitle}
+                  {level ? "Seviye tespiti" : node.status === "locked" ? stepPriceLabel(kindTitle, node) : kindTitle}
                   
                 </span>
               ) : null}
@@ -2087,9 +2101,11 @@ function StudyPath({
                         {HOLIDAY_BADGE}
                       </span>
                     ) : null}
-                    {dayLabel ? `${dayLabel} · ` : null}~
-                    {activityDurationMinutes(node.kind, { known: node.sessionMeta?.activityMinutes })} dk · +
-                    {prepStars(node.kind, null, null)} YILDIZ · {creditLabel(stepChargeNow(node.kind, openedIds?.has(node.id) ?? false))}
+                    {dayLabel ? `${dayLabel} · ` : null}
+                    {isExamReview(node) ? <>Tek soru · {creditLabel(0)}</> : <>~
+                      {activityDurationMinutes(node.kind, { known: node.sessionMeta?.activityMinutes })} dk · +
+                      {prepStars(node.kind, null, null)} YILDIZ · {creditLabel(stepChargeNow(node.kind, openedIds?.has(node.id) ?? false))}
+                    </>}
                   </span>
                 </span>
               ) : null}

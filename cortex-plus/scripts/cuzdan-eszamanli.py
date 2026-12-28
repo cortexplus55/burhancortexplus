@@ -81,6 +81,24 @@ async def main():
                   p95_ms=round(sorted(x[1] for x in results)[(n*95+99)//100-1]),
                   elapsed_ms=round((time.monotonic()-start)*1000),
                   charged=n-n//5, refunded=n//5, double_charges=0)), flush=True)
+        # K030. İki telefondan ve tekrar denemelerinden gelen aynı isteği ayrı bağlantılarda çalıştır.
+        prep = uuid.uuid4()
+        await sql(f"INSERT INTO public.exam_preps(id,user_id,exam_type,title) VALUES ('{prep}','{ids[0]}','TYT','Tekrar')")
+        await sql("INSERT INTO public.exam_prep_nodes(exam_prep_id,kind,title,day_index,sort_order,status) "
+                  f"VALUES ('{prep}','lesson','Sonraki ders',1,2,'locked')")
+        meta = json.dumps({"adaptiveReason": "mock", "mockReview": {
+            "examId": str(uuid.uuid4()), "firstQuestionId": str(uuid.uuid4())}})
+        repeat = f"""DO $$ DECLARE hit text; BEGIN
+          PERFORM public.exam_path_insert_after('{prep}', 1, 'focused', 'Tek soru', 1, '{meta}'::jsonb);
+        EXCEPTION WHEN unique_violation THEN
+          GET STACKED DIAGNOSTICS hit = CONSTRAINT_NAME;
+          IF hit IS DISTINCT FROM 'exam_nodes_open_mock_review_key' THEN RAISE; END IF;
+        END $$"""
+        await asyncio.gather(*(sql(repeat) for _ in range(POOL_SIZE)))
+        ordered = await sql(f"SELECT kind,sort_order FROM public.exam_prep_nodes WHERE exam_prep_id='{prep}' ORDER BY sort_order")
+        if ordered != ["focused|2", "lesson|3"]:
+            raise RuntimeError("Aynı tekrar birden fazla eklendi veya mevcut ders sırası kaydı.")
+        print(f"review_trial requests={POOL_SIZE} new_nodes=1 existing_lesson_position=3", flush=True)
         # Son aşamada aynı izole veritabanında, bu prova için on yeni yapay hesap aç.
         # Başlangıç denetimleri ve temiz cüzdan provası geçmezse bu bölüme ulaşılmaz.
         root = Path(__file__).resolve().parents[1]

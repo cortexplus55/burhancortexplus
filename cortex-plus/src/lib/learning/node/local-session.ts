@@ -3,6 +3,8 @@
  * (boşluk) ve kilitli tekrar. Hazırsa kayıt açılır ve yanıt döner; değilse seçilen konular üretime gider.
  */
 import "server-only";
+import { deferredReviewRef } from "@/lib/learning/mock-exam/deferred-review";
+
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api/guards";
 import { weakPracticeTitle } from "@/lib/learning/exam-prep-plan";
@@ -28,17 +30,17 @@ export async function openLocalSession(context: NodeContext, state: Pick<StartLo
   const lockable = (kind === "gaps" || kind === "spaced") && node.status !== "done";
   if (kind === "focused" || kind === "final_check" || kind === "readiness" || lockable) {
     let local: Awaited<ReturnType<typeof buildLocalSessionPayload>>;
-    const meta = node.session_meta as { adaptiveReason?: unknown; mockReview?: { examId: string; firstQuestionId: string } } | null;
-    const deferred = kind === "focused" && meta?.adaptiveReason === "mock" ? meta.mockReview : undefined;
+    const mockReview = deferredReviewRef(kind, node.session_meta);
+    if (mockReview) {
+      // Soru kontrolü inceleme hizmetindedir. Salt görüntüleme için puanlı oturum
+      // açılmaz. Öğrenci yolu ilerletmek isterse etkin adımın Atla işlemini kullanır.
+      return NextResponse.json({ ok: true, kind, title, topicLabel, voiceMode: false,
+        payload: { type: "practice_empty", practice: "focused", mockReview, masteryClaim: false,
+          message: "Deneme tekrarı · 0 Kredi" },
+      });
+    }
     try {
-      // Denemeden ertelenen tek soru, aynı ücretsiz inceleme hizmetini kullanır.
-      // Oturum kaydına yalnız bağlantı yazılır. Ücretli set veya üretim yoluna düşmez.
-      local = deferred ? {
-        action: "serve",
-        payload: { type: "practice_empty", practice: "focused", mockReview: {
-          examId: deferred.examId, firstQuestionId: deferred.firstQuestionId,
-        }, masteryClaim: false, message: "Deneme tekrarı · 0 Kredi" },
-      } :
+      local =
         kind === "spaced"
           ? await spacedReviewGate(service, prepId)
           : await buildLocalSessionPayload(service, {
