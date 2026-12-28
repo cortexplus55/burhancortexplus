@@ -106,7 +106,7 @@ export type RealtimeDeps = {
   /** Dakikanın kredisi (doğrudan kesinti, anahtarla bir kez). */
   charge: (service: SupabaseClient, input: MinuteChargeInput) => Promise<DeductResult>;
   /** Dakikanın iadesi (aynı havuzlara, bir kez). */
-  refund: (service: SupabaseClient, input: { userId: string; key: string; reason: string }) => Promise<{ ok: boolean; refunded: number }>;
+  refund: (service: SupabaseClient, input: { userId: string; key: string; reason: string }) => Promise<{ ok: boolean; refunded: number; originalMissing?: true }>;
   loadContext: typeof loadVoiceContext;
   saveConversation: typeof saveVoiceConversation;
   /** İlk 2 dakika hediye. Verilmezse hediye yok (testler ve eski çağıranlar bugünkü kredili yolu koşar). */
@@ -284,9 +284,17 @@ async function refundMinutes(
 /* Kapanış: kurala göre iade et (bir kez).                                                             */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-/** Sadece sunucunun henüz teslim izni vermediği, kilit altında kapatılmış dakikayı iade et. */
+// Önce kilit altında kapat. Ücretin durumu bilinmiyorsa aynı kullanıcı,
+// oturum ve dakika anahtarına bak. Kayıt yoksa iade edilmiş gibi gösterme.
 async function refundUndeliveredMinute(service: SupabaseClient, deps: RealtimeDeps, state: RealtimeSessionState) {
-  if (state.status !== "ended" || state.endReason !== "disconnected" || !state.activity || !state.undeliveredMinute) return;
+  if (state.status !== "ended" || state.endReason !== "disconnected" || !state.activity) return;
+  if (state.pendingDebit === state.minutes.length + 1) {
+    const key = minuteChargeKey(state.id, state.pendingDebit);
+    const result = await deps.refund(service, { userId: state.userId, key, reason: "voice_reply_cancelled" }).catch(() => null);
+    if (result?.ok || result?.originalMissing) delete state.pendingDebit;
+    return;
+  }
+  if (!state.undeliveredMinute) return;
   const entry = state.minutes.at(-1);
   if (!entry || entry.minute !== state.undeliveredMinute || entry.settle !== "charged" ||
       entry.key !== minuteChargeKey(state.id, entry.minute)) return;
@@ -300,13 +308,15 @@ async function cancelUndeliveredMinute(service: SupabaseClient, deps: RealtimeDe
   state.status = "ended";
   state.endedAt = deps.now();
   state.endReason = "disconnected";
-  state.undeliveredMinute = state.minutes.length;
+  if (!state.pendingDebit) state.undeliveredMinute = state.minutes.length;
+  delete state.awaitingActivity;
+  if (state.activity) state.activity.since = null;
   if (!await deps.store.put(state) && !await deps.store.put(state)) {
     console.warn("realtime_cancel_close_failed", { sessionId: state.id, minute: state.undeliveredMinute });
     return;
   }
   await refundUndeliveredMinute(service, deps, state);
-  if (!state.undeliveredMinute) await deps.store.put(state);
+  if (!state.undeliveredMinute && !state.pendingDebit) await deps.store.put(state);
 }
 
 /** Oturumu kapatır (iadeler). Kilit çağıranda. Zaten kapalıysa dokunmaz. */
@@ -317,6 +327,10 @@ async function finalize(
   input: { reason: RealtimeEndReason; at: number },
 ): Promise<RealtimeSessionState> {
   if (state.status === "ended") return state;
+  if (state.activity && (state.pendingDebit || state.awaitingActivity)) {
+    await cancelUndeliveredMinute(service, deps, state);
+    return state;
+  }
   if (current(state)) {
     // İlk saniyelerdeki teknik iade ve kullanım raporu da yalnız etkin aralıkları sayar.
     if (state.activity && state.connectedAt !== null) {
@@ -449,10 +463,14 @@ async function settlePrevious(
       if (!read.ok) return "busy";
       const previous = read.value;
       if (!previous || previous.id !== previousId || previous.userId !== userId) return "ok";
+      if (previous.status === "active" && previous.activity && (previous.pendingDebit || previous.awaitingActivity)) {
+        await cancelUndeliveredMinute(service, deps, previous);
+        return previous.pendingDebit || previous.undeliveredMinute ? "busy" : "refunded";
+      }
       if (previous.status === "ended") {
-        if (!previous.undeliveredMinute) return "ok";
+        if (!previous.undeliveredMinute && !previous.pendingDebit) return "ok";
         await refundUndeliveredMinute(service, deps, previous);
-        if (previous.undeliveredMinute) return "busy";
+        if (previous.undeliveredMinute || previous.pendingDebit) return "busy";
         await deps.store.put(previous);
         return "refunded";
       }
@@ -808,6 +826,10 @@ async function updateActivity(
         await deps.store.put(state);
         return refusal(409, "max_duration");
       }
+      if (state.pendingDebit) {
+        await cancelUndeliveredMinute(service, deps, state);
+        return refusal(409, "session_gone");
+      }
       if (preparing?.signal.aborted) return refusal(409, "failed");
       if (!preparing && body.sequence <= clock.sequence) return activityOk(state, now);
       const { activeMs } = voiceActivity(clock, state.minutes.length, now);
@@ -829,14 +851,28 @@ async function updateActivity(
         return activityOk(state, now);
       }
       if (nextMinute) {
-        const charged = await chargeMinute(service, deps, state, state.minutes.length + 1);
+        // Otomatik yenilemede ayrıca "dur" olayı gelmez. Tamamlanan süreyi
+        // yeni dakika ücretinden önce sakla, işlemde geçen zamanı sayma.
+        clock.elapsedMs = activeMs;
+        clock.since = null;
+        state.pendingDebit = state.minutes.length + 1;
+        if (!await deps.store.put(state)) return refusal(503, "busy");
+        if (preparing?.signal.aborted) {
+          delete state.pendingDebit;
+          await deps.store.put(state);
+          return refusal(409, "failed");
+        }
+        const charged = await chargeMinute(service, deps, state, state.pendingDebit);
+        if (charged.kind === "error") return refusal(503, "busy");
+        delete state.pendingDebit;
         if (charged.kind === "insufficient") {
           await finalize(service, deps, state, { reason: "quota", at: now });
           await deps.store.put(state);
           return insufficient(charged.available);
         }
-        if (charged.kind === "error") return refusal(503, "busy");
+        if (preparing) state.awaitingActivity = state.minutes.length;
       }
+      if (!preparing && body.active) delete state.awaitingActivity;
       // Ödeme hizmetini beklerken öğrencinin etkin süresinden harcama.
       const effectiveNow = nextMinute ? deps.now() : now;
       if (!preparing) clock.sequence = body.sequence;
@@ -844,7 +880,7 @@ async function updateActivity(
       clock.since = body.active && !preparing ? effectiveNow : null;
       // Kayıt doğrulanmadan üretime izin yok. Ağ hatasında aynı dakika ve sıra ile güvenle tekrarlanır.
       const saved = !preparing?.signal.aborted && await deps.store.put(state);
-      if (preparing?.signal.aborted && nextMinute) {
+      if ((!saved || preparing?.signal.aborted) && nextMinute) {
         await cancelUndeliveredMinute(service, deps, state);
         return refusal(409, "session_gone");
       }

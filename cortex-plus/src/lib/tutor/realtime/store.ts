@@ -40,6 +40,10 @@ export type RealtimeSessionState = {
   minutes: MinuteCharge[];
   /** İzin dönmeden iptal edilen son dakika. İade teyidine kadar yalnız kapalı oturumda kalır. */
   undeliveredMinute?: number;
+  /** Defteri çağırmadan önce yazılır. Yanıt alınamazsa aynı anahtar kapanışta aranır. */
+  pendingDebit?: number;
+  /** Sunucu teslim izni verdi, istemciden ilk etkinlik henüz gelmedi. */
+  awaitingActivity?: number;
   /** Yalnız yeni ücretli ve kurucu oturumlar. Yoksa eski sekme veya hediye süresi işler. */
   activity?: ActiveVoiceClock;
   maxPaidMinutes?: number;

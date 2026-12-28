@@ -799,7 +799,7 @@ describe("Bilge · yanıt tesliminden önce kesinleşen bağlantı kesintisi", (
         return false;
       }
       const stored = await save(state);
-      if (mode === "store") controller.abort();
+      if (mode === "store" && state.minutes.length > 0) controller.abort();
       return stored;
     };
     let attempts = 0;
@@ -889,6 +889,104 @@ describe("Bilge · yanıt tesliminden önce kesinleşen bağlantı kesintisi", (
     controller.abort();
     expect((await end(h, id)).body).toMatchObject({ seconds: 10, chargedMinutes: 1 });
     expect(spent(h.wallet)).toBe(15);
+    expect(h.deps.refund).not.toHaveBeenCalled();
+  });
+});
+
+describe("K066 / 8.5 · ödeme hizmeti ve ses oturumu farklı anda kesilirse", () => {
+  async function paidMinute(balance = 100) {
+    const h = harness({}, { balance });
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    const active = (sequence: number, active: boolean) => setRealtimeActivity(service, h.deps,
+      { userId: USER, body: { sessionId: id, sequence, active } });
+    await active(1, true);
+    h.clock.now += 60_000;
+    await active(2, false);
+    const deliver = () => authorizeVoiceReply(service, h.deps, USER, id, new AbortController().signal, "deliver");
+    return { h, id, active, deliver };
+  }
+
+  it("oturum kaydı baştan kapalıysa yeni kesinti denemez", async () => {
+    const { h, deliver } = await paidMinute();
+    vi.spyOn(h.store, "put").mockResolvedValue(false);
+    expect(await deliver()).toMatchObject({ ok: false, code: "busy" });
+    expect(spent(h.wallet)).toBe(15);
+    expect(h.deps.charge).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["durma", "yazma", "bağlantı"] as const)("ikinci dakika, %s kaybı sonrası yeniden açarken bir kez uzlaştırılır", async path => {
+    const { h, id, deliver } = await paidMinute();
+    const debit = h.deps.charge;
+    const put = h.store.put;
+    h.deps.charge = async (...args) => {
+      const result = await debit(...args);
+      if (path === "durma") throw new Error("işlemden sonra sunucu durdu");
+      if (path === "yazma") h.store.put = async () => false;
+      return result;
+    };
+    if (path === "durma") await expect(deliver()).rejects.toThrow("sunucu durdu");
+    else expect((await deliver()).ok).toBe(path === "bağlantı");
+    h.store.put = put;
+    h.deps.charge = debit;
+    h.clock.now += 120_000;
+    const replacement = await open(h, { activeBilling: true });
+    expect(replacement.body.ok).toBe(true);
+    expect((await connect(h, sessionIdOf(replacement))).body).toMatchObject({ ok: true, balance: 85 });
+    expect(h.wallet.balance).toBe(85);
+    expect((await end(h, id, "disconnected")).body).toMatchObject({ chargedMinutes: 1, seconds: 60 });
+    expect([...h.wallet.refunded]).toEqual([minuteChargeKey(id, 2)]);
+    expect(h.deps.refund).toHaveBeenCalledTimes(1);
+    expect(spent(h.wallet)).toBe(15);
+  });
+
+  it("son dakika izni sonrası bağlantı koptuğunda sıfır bakiye iade yolunu kapatmaz", async () => {
+    const { h, id, deliver } = await paidMinute(30);
+    expect((await deliver()).ok).toBe(true);
+    expect(h.wallet.balance).toBe(0);
+    h.clock.now += 120_000;
+    const next = await open(h, { activeBilling: true });
+    expect(next.body.ok).toBe(true);
+    expect((await connect(h, sessionIdOf(next))).body).toMatchObject({ balance: 15 });
+    expect([...h.wallet.refunded]).toEqual([minuteChargeKey(id, 2)]);
+  });
+
+  it("kesinti öncesi sunucu durduğunda defterde bulunmayan dakika için fazladan iade yok", async () => {
+    const { h, deliver } = await paidMinute();
+    h.deps.charge = async () => { throw new Error("işlem gönderilmedi"); };
+    await expect(deliver()).rejects.toThrow("gönderilmedi");
+    h.deps.refund = vi.fn(async () => ({ ok: false, refunded: 0, originalMissing: true as const }));
+    expect((await open(h, { activeBilling: true })).body.ok).toBe(true);
+    expect(h.wallet.balance).toBe(85);
+    expect([...h.wallet.refunded]).toEqual([]);
+  });
+
+  it("durmaksızın konuşurken ikinci kesinti yarıda kalırsa ilk dakikanın 60 saniyesi korunur", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    const active = (sequence: number) => setRealtimeActivity(service, h.deps,
+      { userId: USER, body: { sessionId: id, sequence, active: true } });
+    await active(1);
+    h.clock.now += 60_000;
+    const debit = h.deps.charge;
+    h.deps.charge = async (...args) => {
+      await debit(...args);
+      throw new Error("bildirim kayboldu");
+    };
+    await expect(active(2)).rejects.toThrow("kayboldu");
+    expect((await end(h, id, "disconnected")).body).toMatchObject({ chargedMinutes: 1, seconds: 60 });
+    expect(h.wallet.balance).toBe(85);
+  });
+
+  it("teslim izninden sonra oynatım başlayan ikinci dakika korunur", async () => {
+    const { h, id, active, deliver } = await paidMinute();
+    expect((await deliver()).ok).toBe(true);
+    await active(3, true);
+    h.clock.now += 3_000;
+    await end(h, id, "disconnected");
+    await open(h, { activeBilling: true });
+    expect(spent(h.wallet)).toBe(30);
     expect(h.deps.refund).not.toHaveBeenCalled();
   });
 });

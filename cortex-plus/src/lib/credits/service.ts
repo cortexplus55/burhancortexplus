@@ -318,7 +318,7 @@ export async function deductCredits(
 export async function refundCreditsByKey(
   service: SupabaseClient,
   input: { userId: string; originalIdempotencyKey: string; reason: string },
-): Promise<{ ok: boolean; refunded: number }> {
+): Promise<{ ok: boolean; refunded: number; originalMissing?: true }> {
   const { data, error } = await service.rpc("refund_user_credits", {
     p_user_id: input.userId,
     p_original_idempotency_key: input.originalIdempotencyKey,
@@ -330,6 +330,7 @@ export async function refundCreditsByKey(
   }
   await invalidateSessionUserContext(input.userId);
   const row = data as Record<string, unknown>;
+  if (row.error === "ORIGINAL_NOT_FOUND") return { ok: false, refunded: 0, originalMissing: true };
   return { ok: row.ok === true, refunded: Number(row.refunded ?? 0) };
 }
 
