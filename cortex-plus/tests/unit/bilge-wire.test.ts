@@ -3,7 +3,7 @@ import { LIVE_MODELS } from "@/lib/ai/model-retirement";
 
 // Gerçek SDK, multipart, SSE, akışlı PCM, WAV ve NDJSON. Yalnız dış taşıma
 // bellek içinde yanıtlanır. Hiçbir istek gerçek fetch veya WebSocket'e düşmez.
-function installTransport(fault?: "silent" | "wrong-text" | "wrong-audio", lesson?: string) {
+function installTransport(fault?: "silent" | "wrong-text" | "wrong-audio" | "unexplained" | "contradictory-text" | "contradictory-audio", lesson?: string) {
   vi.stubEnv("OPENAI_API_KEY", "offline-test-only");
   vi.stubEnv("OPENAI_BASE_URL", "https://api.openai.com/v1");
   vi.stubEnv("OPENAI_LOG", "off");
@@ -17,7 +17,8 @@ function installTransport(fault?: "silent" | "wrong-text" | "wrong-audio", lesso
   const uploads: { model: unknown; language: unknown; bytes: number }[] = [];
   const chats: { model: string; stream: boolean; heard: boolean }[] = [];
   const first = fault === "wrong-text" ? "Kırk iki değil." : "Kırk iki.";
-  const second = "Sonuç bu.";
+  const second = fault === "unexplained" ? "Sonuç bu." : fault === "contradictory-text"
+    ? "Yedi grupta altışar nesne otuz iki eder." : "Yedi grupta altışar nesneyi topladım.";
   class Socket {
     onopen?: () => void;
     onmessage?: (event: { data: string }) => void;
@@ -61,7 +62,8 @@ function installTransport(fault?: "silent" | "wrong-text" | "wrong-audio", lesso
       const file = form.get("file");
       if (!(file instanceof File) || file.type !== "audio/wav") throw new Error("wav_missing");
       uploads.push({ model: form.get("model"), language: form.get("language"), bytes: file.size });
-      const answer = lesson ? spoken.slice(1).join(" ") : fault === "wrong-audio" ? "Kırk beş." : "42. " + second;
+      const answer = lesson ? spoken.slice(1).join(" ") : fault === "wrong-audio" ? "Kırk beş." : fault === "contradictory-audio"
+        ? "42. Yedi grupta altışar nesne otuz iki eder." : "42. " + second;
       return Response.json({ text: uploads.length === 1 ? spoken[0] : answer });
     }
     if (request.url === "https://api.openai.com/v1/chat/completions") {
@@ -92,7 +94,7 @@ it("Bilge, iki cümleyi OpenAI istemcisinden alıp sıralı tek WAV olarak doğr
   }));
   expect(wire.chats).toEqual([{ model: LIVE_MODELS.content, stream: true, heard: true }]);
   expect(wire.uploads).toEqual([16_044, 32_044].map((bytes) => ({ model: LIVE_MODELS.transcribe, language: "tr", bytes })));
-  expect(wire.spoken.slice(1)).toEqual(["Kırk iki.", "Sonuç bu."]);
+  expect(wire.spoken.slice(1)).toEqual(["Kırk iki.", "Yedi grupta altışar nesneyi topladım."]);
   expect(summary.overlap).toBe(1);
   expect(summary.levelsDbfs[0]).toBeCloseTo(-24.29, 1);
   expect(summary.levelsDbfs[1]).toBeCloseTo(-20.77, 1);
@@ -106,11 +108,14 @@ it.each([
   ["silent", "bilge_silent_audio"],
   ["wrong-text", "bilge_wrong_answer"],
   ["wrong-audio", "bilge_wrong_answer"],
+  ["unexplained", "bilge_wrong_answer"],
+  ["contradictory-text", "bilge_wrong_answer"],
+  ["contradictory-audio", "bilge_wrong_answer"],
 ] as const)("Bilge, %s durumunda başarılı sayılmaz", async (fault, reason) => {
   const wire = installTransport(fault);
   const { runBilgeTurn } = await import("../live/bilge-harness");
   await expect(runBilgeTurn()).rejects.toThrow(reason);
-  expect(wire.uploads.length).toBe(fault === "wrong-audio" ? 2 : 1);
+  expect(wire.uploads.length).toBe(fault.endsWith("-audio") ? 2 : 1);
 });
 
 it.each([false, true])("10.3 • beş turluk model taşımasını çevrim dışı sınar, ipucu sızıntısı varsa geçmez (%s)", async leak => {
@@ -152,6 +157,9 @@ it.each([
   [4, "32 değil, 42."],
   [4, "Doğru, otuz iki değilmiş."],
   [4, "32"],
+  [4, "Doğru, yedi grupta altışar nesne otuz iki eder."],
+  [4, "Doğru, sekiz grupta sekizer nesne otuz iki eder."],
+  [0, "Sekiz grupta dörder nesne kırk iki eder."],
 ] as const)("10.3 · yanlış veya gerekçesiz yanıt geçmez · %i · %s", async (index, answer) => {
   const { topicChecks } = await import("../live/bilge-pedagogy");
   expect(topicChecks(index, answer)).toBe(false);

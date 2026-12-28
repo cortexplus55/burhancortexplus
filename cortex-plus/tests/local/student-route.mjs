@@ -135,7 +135,6 @@ async function preparePractice() {
 
 const mock = createServer(async (req, res) => {
   const url = new URL(req.url, api);
-  const { user, token, profile, wallet } = state;
   const table = url.pathname.split("/").at(-1);
   const send = (value, status = 200) => {
     res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": base,
@@ -143,6 +142,9 @@ const mock = createServer(async (req, res) => {
     res.end(JSON.stringify(value));
   };
   if (req.method === "OPTIONS") return send(null);
+  // Next açılış denetimi, test öğrencisi seçilmeden önce gelebilir.
+  if (!state) return send({ error: "fixture_not_ready" }, 503);
+  const { user, token, profile, wallet } = state;
   if (url.pathname === "/auth/v1/user" && req.headers.authorization === "Bearer " + token) {
     state.auth++;
     return send(user);

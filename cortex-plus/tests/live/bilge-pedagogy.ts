@@ -29,6 +29,17 @@ function consistentNumbers(raw: string, index: number) {
   return !/(?:32|42)(?: dir|dir| eder| olur)? (?:değil|olmaz|yanlış|hatalı|etmez|çıkmaz)/u.test(text);
 }
 
+// Kısa canlı turda hem model çıktısı hem öğrencinin duyacağı sesin
+// dökümü aynı sonucu ve yöntemi taşımalı. “Sonuç bu” açıklama sayılmaz.
+export function shortMultiplicationAnswer(raw: string) {
+  const text = normalize(raw);
+  return consistentNumbers(raw, 0) && !/(?:yanlış|hatalı|değil|olmaz|etmez|çıkmaz|\?)/u.test(text)
+    && /(?:^| )42(?:dir)?(?: |$)/u.test(text)
+    && /(?:^| )(?:7|yedi)(?:şer|yi|nin)?(?: |$)/u.test(text)
+    && /(?:^| )(?:6|altı)(?:şar|yı|nın)?(?: |$)/u.test(text)
+    && /(?:grup|küme|sıra|tane|topla|ekle|katı|defa)/u.test(text);
+}
+
 function multiplicationCard(body: string) {
   const math = body.toLocaleLowerCase("tr").replace(/[ $\s{}]/gu, "")
     .replace(/\\(?:times|cdot)|[×⋅·*x]/gu, "×");
@@ -43,7 +54,9 @@ export function topicChecks(index: number, answer: string) {
   }
   if (!consistentNumbers(answer, index)) return false;
   if (index === 4) {
-    return !text.includes("?") && !/(?:yanlış|hatalı|değil|eksik|olmaz)/u.test(text)
+    return !text.includes("?") && !/(?:yanlış|hatalı|değil|eksik|olmaz|(?:^| )(?:yedi|altı))/u.test(text)
+      && /(?:^| )8(?:er|i|in)?(?: |$)/u.test(text)
+      && /(?:^| )(?:4|dörder|dördü|dördün)(?: |$)/u.test(text)
       && /(?:^| )(?:doğru(?:dur)?|evet|aynen|haklısın|tam isabet|başardın)(?: |$)/u.test(text)
       && /(?:^| )32(?:dir)?(?: |$)/u.test(text)
       && /(?:grup|küme|çarp|kere|dörder|8 4|4 8)/u.test(text);

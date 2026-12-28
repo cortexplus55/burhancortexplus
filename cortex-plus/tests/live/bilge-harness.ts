@@ -1,4 +1,5 @@
 // Ortak ses turu. Canlı anahtar denetimi ve dosya çıktısı yalnız bilge.live.ts içindedir.
+import { shortMultiplicationAnswer } from "./bilge-pedagogy";
 import { randomUUID } from "node:crypto";
 import { expect, vi } from "vitest";
 import { contentModel } from "@/lib/ai/model-router";
@@ -31,6 +32,7 @@ vi.mock("@/lib/ai/student-input-guard", () => ({}));
 const question = "Yedi kere altı kaç eder? İki kısa cümleyle önce sonucu, sonra nasıl bulduğunu söyler misin?";
 
 function checkAnswer(raw: string) {
+  if (!shortMultiplicationAnswer(raw)) throw new Error("bilge_wrong_answer");
   // "42'dir" ve "kırk ikidir" aynı okunuş. "42 değil" ve "142" geçmemeli.
   const text = raw.toLocaleLowerCase("tr")
     .replace(/(^|[^\p{L}\d])(?:42|kırk\s+iki)(?:['’]?dir)?(?![\p{L}\d])/gu, "$1kırk iki");
