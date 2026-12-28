@@ -144,7 +144,7 @@ import {
 } from "@/lib/teacher/mistake-run";
 import { loadNotebookForTutor } from "@/lib/teacher/mistake-run-load";
 import { lessonPathAction, lessonPathRequested, lessonPathTurnLine, noExamRequested } from "@/lib/teacher/lesson-path";
-import { pdfCheckpoint, pdfIntroPages, pdfPosition, resumePdfExample } from "@/lib/teacher/pdf-intro";
+import { pdfCheckpoint, pdfIntroPages, pdfPosition, resumePdfExample, type SourceRow } from "@/lib/teacher/pdf-intro";
 import { welcomeAnswerApplies } from "@/lib/teacher/welcome-turn";
 import { reviewMistake } from "@/lib/learning/mistake-notebook";
 import { notePermission } from "@/lib/tutor/note-permission";
@@ -254,6 +254,16 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           .eq("conversation_id", rest.conversationId).eq("user_id", userId).order("created_at", { ascending: false }).limit(16))
       : Promise.resolve(null),
   );
+  // Uzun sesli görüşmede 16 satırı geçebiliriz. Model geçmişini büyütme,
+  // yalnız bu öğrenci ve sohbetin belge seçimlerini öğretmen ekranı gibi oku.
+  async function pdfHistory(recent: (SourceRow & { id: string })[], documentId?: string) {
+    if (!rest.conversationId || recent.length < 16 || pdfCheckpoint(recent, documentId)) return recent;
+    const older = await service.from("messages").select("id,role,citations")
+      .eq("conversation_id", rest.conversationId).eq("user_id", userId)
+      .order("created_at", { ascending: false }).order("role").limit(1000);
+    if (older.error) throw new Error("history_unavailable");
+    return older.data ?? [];
+  }
   // Ad (öğretmen v3): yalnız teacher.v2 ana sohbetinde ilk temasta kullanılır; bayrak kapalıyken okunur ama isteme girmez.
   const profileEarly = quiet(Promise.resolve(service.from("profiles").select("tutor_style, full_name").eq("id", userId).maybeSingle()));
   const instructionEarly = quiet(loadActivePrompt(service, PROMPT_KEYS.studentChat));
@@ -373,16 +383,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             !rest.prepId && !rest.contextPrepId && useDocuments && !documentsOnly) {
           const prior = await historyEarly;
           if (rest.conversationId && (!prior || prior.error)) throw new Error("history_unavailable");
-          let recent = prior?.data ?? [];
-          // Sesli derste tek oturum 16 satırı aşabilir. Modele giden geçmişi
-          // büyütmeden, aynı hesap ve aynı sohbetin belge seçimlerini oku.
-          if (rest.conversationId && recent.length === 16 && !pdfCheckpoint(recent, rest.imageDocumentId)) {
-            const older = await service.from("messages").select("id,role,citations")
-              .eq("conversation_id", rest.conversationId).eq("user_id", userId)
-              .order("created_at", { ascending: false }).order("role").limit(1000);
-            if (older.error) throw new Error("history_unavailable");
-            recent = older.data ?? [];
-          }
+          const recent = await pdfHistory(prior?.data ?? [], rest.imageDocumentId);
           position = pdfPosition(recent, rest.imageDocumentId, message);
           if (rest.conversationId && resumePdfExample(message)) {
             const checkpoint = pdfCheckpoint(recent, rest.imageDocumentId)?.row;
@@ -1361,7 +1362,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     if (direct?.remaining) content = direct.reply + "\n\n" + content;
     if (request.signal.aborted) throw new Error("request_cancelled");
     const reset = rest.resetPdfSource && !useDocuments && !rest.imageDocumentId && !rest.prepId
-      ? pdfCheckpoint((await historyEarly)?.data ?? [])?.documentId : undefined;
+      ? pdfCheckpoint(await pdfHistory((await historyEarly)?.data ?? []))?.documentId : undefined;
     const storedCitations = withTypedSource(citations, {
       reset,
       documentAttached, documentId: rest.imageDocumentId, prepId: rest.prepId, strict, pdfIntro: Boolean(introNote),
