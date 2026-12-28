@@ -88,7 +88,7 @@ async function mobile(args, width) {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.screenshot({ path: join(process.env.CP_CAPTURE, label + "-" + width + ".png"), animations: "disabled" });
     }
-    if (process.argv.includes("--lesson-design") && ["defter", "tahta", "ogretmen", "donus", "kavrama"].includes(label)) {
+    if (process.argv.includes("--lesson-design") && ["defter", "tahta", "yazili-tahta", "ogretmen", "donus", "kavrama"].includes(label)) {
       await checkLessonDesign(page, label, width);
     }
   };
@@ -201,6 +201,12 @@ async function mobile(args, width) {
     await button("Duraklat").tap();
     await button("Oynat").waitFor();
     await fit("tahta");
+    // Compare the completed writing as well as the time-dependent paused frame.
+    const showAll = page.locator(".lp-board[open] [data-board-show-all]");
+    await showAll.tap();
+    await showAll.waitFor({ state: "detached" });
+    await board.locator(".cx-board-paper").waitFor();
+    await fit("yazili-tahta");
     await page.keyboard.press("Escape");
     await button("Örneği gör").tap();
     await see("Çözümlü örnek");

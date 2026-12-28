@@ -4,7 +4,7 @@ import { join } from "node:path";
 // Same Next page and user preference throughout. Exercise both system themes and
 // the browser's larger root size without injecting component or design styles.
 export async function checkLessonDesign(page, stage, width) {
-  const root = stage === "tahta" ? ".lp-board[open] .cx-board" : ".lp-step article.als";
+  const root = stage.endsWith("tahta") ? ".lp-board[open] .cx-board" : ".lp-step article.als";
   const original = await page.evaluate(() => ({
     theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
     size: document.documentElement.style.fontSize,
@@ -33,7 +33,7 @@ export async function checkLessonDesign(page, stage, width) {
       const id = [stage, width, theme, percent].join("-");
       assert.equal(metrics.width, width, id);
       assert.deepEqual(metrics.outside, [], id + " " + JSON.stringify(metrics.outside));
-      if (stage !== "tahta") {
+      if (!stage.endsWith("tahta")) {
         assert.match(metrics.heading, /jakarta/i, id + " " + metrics.heading);
         assert.equal(metrics.screen, stage === "kavrama" ? "15" : "16", id);
         if (stage !== "kavrama") {
