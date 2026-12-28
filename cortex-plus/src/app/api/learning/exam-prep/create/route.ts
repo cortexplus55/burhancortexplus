@@ -231,7 +231,7 @@ export async function POST(request: Request) {
   if (learningPreferences?.officialPlan) {
     learningPreferences.officialPlan.units = await planOfficialUnits(
       service, userId, learningPreferences.officialPlan,
-      { manualOrder: parsed.data.topicOrderManual === true },
+      { manualOrder: parsed.data.topicOrderManual === true, preferences: learningPreferences },
     );
   }
   const officialUnits = learningPreferences?.officialPlan?.units ?? null;

@@ -4,7 +4,8 @@ import { ADAPTIVE_LEARNING_FLAG, isFeatureEnabled } from "@/lib/admin/feature-fl
 import { poolUnit } from "@/lib/content-pool/keys";
 import { officialSubjectShare } from "@/lib/curriculum/official-setup";
 import { orderOfficialUnits, type OfficialUnitPriority, type OrderableUnit } from "@/lib/curriculum/official-plan-order";
-import { isSetupExam, type SetupExam } from "@/lib/curriculum/yks-alan";
+import { readProgramGoal } from "@/lib/learning/target-plan";
+import { isSetupExam, programTestWeight, type SetupExam } from "@/lib/curriculum/yks-alan";
 import { evidenceDecay } from "@/lib/learning/mastery-policy";
 import type { ScheduleTopicInput } from "@/lib/learning/exam-schedule-v2";
 import { poolIdFromSetupId } from "@/lib/level-check/select";
@@ -15,8 +16,11 @@ type OfficialPlan<U extends Planned> = { exam: SetupExam; units: U[] };
 /** Yalnız bu öğrencinin, bu ünitede seçilmiş kazanımları. Sınav
  * sonucuna, atlama hakkına ve öğrenci kaydına veri taşınmaz. */
 async function readPriorities<U extends Planned>(
-  service: SupabaseClient, userId: string, plan: OfficialPlan<U>, now: Date,
+  service: SupabaseClient, userId: string, plan: OfficialPlan<U>, now: Date, preferences?: unknown,
 ) {
+  // Hedef sırası, öğrenci düzeyinin veya netin yerine kullanılmaz.
+  const goal = plan.exam === "yks" && process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1"
+    ? readProgramGoal(preferences) : null;
   const priorities = new Map<U, OfficialUnitPriority>();
   const targets = new Map<string, U[]>();
   for (const unit of plan.units) {
@@ -28,7 +32,9 @@ async function readPriorities<U extends Planned>(
     const included = pool.outcomes.filter(o => codes.has(o.code));
     if (!included.length) continue;
     priorities.set(unit, {
-      examWeight: officialSubjectShare(plan.exam, unit.programId, unit.part),
+      examWeight: goal
+        ? programTestWeight(goal.area, unit.programId, unit.part)
+        : officialSubjectShare(plan.exam, unit.programId, unit.part),
       forgettingRisk: null,
     });
     for (const outcome of included) {
@@ -70,13 +76,13 @@ function competingChains(units: Planned[]) {
 /** Kurulumdan önce konu ve kazanımlar verifyPlannedUnits ile doğrulanır. */
 export async function planOfficialUnits<U extends Planned>(
   service: SupabaseClient, userId: string, plan: OfficialPlan<U>,
-  options: { manualOrder: boolean; now?: Date },
+  options: { manualOrder: boolean; now?: Date; preferences?: unknown },
 ): Promise<U[]> {
   if (options.manualOrder) return plan.units.slice();
   if (!competingChains(plan.units) || !await isFeatureEnabled(service, ADAPTIVE_LEARNING_FLAG, userId)) {
     return orderOfficialUnits(plan.units);
   }
-  const priorities = await readPriorities(service, userId, plan, options.now ?? new Date()).catch(() => undefined);
+  const priorities = await readPriorities(service, userId, plan, options.now ?? new Date(), options.preferences).catch(() => undefined);
   return orderOfficialUnits(plan.units, { priorities });
 }
 
@@ -110,6 +116,6 @@ export async function refreshOfficialOrder(
     units.push({ ...unit, rating, schedule: { ...topic, pathIndex: topic.pathIndex ?? index } });
   }
   if (!competingChains(units) && !units.some(u => u.schedule.measuredLevel === "weak")) return topics;
-  const priorities = await readPriorities(service, userId, { exam: plan.exam, units }, input.now ?? new Date());
+  const priorities = await readPriorities(service, userId, { exam: plan.exam, units }, input.now ?? new Date(), data.learning_preferences);
   return orderOfficialUnits(units, { priorities }).map(unit => unit.schedule);
 }

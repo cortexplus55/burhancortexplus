@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { poolUnit } from "@/lib/content-pool/keys";
 import { orderOfficialUnits } from "@/lib/curriculum/official-plan-order";
 import { planOfficialUnits, refreshOfficialOrder } from "@/lib/curriculum/official-plan-priority";
@@ -10,6 +10,7 @@ import { activePathNode } from "@/lib/learning/path-step-access";
 import { selectPrepTopic } from "@/lib/learning/select-prep-topic";
 import { canSkipLearnedStep, plannedTopicBadge } from "@/lib/learning/learned-skip";
 import { buildTopicOnlySchedule, topicOnlyScheduleTopics } from "@/lib/learning/topic-only-schedule";
+import { programTestWeight } from "@/lib/curriculum/yks-alan";
 import { poolIdFromSetupId } from "@/lib/level-check/select";
 import { fakeSupabase, has } from "./helpers/query-recorder";
 
@@ -32,12 +33,12 @@ const units = [history, math];
 const automatic = { manualOrder: false, now };
 const plan = { exam: "lgs" as const, units };
 
-function database(options: { rows?: typeof old[]; manual?: boolean; disabled?: boolean; fail?: boolean } = {}) {
+function database(options: { rows?: typeof old[]; manual?: boolean; disabled?: boolean; fail?: boolean; preferences?: unknown } = {}) {
   const db = fakeSupabase(c => {
     if (c.table === "feature_flags") return { data: { enabled: !options.disabled } };
     if (c.table === "outcome_mastery") return options.fail ? { error: { code: "offline" } } : { data: options.rows ?? [] };
     if (c.table === "exam_preps") return {
-      data: { learning_preferences: { officialPlan: plan }, topic_order_manual: options.manual ?? false },
+      data: { learning_preferences: options.preferences ?? { officialPlan: plan }, topic_order_manual: options.manual ?? false },
     };
   });
   return { ...db, service: db.service as never };
@@ -174,4 +175,90 @@ it("K039 · aynı takvimde ölçüm değişince otomatik yol değişir, elle se�
   expect(await order(0)).toEqual(titles);
   expect(await order(1)).toEqual([...titles].reverse());
   expect(await order(1, true)).toEqual(titles);
+});
+
+describe("K039 · bölümün alanı ve ölçülen düzey", () => {
+  const candidates = plannedTopics(buildSetupTree("yks"), {
+    subjectKeys: ["tyt-matematik", "ayt-tarih"], removedOutcomes: [], removedUnits: [],
+  });
+  const units = ["TYT", "AYT"].map(part => {
+    const selected = candidates.find(unit => unit.part === part)!;
+    return { ...selected, rating: "zayif" as const };
+  });
+  const titles = units.map(u => u.topic);
+  const preferences = (alan: "ea" | "soz", targetRank = 8000) => ({
+    examTrack: "yks",
+    officialPlan: { exam: "yks" as const, alan, singleSubject: false, units },
+    programGoal: { programId: alan === "ea" ? "buu-2026-hukuk" : "buu-2026-tarih", targetRank },
+  });
+  async function order(prefs: unknown, levels = ["weak", "weak"], manual = false) {
+    const db = database({ manual, preferences: prefs });
+    const topics = topicOnlyScheduleTopics(titles, titles).map((topic, i) => ({
+      ...topic, measuredLevel: levels[i] as "weak" | "solid",
+    }));
+    return refreshOfficialOrder(db.service, { userId: "u", prepId: "p", now, topics });
+  }
+
+  it("2026 test ağırlıkları, aynı programdaki Tarih ve Coğrafya testleri ve bilinmeyen ders", () => {
+    const weight = (area: "say" | "ea" | "soz", program: string, part = "AYT") =>
+      programTestWeight(area, "yks-2026-" + program, part);
+    expect(weight("say", "matematik", "TYT")).toBeCloseTo(0.132);
+    expect(weight("ea", "fizik", "TYT")).toBeCloseTo(0.068);
+    expect(weight("say", "matematik")).toBe(0.3);
+    expect(weight("say", "fizik")).toBe(0.1);
+    expect(weight("soz", "tarih")).toBe(0.15);
+    expect(weight("soz", "cografya")).toBe(0.13);
+    expect(weight("ea", "tarih")).toBe(0.07);
+    expect(weight("ea", "cografya")).toBe(0.05);
+    expect(weight("ea", "biyoloji")).toBe(0);
+    expect(weight("soz", "yok")).toBeNull();
+  });
+
+  it("kurulum ve yeniden dağıtım aynı hedefi kullanır, biten dersi ikinci kez eklemez", async () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    try {
+      const prefs = preferences("soz");
+      const initial = await planOfficialUnits(database({}).service, "u", prefs.officialPlan, {
+        manualOrder: false, preferences: prefs, now,
+      });
+      const pending = await order(prefs);
+      expect(initial.map(u => u.topic)).toEqual(titles.slice().reverse());
+      expect(pending.map(t => t.title)).toEqual(initial.map(u => u.topic));
+      const { schedule } = buildTopicOnlySchedule({ titles, hardTopics: titles, dailyMinutes: 60, daysToExam: 120 });
+      const completed = schedule.sessions.find(s => s.role === "learn")!;
+      for (const done of [[], [completed]]) {
+        const plan = redistributeRemainingSchedule({ previous: schedule, completed: done, topics: pending,
+          daysToExam: 120, dailyMinutes: 60, studyDays: [1, 2, 3, 4, 5] });
+        const lessons = plan.sessions.filter(s => s.role === "learn");
+        expect(lessons.map(s => s.topicId)).toEqual(done.length ? ["topic:0", "topic:1"] : ["topic:1", "topic:0"]);
+        if (done.length) expect(lessons[0]).toEqual(completed);
+      }
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("iki zayıf dersin sırası hedef programın puan türüne göre değişir, hedef sıra ustalık olmaz", async () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    try {
+      expect((await order(preferences("ea"))).map(t => t.title)).toEqual(titles);
+      const social = await order(preferences("soz"));
+      expect(social.map(t => t.title)).toEqual(titles.slice().reverse());
+      expect(social.map(t => t.pathIndex)).toEqual([1, 0]);
+      expect(await order(preferences("soz", 1))).toEqual(social);
+      expect((await order(preferences("soz"), ["weak", "solid"])).map(t => t.title)).toEqual(titles);
+      expect((await order(preferences("ea"), ["solid", "weak"])).map(t => t.title)).toEqual(titles.slice().reverse());
+      expect((await order(preferences("soz"), undefined, true)).map(t => t.title)).toEqual(titles);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("bayrak kapalı, hedefsiz veya program ve alan çelişkiliyse eski sırayı korur", async () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "0");
+    try {
+      const prefs = preferences("soz");
+      const original = await order(prefs);
+      vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+      expect(await order({ ...prefs, programGoal: undefined })).toEqual(original);
+      expect(await order({ ...prefs, programGoal: preferences("ea").programGoal })).toEqual(original);
+      expect(await order(preferences("soz", 0))).toEqual(original);
+    } finally { vi.unstubAllEnvs(); }
+  });
 });
