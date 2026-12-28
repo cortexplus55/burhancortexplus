@@ -94,7 +94,8 @@ const visual = process.argv.includes("--lesson-control");
 const voice = process.argv.includes("--voice");
 const postgres = process.argv.includes("--practice-db");
 const resumePdf = process.argv.includes("--resume-pdf");
-const upload = resumePdf || process.argv.includes("--upload");
+const reviewDevices = process.argv.includes("--review-devices");
+const upload = reviewDevices || resumePdf || process.argv.includes("--upload");
 const general = upload || process.argv.includes("--general");
 const integrated = general || postgres || process.argv.includes("--practice");
 let db;
@@ -157,6 +158,12 @@ const mock = createServer(async (req, res) => {
     return res.end(state.storage.buffer);
   }
   if (!url.pathname.startsWith("/rest/v1/") || req.headers.apikey !== key) return send(null, 403);
+  if (reviewDevices && state.reviewWrite && ["exam_path_insert_after", "practice_exam_attempts"].includes(table) &&
+      ["POST", "PATCH"].includes(req.method)) {
+    let raw = "";
+    for await (const part of req) raw += part;
+    return state.reviewWrite(table, JSON.parse(raw), url.searchParams, send);
+  }
   if (resumePdf && table === "chat_operations" && req.method === "POST") {
     let raw = "";
     for await (const part of req) raw += part;
@@ -537,6 +544,11 @@ if (postgres) {
   assert.ok(!closed);
   db = (await import("./practice-postgres.mjs")).startPracticeDb();
 }
+// Never treat a previous Next process (or any unrelated service on 3178) as this run.
+const portCheck = createServer();
+portCheck.listen(3178, host);
+await once(portCheck, "listening");
+await new Promise(resolve => portCheck.close(resolve));
 mock.listen(3177, host);
 await once(mock, "listening");
 // Chromium fetches AudioWorklet modules outside Playwright's page routing.
@@ -586,7 +598,10 @@ try {
         next = startNext(enabled);
         await ready();
       } };
-    if (resumePdf) {
+    if (reviewDevices) {
+      const { checkReviewDevices } = await import("./review-devices.mjs");
+      await checkReviewDevices({ ...runner, browser, api, fixture });
+    } else if (resumePdf) {
       const { checkResume } = await import("./resume-pdf.mjs");
       await checkResume({ ...runner, browser, api, fixture });
     } else if (upload) await runUploads({ ...runner, browser, api, dir, fixture });

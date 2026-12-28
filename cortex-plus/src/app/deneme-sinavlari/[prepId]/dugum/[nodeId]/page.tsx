@@ -53,6 +53,7 @@ import { FIGURE_APPENDIX_LABEL } from "@/lib/documents/extract-image-text";
 import { figureHintsFromRows, type FigureHint } from "@/lib/learning/figure-pages";
 import { ALL_TOPICS_KINDS, ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
 import { headers } from "next/headers";
+import { deferredReviewRef } from "@/lib/learning/mock-exam/deferred-review";
 import { createTimer } from "@/lib/learning/mock-exam/timing";
 import { handleNodeRequest } from "@/lib/learning/node/handler";
 import { isDistinctStepLabel, pathStepLabel, type StepLabelNode } from "@/lib/learning/path-step-labels";
@@ -485,7 +486,8 @@ export default async function ExamNodePage({
         // Bitmiş ders düz adresle açılınca kayıtlı hâli (30 Ekim 2026, `opensSavedLesson`); yeni yazım "Farklı anlat"la.
         reviewSaved={lessonReviewSaved}
         autoOpenLesson={autoOpenLesson}
-        autoStart={ac === "1"}
+        // Ertelenen soru ücretsizdir. Tek kullanımlık açılış parametresi olmadan da yeni test kurulumu gösterme.
+        autoStart={ac === "1" || deferredReviewRef(String(node.kind), node.session_meta) !== null}
         initialLessonPreview={initialLessonPreview}
         rewriteHref={node.kind === "lesson" ? examPrepLessonRewriteHref(prepId, nodeId) : null}
         rewriteLesson={node.kind === "lesson" && farkli === "1"}

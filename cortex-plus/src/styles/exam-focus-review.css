@@ -205,3 +205,24 @@
 .er-focus .er-teacher .cp-exam-coach-chip {min-height:44px;}
 .er-focus .er-coach-fee {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.855rem;color:var(--er-dim);}
 .er-focus .er-coach-fee button {display:inline-flex;align-items:center;gap:6px;}
+
+/* Çalışma yolundan açılan ücretsiz soru, koyu inceleme ekranının dışında da gösterilir. */
+.cp-practice-empty .er-focus {
+  --er-dim: var(--cp-text);
+  --v2-ink: var(--cp-text);
+  --v2-surface: var(--cp-surface);
+  --v2-line: var(--cp-border);
+  --v2-accent: var(--cp-action);
+  --v2-font: var(--font-fr-sans, var(--font-ui)), system-ui, sans-serif;
+  color: var(--cp-text);
+  font-family: var(--v2-font);
+}
+.cp-practice-empty .er-focus .er-reason h3 { color: var(--cp-text); }
+.cp-practice-empty .er-focus :is(.er-reason p, .er-notice) {
+  color: var(--cp-muted);
+  padding-inline-start: 0;
+}
+.cp-practice-empty .er-focus .er-practice button[aria-pressed="true"] {
+  background: var(--cp-surface-2);
+  border-color: var(--cp-action);
+}
