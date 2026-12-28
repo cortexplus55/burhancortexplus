@@ -38,6 +38,8 @@
 
 - **9.7 ve 9.9** · [0cf631af üzerinde GitHub tür denetimi](https://github.com/cortexplus55/burhancortexplus/actions/runs/52367608933/job/161975223198) tüm kova çağrılarında üç TS2345 hatası yakaladı. Tek hesap alanlarını isteğe bağlı bildirdim. Biri verilirse ikisini birden zorunlu kılan çalışma zamanı kontrolü korundu. Aynı `npm run typecheck` ve yedek grubu 10/10 yerelde geçti.
 
+- **K015 ve K086** · [PGlite ile sesli teklif ve sayfa teslimi](../tests/local/bilge-task.ts) genişletildi. “Bunu anlamadım, bir de beş kart hazırla” sözünde önce ses olayı, sonra tek teklif. Yanlış ücret 409 döndü. Doğru onayla beş farklı kayıt oluştu. Yanıt kaybını izleyen tekrar aynı desteyi sıfır ek krediyle döndürdü. 10 sayfalık gerçek deneme PDF’sine baştan ve 6. sıradan tek sayfa ekledim. İkisinde de modele yalnız o sayfanın metni gitti. On eski kartın ve tekrar kaydının tamamı birebir korundu. Mevcut 10 ve 100 sayfalık değiştirme örnekleri de çalıştı. SQL grubu 48/48, tür denetimi geçti. Model ve ses sağlayıcıları taklit, ücret yerel deneme bakiyesinden.
+
 ## Bilge ve ders akışı · 28 Aralık ek denetimi
 
 [0f291da sürümünün kontrollerinde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295561) 14.143 birim ve bileşen testi geçti, biri atlandı. Genel tarayıcı grubunda 1.115 senaryo geçti, 380 senaryo atlandı. [Mobil deneme](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295621) Android emülatörü ve iOS simülatöründe örnek veriyle ikinci karta ulaştı. Bunlar aşağıdaki düzeltmelerden **önceki** sonuçlardır. Yeni sürüm için [#942 kontrollerine](https://github.com/cortexplus55/burhancortexplus/pull/942/checks) bakılmalıdır.

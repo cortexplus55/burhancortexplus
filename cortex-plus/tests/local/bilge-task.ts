@@ -78,8 +78,8 @@ function table(db: PGlite, name: string) {
   return builder;
 }
 
-async function voiceRequest(documentId?: string, notebook = false) {
-  const text = notebook ? "Yanlış yaptığım konulardan beş kart oluştur." : documentId ? "Bu PDF’den beş kart hazırla." : "Daha basit anlat ve bu konudan bana beş kart oluştur.";
+async function voiceRequest(documentId?: string, notebook = false, combined = "Daha basit anlat ve bu konudan bana beş kart oluştur.") {
+  const text = notebook ? "Yanlış yaptığım konulardan beş kart oluştur." : documentId ? "Bu PDF’den beş kart hazırla." : combined;
   const events: VoiceTurnEvent[] = [];
   const deps: VoiceTurnDeps = {
     now: () => 0, log() {}, usage() {}, ttsModel: "fixture",
@@ -159,7 +159,13 @@ export async function checkBilgeTask(db: PGlite) {
   const send = (body: object) => POST(new Request("http://localhost/api/tutor/study-deck", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   }));
-  const request = await voiceRequest();
+  // İlk teklif iptal edildi. Yeni sözün adedi, ücreti ve işlem kimliği bağımsız.
+  const cancelled = await voiceRequest();
+  const offer = await voiceRequest(undefined, false, "Bunu anlamadım, bir de beş kart hazırla");
+  expect(offer.operationId).not.toBe(cancelled.operationId);
+  expect(offer.message).toBe("beş kart hazırla");
+  const request = { ...offer, approvedCredits: CREDIT_COSTS.flashcards };
+  expect((await send({ ...request, approvedCredits: CREDIT_COSTS.flashcards + 1 })).status).toBe(409);
   expect(await balance()).toBe(12);
   expect(calls).toBe(0);
   const response = await send(request);
@@ -284,24 +290,29 @@ export async function checkBilgeTask(db: PGlite) {
   await db.exec(definition(readFileSync("supabase/migrations/20261003130000_free_page_cap.sql","utf8"),
     "ALTER TABLE public.documents ADD COLUMN IF NOT EXISTS source_page_count"));
   await db.query("SELECT grant_topup_credits($1, 12, 'bilge:revision', '{}'::jsonb)", [student]);
-  for (const [size, changed] of [[10,[7]],[100,[1,15,29,75,100]]] as const) {
+  for (const [size, changed, insert] of [
+    [10, [7], false], [100, [1, 15, 29, 75, 100], false],
+    [10, [1], true], [10, [6], true],
+  ] as const) {
     const makeDocument = async (updated:boolean) => {
       const pdf = await PDFDocument.create();
-      for (let n=1;n<=size;n++) {
+      const count = updated && insert ? size + 1 : size;
+      for (let n = 1; n <= count; n++) {
         const page = pdf.addPage();
         const marker = updated && changed.some(k => k === n) ? "YENISAYFA" : "ESKISAYFA";
-        const lines = [marker + n + "SON", "Ortak tabanli uslu ifadelerde carpma ve bolme kurallari.",
+        const original = updated && insert && n > changed[0] ? n - 1 : n;
+        const lines = [marker + original + "SON", "Ortak tabanli uslu ifadelerde carpma ve bolme kurallari.",
           "Kuvvetin kuvvetinde usler carpilir. Onun ucuncu kuvveti bindir.",
           "Sifir olmayan bir sayinin sifirinci kuvveti birdir. Negatif us icin tersi alinir."];
         lines.forEach((line,i)=>page.drawText(line,{ x:35,y:600-i*22,size:11 }));
       }
       const bytes = Buffer.from(await pdf.save());
       const parsed = await extractText(bytes,"application/pdf");
-      expect(parsed.pages).toHaveLength(size);
+      expect(parsed.pages).toHaveLength(count);
       const doc = crypto.randomUUID();
       await db.query(`INSERT INTO documents(id,user_id,file_name,storage_path,mime_type,size_bytes,status,page_count,source_page_count)
         VALUES ($1,$2,'Alistirma.pdf',$1::uuid::text,'application/pdf',$3,'completed',$4,$4)`,
-        [doc,student,bytes.length,size]);
+        [doc,student,bytes.length,count]);
       await db.query(`INSERT INTO document_pages(document_id,page_number,text_content)
         SELECT $1, n, t FROM unnest($2::text[]) WITH ORDINALITY AS p(t,n)`,[doc,parsed.pages]);
       return doc;
