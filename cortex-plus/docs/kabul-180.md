@@ -46,6 +46,8 @@
 
 - **9.7 ve 9.9** · [Belge silme işçisi](../tests/unit/document-deletion-db.test.ts) PGlite’ta gerçek çöp kutusu biletini, yabancı anahtarları ve kuyruk makbuzunu kullandı. İlk bilet 696 saat ilerletildi ve geri alındı. İkinci bilet 720 saatte kapandı. Özel depolamada ilk silme 503 dönünce işlem beklemede kaldı. Sonraki turda belge, parçalar ve dosya temizlendi. Üçüncü turda işlem tekrarlanmadı. İki plan, iki sınav ve diğer sahibin dosyası korundu. 14/14 geçti. Süre SQL’de canlandırıldı. Örnek PDF gerçek, Storage ve PostgREST taklit. [6458fc5e üzerindeki 14.389 birim sınaması da geçti, biri atlandı](https://github.com/cortexplus55/burhancortexplus/actions/runs/52369010438/job/161980074531).
 
+- **Ekran 093** · [Oynatıcıdaki](../tests/e2e/gorsel-sahne.spec.ts) iki 15 saniye düğmesinde rakamlar 8,8 piksel ölçüldü. Ok ve rakamı aynı düğmenin içinde birlikte büyüttüm. Tekrarında yazı en az 12 piksel, dokunma alanı en az 44 piksel ve metnin iki yanında en az dörder piksel boşluk. 360, 390, 430 genişliklerinde iki tema ve iki yazı ayarında 12/12 geçti. Animasyon ve yerleşim korunuyor. Görsel referans güncellenmedi.
+
 ## Bilge ve ders akışı · 28 Aralık ek denetimi
 
 [0f291da sürümünün kontrollerinde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295561) 14.143 birim ve bileşen testi geçti, biri atlandı. Genel tarayıcı grubunda 1.115 senaryo geçti, 380 senaryo atlandı. [Mobil deneme](https://github.com/cortexplus55/burhancortexplus/actions/runs/52326295621) Android emülatörü ve iOS simülatöründe örnek veriyle ikinci karta ulaştı. Bunlar aşağıdaki düzeltmelerden **önceki** sonuçlardır. Yeni sürüm için [#942 kontrollerine](https://github.com/cortexplus55/burhancortexplus/pull/942/checks) bakılmalıdır.
