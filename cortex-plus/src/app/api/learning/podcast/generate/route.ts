@@ -70,7 +70,10 @@ export async function POST(request: Request) {
   if (weakTopics && (!documentId || parsedBody.data.approvedCredits === undefined || parsedBody.data.topics ||
       parsedBody.data.topic !== "Seçili PDF")) return errorResponse(400, "invalid_input");
   const topics = weakTopics ?? (parsedBody.data.topics ? uniqueTopics(parsedBody.data.topics) : undefined);
-  const topic = studioTopicLabel(weakTopics?.[0] ?? parsedBody.data.topic, topics);
+  // Tek kişisel başlıkta da öğrencinin onayladığı konu adını kullan.
+  const topic = weakTopics
+    ? studioTopicLabel(weakTopics[0], weakTopics)
+    : studioTopicLabel(parsedBody.data.topic, topics);
   const length = parsePodcastLength(parsedBody.data.length);
 
   // İstemci aynı üretimi tekrar istediğinde (yanıt kaybı dahil) aynı kaydı aç.

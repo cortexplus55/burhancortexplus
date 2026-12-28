@@ -243,10 +243,10 @@ export async function checkBilgeTask(db: PGlite) {
   await db.exec(definition(notebook, "CREATE TABLE public.mistake_entries"));
   const other = crypto.randomUUID();
   await db.query("INSERT INTO profiles(id) VALUES ($1)", [other]);
-  const mistake = (owner: string, label: string | null, done: boolean) => db.query(
-    `INSERT INTO mistake_entries(user_id,source,source_question_id,topic_label,question_text,mastered_at)
-     VALUES ($1,'quiz',gen_random_uuid(),$2,'Kişisel soru metni',CASE WHEN $3 THEN now() ELSE NULL END)`,
-    [owner, label, done]);
+  const mistake = (owner: string, label: string | null, done: boolean, errors = 1) => db.query(
+    `INSERT INTO mistake_entries(user_id,source,source_question_id,topic_label,question_text,mastered_at,wrong_count)
+     VALUES ($1,'quiz',gen_random_uuid(),$2,'Kişisel soru metni',CASE WHEN $3 THEN now() ELSE NULL END,$4)`,
+    [owner, label, done, errors]);
   await mistake(other, "Başkasının konusu", false);
   await mistake(student, "Öğrenilmiş konu", true);
   await mistake(student, null, false);
@@ -259,8 +259,10 @@ export async function checkBilgeTask(db: PGlite) {
   expect(await empty.json()).toMatchObject({ code: "deck_mistakes_empty" });
   expect(await balance()).toBe(noteBalance);
   expect(calls).toBe(noteCalls);
-  await mistake(student, topic, false);
+  // Eşit zaman damgasında UUID sırasına güvenme. En sık yanlış yapılan
+  // başlık öne geçmeli ve büyük harfli eski kayıtla tek başlığa inmelidir.
   await mistake(student, "ÜSLÜ SAYILAR", false);
+  await mistake(student, topic, false, 2);
   prompts.length = 0;
   const actual = await send({ ...noteRequest, history: [{ role: "user", text: "Hücre bölünmesi" }] });
   expect(actual.status).toBe(200);
