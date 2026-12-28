@@ -55,7 +55,7 @@ describe("başlatıcı kartı", () => {
   it("üç kapı, kişisel başlık ve ders çipleri", () => {
     render(<FirstStepLauncher firstName="Can" gradeLevel="11. sınıf" goalText="YKS hazırlık" />);
     expect(screen.getByRole("heading", { name: /Hoş geldin Can! 🎯 YKS \(TYT-AYT\) hedefin için/ })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Kendi ders notunu/ }).getAttribute("href")).toBe("/deneme-sinavlari/olustur");
+    expect(screen.getByRole("link", { name: /Kendi ders notunu/ }).getAttribute("href")).toBe("/deneme-sinavlari/olustur?mod=secim");
     expect(screen.getByRole("link", { name: /Çözemediğin sorunun fotoğrafını çek/ }).getAttribute("href")).toBe("/soru-coz");
     expect(screen.getByRole("link", { name: "Müfredattan başla" }).getAttribute("href")).toContain("/deneme-sinavlari/resmi/kurulum?sinav=yks");
     expect(screen.getByRole("link", { name: "Fizik" }).getAttribute("href")).toContain("ders=TYT+Fizik");
