@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runGeneral } from "./general-route.mjs";
 
@@ -668,12 +668,32 @@ async function chatMobile(args, width) {
 }
 
 // Same authenticated upload route, from empty tables, for concurrent retry, ownership and recovery.
+// Explicit opt-in only. A separately supplied corpus must never silently fall back to fixtures.
+async function samplePdfs(root) {
+  assert.ok(!process.env.CP_PDF_CORPUS, "Choose --sample-pdfs or CP_PDF_CORPUS, not both");
+  const { lessonPdf } = await import("../unit/helpers/lesson-pdfs.ts");
+  const folder = join(root, "sample-pdfs");
+  await mkdir(folder, { mode: 0o700 });
+  const manifest = {};
+  for (const name of ["01-isik-ve-fotosentez.pdf", "02-oran-ve-gundelik-kararlar.pdf",
+    "03-isik-ve-fotosentez-tarama.pdf", "04-gorselle-oran.pdf"]) {
+    const bytes = await lessonPdf("CP_PDF_CORPUS", name);
+    await writeFile(join(folder, name), bytes, { flag: "wx" });
+    manifest[name] = { sha256: createHash("sha256").update(bytes).digest("hex"),
+      source: "synthetic/lesson-pdfs.ts", bytes: bytes.length };
+  }
+  await writeFile(join(folder, "manifest.json"), JSON.stringify(manifest), { flag: "wx" });
+  process.env.CP_PDF_CORPUS = folder;
+  console.log("Synthetic PDFs, local accounts and model. Real browser upload, PDF parser and Next routes.");
+}
+
 export async function runUploads(args) {
   if (process.argv.includes("--cards")) return (await import("./cards-route.mjs")).cardsRoute(args, fresh);
   if (process.argv.includes("--study-sheet")) return (await import("./study-sheet.mjs")).studySheet(args, fresh);
   if (process.argv.includes("--release-check")) return (await import("./release-check.mjs")).releaseCheck(args, fresh);
   if (process.argv.includes("--flow")) return (await import("./lesson-flow.mjs")).lessonFlow(args, fresh);
   const { base, dir, nodeApi, fixture } = args;
+  if (process.argv.includes("--sample-pdfs")) await samplePdfs(args.dir);
   if (process.env.CP_PDF_CORPUS) for (const width of [360,390]) await chatMobile(args,width);
   if (process.env.CP_PDF_CORPUS) for (const width of [360,390]) await corpusMobile(args,width);
   const pdf = await readFile("public/ornek/fotosentez-ders-notu.pdf");
