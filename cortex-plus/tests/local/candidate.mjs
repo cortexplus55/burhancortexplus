@@ -24,7 +24,7 @@ assert.equal(prefix, "cortex-plus/");
 assert.ok(!process.env.VERCEL && !process.env.VERCEL_ENV);
 mkdirSync(work);
 const archive = join(temp, "source.tar");
-git("archive", "--format=tar", "-o", archive, sha + ":" + prefix.slice(0, -1));
+git("-C", git("rev-parse", "--show-toplevel"), "archive", "--format=tar", "-o", archive, sha + ":" + prefix.slice(0, -1));
 execFileSync("tar", ["xf", archive, "-C", work]);
 for (const file of [".env", ".env.local", ".env.production", ".env.production.local"]) {
   assert.ok(!existsSync(join(work, file)), file);
