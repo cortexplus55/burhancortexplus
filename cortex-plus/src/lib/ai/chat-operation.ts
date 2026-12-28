@@ -14,17 +14,18 @@ type TypedSource = {
   prepId: null;
   sourceMode: "mixed" | "only";
   pdfIntro?: true;
+  pdfSection?: number;
 };
 
 /** Yalnız kullanıcı tarafından doğrudan eklenen, sunucuda okunmuş belgenin seçimi.
  * Görsel, hazırlık ve otomatik arama sonucu sesli görüşme için seçim oluşturmaz. */
 export function withTypedSource(citations: ChatCitation[], input: {
-  documentAttached: boolean; documentId?: string; prepId?: string; strict: boolean; pdfIntro?: boolean;
+  documentAttached: boolean; documentId?: string; prepId?: string; strict: boolean; pdfIntro?: boolean; pdfSection?: number;
 }): (ChatCitation | TypedSource)[] {
   if (!input.documentAttached || input.prepId || !input.documentId) return citations;
   return [...citations, {
     kind: "typed_source", documentId: input.documentId, prepId: null, sourceMode: input.strict ? "only" : "mixed",
-    ...(input.pdfIntro ? { pdfIntro: true as const } : {}),
+    ...(input.pdfIntro ? { pdfIntro: true as const, ...(input.pdfSection ? { pdfSection: input.pdfSection } : {}) } : {}),
   }];
 }
 

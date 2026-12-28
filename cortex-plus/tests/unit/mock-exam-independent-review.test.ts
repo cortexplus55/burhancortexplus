@@ -148,3 +148,12 @@ describe("Deneme bağımsız çözümü", () => {
     expect(insert.mock.calls[0][0]).toHaveLength(20);
   });
 });
+
+it.each(["Hangisi söylenemez?", "Hangisi yer almaz?", "Hangisi bulunmaz?", "Hangisi hariç diğerleri doğrudur?"])(
+  "K042 · bağımsız incelemeden sonra olumsuz kökün doğru önermeleri ikinci anahtar sayılmaz · %s", text => {
+    const q = { ...unique, text, explanation: "İlk seçenek kapsam dışındadır.",
+      optionWhy: ["Kapsam dışı.", "Doğru.", "Doğru.", "Doğru.", "Doğru."] };
+    expect(mockQuestionRows("e", [reviewed(q)])).toHaveLength(1);
+    expect(mockQuestionRows("e", [reviewed({ ...q, text: "Hangisi yer alır?" })])).toHaveLength(0);
+    expect(mockQuestionRows("e", [draft(q)])).toHaveLength(0);
+  });

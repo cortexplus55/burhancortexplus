@@ -333,3 +333,21 @@ it("tek bir seçili sayfa bile değişmemiş, eksik veya okunamıyorsa başka sa
   expect(h.reserve).not.toHaveBeenCalled();
   expect(h.run).not.toHaveBeenCalled();
 });
+
+it.each([1, 6])("K086 · %i. sayfa eklenince kaymış sayfa için ücret ayırmaz", async number => {
+  const input = revisions(11, [number], 10);
+  const rows = db.db.tables.document_pages.filter(r => r.document_id === a);
+  for (const row of rows) if (row.page_number > number) row.text_content = sample(row.page_number - 1);
+  const shifted = { ...input, revision: { ...input.revision, pages: [number + 1] } };
+  expect((await post(shifted)).status).toBe(409);
+  expect(h.reserve).not.toHaveBeenCalled();
+  const inserted = rows[number - 1];
+  const content = inserted.text_content;
+  inserted.text_content = rows[number].text_content;
+  expect((await post(input)).status).toBe(409);
+  expect(h.reserve).not.toHaveBeenCalled();
+  inserted.text_content = content;
+  expect((await post(input)).status).toBe(200);
+  expect(h.flash.mock.calls[0]![1].pages).toEqual([{ page: number, text: content.trim() }]);
+  expect(db.chargedCredits(userId)).toBe(3);
+});

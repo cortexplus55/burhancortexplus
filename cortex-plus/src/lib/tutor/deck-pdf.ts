@@ -29,28 +29,33 @@ export async function loadRevisionDeckPdf(
       !old.source_page_count || !current.source_page_count ||
       selected.some(n => n > current.source_page_count)) return null;
 
-  // Sadece onaylanan numaraları oku. Eksik bir eski sayfa ancak önceki
-  // belgenin sonundan sonra geliyorsa yeni sayılır.
-  const rows = await service.from("document_pages")
-    .select("document_id,page_number,text_content,clean_text,extraction_ok,page_kind")
-    .in("document_id", [before, documentId]).in("page_number", selected).order("page_number");
-  if (rows.error || !rows.data) return null;
-  const previous = rows.data.filter(row => row.document_id === before);
-  const updated = rows.data.filter(row => row.document_id === documentId);
-  const expectedOld = selected.filter(n => n <= old.source_page_count);
-  if (previous.length !== expectedOld.length || previous.some((r, i) => r.page_number !== expectedOld[i]) ||
-      updated.length !== selected.length || updated.some((r, i) => r.page_number !== selected[i])) return null;
+  // Sayfa sayısı değiştiğinde yalnız seçime bakmak kaymış bir sayfayı
+  // ücretli yeni içerik sayabilir. İki sürümü ayrı oku (REST satır sınırı).
+  const align = old.source_page_count !== current.source_page_count;
+  if (align && Math.max(old.source_page_count, current.source_page_count) > 1000) return null;
+  const load = (id: string) => {
+    const query = service.from("document_pages")
+      .select("document_id,page_number,text_content,clean_text,extraction_ok,page_kind").eq("document_id", id);
+    return (align ? query : query.in("page_number", selected)).order("page_number");
+  };
+  const [prior, next] = await Promise.all([load(before), load(documentId)]);
+  if (prior.error || next.error || !prior.data || !next.data) return null;
+  const previous = prior.data, updated = next.data;
+  if (align && (previous.length !== old.source_page_count || updated.length !== current.source_page_count)) return null;
+  if ([previous, updated].some(rows => rows.some((r, i) => r.page_number !== (align ? i + 1 : selected[i])))) return null;
+  if (!align && (previous.length !== selected.length || updated.length !== selected.length)) return null;
 
   const fileName = String(current.file_name ?? "").split(/[\\/]/).pop()?.trim() || "Seçili PDF";
   const title = ("Ek kartlar · s. " + selected.join(", ") + " · " + fileName).slice(0, 200);
   const source = { documentId, title, revision: { before, credits } };
-  if (rows.data.some(row => !row.extraction_ok || ["blank", "unreadable", "uncertain"].includes(row.page_kind))) {
+  if ([...previous, ...updated].some(row => !row.extraction_ok || ["blank", "unreadable", "uncertain"].includes(row.page_kind))) {
     return { ...source, pages: [] };
   }
   const delta = pageChanges(previous, updated, old.source_page_count, current.source_page_count);
+  if (align && delta.partial) return null;
   const usable = new Set(delta.pages.filter(p => p.state === "changed" || p.state === "added").map(p => p.number));
   if (!selected.every(n => usable.has(n))) return null;
-  const pages = updated.map(row => ({
+  const pages = updated.filter(row => selected.includes(row.page_number)).map(row => ({
     page: row.page_number,
     text: decodeGlyphIdText(row.text_content?.trim() || row.clean_text?.trim() || "").trim(),
   }));

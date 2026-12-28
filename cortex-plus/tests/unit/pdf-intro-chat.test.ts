@@ -116,3 +116,54 @@ it("K051 · boş sayfaları atlar, asıl sayfa numaralarını korur ve tek uzun 
   expect(long?.pages[0].text).toHaveLength(12_000);
   expect(long?.note).toContain("sayfanın başlangıcını kullanıyoruz (s.9)");
 });
+
+it("K051 · gerçek PDF’de sohbeti yeniden açıp 6–10. sayfalara geçer, takip sorusunda yerini korur", async () => {
+  const bytes = await readFile("tests/fixtures/sinav-seti/AYT-Biyoloji-Insan-Fizyolojisi.pdf");
+  const { pages } = await extractText(bytes, "application/pdf");
+  const conversationId = "55555555-5555-4555-8555-555555555556";
+  const { client, db } = makeFakeDb({
+    documents: [doc], conversations: [{ id: conversationId, user_id: userId, deleted_at: null }],
+    messages: [],
+    document_pages: pages.map((text, i) => ({ document_id: id, page_number: i + 1, text_content: text })),
+  });
+  const rpc = vi.fn(async (name, input) => {
+    expect(name).toBe("complete_chat_operation");
+    db.tables.messages.unshift({ user_id: userId, conversation_id: conversationId, role: "assistant",
+      citations: input.p_citations, content: input.p_content, created_at: db.tables.messages.length + 1 });
+    return { data: { content: input.p_content, citations: input.p_citations, creditsUsed: 1, model: input.p_model }, error: null };
+  });
+  auth.mockResolvedValue({ ok: true, ctx: { userId, service: { ...client, rpc } } });
+  reserve.mockResolvedValue({ ok: true, reservationId: "hold" });
+  draft.mockResolvedValue({ text: "Belgeden: İlgili konuyu birlikte inceleyelim [1].", tokensIn: 10, tokensOut: 5 });
+  expect((await chat({ pdfIntro: true })).status).toBe(200);
+  for (const [message, first] of [["Sonraki sayfalara geç", 6], ["Burayı bir örnekle açıkla", 6], ["Devam et", 11]] as const) {
+    const restored = await loadTeacherDocument(client, userId, undefined, db.tables.messages[0] as { role: string; citations: unknown });
+    if (restored?.status !== "selected") throw new Error("Belge geri yüklenmedi");
+    const response = await chat({ pdfIntro: restored.pdfIntro, conversationId, message });
+    const answer = await response.text();
+    expect(response.status, answer).toBe(200);
+    expect(answer).toContain("(s." + first + ",");
+    const context = draft.mock.calls.at(-1)![1].messages[0].content;
+    expect(context).toContain("notlar.pdf · s." + first + ": " + pages[first - 1]);
+    expect(context).not.toContain("notlar.pdf · s." + (first - 1) + ":");
+    expect(context).toContain("Sınav, tarih veya puan isteme");
+  }
+});
+
+it("K051 · uzun sayfanın kalanını atlamaz ve son bölümden sonra başa dönmez", () => {
+  const source = [{ page: 4, text: "a".repeat(11999) + "🌱 bitki" }, { page: 6, text: "kök" }];
+  expect(pdfIntroPages(source, 1)?.pages).toEqual([{ page: 4, text: "🌱 bitki" }]);
+  expect(pdfIntroPages(source, 2)).toMatchObject({ pages: [source[1]], hasNext: false });
+  expect(pdfIntroPages(source, 3)).toBeNull();
+});
+
+it("K051 · farklı belge, belirsiz seçim ve olumsuz komut konumu ilerletmez", async () => {
+  const { pdfPosition } = await import("@/lib/teacher/pdf-intro");
+  const marker = { kind: "typed_source", prepId: null, sourceMode: "mixed", pdfIntro: true, pdfSection: 4, documentId: id };
+  const latest = { role: "assistant", citations: [marker] };
+  expect(pdfPosition(latest, "other", "Devam et").selected).toBe(0);
+  expect(pdfPosition({ ...latest, role: "user" }, id, "Devam et").selected).toBe(0);
+  expect(pdfPosition({ ...latest, citations: [marker, marker] }, id, "Devam et").selected).toBe(0);
+  expect(pdfPosition(latest, id, "Sonraki sayfaya geçme").selected).toBe(4);
+  expect(pdfPosition(latest, id, "Sonraki sayfaya geç").selected).toBe(5);
+});

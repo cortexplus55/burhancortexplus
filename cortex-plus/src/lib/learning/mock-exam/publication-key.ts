@@ -42,7 +42,11 @@ export function examChoiceConsistent({
   const check = { type: "mcq", prompt: text, options, answerIndex: key.correctOptionIndex, explanation };
   if (singleAnswerIntegrityIssues(check).length || mcqAnswerMismatch({ ...check, optionWhy })) return false;
   // Olumsuz köklerde diğer önermelerin doğru olması beklenir.
-  if (optionWhy?.length === options.length && !/(?:yanlış|hatalı|değil|incorrect|false|except)/iu.test(text)) {
+  const stem = text.normalize("NFC").toLocaleLowerCase("tr").replace(/\s+/gu, " ").trim();
+  const negative = /(?:yanlış|hatalı|değil|incorrect|false|except)/iu.test(text) ||
+    /(?:^|[^\p{L}])(?:söylenemez|yer almaz|bulunmaz)[?.!\s]*$/u.test(stem) ||
+    /(?:^|[^\p{L}])hariç(?:[?.!\s]*$|[, ]+(?:diğerleri|hepsi|tümü)\s)/u.test(stem);
+  if (optionWhy?.length === options.length && !negative) {
     if (optionWhy.filter(reasonAffirms).length > 1) return false;
   }
   return true;

@@ -47,6 +47,34 @@ export function pageChanges(oldRows: PageRow[], newRows: PageRow[], oldCount: nu
   const max = Math.max(oldCount ?? 0, newCount ?? 0, ...before.keys(), ...after.keys());
   const pages: PageDelta[] = [];
   let same = 0;
+  // Tek bir sayfa eklenmişse ortak başlangıç ve sonun aynı sırada
+  // eşleşmesi gerekir. Yinelenen sayfa birden çok konuma uyabilir.
+  const complete = (map: Map<number, string>, count: number, rows: PageRow[]) =>
+    count <= 1000 && map.size === count && rows.length === count &&
+    [...map].every(([n, text]) => Number.isSafeInteger(n) && n > 0 && n <= count && !!text);
+  const aligned = Boolean(oldCount && newCount && complete(before, oldCount, oldRows) && complete(after, newCount, newRows));
+  if (oldCount && newCount && oldCount !== newCount && aligned) {
+    const added = newCount > oldCount;
+    const [shorter, longer] = added ? [before, after] : [after, before];
+    const n = shorter.size;
+    let prefix = 0, suffix = 0;
+    while (prefix < n && shorter.get(prefix + 1) === longer.get(prefix + 1)) prefix++;
+    while (suffix < n && shorter.get(n - suffix) === longer.get(longer.size - suffix)) suffix++;
+    if (longer.size === n + 1 && prefix + suffix === n) {
+      const number = prefix + 1;
+      const repeated = new Set(shorter.values()).has(longer.get(number)!);
+      const change: PageDelta = { number, state: repeated ? "unknown" : added ? "added" : "removed" };
+      return { same: n, pages: [change], partial: repeated };
+    }
+    // Birden çok olası konum veya başka bir numaraya taşınan metin için
+    // sayfa bazlı ek kart satma. Sondaki ek ve yerinde düzeltme ayrılabilir.
+    const known = new Set(shorter.values());
+    const uncertain = prefix + suffix > n ||
+      [...longer].some(([i, text]) => shorter.get(i) !== text && known.has(text));
+    if (uncertain) {
+      return { same: prefix, pages: [{ number: Math.min(prefix + 1, longer.size), state: "unknown" as const }], partial: true };
+    }
+  }
   for (let number = 1; number <= Math.min(max, 1000); number++) {
     const previous = before.get(number), current = after.get(number);
     if (previous && current && previous === current) { same++; continue; }
@@ -56,7 +84,7 @@ export function pageChanges(oldRows: PageRow[], newRows: PageRow[], oldCount: nu
     const formula = previous && current ? formulaDifference(previous,current) : undefined;
     pages.push(formula ? { number, state, formula } : { number, state });
   }
-  return { same, pages, partial: max > 1000 || max === 0 || pages.some(page => page.state === "unknown") };
+  return { same, pages, partial: !aligned || max > 1000 || max === 0 || pages.some(page => page.state === "unknown") };
 }
 
 // A lesson can use multiple PDFs. Page numbers without their document are ambiguous.

@@ -144,7 +144,7 @@ import {
 } from "@/lib/teacher/mistake-run";
 import { loadNotebookForTutor } from "@/lib/teacher/mistake-run-load";
 import { lessonPathAction, lessonPathRequested, lessonPathTurnLine, noExamRequested } from "@/lib/teacher/lesson-path";
-import { pdfIntroPages } from "@/lib/teacher/pdf-intro";
+import { pdfIntroPages, pdfPosition } from "@/lib/teacher/pdf-intro";
 import { welcomeAnswerApplies } from "@/lib/teacher/welcome-turn";
 import { reviewMistake } from "@/lib/learning/mistake-notebook";
 import { notePermission } from "@/lib/tutor/note-permission";
@@ -249,7 +249,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   );
   const historyEarly = quiet(
     rest.conversationId
-      ? Promise.resolve(service.from("messages").select("role,content")
+      ? Promise.resolve(service.from("messages").select("role,content,citations")
           .eq("conversation_id", rest.conversationId).eq("user_id", userId).order("created_at", { ascending: false }).limit(16))
       : Promise.resolve(null),
   );
@@ -313,6 +313,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     let documentPages = 0;
     let documentAttached = false;
     let introNote = "";
+    let position = { current: 0, selected: 0 };
     if (rest.imageDocumentId) {
       const { data: doc, error } = await service.from("documents")
         .select("storage_path,mime_type,file_name,status").eq("id", rest.imageDocumentId)
@@ -366,12 +367,18 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           }
         }
         const tooLong = sourcePages.reduce((n, p) => n + p.text.length, 0) > 80000;
-        if (tooLong && rest.pdfIntro && processed && doc.mime_type === "application/pdf" &&
+        if ((tooLong || sourcePages.length > 5) && rest.pdfIntro && processed && doc.mime_type === "application/pdf" &&
             !rest.prepId && !rest.contextPrepId && useDocuments && !documentsOnly) {
-          const intro = pdfIntroPages(sourcePages);
+          const prior = await historyEarly;
+          if (rest.conversationId && (!prior || prior.error)) throw new Error("history_unavailable");
+          position = pdfPosition(prior?.data?.[0], rest.imageDocumentId, message);
+          const intro = pdfIntroPages(sourcePages, position.selected);
+          if (!intro && position.selected) {
+            return errorResponse(422, "PDF’nin sonuna geldik. Bu bölümde anlamadığın bir yeri sorabilirsin.");
+          }
           if (intro) {
             sourcePages = intro.pages;
-            introNote = intro.note;
+            introNote = intro.note + (intro.hasNext ? " Sonraki bölüm için “devam et” yazabilirsin." : " Bu son bölüm.");
           }
         }
         if (tooLong && !introNote) {
@@ -788,7 +795,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         }
       }
       if (dialogue && !turn.crisis && !turn.feelingOnly) turnLines.push(dialogue.instruction);
-      if (!rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly && noExamRequested(message)) {
+      if (!rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly && (introNote || noExamRequested(message))) {
         chatActions = chatActions.filter(action => action.kind !== "path");
         turnLines.push("Sınavsız öğrenme. Sınav, tarih veya puan isteme. Tek soruyu doğrudan yanıtla. Ders isteğinde kaynağa bağlı kal, ilk fikri açıkla, bir örnek göster ve öğrencinin seçimini bekle. Test başlatma.");
       }
@@ -1313,6 +1320,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     if (request.signal.aborted) throw new Error("request_cancelled");
     const storedCitations = withTypedSource(citations, {
       documentAttached, documentId: rest.imageDocumentId, prepId: rest.prepId, strict, pdfIntro: Boolean(introNote),
+      pdfSection: charge && !direct ? position.selected : position.current,
     });
     const { data: stored, error: saveError } = await service.rpc("complete_chat_operation", {
       p_user_id: userId, p_operation_id: operationId, p_reservation_id: reservationId,

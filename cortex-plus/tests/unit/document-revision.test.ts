@@ -87,3 +87,16 @@ describe("PDF sürümlerini var olan kaynaklarla karşılaştırma", () => {
     expect(linkedChanges(before, new Set([2, 3]), [{ documentId: before, pages: [2] }, { documentId: after, pages: [3] }], [])).toEqual([2]);
   });
 });
+
+it.each([1, 5, 10, 11])("K086 · %i. sayfadaki ekleme eski on sayfayı değiştirmez", async number => {
+  const original = pages(before, []).slice(0, 10);
+  const newer = original.map(p => ({ ...p, document_id: after, page_number: p.page_number + Number(p.page_number >= number) }));
+  newer.splice(number - 1, 0, { ...newer[0], page_number: number, text_content: "Yeni bölüm" });
+  db.db.tables.document_pages = [...original, ...newer];
+  for (const d of db.db.tables.documents) d.source_page_count = d.id === before ? 10 : 11;
+  expect(await (await request()).json()).toMatchObject({
+    same: 10, pages: [{ number, state: "added" }], partial: false, topics: [], citations: [],
+  });
+  newer[number - 1].text_content = original[Math.min(number - 1, 9)].text_content;
+  expect(pageChanges(original, newer, 10, 11).partial).toBe(true);
+});
