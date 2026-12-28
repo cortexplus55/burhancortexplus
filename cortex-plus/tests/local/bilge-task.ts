@@ -277,4 +277,67 @@ export async function checkBilgeTask(db: PGlite) {
   expect((await send({ ...noteRequest, operationId: crypto.randomUUID() })).status).toBe(422);
   expect(await balance()).toBe(noteBalance - CREDIT_COSTS.flashcards);
   expect(calls).toBe(noteCalls + 1);
+
+  // K086 ve 6.8. İki gerçek PDF dosyasından her sayfayı oku. Önceki destede
+  // sayfa başına bir kart ve farklı tekrar aralıkları var. Tam satırları karşılaştır.
+  await db.exec(definition(init, "CREATE TABLE public.flashcard_reviews"));
+  await db.exec(definition(readFileSync("supabase/migrations/20261003130000_free_page_cap.sql","utf8"),
+    "ALTER TABLE public.documents ADD COLUMN IF NOT EXISTS source_page_count"));
+  await db.query("SELECT grant_topup_credits($1, 12, 'bilge:revision', '{}'::jsonb)", [student]);
+  for (const [size, changed] of [[10,[7]],[100,[1,15,29,75,100]]] as const) {
+    const makeDocument = async (updated:boolean) => {
+      const pdf = await PDFDocument.create();
+      for (let n=1;n<=size;n++) {
+        const page = pdf.addPage();
+        const marker = updated && changed.some(k => k === n) ? "YENISAYFA" : "ESKISAYFA";
+        const lines = [marker + n + "SON", "Ortak tabanli uslu ifadelerde carpma ve bolme kurallari.",
+          "Kuvvetin kuvvetinde usler carpilir. Onun ucuncu kuvveti bindir.",
+          "Sifir olmayan bir sayinin sifirinci kuvveti birdir. Negatif us icin tersi alinir."];
+        lines.forEach((line,i)=>page.drawText(line,{ x:35,y:600-i*22,size:11 }));
+      }
+      const bytes = Buffer.from(await pdf.save());
+      const parsed = await extractText(bytes,"application/pdf");
+      expect(parsed.pages).toHaveLength(size);
+      const doc = crypto.randomUUID();
+      await db.query(`INSERT INTO documents(id,user_id,file_name,storage_path,mime_type,size_bytes,status,page_count,source_page_count)
+        VALUES ($1,$2,'Alistirma.pdf',$1::uuid::text,'application/pdf',$3,'completed',$4,$4)`,
+        [doc,student,bytes.length,size]);
+      await db.query(`INSERT INTO document_pages(document_id,page_number,text_content)
+        SELECT $1, n, t FROM unnest($2::text[]) WITH ORDINALITY AS p(t,n)`,[doc,parsed.pages]);
+      return doc;
+    };
+    const older = await makeDocument(false);
+    const newer = await makeDocument(true);
+    const previous = crypto.randomUUID();
+    await db.query("INSERT INTO flashcard_sets(id,user_id,title,document_id) VALUES ($1,$2,'Önceki kartlar',$3)", [previous,student,older]);
+    await db.query(`WITH saved AS (INSERT INTO flashcards(set_id,front_text,back_text,sort_order)
+      SELECT $1,'Soru '||page_number,text_content,page_number FROM document_pages WHERE document_id=$2
+      RETURNING id,sort_order) INSERT INTO flashcard_reviews(flashcard_id,user_id,interval_days)
+      SELECT id,$3,sort_order FROM saved`,[previous,older,student]);
+    const snapshot = async () => (await db.query(`SELECT f.*,r.id AS review_id,r.interval_days,r.next_review_at,r.ease
+      FROM flashcards f JOIN flashcard_reviews r ON r.flashcard_id=f.id WHERE f.set_id=$1 ORDER BY f.sort_order`,[previous])).rows;
+    const initial = await snapshot();
+    expect(initial).toHaveLength(size);
+    const revision = { before:older, pages:changed, credits:CREDIT_COSTS.flashcards };
+    const input = { operationId:crypto.randomUUID(), message:"Bu PDF’den 5 kart hazırla", documentId:newer, history:[], revision };
+    const start = await balance();
+    const seen = calls;
+    prompts.length = 0;
+    expect((await send({...input, revision:{...revision,pages:[2]}})).status).toBe(409);
+    expect((await send({...input, revision:{...revision,credits:0}})).status).toBe(409);
+    expect(await balance()).toBe(start);
+    expect(calls).toBe(seen);
+    const created = await send(input);
+    expect(created.status).toBe(200);
+    const result = await created.json();
+    expect(result.cards).toHaveLength(5);
+    for (const number of changed) expect(prompts.join(" ")).toContain("YENISAYFA" + number + "SON");
+    expect(prompts.join(" ")).not.toMatch(/ESKISAYFA|Alistirma[.]pdf/);
+    expect(await (await send(input)).json()).toEqual({...result,credits:0});
+    expect(await balance()).toBe(start-CREDIT_COSTS.flashcards);
+    expect(calls).toBe(seen+1);
+    expect((await db.query("SELECT id FROM flashcard_sets WHERE document_id=$1 AND user_id=$2",[newer,student])).rows)
+      .toEqual([{id:result.setId}]);
+    expect(await snapshot()).toEqual(initial);
+  }
 }

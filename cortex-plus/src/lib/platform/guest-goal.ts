@@ -10,6 +10,16 @@ const plain = (text: string) => text.toLocaleLowerCase("tr").replace(/ı/g, "i")
 export function matchGuestSubject(input: string, subjects: SampleId[]) {
   const words = plain(input).split(" ");
   const found = subjects.filter(id => words.some(word => word.startsWith(plain(SAMPLES[id].subject))));
+  // Yalnız açık bir konu ve uygun hedef varsa hazır ders dışına çık.
+  if (subjects.includes("math")) {
+    const text = words.join(" ");
+    const fraction = /\b(?:kesir|kesri|kesrin|kesirler|kesirleri|kesirlerde)\b/.test(text);
+    const ratio = /\b(?:dogru oranti|oran (?:ve )?oranti)(?:yi|da)?\b/.test(text);
+    if (fraction || ratio) {
+      if (found.some(id => id !== "math") || (fraction && ratio) || /\b(?:degil|istemiyorum|ters|yuzde|ondalik|toplama|carpma|bolme|cikarma)\b/.test(text)) return undefined;
+      return fraction ? "fraction" : "ratio";
+    }
+  }
   return found.length === 1 ? found[0] : undefined;
 }
 

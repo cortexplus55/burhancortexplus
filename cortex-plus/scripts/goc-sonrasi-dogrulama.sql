@@ -202,6 +202,16 @@ satir(sira, goc, kontrol, tamam, deger) AS (
        WHERE p.oid=to_regprocedure('public.refresh_study_day(uuid,uuid,uuid,date,jsonb,integer,text,jsonb)')
          AND has_function_privilege('service_role',p.oid,'EXECUTE')
          AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')), NULL),
+  (54, 'daily_digest_claim', 'günlük özet için tek gönderim hakkını yalnız hizmet rolü alır',
+     EXISTS (SELECT 1 FROM pg_index i
+       WHERE i.indexrelid=to_regclass('public.audit_daily_digest_claim_day')
+         AND i.indrelid=to_regclass('public.audit_logs') AND i.indisunique AND i.indisvalid
+         AND strpos(pg_get_expr(i.indpred,i.indrelid),'ops.daily_digest.claim') > 0)
+     AND EXISTS (SELECT 1 FROM pg_proc p
+       WHERE p.oid=to_regprocedure('public.claim_daily_digest(date)')
+         AND has_function_privilege('service_role',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
          AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger

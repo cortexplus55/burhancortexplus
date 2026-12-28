@@ -4,6 +4,7 @@ export type DeckRequest = {
   history: { role: "user" | "assistant"; text: string }[];
   documentId?: string;
   prepId?: string;
+  revision?: { before: string; pages: number[]; credits: number };
 };
 
 export type TeacherDeckData = {

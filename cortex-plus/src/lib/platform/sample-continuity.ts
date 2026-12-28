@@ -30,6 +30,16 @@ export function bindPreview(draft: GuestDraft, owner: string) {
 
 export type ExampleLink = { connection: string; example: string };
 const examples: Record<SampleId, ExampleLink & { topics: string[] }> = {
+  ratio: {
+    topics:["doğru orantı", "oran ve orantı", "oran orantı"],
+    connection:"Tarifte kişi başına düşeni buldun. Şimdi aynı yolu birim fiyat için deneyelim.",
+    example:"4 kalem 28 TL ise bir kalem 7 TL olur. 6 kalemin fiyatı 6 × 7 = 42 TL.",
+  },
+  fraction: {
+    topics:["bir çokluğun kesrini bulma", "kesirler", "bir sayının kesrini bulma"],
+    connection:"Bilyeleri eş gruplara ayırdın. Şimdi aynı yolu kitap sayfalarında deneyelim.",
+    example:"40 sayfanın beşte ikisini okumak için önce 40 ÷ 5 = 8, sonra 2 × 8 = 16 sayfa buluruz.",
+  },
   math: {
     topics:["yüzde hesabı", "yüzde hesaplama", "yüzdeler", "yüzde problemleri"],
     connection:"Örnekte tutarın bir yüzdesini buldun, şimdi indirimden sonra kalanı bulalım.",

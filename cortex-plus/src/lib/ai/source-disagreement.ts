@@ -1,32 +1,65 @@
-// K087. Yalnız sunucunun öğrenci için bulduğu sayfalardaki tek değerli,
-// aynı başlıklı ve aynı birimli iki satırı karşılaştır. Matematiksel
-// eşdeğerlik, birim dönüşümü veya hangi kaynağın doğru olduğu çıkarılmaz.
+// K087. İki farklı belgeden, soruda açıkça geçen aynı başlıktaki tek değerli
+// satırları karşılaştır. Ölçeği yalnız kıyas için değiştir, alıntı için değil.
 type Page = { documentId?: string; documentName: string; pageNumber: number | null; content: string };
-const key = (s: string) => s.toLocaleLowerCase("tr").replace(/[^\p{L}]+/gu, " ").trim();
-const measurement = /^([\p{L}][\p{L} ]{3,64}?)\s*(?:[:=]\s*| +)(%?[-−+]?\d{1,6}(?:[,.]\d{1,4})?)\s*(%|°[CF]|cm|mm|km|m|kg|mg|g|s|sn|dk|saat|dakika|gün|hafta|ay|yıl|km\/sa|m\/s|kPa|Pa|puan|kişi|oy)?(?:['’]?(?:dir|dır|dur|dür|tir|tır|tur|tür))?[.!]?$/iu;
+const key = (s: string) => s.normalize("NFC").toLocaleLowerCase("tr").replace(/[^\p{L}]+/gu, " ").trim();
+const measurement = /^([\p{L}][\p{L} ]{3,64}?)(?: *[:=] *| +)(% *)?([-−+]? *(?:\d{1,3} \d{3}|\d{1,6})(?:[,.]\d{1,4})?) *(%|° *[CF]|[\p{L}]{1,12}(?: *\/ *[\p{L}]{1,4})?)?[.!]?$/iu;
+
+// Yalnız tam oranı bilinen birimler. Sembolün büyük/küçük harf ayrımını
+// koru (Mg ile mg farklıdır). Ay ve yıl sabit gün sayısına çevrilmez.
+const scales = new Map<string, [string, number]>([
+  ["s", ["s", 1]], ["sn", ["s", 1]], ["saniye", ["s", 1]],
+  ["dk", ["s", 60]], ["dakika", ["s", 60]], ["sa", ["s", 3600]], ["saat", ["s", 3600]],
+  ["mg", ["mg", 1]], ["miligram", ["mg", 1]], ["g", ["mg", 1000]], ["gram", ["mg", 1000]],
+  ["kg", ["mg", 1000000]], ["kilogram", ["mg", 1000000]],
+  ["mm", ["mm", 1]], ["milimetre", ["mm", 1]], ["cm", ["mm", 10]], ["santimetre", ["mm", 10]],
+  ["m", ["mm", 1000]], ["metre", ["mm", 1000]], ["km", ["mm", 1000000]], ["kilometre", ["mm", 1000000]],
+  ["Pa", ["Pa", 1]], ["kPa", ["Pa", 1000]],
+]);
+const sameUnit = new Set(["", "%", "°C", "°F", "gün", "hafta", "ay", "yıl", "km/sa", "m/s", "puan", "kişi", "oy"]);
+function scaleOf(unit: string): [string, number] | undefined {
+  const symbol = unit.replace(/ /gu, "");
+  const lower = symbol.toLocaleLowerCase("tr");
+  const word = /^(?:sn|dk|sa|saniye|dakika|saat|miligram|gram|kilogram|milimetre|santimetre|metre|kilometre|gün|hafta|ay|yıl|puan|kişi|oy)$/u.test(lower)
+    ? lower : symbol;
+  if (sameUnit.has(word)) return [word, 1];
+  return scales.get(word);
+}
+
+function readMeasurement(line: string) {
+  const match = measurement.exec(line.replace(/(?<=[\p{L}\d%])['’]?(?:dir|dır|dur|dür|tir|tır|tur|tür)(?=[.!]?$)/iu, ""));
+  if (!match || (match[2] && match[4])) return null;
+  const scale = scaleOf(match[2] ? "%" : match[4] ?? "");
+  if (!scale) return null;
+  const literal = match[3].replace(/ /gu, "").replace("−", "-").replace(",", ".");
+  const [whole, fraction = ""] = literal.split(".");
+  // 1.500 veya 1,500 hem ondalık hem de binlik ayracı olabilir.
+  if (fraction.length === 3 && /^[+-]?[1-9]\d{0,2}$/u.test(whole)) return null;
+  const [dimension, factor] = scale;
+  // En çok dört ondalık hane. 0,29 kg ve 290 g kayan nokta hatasıyla ayrışmasın.
+  const normalized = BigInt(whole + fraction.padEnd(4, "0")) * BigInt(factor);
+  const value = (match[2] ?? "") + match[3].trim() + (match[4] ? " " + match[4] : "");
+  return { label: key(match[1]), dimension, normalized, value, amount: Number(literal) };
+}
 
 export function sourceDisagreement<T extends Page>(question: string, pages: readonly T[]) {
   if (pages.length < 2) return null;
   const query = " " + key(question) + " ";
-  const found = new Map<string, { page: T; value: string; amount: number }>();
+  type Quote = { page: T; value: string; amount: number };
+  const found = new Map<string, { quote: Quote; normalized: bigint }>();
   for (const page of pages) {
-    if (!page.documentId || !page.pageNumber || !Number.isSafeInteger(page.pageNumber) || page.pageNumber < 1) continue;
-    for (const part of page.content.slice(0, 80000).split(/\n|(?<=[.!?])\s+/u)) {
+    if (!page.documentId?.trim() || !page.pageNumber || !Number.isSafeInteger(page.pageNumber) || page.pageNumber < 1) continue;
+    for (const part of page.content.slice(0, 80000).split(/[\r\n\u2028\u2029]|(?<=[.!?])\s+/u)) {
       if (part.length > 120) continue;
-      const match = measurement.exec(part.trim().replace(/[ \t]+/gu, " "));
-      if (!match) continue;
-      const label = key(match[1]);
+      const measure = readMeasurement(part.trim().normalize("NFC").replace(/\s+/gu, " "));
+      if (!measure) continue;
+      const { label, dimension, normalized, value, amount } = measure;
       if (!label.includes(" ") || !query.includes(" " + label + " ")) continue;
-      const literal = match[2];
-      if (literal.startsWith("%") && match[3]) continue;
-      const unit = literal.startsWith("%") ? "%" : match[3] ?? "";
-      const amount = Number(literal.replace("%", "").replace("−", "-").replace(",", "."));
-      const field = label + "|" + unit;
-      const current = { page, value: literal + (match[3] ? " " + match[3] : ""), amount };
+      const field = label + "|" + dimension;
+      const current = { page, value, amount };
       const prior = found.get(field);
-      if (!prior) found.set(field, current);
-      else if (prior.page.documentId !== page.documentId && prior.amount !== amount) {
-        return { first: prior, second: current };
+      if (!prior) found.set(field, { quote: current, normalized });
+      else if (prior.quote.page.documentId?.trim() !== page.documentId.trim() && prior.normalized !== normalized) {
+        return { first: prior.quote, second: current };
       }
     }
   }

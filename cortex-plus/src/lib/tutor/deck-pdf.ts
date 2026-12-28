@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { representativePages, WHOLE_DOCUMENT_PAGES } from "@/lib/documents/generation-context";
 import { decodeGlyphIdText } from "@/lib/documents/glyph-id-text";
+import { pageChanges } from "@/lib/documents/revision";
 import { prepSourceDocumentIds } from "@/lib/learning/prep-source";
 import { CONVERSATION_SOURCE_MAX_CHARS } from "@/lib/tutor/realtime/conversation-source";
 
@@ -9,7 +10,56 @@ export type DeckPdf = {
   documentId: string;
   title: string;
   pages: { page: number; text: string }[];
+  revision?: { before: string; credits: number };
 };
+
+/** Ek kartlar eski destenin üzerine yazılmaz. Önceki belge yalnız karşılaştırma içindir. */
+export async function loadRevisionDeckPdf(
+  service: SupabaseClient, userId: string, documentId: string,
+  revision: { before: string; pages: number[]; credits: number },
+): Promise<DeckPdf | null> {
+  const { before, pages: selected, credits } = revision;
+  const owned = await service.from("documents").select("id,file_name,source_page_count,sha256")
+    .eq("user_id", userId).eq("status", "completed").is("deleted_at", null)
+    .eq("mime_type", "application/pdf").in("id", [before, documentId]);
+  if (owned.error || owned.data?.length !== 2) return null;
+  const old = owned.data.find(doc => doc.id === before);
+  const current = owned.data.find(doc => doc.id === documentId);
+  if (!old || !current || (old.sha256 && old.sha256 === current.sha256) ||
+      !old.source_page_count || !current.source_page_count ||
+      selected.some(n => n > current.source_page_count)) return null;
+
+  // Sadece onaylanan numaraları oku. Eksik bir eski sayfa ancak önceki
+  // belgenin sonundan sonra geliyorsa yeni sayılır.
+  const rows = await service.from("document_pages")
+    .select("document_id,page_number,text_content,clean_text,extraction_ok,page_kind")
+    .in("document_id", [before, documentId]).in("page_number", selected).order("page_number");
+  if (rows.error || !rows.data) return null;
+  const previous = rows.data.filter(row => row.document_id === before);
+  const updated = rows.data.filter(row => row.document_id === documentId);
+  const expectedOld = selected.filter(n => n <= old.source_page_count);
+  if (previous.length !== expectedOld.length || previous.some((r, i) => r.page_number !== expectedOld[i]) ||
+      updated.length !== selected.length || updated.some((r, i) => r.page_number !== selected[i])) return null;
+
+  const fileName = String(current.file_name ?? "").split(/[\\/]/).pop()?.trim() || "Seçili PDF";
+  const title = ("Ek kartlar · s. " + selected.join(", ") + " · " + fileName).slice(0, 200);
+  const source = { documentId, title, revision: { before, credits } };
+  if (rows.data.some(row => !row.extraction_ok || ["blank", "unreadable", "uncertain"].includes(row.page_kind))) {
+    return { ...source, pages: [] };
+  }
+  const delta = pageChanges(previous, updated, old.source_page_count, current.source_page_count);
+  const usable = new Set(delta.pages.filter(p => p.state === "changed" || p.state === "added").map(p => p.number));
+  if (!selected.every(n => usable.has(n))) return null;
+  const pages = updated.map(row => ({
+    page: row.page_number,
+    text: decodeGlyphIdText(row.text_content?.trim() || row.clean_text?.trim() || "").trim(),
+  }));
+  // Değişiklik sayfanın sonunda olabilir. Bütçe aşılırsa sessizce kırpma.
+  if (pages.some(p => !p.text) || pages.map(p => p.text).join("\n").length > CONVERSATION_SOURCE_MAX_CHARS) {
+    return { ...source, pages: [] };
+  }
+  return { ...source, pages };
+}
 
 /** Yalnız sunucuda tutulan PDF sayfalarını kullan. Eksik metin için modele veya başka dosyaya geçme. */
 export async function loadDeckPdf(

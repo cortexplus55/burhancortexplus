@@ -244,3 +244,32 @@ describe("K001–K004 · ilk seçim ve söylenen hedef", () => {
     expect(screen.getByText("E-posta ile devam et")).toBeTruthy();
   });
 });
+
+it("K005 · yeni konunun ses, tahta, ipucu, cevap ve kayıt öncesi planı ücretsiz kalır", async () => {
+  guided = true;
+  await act(async () => { render(<NativeFirstRun onClose={vi.fn()} />); });
+  tap("Bir sınava hazırlanıyorum");
+  const phrase = "YKS matematik doğru orantı öğrenmek istiyorum";
+  fireEvent.change(screen.getByLabelText("Ya da hedefini anlat"), {target:{value:phrase}});
+  tap("Hedefimle devam et");
+  expect(screen.getByText("Doğru orantı")).toBeTruthy();
+  expect(spoken).toHaveLength(0);
+  tap("Sesli başla");
+  await waitFor(() => expect(spoken[0].text).toContain("doğru orantılıdır"));
+  end(0);
+  await waitFor(() => expect(spoken[1].text).toContain("kişi başına"));
+  const part = Number(spoken[1].text.match(/kişi başına (\d+)/)?.[1]);
+  expect(screen.getByText(new RegExp("÷ .* = " + part + "$"))).toBeTruthy();
+  end(1);
+  await waitFor(() => expect(spoken[2].text).toContain("üç kişi"));
+  end(2);
+  tap(String(part));
+  expect(screen.getByText(/Her kişi için/)).toBeTruthy();
+  tap(String(part * 3));
+  expect(screen.getByText(/Doğru!/)).toBeTruthy();
+  tap("Planımı gör");
+  expect(screen.getByText("Tarifi daha fazla kişi için uyarla")).toBeTruthy();
+  expect(localStorage.getItem("cp.guest.plan.1")).toContain('"sample":"ratio"');
+  expect(JSON.stringify(localStorage)).not.toContain(phrase);
+  expect(fetch).not.toHaveBeenCalled();
+});

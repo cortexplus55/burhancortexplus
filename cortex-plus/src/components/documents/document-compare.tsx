@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { RevisionDeck } from "./revision-deck";
 import { SourcePageButton } from "@/components/parity/source-page-drawer";
 import type { Revision, PageDelta } from "@/lib/documents/revision";
 import "@/styles/document-compare.css";
@@ -60,7 +61,7 @@ export function DocumentCompare({ pdfs }: { pdfs: SavedPdf[] }) {
         {before === after ? <small>İki farklı kayıt seç.</small> : null}
         <button type="button" className="cx-page-btn cx-glass" disabled={busy || !oldFile || !newFile || before === after}
           onClick={() => void compare()}>{busy ? "Karşılaştırılıyor…" : "Karşılaştır · 0 Kredi"}</button>
-        <small>Mevcut kayıtlar okunur. İlerlemen ve kaynak bağlantıların korunur. İçerik yeniden üretilmez.</small>
+        <small>Mevcut kayıtlar okunur. İlerlemen ve kaynak bağlantıların korunur. Karşılaştırma içerik üretmez.</small>
         {error ? <p role="alert">Sürümler açılamadı. Her iki PDF’nin de hazır olduğunu kontrol et.</p> : null}
         {report && oldFile && newFile ? (
           <>
@@ -107,6 +108,8 @@ export function DocumentCompare({ pdfs }: { pdfs: SavedPdf[] }) {
                 </div>
               ))}
             </details> : null}
+            {process.env.NEXT_PUBLIC_PDF_REVISION_DECK === "on" &&
+              <RevisionDeck key={before + ":" + after} before={before} after={after} report={report} />}
             {oldFile.prepId ? <Link href={`/deneme-sinavlari/${oldFile.prepId}`} className="cx-page-btn cx-glass">Çalışmama dön</Link> : null}
           </>
         ) : null}

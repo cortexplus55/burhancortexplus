@@ -259,11 +259,44 @@ test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta ge
   await page.setViewportSize({ width: 360, height: 800 });
   await setup(page);
   await page.addInitScript(() => window.localStorage.setItem("cortex-gamification-v1", "1"));
-  const message = "Doğru yanlış olarak bu konudan bana 5 tane kart oluştur.";
+  const task = "Doğru yanlış olarak bu konudan bana 5 tane kart oluştur.";
+  const message = "Daha basit anlat ve " + task;
   const history = [{ role: "user", text: HEARD }, { role: "assistant", text: ANSWER }];
   const requests: unknown[] = [];
   let operationId = "";
   let speech = 0;
+  // route.fulfill tek parça döner. Yalnız işaretli turu ikiye bölüp ikinci
+  // parçayı tarayıcı açıklamanın WAV kaydını gerçekten çalana kadar tut.
+  await page.addInitScript(() => {
+    const fetchTurn = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await fetchTurn(input, init);
+      if (!response.headers.has("x-test-explanation")) return response;
+      const body = await response.text();
+      const split = body.indexOf('{"t":"deck_request"');
+      if (split < 1) throw new Error("Açıklamadan sonra teklif bekleniyordu");
+      const bytes = new TextEncoder();
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        if (this instanceof HTMLAudioElement && this.src.startsWith("blob:")) {
+          HTMLMediaElement.prototype.play = play;
+          this.addEventListener("playing", () => {
+            document.documentElement.dataset.explanationPlaying = "yes";
+          }, { once: true });
+        }
+        return play.call(this);
+      };
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes.encode(body.slice(0, split)));
+          window.addEventListener("test:send-deck", () => {
+            controller.enqueue(bytes.encode(body.slice(split)));
+            controller.close();
+          }, { once: true });
+        },
+      }), { headers: { "Content-Type": "application/x-ndjson" } });
+    };
+  });
   await page.route("**/api/tutor/realtime-session/turn", async (route) => {
     if (parseTurn(route).kind === "greeting") return route.fulfill(ndjson(greetingEvents(GREETING)));
     speech++;
@@ -271,9 +304,9 @@ test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta ge
     if (speech > 2) return route.fulfill(ndjson(answerEvents("Su zardan nasıl geçer?", "Su osmozla geçebilir.")));
     const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
     operationId = body.match(/name="deckOperationId"\r\n\r\n([\da-f-]+)/i)?.[1] ?? "";
-    const events = answerEvents(message, "Beş doğru yanlış sorusu istediğini anladım.");
-    events.splice(1, 1, { t: "deck_request", request: { operationId, message, history } });
-    return route.fulfill(ndjson(events));
+    const events = answerEvents(message, "Zarı bazı maddeleri geçiren bir kapı gibi düşün.");
+    events.splice(-1, 0, { t: "deck_request", request: { operationId, message, history } });
+    return route.fulfill({ ...ndjson(events), headers: { "x-test-explanation": "1" } });
   });
   await page.route("**/api/tutor/study-deck", (route) => {
     requests.push(route.request().postDataJSON());
@@ -296,13 +329,17 @@ test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta ge
   await expect(call.locator(".cx-call-board-title")).toHaveText(HEARD, { timeout: 12_000 });
   await say();
   const offer = call.getByRole("group", { name: "Kart üretimi onayı" });
+  await expect(page.locator("html")).toHaveAttribute("data-explanation-playing", "yes", { timeout: 12_000 });
+  await expect(offer).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("test:send-deck")));
   await expect(offer).toBeVisible({ timeout: 12_000 });
   expect(requests).toHaveLength(0);
   await offer.getByRole("button", { name: /5 doğru yanlış sorusu hazırla · \d+ Kredi/ }).click();
   const deck = call.getByRole("region", { name: "Doğru / Yanlış" });
   await expect(deck).toContainText("Kart 1 / 5", { timeout: 12_000 });
   expect(operationId).toHaveLength(36);
-  expect(requests).toEqual([{ operationId, message, history }]);
+  expect(requests).toEqual([{ operationId, message: task, history }]);
   await deck.getByRole("button", { name: "Doğru", exact: true }).click();
   await deck.getByRole("button", { name: "Sonraki kart" }).click();
   await expect(deck).toContainText("Kart 2 / 5");

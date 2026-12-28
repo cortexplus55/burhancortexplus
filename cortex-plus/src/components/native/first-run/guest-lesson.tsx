@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { FirstRunAnswers } from "@/lib/platform/first-run";
-import { GUEST_SOUND_KEY, guestSubjects, rememberGuest, SAMPLES, type GuestDraft, type SampleId } from "@/lib/platform/guest-lesson";
+import { GUEST_SOUND_KEY, allowedSample, guestSubjects, previewLesson, rememberGuest, SAMPLES, type GuestDraft, type SampleId } from "@/lib/platform/guest-lesson";
 import { notePreview } from "@/lib/platform/sample-continuity";
 import { studioScreen } from "@/lib/studio-screen";
 import { FirstLessonPreview } from "./first-lesson-preview";
@@ -23,13 +23,14 @@ function audioPreference() {
 export function GuestLesson({ answers, closing, resume, preferred, onSave }: Props) {
   const { goal, detail } = resume ?? answers;
   const subjects = guestSubjects({ goal, detail });
-  const chosen = preferred && subjects.includes(preferred) ? preferred : undefined;
+  const chosen = preferred && allowedSample(subjects, preferred) ? preferred : undefined;
   const [sample, setSample] = useState<SampleId>(resume?.sample ?? chosen ?? subjects[0]);
   const [stage, setStage] = useState<"subject" | "sound" | "lesson" | "plan">(
     resume ? "plan" : !chosen && subjects.length > 1 ? "subject" : "sound",
   );
   const [audio, setAudio] = useState(audioPreference);
-  const lesson = SAMPLES[sample];
+  const [seed] = useState(() => Math.floor(Math.random() * 0x100000000));
+  const lesson = previewLesson(sample, seed);
 
   function select(id: SampleId) {
     setSample(id);

@@ -5,6 +5,10 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261228234000_daily_digest_claim
+-- Önce eski özet göndericisine dönün. 20261228234000_daily_digest_claim.sql
+-- günlük gönderim işlevini ve benzersiz dizini kaldırır. Denetim kayıtları korunur.
+
 -- ── 20261228232000_weekly_daily_plan
 -- Önce eski planlayıcıya dönün. 20261228232000_weekly_daily_plan.sql planı
 -- güncelleyen işlevi ve çizelge tetikleyicisini kaldırır. Geçmiş korunur.

@@ -873,3 +873,22 @@ it("K087 · yalnız notlar kipinde iki sayfanın çelişkisini gösterir, üçü
   expect(h.llmCalls).toHaveLength(0);
   expect(h.searchWeb).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["Deney süresi", "45 dk", "1 saat"],
+  ["Numune kütlesi", "1,5 kg", "1450 g"],
+])("K087 · %s çelişkisinde tahta her kaynağın kendi ölçüsünü korur", async (title, left, right) => {
+  const docs = [
+    { documentId: "a", documentName: "Deney.pdf", pageNumber: 6, content: `${title}: ${left}.` },
+    { documentId: "b", documentName: "Sonuç.pdf", pageNumber: 2, content: `${title} = ${right}.` },
+  ];
+  const h = turnHarness({ searchDocuments: async () => docs });
+  const events = await run(h, baseInput({
+    source: { mode: "only", documentIds: ["a", "b"] },
+    audioParts: [new File([`Notlarımda ${title} nedir?`], "not.wav", { type: "audio/wav" })],
+  }));
+  expect(events.find(e => e.t === "card")?.card.body).toBe(`Deney.pdf · s. 6 · ${left} / Sonuç.pdf · s. 2 · ${right}`);
+  expect(events.at(-1)).toMatchObject({ t: "done", text: expect.stringContaining("farklı değerler") });
+  expect(h.llmCalls).toHaveLength(0);
+  expect(h.searchWeb).not.toHaveBeenCalled();
+});

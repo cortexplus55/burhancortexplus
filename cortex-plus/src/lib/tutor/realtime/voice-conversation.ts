@@ -86,7 +86,8 @@ type Active = {
   kind: VoiceTurnKind;
   reply: Reply;
   userTurnId: string | null;
-  deckMessage?: string;
+  /** İlk sesle söz birleştirme biter. Teklif, anlatımın sonuna kadar bu tura bağlı kalır. */
+  deckIntent?: Pick<DeckRequest, "operationId" | "message">;
   audioStarted: boolean;
   lastStartedKey?: string;
   done: boolean;
@@ -936,6 +937,7 @@ export class VoiceConversation {
         this.options.onPrepared?.(event.snapshot);
         break;
       case "stt": {
+        active.deckIntent = undefined;
         if (event.ignored) {
           this.ignoreTurn(active);
           return;
@@ -957,11 +959,14 @@ export class VoiceConversation {
         if (this.pending && this.pending.userTurnId === active.userTurnId) {
           this.pending.parts = event.text.trim() ? [{ text: event.text.trim(), wav: null }] : [];
           this.pending.deckUncertain ||= Boolean(event.deckUncertain || event.uncertain.length);
-          if (this.pending.deckOperationId && !this.pending.deckUncertain) active.deckMessage = event.text.trim();
+          if (this.pending.deckOperationId && !this.pending.deckUncertain && event.text.trim()) {
+            active.deckIntent = { operationId: this.pending.deckOperationId, message: event.text.trim() };
+          }
         }
         break;
       }
       case "speech_check": {
+        active.deckIntent = undefined;
         if (!active.userTurnId || !this.options.callbacks.speechCheck) break;
         const draft = this.turns.find(turn => turn.id === active.userTurnId);
         if (draft) draft.text = "";
@@ -971,11 +976,15 @@ export class VoiceConversation {
         break;
       }
       case "deck_request": {
-        const pending = this.pending;
-        if (!pending?.deckOperationId || pending.userTurnId !== active.userTurnId || pending.deckUncertain ||
-            event.request?.operationId !== pending.deckOperationId || !active.deckMessage ||
-            event.request.message !== active.deckMessage || !Array.isArray(event.request.history)) break;
+        const intent = active.deckIntent;
+        if (!intent || event.request?.operationId !== intent.operationId ||
+            event.request.message !== intent.message || !Array.isArray(event.request.history)) break;
+        // Ses başladıktan sonra pending boşalır. Yeni bir söze geçen öğrencinin
+        // bekleyen turunu eski açıklamanın sonundaki teklif kapatmamalı.
+        if (this.pending ? this.pending.userTurnId !== active.userTurnId || this.pending.deckUncertain
+          : !active.audioStarted || this.held || this.userSpeaking) break;
         // İşlemi devretmeden sözü kapat. Yinelenen olay ya da hemen sonraki söz aynı isteği tekrar etmez.
+        active.deckIntent = undefined;
         this.pending = null;
         this.options.callbacks.deckRequest?.(event.request);
         break;

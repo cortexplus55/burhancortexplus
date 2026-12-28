@@ -42,6 +42,8 @@ function deckId(input: Input, reservationId: string) {
   const identity = [input.userId, input.operationId, input.kind, input.topic, input.count, input.context];
   // Aynı adlı dosyalar da ayrıdır. Eski konu destelerinin anahtarı değişmez.
   if (input.pdf) identity.push(input.pdf.documentId);
+  // Ek desteyi aynı adlı dosyadan ve farklı bir değişiklik seçiminden ayır.
+  if (input.pdf?.revision) identity.push("revision", input.pdf.revision.before, JSON.stringify(input.pdf.pages));
   if (input.fromMistakes) identity.push("open-mistakes");
   return uuidFor(JSON.stringify(identity), reservationId);
 }
@@ -222,8 +224,11 @@ export async function createTeacherDeck(service: SupabaseClient, request: Input)
     const scope = input.fromMistakes ? await loadMistakeDeckScope(service, userId, count) : null;
     if (scope && !scope.ok) return scope;
     signal.throwIfAborted();
-    const charge = await reserveCredits(service, userId, action(kind), key);
+    const charge = input.pdf?.revision
+      ? await reserveCredits(service, userId, action(kind), key, 1, { approvedCredits: input.pdf.revision.credits })
+      : await reserveCredits(service, userId, action(kind), key);
     if (!charge.ok) {
+      if (charge.reason === "price_changed") return { ok: false, status: 409, error: charge.reason };
       if (charge.reason === "operation_completed") return await replay(service, input, key) ?? conflict;
       if (charge.reason === "operation_in_progress" || charge.reason === "invalid_action") {
         return { ok: false, status: 409, error: charge.reason };

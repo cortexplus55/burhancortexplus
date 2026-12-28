@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /*
@@ -44,8 +45,13 @@ function table(state: State, name: string): Row[] {
 }
 
 /** Küçük sahte PostgREST: eq/gte/lt süzgeçleri, head sayımı, insert. */
-function client(state: State): SupabaseClient {
+function client(state: State, db?: PGlite): SupabaseClient {
   return {
+    async rpc(name: string, args: { p_day: string }) {
+      if (name !== "claim_daily_digest" || !db) return { error: { code: "not_configured" }, data: null };
+      const { rows } = await db.query<{ status: string }>("select claim_daily_digest($1) status", [args.p_day]);
+      return { data: rows[0].status, error: null };
+    },
     from(name: string) {
       const rows = table(state, name);
       const filters: ((row: Row) => boolean)[] = [];
@@ -71,6 +77,10 @@ function client(state: State): SupabaseClient {
         order: () => builder,
         limit: () => builder,
         insert: async (values: Row) => {
+          if (name === "audit_logs" && db) {
+            await db.query("insert into audit_logs(action,entity_type,entity_id) values ($1,$2,$3)",
+              [values.action, values.entity_type, values.entity_id]);
+          }
           rows.push({ ...values });
           return { error: null };
         },
@@ -161,23 +171,86 @@ describe("günlük özet: metin", () => {
 });
 
 describe("günlük özet: gönderim", () => {
+  let db: PGlite;
+  const sql = (folder: string) => readFileSync(`supabase/${folder}/20261228234000_daily_digest_claim.sql`, "utf8");
+  beforeAll(async () => {
+    db = new PGlite();
+    await db.exec(`create role service_role; create role authenticated; create role anon;
+      create table audit_logs(id uuid primary key default gen_random_uuid(), action text not null, entity_id text, entity_type text);
+      grant select,insert on audit_logs to service_role;`);
+    await db.exec(sql("migrations"));
+  }, 30_000);
+  afterAll(() => db.close());
+  beforeEach(async () => {
+    await db.exec("reset role; truncate audit_logs; set role service_role");
+  });
+
   it("gönderir ve günlüğe yazar; aynı gün ikinci kez göndermez; force kilidi aşar", async () => {
     const s = state();
-    const send = vi.fn(async (_mail: { to: string; subject: string }) => ({ ok: true as const }));
-    const first = await sendDailyDigest(client(s), { now: NOW, send });
+    const send = vi.fn<(mail: { to: string; subject: string }) => Promise<{ ok: true }>>().mockResolvedValue({ ok: true });
+    const first = await sendDailyDigest(client(s, db), { now: NOW, send });
     expect(first.ok).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0]?.[0]).toMatchObject({ to: "cortexplus@cortexplus.app" });
     expect(s.audit).toHaveLength(1);
     expect(s.audit[0]).toMatchObject({ action: DIGEST_AUDIT_ACTION, entity_id: "2026-10-18" });
 
-    const second = await sendDailyDigest(client(s), { now: NOW, send });
+    const second = await sendDailyDigest(client(s, db), { now: NOW, send });
     expect(second).toEqual({ ok: false, reason: "already_sent" });
     expect(send).toHaveBeenCalledTimes(1);
 
-    const forced = await sendDailyDigest(client(s), { now: NOW, send, force: true });
+    const forced = await sendDailyDigest(client(s, db), { now: NOW, send, force: true });
     expect(forced.ok).toBe(true);
     expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0]).not.toHaveProperty("idempotencyKey");
+  });
+
+  it("K093 · aynı İstanbul gününde 12 eşzamanlı istekte tek gönderim, ertesi gün yeni hak", async () => {
+    const s = state();
+    const send = vi.fn<(mail: { to: string }) => Promise<{ ok: true }>>().mockResolvedValue({ ok: true });
+    const attempts = await Promise.all(Array.from({ length: 12 }, () => sendDailyDigest(client(s, db), { now: NOW, send })));
+    expect(attempts.filter(result => result.ok)).toHaveLength(1);
+    expect(attempts.filter(result => !result.ok && ["already_claimed", "already_sent"].includes(result.reason))).toHaveLength(11);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toMatchObject({ idempotencyKey: "ops-daily-digest-2026-10-18", singleProvider: true });
+    expect(s.audit).toHaveLength(1);
+    await sendDailyDigest(client(s, db), { now: new Date("2026-10-18T21:00:00Z"), send });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0]).toMatchObject({ idempotencyKey: "ops-daily-digest-2026-10-19" });
+  });
+
+  it("gönderim yanıtı kaybolunca günlük hak korunur, yalnız yönetici tekrar gönderebilir", async () => {
+    const s = state();
+    const send = vi.fn(async () => ({ ok: true as const })).mockRejectedValueOnce(new Error("timeout"));
+    await expect(sendDailyDigest(client(s, db), { now: NOW, send })).rejects.toThrow("timeout");
+    expect(await sendDailyDigest(client(s, db), { now: NOW, send })).toEqual({ ok: false, reason: "already_claimed" });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(s.audit).toHaveLength(0);
+    expect((await sendDailyDigest(client(s, db), { now: NOW, send, force: true })).ok).toBe(true);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("önceki sürümün başarılı özetinden sonra yeni hak ayırmaz", async () => {
+    await db.query("insert into audit_logs(action,entity_id) values ($1,$2)", [DIGEST_AUDIT_ACTION, digestDayKey(NOW)]);
+    const send = vi.fn(async () => ({ ok: true as const }));
+    expect(await sendDailyDigest(client(state(), db), { now: NOW, send })).toEqual({ ok: false, reason: "already_sent" });
+    expect(send).not.toHaveBeenCalled();
+    expect((await db.query("select * from audit_logs")).rows).toHaveLength(1);
+  });
+
+  it("göç uygulanmamışsa göndermez, normal kullanıcı çağrı yapamaz, geri alma günlükleri korur", async () => {
+    const send = vi.fn(async () => ({ ok: true as const }));
+    await expect(sendDailyDigest(client(state()), { now: NOW, send })).resolves.toMatchObject({ ok: false, detail: "digest_claim_failed" });
+    expect(send).not.toHaveBeenCalled();
+    for (const role of ["anon", "authenticated"]) {
+      await db.exec(`set role ${role}`);
+      await expect(db.query("select claim_daily_digest(current_date)")).rejects.toThrow(/permission denied for function/);
+    }
+    await db.exec("set role service_role; select claim_daily_digest(current_date); reset role");
+    await db.exec(sql("rollback"));
+    expect((await db.query("select * from audit_logs")).rows).toHaveLength(1);
+    await db.exec(sql("migrations"));
+    expect((await db.query("select claim_daily_digest(current_date) status")).rows).toEqual([{ status: "already_claimed" }]);
   });
 
   it("kapalıysa ya da posta gitmezse günlüğe yazmaz", async () => {
@@ -186,8 +259,8 @@ describe("günlük özet: gönderim", () => {
       ok: false,
       reason: "disabled",
     });
-    const failing = vi.fn(async (_mail: { to: string }) => ({ ok: false as const, reason: "smtp_send_failed" }));
-    const result = await sendDailyDigest(client(s), { now: NOW, send: failing });
+    const failing = vi.fn(async () => ({ ok: false as const, reason: "smtp_send_failed" }));
+    const result = await sendDailyDigest(client(s, db), { now: NOW, send: failing });
     expect(result).toEqual({ ok: false, reason: "send_failed", detail: "smtp_send_failed" });
     expect(s.audit).toHaveLength(0);
   });

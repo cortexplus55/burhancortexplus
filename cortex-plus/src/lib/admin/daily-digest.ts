@@ -23,9 +23,9 @@ import {
   ödeme, üretim hatası, takılı üretim. Vercel Hobby iki cron'a izin verdiği için ayrı bir
   cron yok; özet 06:00 UTC'deki (09:00 TRT) `subscription-renewal` turunun sonunda gider.
 
-  Aynı gün iki kez gitmesin diye gönderim `audit_logs`'a yazılır (`ops.daily_digest`,
-  entity_id = TRT günü); cron yeniden tetiklense bile ikinci posta çıkmaz. Yönetici
-  panelindeki "Özeti şimdi gönder" `force` ile bu kilidi aşar.
+  Cron, gönderimden önce TRT günü için tek bir hak ayırır. Başarılı gönderim ayrıca
+  `ops.daily_digest` olarak kaydedilir. Yanıt kaybolursa otomatik tekrar yapılmaz.
+  Yönetici panelindeki "Özeti şimdi gönder" `force` ile bu kilidi aşar.
 
   Alıcı tek operasyon adresi; `ADMIN_DIGEST_EMAIL` ile değişir, `off` yazılırsa gönderilmez.
   Posta ne öğrenci adı ne e-posta taşır — yalnız sayılar.
@@ -311,7 +311,7 @@ export function renderDailyDigest(
 
 export type DigestSendResult =
   | { ok: true; to: string; digest: DailyDigest }
-  | { ok: false; reason: "disabled" | "already_sent" | "send_failed"; detail?: string };
+  | { ok: false; reason: "disabled" | "already_sent" | "already_claimed" | "send_failed"; detail?: string };
 
 export async function sendDailyDigest(
   service: SupabaseClient,
@@ -329,20 +329,19 @@ export async function sendDailyDigest(
   if (!to) return { ok: false, reason: "disabled" };
 
   const dayKey = digestDayKey(now);
-  if (!options.force) {
-    const { data: sentBefore } = await service
-      .from("audit_logs")
-      .select("id")
-      .eq("action", DIGEST_AUDIT_ACTION)
-      .eq("entity_id", dayKey)
-      .limit(1)
-      .maybeSingle();
-    if (sentBefore) return { ok: false, reason: "already_sent" };
-  }
-
   const digest = await collectDailyDigest(service, { now });
   const mail = renderDailyDigest(digest);
-  const result = await (options.send ?? sendEmail)({ to, ...mail });
+  if (!options.force) {
+    // Hazırlık hatası hakkı tüketmesin. Doğrulanamayan hakla e-posta çıkarma.
+    const { data, error } = await service.rpc("claim_daily_digest", { p_day: dayKey });
+    if (!error && (data === "already_sent" || data === "already_claimed")) return { ok: false, reason: data };
+    if (error || data !== "claimed") return { ok: false, reason: "send_failed", detail: "digest_claim_failed" };
+  }
+
+  const result = await (options.send ?? sendEmail)({
+    to, ...mail,
+    ...(options.force ? {} : { idempotencyKey: `ops-daily-digest-${dayKey}`, singleProvider: true }),
+  });
   if (!result.ok) return { ok: false, reason: "send_failed", detail: result.reason };
 
   await auditLog(service, {

@@ -1,3 +1,4 @@
+import { arithmeticExample, generatedTopics } from "./guest-arithmetic";
 import { goalDetail, GOALS, type FirstRunAnswers } from "./first-run";
 
 // Guest data is local, short-lived, and restricted to catalog IDs. Never persist a name,
@@ -19,7 +20,7 @@ export type Sample = {
   explanation: string;
 };
 
-export const SAMPLES = {
+const prepared = {
   math: {
     subject: "Matematik", topic: "Yüzde hesabı", minutes: 6,
     follow: ["İndirimli fiyatı bul", "İki indirimi karşılaştır"],
@@ -72,6 +73,7 @@ export const SAMPLES = {
   },
 } satisfies Record<string, Sample>;
 
+export const SAMPLES = { ...prepared, ...generatedTopics };
 export type SampleId = keyof typeof SAMPLES;
 export type GuestDraft = Pick<FirstRunAnswers, "goal" | "detail"> & { sample: SampleId };
 
@@ -84,6 +86,15 @@ export function guestSubjects({ goal, detail }: Pick<FirstRunAnswers, "goal" | "
   return ["math", "physics", "english"];
 }
 
+export function allowedSample(subjects: SampleId[], id: SampleId) {
+  return subjects.includes(id) || (subjects.includes("math") && (id === "fraction" || id === "ratio"));
+}
+
+export function previewLesson(id: SampleId, seed: number): Sample {
+  if (id === "fraction" || id === "ratio") return arithmeticExample(id, seed);
+  return prepared[id];
+}
+
 export function readGuest(raw: string | null, now: number): GuestDraft | null {
   try {
     if (!raw || raw.length > 500) return null;
@@ -91,7 +102,7 @@ export function readGuest(raw: string | null, now: number): GuestDraft | null {
     if (!Number.isSafeInteger(at) || at > now || now - at >= GUEST_TTL) return null;
     if (!GOALS.some(g => g.id === goal)) return null;
     if (goal === "genel" ? detail !== "" : !goalDetail(goal, detail)) return null;
-    if (!guestSubjects({ goal, detail }).includes(sample)) return null;
+    if (!allowedSample(guestSubjects({ goal, detail }), sample)) return null;
     return { goal, detail, sample };
   } catch { return null; }
 }
