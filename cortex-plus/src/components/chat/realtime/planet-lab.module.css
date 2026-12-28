@@ -1,0 +1,76 @@
+.lab {
+  display: grid;
+  gap: 5px;
+  width: min(100%, 30rem);
+  min-width: 0;
+  margin: 8px auto;
+  color: #262338;
+  font: 500 .91rem/1.35 var(--font-sans, sans-serif);
+  color-scheme: light;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+  border-radius: 16px;
+  padding: 8px;
+  background: linear-gradient(#59488e0f 1px, transparent 1px) 0 0 / 21px 21px,
+    linear-gradient(90deg, #59488e0f 1px, transparent 1px) 0 0 / 21px 21px, #fffbf3;
+}
+.lab .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.lab select,
+.lab button,
+.lab label,
+.lab .row > span {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+}
+.lab select, .lab button {
+  cursor: pointer;
+  padding: 4px 6px;
+  background: #eeeaf9;
+}
+.lab select { display: block; width: 100%; }
+.lab .share { background: #302752; color: #fff; flex-grow: 2; border-radius: 99px; }
+.lab input {
+  min-height: 44px;
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  accent-color: #5946aa;
+}
+.lab :is(input,button,select):focus-visible { outline: 3px solid #664bbc; outline-offset: 1px; }
+.lab .space {
+  width: 100%;
+  height: auto;
+  max-height: clamp(120px, 21dvh, 225px);
+  aspect-ratio: 2;
+  border-radius: 12px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 32% 8%,#302756,transparent 76%),#101125;
+}
+.lab .note, .lab .hint { margin: 0; padding-inline: 3px; overflow-wrap: anywhere; }
+.lab .note { font-weight: 670; }
+.lab .hint { color: #59546e; font-size: .835rem; }
+@container (max-width: 285px) {
+  .lab .row { gap: 3px; font-size: .82rem; }
+  .lab select, .lab button { padding-inline: 2px; }
+}
+@container (max-width: 224px) {
+  .lab .row { flex-wrap: wrap; }
+  .lab .row > :is(select, label) { flex-basis: 100%; }
+}
