@@ -74,3 +74,27 @@ it("eski komutu ders konusu olarak seçmez", () => {
 it.each(["podcast yapma", "‘Bu konudan podcast hazırla’ dedi", "PDF'den podcast hazırla", "Şimdi değil, podcast hazırla",
   "Bir podcast ve beş kart hazırla", "Üç podcast yap", "Ders sesini 5 dakikalık podcast yap"])("yetkisiz işlem üretmez · %s",
   text => expect(readPodcastCommand(text)).toBeNull());
+
+it("değişmiş konu, süre veya kaynağa aynı onayla ikinci kez ücret ayırmaz", async () => {
+  expect((await post()).status).toBe(200);
+  for (const update of [{ length: "derin" }, { topic: "Fonksiyonlar" }, { documentId: randomUUID() },
+    { topic: "Fonksiyonlar", clientRequestId: input.clientRequestId.toUpperCase() }]) {
+    const response = await post(update);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "operation_conflict" });
+  }
+  expect(h.run).toHaveBeenCalledTimes(1);
+  expect(h.source).toHaveBeenCalledTimes(1);
+  expect(db.reservations()).toHaveLength(1);
+  expect(db.db.tables.podcasts).toHaveLength(1);
+  expect((await post({ clientRequestId: randomUUID(), topic: "Fonksiyonlar" })).status).toBe(200);
+  expect(h.run).toHaveBeenCalledTimes(2);
+});
+
+it("kimliksiz fiyat onayını reddeder, eski kaydın teyitli teslimini ücretsiz açar", async () => {
+  expect((await post({ clientRequestId: undefined })).status).toBe(400);
+  const saved = await (await post()).json();
+  db.reservations()[0].idempotency_key = "studio-podcast:" + userId + ":" + saved.podcastId;
+  expect(await (await post()).json()).toMatchObject({ cached: true, creditsSpent: 0, podcastId: saved.podcastId });
+  expect(h.run).toHaveBeenCalledTimes(1);
+});

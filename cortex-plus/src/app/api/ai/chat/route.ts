@@ -147,6 +147,7 @@ import { lessonPathAction, lessonPathRequested, lessonPathTurnLine, noExamReques
 import { pdfIntroPages } from "@/lib/teacher/pdf-intro";
 import { welcomeAnswerApplies } from "@/lib/teacher/welcome-turn";
 import { reviewMistake } from "@/lib/learning/mistake-notebook";
+import { notePermission } from "@/lib/tutor/note-permission";
 import { maybeWriteTutorNotes } from "@/lib/tutor/memory-notes";
 import { classifyIntent, directorTurnLine } from "@/lib/teacher/director";
 import { ensureDocumentMap } from "@/lib/documents/document-map-load";
@@ -424,8 +425,12 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     const dossierEarly = teacherV2 && !rest.prepId ? loadStudentDossier(service, userId).catch(() => null) : null;
     // Faz 11: öğrenci bağlamı (dosya + açık yanlışlar + konu durumu + öğretmen notları). Dosyanın aynı okumasını paylaşır
     // (ikinci sorgu yok); düşerse dosya bloğu kalır.
+    const permission = notePermission(userId, guard.ctx.userMetadata, async () => {
+      const { data, error } = await guard.ctx.supabase.auth.getUser();
+      return error ? null : data.user;
+    });
     const tutorContextEarly = dossierEarly
-      ? buildTutorStudentContext(service, userId, { dossier: dossierEarly }).catch(() => null)
+      ? buildTutorStudentContext(service, userId, { dossier: dossierEarly, noteSubject: permission ? message : undefined }).catch(() => null)
       : null;
     const parallelModeration = (Boolean(rest.prepId) || teacherV2) && !imageUrl;
     const modelAbort = new AbortController();
@@ -1336,7 +1341,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     if (teacherV2 && !rest.prepId && rest.conversationId && charge && !welcomeTurn) {
       const notedConversationId = rest.conversationId;
       after(() =>
-        maybeWriteTutorNotes(service, { userId, conversationId: notedConversationId }).then((result) => {
+        maybeWriteTutorNotes(service, { userId, permission, conversationId: notedConversationId }).then((result) => {
           if (result.written) forgetTutorContext(userId);
         }),
       );
@@ -1355,7 +1360,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     const welcomeConversationId = rest.conversationId ?? savedConversationId ?? null;
     if (welcomeTurn && charge && welcomeConversationId) {
       after(() =>
-        maybeWriteTutorNotes(service, { userId, conversationId: welcomeConversationId, force: "welcome" }).then((result) => {
+        maybeWriteTutorNotes(service, { userId, permission, conversationId: welcomeConversationId, force: "welcome" }).then((result) => {
           if (result.written) forgetTutorContext(userId);
         }),
       );

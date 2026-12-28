@@ -24,20 +24,20 @@ const cards = [
 
 type Row = Record<string, unknown>;
 function table(db: PGlite, name: string) {
-  if (!["flashcard_sets", "flashcards", "credit_reservations"].includes(name)) throw new Error(name);
+  if (!["flashcard_sets", "flashcards", "credit_reservations", "documents", "document_pages"].includes(name)) throw new Error(name);
   const column = (field: string) => {
     if (!/^[a-z_]+$/.test(field)) throw new Error(field);
     return field;
   };
   const filters: string[] = [];
   const values: unknown[] = [];
-  let order = "";
+  let order = "", range = "";
   let add: Row[] | undefined;
   let remove = false;
   const bind = (value: unknown) => "$" + values.push(value);
   async function execute() {
     const where = filters.length ? " WHERE " + filters.join(" AND ") : "";
-    let sql = "SELECT * FROM " + name + where + order;
+    let sql = "SELECT * FROM " + name + where + order + range;
     if (add) {
       const fields = Object.keys(add[0]).map(column);
       const rows = add.map(row => "(" + fields.map(key => bind(row[key])).join(",") + ")");
@@ -51,6 +51,15 @@ function table(db: PGlite, name: string) {
   const builder = {
     select() { return builder; },
     eq(key: string, val: unknown) { filters.push(column(key) + "=" + bind(val)); return builder; },
+    is(key: string, val: null) { expect(val).toBeNull(); filters.push(column(key) + " IS NULL"); return builder; },
+    in(key: string, options: unknown[]) {
+      filters.push(column(key) + " IN (" + options.map(bind).join(",") + ")");
+      return builder;
+    },
+    range(first: number, last: number) {
+      range = " LIMIT " + bind(last - first + 1) + " OFFSET " + bind(first);
+      return builder;
+    },
     insert(data: Row[] | Row) { add = Array.isArray(data) ? data : [data]; return builder; },
     delete() { remove = true; return builder; },
     order(key: string) { order = " ORDER BY " + column(key); return builder; },
@@ -66,8 +75,8 @@ function table(db: PGlite, name: string) {
   return builder;
 }
 
-async function voiceRequest() {
-  const text = "Daha basit anlat ve bu konudan bana beş kart oluştur.";
+async function voiceRequest(documentId?: string) {
+  const text = documentId ? "Bu PDF’den beş kart hazırla." : "Daha basit anlat ve bu konudan bana beş kart oluştur.";
   const events: VoiceTurnEvent[] = [];
   const deps: VoiceTurnDeps = {
     now: () => 0, log() {}, usage() {}, ttsModel: "fixture",
@@ -78,12 +87,17 @@ async function voiceRequest() {
   };
   await runVoiceTurn({
     kind: "speech", audioParts: [new File(["test"], "input.wav")], priorText: [],
-    greeting: "", history: [{ role: "user", text: topic }], seedHistory: [], imageDataUrl: null, speed: 1,
+    ...(documentId ? { source: { mode: "only" as const, documentIds: [documentId], documentNames: { [documentId]: "Alistirma.pdf" } } } : {}),
+    greeting: "", history: [{ role: "user", text: documentId ? "Eski konu: Hücre bölünmesi" : topic }], seedHistory: [], imageDataUrl: null, speed: 1,
     voice: "marin", instructions: buildVoiceInstructions({ prep: null }), deckOperationId: crypto.randomUUID(),
   }, deps, event => events.push(event), new AbortController().signal);
   const offers = events.filter(e => e.t === "deck_request");
   expect(offers).toHaveLength(1);
   expect(events.findIndex(e => e.t === "audio")).toBeGreaterThan(-1);
+  if (documentId) {
+    expect(offers[0].request).toMatchObject({ documentId, history: [], message: text });
+    return offers[0].request;
+  }
   expect(events.indexOf(offers[0])).toBeGreaterThan(events.findIndex(e => e.t === "audio"));
   expect(offers[0].request.message).toBe(text);
   return { ...offers[0].request, message: explanationDeckMessage(text) };
@@ -121,17 +135,21 @@ export async function checkBilgeTask(db: PGlite) {
     errorResponse: (status: number, code: string) => Response.json({ code }, { status }),
   }));
   vi.doMock("@/lib/ai/moderation", () => ({ moderate: async () => ({ action: "allow" }) }));
+  const prompts: string[] = [];
   let calls = 0;
   let fail = false;
   vi.doMock("@/lib/learning/teacher-engine-run", () => ({
     runWithTeacherModel: async (_service: unknown, options: { work: (ask: AskJson, now: number) => Promise<{ ok: boolean }> }) => {
       calls++;
-      const result = await options.work(async () => ({ cards: fail ? [cards[0]] : cards }), Date.now());
+      const result = await options.work(async (_system, user) => {
+        prompts.push(user);
+        return { cards: fail ? [cards[0]] : cards };
+      }, Date.now());
       return result.ok ? result : { ok: false, error: "generation_failed", status: 503 };
     },
   }));
   const { POST } = await import("@/app/api/tutor/study-deck/route");
-  const send = (body: Row) => POST(new Request("http://localhost/api/tutor/study-deck", {
+  const send = (body: object) => POST(new Request("http://localhost/api/tutor/study-deck", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   }));
   const request = await voiceRequest();
@@ -157,4 +175,59 @@ export async function checkBilgeTask(db: PGlite) {
   expect((await db.query("SELECT id FROM flashcard_sets WHERE user_id=$1", [student])).rows).toEqual([{ id: body.setId }]);
   expect((await db.query("SELECT status FROM credit_reservations WHERE user_id=$1 ORDER BY status", [student])).rows)
     .toEqual([{ status: "committed" }, { status: "refunded" }]);
+
+  // Gerçek dosyayı üretim okuyucusuyla aç ve aynı SQL bağlantısında ikinci
+  // yoldan çalış. Yükleme servisi ve dış model bu deneyin kapsamı dışındadır.
+  const { PDFDocument } = await import("pdf-lib");
+  const { extractText } = await import("@/lib/documents/extract-text");
+  const file = await PDFDocument.create();
+  for (const group of [
+    ["Ornek 314: Sifir olmayan bir sayinin sifirinci kuvveti birdir.",
+      "Ayni tabanli kuvvetler carpilirken usler toplanir.",
+      "Negatif uslu ifadede tabanin carpma islemine gore tersi alinir."],
+    ["Ornek 628: Kuvvetin kuvveti alinirken usler carpilir.",
+      "Negatif bir tam sayinin cift kuvveti pozitiftir.",
+      "Onun ucuncu kuvveti bin eder."],
+  ]) {
+    const page = file.addPage();
+    group.forEach((line, i) => page.drawText(line, { x: 35, y: 600 - i * 26, size: 12 }));
+  }
+  const bytes = Buffer.from(await file.save());
+  const { pages } = await extractText(bytes, "application/pdf");
+  expect(pages).toHaveLength(2);
+  expect(pages[0]).toContain("Ornek 314");
+  expect(pages[1]).toContain("Ornek 628");
+  const meta = readFileSync("supabase/migrations/20260908152147_pdf_learning_v2.sql", "utf8");
+  const links = readFileSync("supabase/migrations/20260924070000_generation_sources.sql", "utf8");
+  const definition = (sql: string, start: string) => sql.slice(sql.indexOf(start), sql.indexOf(";", sql.indexOf(start)) + 1);
+  await db.exec(init.slice(init.indexOf("CREATE TABLE public.documents ("), init.indexOf("CREATE TABLE public.document_chunks (")));
+  await db.exec(definition(meta, "ALTER TABLE public.document_pages"));
+  await db.exec(definition(links, "ALTER TABLE public.flashcard_sets"));
+  const id = crypto.randomUUID();
+  await db.query(`INSERT INTO documents (id, user_id, file_name, storage_path, mime_type, size_bytes, status, page_count)
+    VALUES ($1, $2, 'Alistirma.pdf', 'local-only', 'application/pdf', $3, 'completed', 2)`, [id, student, bytes.length]);
+  for (const [i, page] of pages.entries()) {
+    await db.query("INSERT INTO document_pages (document_id, page_number, text_content) VALUES ($1,$2,$3)", [id, i + 1, page]);
+  }
+  fail = false;
+  const pdfRequest = await voiceRequest(id);
+  const before = calls;
+  prompts.length = 0;
+  expect((await send({ ...pdfRequest, documentId: crypto.randomUUID() })).status).toBe(409);
+  expect(calls).toBe(before);
+  expect(await balance()).toBe(remaining);
+  const pdfResponse = await send(pdfRequest);
+  expect(pdfResponse.status).toBe(200);
+  const pdfCards = await pdfResponse.json();
+  expect(pdfCards.cards).toHaveLength(5);
+  expect(prompts[0]).toContain("Ornek 314");
+  expect(prompts[0]).toContain("Ornek 628");
+  expect(prompts.join(" ")).not.toMatch(/Hücre bölünmesi|Alistirma[.]pdf/);
+  const rows = await db.query(`SELECT front_text AS front, back_text AS back FROM flashcards c JOIN flashcard_sets s
+    ON s.id=c.set_id WHERE s.id=$1 AND s.user_id=$2 AND s.document_id=$3 ORDER BY c.sort_order`,
+    [pdfCards.setId, student, id]);
+  expect(rows.rows).toEqual(pdfCards.cards);
+  expect(await (await send(pdfRequest)).json()).toEqual({ ...pdfCards, credits: 0 });
+  expect(calls).toBe(before + 1);
+  expect(await balance()).toBe(remaining - CREDIT_COSTS.flashcards);
 }

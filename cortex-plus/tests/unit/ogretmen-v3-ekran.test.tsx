@@ -326,7 +326,7 @@ describe("karşılama", () => {
   it("hazırlık ve ad yoksa sıcak genel karşılama; ad yoksa 'Selam!'", () => {
     expect(welcomeLines({}).hello).toBe("Selam!");
     expect(welcomeLines({ firstName: "Can" }).body).toBe(
-      "Bugün neyi birlikte çalışalım? Nasıl öğrenmeyi sevdiğini ya da nerede zorlandığını anlatırsan hatırlarım.",
+      "Bugün neyi birlikte çalışalım? Nasıl öğrenmeyi sevdiğini ya da nerede zorlandığını anlatırsan oradan başlayabiliriz.",
     );
   });
 
@@ -352,6 +352,23 @@ describe("karşılama", () => {
     expect(chat.body).toMatchObject({ message: resume.prompt, conversationId: resume.conversationId });
     expect(chat.body).not.toHaveProperty("welcomeAnswer");
     expect(calls.filter((call) => call.url.includes("/api/teacher/start-cards"))).toHaveLength(1);
+  });
+
+  it("K061 · başka cihazda kaldırılan devam notunu öğrenci adına göndermiyor", async () => {
+    const note = { line: "Dün kesirleri çalışmıştık.", prompt: "Kesirleri çalışalım.", fromNote: true, conversationId: null };
+    let allowed = true;
+    const calls = mockFetch({
+      "/api/teacher/start-cards": () => new Response(JSON.stringify({ cards: [], resume: allowed ? note : null }), { status: 200 }),
+      "/api/ai/chat": () => chatReply("Derse geçelim."),
+    });
+    renderPanel({ teacherV2: true });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Başla" })); });
+    const resume = await screen.findByRole("button", { name: new RegExp(RESUME_HAP) });
+    allowed = false;
+    await act(async () => { fireEvent.click(resume); });
+    expect(screen.queryByRole("button", { name: new RegExp(RESUME_HAP) })).toBeNull();
+    expect(calls.some(call => call.url.includes("/api/ai/chat"))).toBe(false);
+    expect(calls.filter(call => call.url.includes("/api/teacher/start-cards"))).toHaveLength(2);
   });
 
   it("start-cards düşerse ya da resume null ise ekran değişmez", async () => {

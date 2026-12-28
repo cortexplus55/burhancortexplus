@@ -62,7 +62,9 @@ export default async function PrepDueReviewPage({
       ((masteryRows ?? []) as Record<string, unknown>[]).map(masterySnapshotFromRow),
       typeof prep.target_score === "number" ? prep.target_score : null,
     );
-    const targeted = await loadTargetedReviewItems(service, { userId: user.id, prepId, topicLabels: targets, limit: 20 });
+    const targeted = await loadTargetedReviewItems(service, {
+      userId: user.id, prepId, topicLabels: targets, limit: 20, repair: { examDate: prep.exam_date ?? null },
+    });
     return (
       <ParitySorShell {...shell} chrome="session">
         <UiScope keys={sikKeys}>
@@ -72,6 +74,7 @@ export default async function PrepDueReviewPage({
             prepTitle={(prep.title as string | null) ?? (prep.exam_type as string | null) ?? "Sınav hazırlığı"}
             items={targeted.items}
             total={targeted.total}
+            repair={targeted.repair}
             practice
           />
         </UiScope>

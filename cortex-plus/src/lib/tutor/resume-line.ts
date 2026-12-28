@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { istanbulDay } from "@/lib/istanbul-day";
 import { missingRelation } from "@/lib/learning/missing-column";
 import { withoutOutcomeCode } from "@/lib/learning/path-labels";
-import { isSensitiveNote, TUTOR_NOTES_TABLE } from "@/lib/tutor/memory-notes";
+import { validTutorNote, TUTOR_NOTES_TABLE } from "@/lib/tutor/memory-notes";
 
 /*
   "Kaldığın yerden" açılışı (öğretmen v3, teacher.v2, 21 Kasım 2026, ürün sahibinin onayı). Karşılama ekranının ilk hapı:
@@ -17,7 +17,7 @@ const NOTE_MAX = 120;
 /** Henüz adlandırılmamış konuşmanın varsayılan başlığı: konu sayılmaz. */
 const DEFAULT_TITLES = new Set(["yeni sohbet", "sohbet", "yeni konuşma"]);
 
-export type TutorResume = { line: string; prompt: string; conversationId: string | null };
+export type TutorResume = { line: string; prompt: string; conversationId: string | null; fromNote?: true };
 
 export type ResumeConversation = { id: string; title: string | null; updatedAt: string | null };
 export type ResumeNote = { note: string; createdAt: string | null; conversationId: string | null };
@@ -78,12 +78,12 @@ export function composeResume(input: {
   if (note) {
     const days = daysAgo(note.createdAt, input.now);
     const text = withoutOutcomeCode(String(note.note ?? "").replace(/\s+/g, " ").trim()).replace(/[.!…\s]+$/u, "");
-    if (days != null && days <= RESUME_DAYS && text && !isSensitiveNote(text)) {
+    if (days != null && days <= RESUME_DAYS && text && validTutorNote(text)) {
       const short = text.length > NOTE_MAX ? `${text.slice(0, NOTE_MAX - 1).trimEnd()}…` : text;
       return {
         line: `${dayPhrase(days)} şunu not etmiştim: «${short}». Oradan devam edelim mi?`,
         prompt: `Geçen sefer kaldığımız yerden devam edelim: ${short}.`,
-        conversationId: note.conversationId,
+        conversationId: note.conversationId, fromNote: true,
       };
     }
   }
@@ -96,7 +96,7 @@ type Rows<T> = { data: T[] | null; error: { message?: string; code?: string } | 
  * İki küçük okuma (aynı anda, öğrencinin `user_id`'siyle, sınırlı): son 7 günün konuşmaları ve en yeni takıldığı nokta
  * notu. Bir okuma düşerse ya da not tablosu yoksa o kaynak yok sayılır; asla fırlatmaz.
  */
-export async function loadTutorResume(service: SupabaseClient, userId: string, now: Date = new Date()): Promise<TutorResume | null> {
+export async function loadTutorResume(service: SupabaseClient, userId: string, now: Date = new Date(), allowNotes = false): Promise<TutorResume | null> {
   const since = new Date(now.getTime() - (RESUME_DAYS + 1) * 86_400_000).toISOString();
   try {
     const [conversations, notes] = await Promise.all([
@@ -110,7 +110,7 @@ export async function loadTutorResume(service: SupabaseClient, userId: string, n
           .order("updated_at", { ascending: false })
           .limit(5) as unknown as PromiseLike<Rows<{ id: string; title: string | null; updated_at: string | null }>>,
       ).catch(() => ({ data: [], error: { message: "failed" } })),
-      Promise.resolve(
+      allowNotes ? Promise.resolve(
         service
           .from(TUTOR_NOTES_TABLE)
           .select("note, created_at, conversation_id")
@@ -119,7 +119,7 @@ export async function loadTutorResume(service: SupabaseClient, userId: string, n
           .gte("created_at", since)
           .order("created_at", { ascending: false })
           .limit(1) as unknown as PromiseLike<Rows<{ note: string | null; created_at: string | null; conversation_id: string | null }>>,
-      ).catch(() => ({ data: [], error: { message: "failed" } })),
+      ).catch(() => ({ data: [], error: { message: "failed" } })) : { data: [], error: null },
     ]);
     if (notes.error && !missingRelation(notes.error)) console.warn("tutor_resume_notes_unavailable");
     const note = notes.error ? null : (notes.data ?? [])[0] ?? null;

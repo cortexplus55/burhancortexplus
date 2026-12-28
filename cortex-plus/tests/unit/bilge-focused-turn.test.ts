@@ -188,3 +188,16 @@ it("stüdyodan yeni konuya geçince önceki seçimi modele taşımaz", async () 
   expect(result.messages.at(-1)?.content).toContain("Hücre");
   expect(JSON.stringify(result.messages)).not.toContain(step);
 });
+
+it.each(["Fotosentezden beş kart hazırla", "Bu konudan kısa bir podcast hazırla",
+  "Daha basit anlat ve beş kart hazırla"])("yalnız notlarım, geçmişi dosya yerine kullanmaz · %s", async text => {
+  for (const documentIds of [["law"], [], ["law", "other"]]) {
+    const result = await turn(text, "Model cevabı", {
+      deckOperationId: "task", history: [{ role: "user", text: "Üslü sayılar" }],
+      source: { ...source, mode: "only", documentIds },
+    });
+    expect(result.events.some(e => e.t === "deck_request")).toBe(false);
+    expect(result.messages).toEqual([]);
+    expect(result.speech.join(" ")).toContain("Bu PDF’den");
+  }
+});

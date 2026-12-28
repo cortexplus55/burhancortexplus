@@ -1,7 +1,7 @@
 import "server-only";
 import type { WebSocket as Peer, RawData } from "ws";
 import { z } from "zod";
-import { asksForPdfDeck, explanationDeckMessage, readDeckCommand, readPodcastCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
+import { asksForPdfDeck, explanationDeckMessage, readDeckCommand, readPodcastCommand, unclearDeckRequest, unclearPodcastRequest } from "@/lib/tutor/deck-intent";
 import { turnWindowOpen, voiceActivity, voiceWallExpired } from "./billing";
 import { LIVE_STT, PCM_BYTES_PER_SECOND, transcribeLive } from "./live-transcription";
 import type { RealtimeSessionState } from "./store";
@@ -80,7 +80,7 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
       if (signal.aborted || !speech || !current || !allowed(current, !metered)) return;
       // Commands with a credit impact still need the file recognizer's
       // word-level confidence checks. Let the client replay the original WAV.
-      if (readPodcastCommand(speech.text) || explanationDeckMessage(speech.text) || readDeckCommand(speech.text) || asksForPdfDeck(speech.text) || unclearDeckRequest(speech.text)) {
+      if (readPodcastCommand(speech.text) || explanationDeckMessage(speech.text) || readDeckCommand(speech.text) || asksForPdfDeck(speech.text) || unclearDeckRequest(speech.text) || unclearPodcastRequest(speech.text)) {
         deps.usage({ kind: "stt", model: LIVE_STT, tokensIn: Math.max(1, Math.round(speech.seconds * 3)), tokensOut: 0 });
         return;
       }

@@ -14,7 +14,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:bilge": "vitest run --maxWorkers=2 tests/unit/bilge- tests/unit/sesli-ogretmen-yazi-motoru tests/unit/merkezi-kredi-sql.test.ts tests/unit/deck-intent.test.ts tests/unit/pdf-deck-intent.test.ts tests/unit/voice-deck-offer.test.tsx tests/unit/use-teacher-deck.test.ts tests/unit/k1-tarife-tavan.test.ts",
+    "test:bilge": "vitest run --maxWorkers=2 tests/unit/bilge- tests/unit/sesli-ogretmen-yazi-motoru tests/unit/merkezi-kredi-sql.test.ts tests/unit/deck-intent.test.ts tests/unit/pdf-deck-intent.test.ts tests/unit/voice-deck-offer.test.tsx tests/unit/use-teacher-deck.test.ts tests/unit/k1-tarife-tavan.test.ts tests/unit/ai-tutor-pedagogy.test.ts tests/unit/ogretmen-v3-hafiza.test.tsx tests/unit/targeted-repair.test.tsx tests/unit/practice-level.test.tsx tests/unit/notebook-lapse.test.tsx tests/unit/studio-continuity.test.tsx",
     "test:bilge:audio": "NODE_OPTIONS=--conditions=react-server playwright test -c tests/local/bilge.playwright.config.ts",
     "test:credit-ramp": "CP_ISOLATED_CREDIT_RAMP=1 vitest run --maxWorkers=1 tests/unit/merkezi-kredi-sql.test.ts -t yalıtılmış",
     "test:jev-live": "vitest run tests/unit/adaptive-jev-live.test.ts",

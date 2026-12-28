@@ -51,6 +51,7 @@ import { maybeWriteTutorNotes, notesTrigger, notesUserPrompt, WELCOME_NOTES_PREF
 
 const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const route = read("src/app/api/ai/chat/route.ts");
+const permission = { since: "2026-01-01T00:00:00.000Z", stillAllowed: async () => true };
 const USER = "11111111-1111-4111-8111-111111111111";
 const CONV = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const PREP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
@@ -476,7 +477,7 @@ describe("karşılama cevabı ve öğretmen notunun zorlanması", () => {
   it("zorlanan yazım: tek küçük çağrı, kredisiz; bu konuşmada not varsa yazılmaz (eşik yok, bir kez)", async () => {
     const service = notesService([]);
     const create = vi.fn(async () => ({ choices: [{ message: { content: reply } }], usage: { prompt_tokens: 50, completion_tokens: 20 } }));
-    const result = await maybeWriteTutorNotes(service as never, { userId: USER, conversationId: CONV, client: { chat: { completions: { create } } } as never, model: "test-model", force: "welcome" });
+    const result = await maybeWriteTutorNotes(service as never, { userId: USER, permission, conversationId: CONV, client: { chat: { completions: { create } } } as never, model: "test-model", force: "welcome" });
     expect(result).toEqual({ written: 2, reason: "welcome_answer" });
     expect(create).toHaveBeenCalledTimes(1);
     const prompt = (create.mock.calls[0] as unknown as [{ messages: { content: string }[] }])[0].messages[1]!.content;
@@ -487,13 +488,13 @@ describe("karşılama cevabı ve öğretmen notunun zorlanması", () => {
     expect(service.calls.some((call) => call.table.startsWith("credit"))).toBe(false);
 
     const noted = vi.fn();
-    const again = await maybeWriteTutorNotes(notesService([{ id: "n1" }]) as never, { userId: USER, conversationId: CONV, client: { chat: { completions: { create: noted } } } as never, model: "test-model", force: "welcome" });
+    const again = await maybeWriteTutorNotes(notesService([{ id: "n1" }]) as never, { userId: USER, permission, conversationId: CONV, client: { chat: { completions: { create: noted } } } as never, model: "test-model", force: "welcome" });
     expect(again.reason).toBe("already_noted");
     expect(noted).not.toHaveBeenCalled();
   });
 
   it("sohbet ucu: karşılama turunda not yazımı yanıttan sonra zorlanır; olağan tetik o turda koşmaz", () => {
-    const at = route.indexOf('maybeWriteTutorNotes(service, { userId, conversationId: welcomeConversationId, force: "welcome" })');
+    const at = route.indexOf('maybeWriteTutorNotes(service, { userId, permission, conversationId: welcomeConversationId, force: "welcome" })');
     expect(at).toBeGreaterThan(route.indexOf('service.rpc("complete_chat_operation"'));
     expect(route.slice(at - 200, at)).toContain("after(() =>");
     expect(route).toContain("if (welcomeTurn && charge && welcomeConversationId) {");

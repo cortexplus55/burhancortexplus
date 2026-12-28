@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, RotateCcw } from "lucide-react";
 import type { UncertainGroup } from "@/lib/learning/notebook-uncertain";
 import { shortDayLabel } from "@/lib/learning/day-label";
-import type { MistakeQuestionGroup } from "@/lib/learning/mistake-notebook";
+import type { MistakeQuestion, MistakeQuestionGroup } from "@/lib/learning/mistake-notebook";
 import { MistakeRunner } from "@/components/parity/mistake-runner";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { PageShell } from "@/components/parity/page-shell";
@@ -27,8 +27,8 @@ function CorrectReview({ group }: { group: UncertainGroup }) {
  * kendisi `MistakeRunner`'da — günün turu da aynı ekranı kullanıyor.
  */
 export function MistakeNotebookView({
-  groups,
-  masteredCount,
+  groups: initialGroups,
+  masteredCount: initialMastered,
   uncertain = [],
 }: {
   groups: MistakeQuestionGroup[];
@@ -39,17 +39,27 @@ export function MistakeNotebookView({
   const [index, setIndex] = useState(0);
   const [solvedCount, setSolvedCount] = useState(0);
 
+  // Sonucu hemen deftere yansıt, ancak o anki turun dizisini değiştirme.
+  // Aksi halde öğrenilen ilk soruyu çıkarırken ikinci soru da atlanıyor.
+  const [queue, setQueue] = useState<MistakeQuestion[]>([]);
+  const [results, setResults] = useState<Record<string, { mastered: boolean; streak: number }>>({});
+  const groups = useMemo(() => initialGroups.map(group => ({
+    ...group,
+    questions: group.questions.flatMap(q => {
+      const result = results[q.id];
+      if (!result) return [q];
+      return result.mastered ? [] : [{ ...q, correctStreak: result.streak }];
+    }),
+  })).filter(g => g.questions.length), [initialGroups, results]);
+  const masteredCount = initialMastered + initialGroups.reduce(
+    (sum, group) => sum + group.questions.filter(q => results[q.id]?.mastered).length, 0);
   const openCount = useMemo(
     () => groups.reduce((sum, g) => sum + g.questions.length, 0),
     [groups],
   );
 
-  const queue = useMemo(() => {
-    if (!activeTopic) return [];
-    return groups.find((g) => g.label === activeTopic)?.questions ?? [];
-  }, [activeTopic, groups]);
-
   function startTopic(label: string) {
+    setQueue(groups.find(g => g.label === label)?.questions ?? []);
     setActiveTopic(label);
     setIndex(0);
     setSolvedCount(0);
@@ -87,14 +97,14 @@ export function MistakeNotebookView({
                 : "Hiçbir soru henüz defterden çıkmadı. Üst üste iki doğru gerekiyor; bir tur daha at."}
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <button
+              {groups.some(g => g.label === activeTopic) && <button
                 type="button"
                 onClick={() => startTopic(activeTopic)}
                 className="inline-flex items-center justify-center gap-2 min-h-11 rounded-xl bg-[var(--c-action)] px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[var(--c-action-hover)]"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 Bir tur daha
-              </button>
+              </button>}
               <button
                 type="button"
                 onClick={leave}
@@ -111,6 +121,7 @@ export function MistakeNotebookView({
             position={index + 1}
             total={queue.length}
             onAnswered={(f) => {
+              setResults(old => ({ ...old, [current.id]: { mastered: f.mastered, streak: f.correctStreak ?? 0 } }));
               if (f.mastered) setSolvedCount((n) => n + 1);
             }}
             onNext={() => setIndex((i) => i + 1)}

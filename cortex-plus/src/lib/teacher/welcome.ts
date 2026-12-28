@@ -24,22 +24,22 @@ export function welcomeLines(input: { firstName?: string | null; prepTitle?: str
   return {
     hello: name ? `Selam ${name}!` : "Selam!",
     body: prep
-      ? `${prep} için nasıl hazırlanmak istediğini anlat: nasıl öğrenmeyi sevdiğini, nelerde zorlandığını ya da hocanın sınavda çıkacağını söylediği konuları. Bunları hatırlayacağım.`
-      : "Bugün neyi birlikte çalışalım? Nasıl öğrenmeyi sevdiğini ya da nerede zorlandığını anlatırsan hatırlarım.",
+      ? `${prep} için nasıl hazırlanmak istediğini anlat: nasıl öğrenmeyi sevdiğini, nelerde zorlandığını ya da hocanın sınavda çıkacağını söylediği konuları. Dersi buna göre şekillendirelim.`
+      : "Bugün neyi birlikte çalışalım? Nasıl öğrenmeyi sevdiğini ya da nerede zorlandığını anlatırsan oradan başlayabiliriz.",
   };
 }
 
-export type ResumeOffer = { line: string; prompt: string; conversationId: string | null };
+export type ResumeOffer = { line: string; prompt: string; conversationId: string | null; fromNote?: true };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Uçtan gelen `resume` alanı; biçimi tutmazsa null (ekran değişmez). */
 export function parseResume(value: unknown): ResumeOffer | null {
   if (!value || typeof value !== "object") return null;
-  const raw = value as { line?: unknown; prompt?: unknown; conversationId?: unknown };
+  const raw = value as { line?: unknown; prompt?: unknown; conversationId?: unknown; fromNote?: unknown };
   const line = typeof raw.line === "string" ? raw.line.replace(/\s+/g, " ").trim() : "";
   const prompt = typeof raw.prompt === "string" ? raw.prompt.trim() : "";
   if (!line || !prompt || line.length > 240 || prompt.length > 2000) return null;
   const conversationId = typeof raw.conversationId === "string" && UUID.test(raw.conversationId) ? raw.conversationId : null;
-  return { line, prompt, conversationId };
+  return { line, prompt, conversationId, ...(raw.fromNote === true ? { fromNote: true } : {}) };
 }

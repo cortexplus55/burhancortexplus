@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags";
+import { MASTERY_STREAK } from "./mistake-notebook-rule";
+import { prepareRepairRound, type RepairRound } from "./targeted-repair";
 import { repeatedMissReviews } from "./repeated-miss";
 import { istanbulDay } from "@/lib/istanbul-day";
 import type { OralExamReport } from "@/lib/learning/oral-exam";
@@ -18,6 +20,7 @@ import {
   reviewDueOn,
   reviewReveal,
   sealReviewItem,
+  servedForm,
   sm2FromStep,
   withSm2,
   type ReviewAnswer,
@@ -182,14 +185,14 @@ export async function scheduleReviewsAfterComplete(
     });
     const retry = input.kind === "lesson" && !!input.answers.retryAnswers;
     if (!drafts.length && !retry) return 0;
-    const { data: prep, error } = await service
-      .from("exam_preps")
-      .select("exam_date, learning_preferences")
+    const preps = service.from("exam_preps");
+    const query = retry ? preps.select("exam_date, learning_preferences") : preps.select("exam_date");
+    const { data: prep, error } = await query
       .eq("id", input.prepId)
       .eq("user_id", input.userId)
       .maybeSingle();
     if (error || !prep) return 0;
-    const scheduledDrafts = retry
+    const scheduledDrafts = retry && "learning_preferences" in prep
       ? await repeatedMissReviews(service, input, prep.learning_preferences, drafts).catch(() => drafts)
       : drafts;
     const { scheduled } = await recordReviewItems(service, {
@@ -246,6 +249,7 @@ export async function dueReviewCountForPrep(
 }
 
 const ROW_COLUMNS = "id, topic_label, source_kind, source_ref, reason, item, interval_step, due_on, status, ask_count, lapse_count";
+const REPAIR_COLUMNS = `${ROW_COLUMNS}, node_id, attempt_id`;
 
 /** Bugünün oturumu: önce yanlışlar, konular arasında sırayla; bozuk satır sessizce atlanır. */
 export async function loadDueReviewItems(
@@ -282,12 +286,12 @@ export async function loadDueReviewItems(
  */
 export async function loadTargetedReviewItems(
   service: SupabaseClient,
-  input: { userId: string; prepId: string; topicLabels: string[]; limit?: number },
-): Promise<{ items: ServedReviewItem[]; total: number }> {
+  input: { userId: string; prepId: string; topicLabels: string[]; limit?: number; now?: Date; repair?: { examDate: string | null } },
+): Promise<{ items: ServedReviewItem[]; total: number; repair?: RepairRound }> {
   const wanted = new Set(input.topicLabels.map((label) => label.trim().toLocaleLowerCase("tr-TR")).filter(Boolean));
-  const { data, error } = await service
-    .from(TABLE)
-    .select(ROW_COLUMNS)
+  const reviews = service.from(TABLE);
+  const query = input.repair ? reviews.select(REPAIR_COLUMNS) : reviews.select(ROW_COLUMNS);
+  const { data, error } = await query
     .eq("user_id", input.userId)
     .eq("exam_prep_id", input.prepId)
     .eq("status", "active")
@@ -299,7 +303,7 @@ export async function loadTargetedReviewItems(
   }
   const rows = (data ?? []) as ReviewItemRow[];
   // Ertesi güne ayrılan yeni örnek bugün bekleme oyununda veya hedefli tekrarda açılmamalı.
-  const today = istanbulDay();
+  const today = istanbulDay(input.now);
   const available = rows.filter(row => !row.source_ref?.startsWith("uncertain:") || row.due_on <= today);
   const matching = wanted.size
     ? available.filter((row) => wanted.has(String(row.topic_label ?? "").trim().toLocaleLowerCase("tr-TR")))
@@ -308,7 +312,14 @@ export async function loadTargetedReviewItems(
     const item = sealReviewItem(row);
     return item ? [item] : [];
   });
-  return { items: sealed.slice(0, input.limit ?? REVIEW_SESSION_SIZE), total: sealed.length };
+  const items = sealed.slice(0, input.limit ?? REVIEW_SESSION_SIZE);
+  if (input.repair) {
+    const round = await prepareRepairRound(service, {
+      userId: input.userId, prepId: input.prepId, examDate: input.repair.examDate, today, rows: matching, items,
+    }).catch(() => null);
+    if (round) return { ...round, total: sealed.length };
+  }
+  return { items, total: sealed.length };
 }
 
 /** Bekleme oyunundaki soru sayısı üst sınırı (içerik üretilirken beklenen süre ~10-90 sn). */
@@ -337,6 +348,7 @@ export async function loadWaitReviewItems(
         userId: input.userId,
         prepId: input.prepId,
         topicLabels: [],
+        now: input.now,
         limit: limit * 2,
       });
       const taken = new Set(picked.map((item) => item.id));
@@ -380,6 +392,25 @@ function outcomeFor(
     line: reviewAfterLine({ mode: item.mode, correct: result.correct, status: result.status, dueOn: result.dueOn, today }),
     remaining,
   };
+}
+
+/**
+ * Yeni örnekteki hata tekrar kaydına aittir. Defterde öğrenilen asıl soruyu
+ * yeniden açarız. İlk yanlış, asıl soru ve doğru anahtarı değişmez.
+ * Konu adıyla eşlemek, farklı hazırlıklardaki adaş konuları karıştırır.
+ */
+async function reopenForgottenQuestion(service: SupabaseClient, userId: string, row: ReviewItemRow, today: string) {
+  const ref = /^([^:]+):(quiz|lesson_check|true_false):(\d+)$/.exec(row.source_ref ?? "");
+  if (!ref || row.source_kind !== ref[2]) return;
+  const suffix = ref[2] === "quiz" ? "q" : ref[2] === "lesson_check" ? "lc" : "tf";
+  const { error } = await service.from("mistake_entries")
+    .update({ mastered_at: null, correct_streak: 0 })
+    .eq("user_id", userId)
+    .eq("source", row.source_kind)
+    .eq("source_ref", `${ref[1]}:${suffix}:${ref[3]}`)
+    .gte("correct_streak", MASTERY_STREAK)
+    .lt("mastered_at", today + "T00:00:00+03:00");
+  if (error) throw error;
 }
 
 const ANSWER_COLUMNS = `${ROW_COLUMNS}, correct_count, last_answered_on, last_result, first_missed_on, first_reasked_on`;
@@ -441,6 +472,13 @@ export async function answerReviewItem(
   if (!item) return { error: "not_found" };
   const topicLabel = (row.topic_label as string | null) ?? null;
   const due = row.status === "active" && row.due_on <= today && !(row.last_answered_on === today && row.ask_count > 0);
+  // Kimliği daha önce görülmüş olsa bile tereddüt sorusu günü gelmeden açılamaz.
+  if (row.source_ref?.startsWith("uncertain:") && row.due_on > today) {
+    if (row.last_answered_on === today && row.ask_count > 0) {
+      return { ...storedOutcome(row, item, today, await remaining()), topicLabel, practiced: false };
+    }
+    return { error: "not_due" };
+  }
   if (input.practice && !due) {
     if (row.status !== "active" && row.status !== "learned") return { error: "not_found" };
     const practiced = gradeReviewAnswer(item, row.ask_count, input.answer);
@@ -492,9 +530,21 @@ export async function answerReviewItem(
     .eq("id", row.id)
     .eq("user_id", input.userId)
     .eq("ask_count", row.ask_count)
+    .eq("status", "active")
+    .eq("source_ref", row.source_ref)
     .select("id");
   if (error) return { error: "save_failed" };
   if (Array.isArray(updated) && updated.length) {
+    // Yalnız gününde notlanmış ilk yanıt. Serbest tekrar ve ikinci cihaz buraya giremez.
+    if (!correct && row.reason === "miss" && item.mode === "choice") {
+      const form = servedForm(item, row.ask_count);
+      const picked = Array.isArray(input.answer.pick) ? input.answer.pick : [input.answer.pick];
+      if (form && picked.length === 1 && picked[0] && form.options.includes(picked[0])) {
+        await reopenForgottenQuestion(service, input.userId, row, today).catch(() => {
+          console.error("notebook_lapse_failed", { itemId: row.id });
+        });
+      }
+    }
     // Tekrar doğruluğu basamak basamak (23 Ekim 2026): cevap anındaki basamak (0 = 1. gün … 3 = 14. gün).
     // Faz 4: yazım hatası yutulmaz — günlüğe iner; öğrencinin cevabı (kart ilerlemesi) yine geçerli kalır.
     const { error: answerLogError } = await service.from("exam_prep_review_answers").insert({

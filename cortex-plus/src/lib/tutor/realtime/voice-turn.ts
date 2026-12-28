@@ -1,5 +1,5 @@
 import {
-  asksForPdfDeck, deckIssue, explanationDeckMessage, readPodcastCommand, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest,
+  asksForPdfDeck, deckIssue, explanationDeckMessage, readPodcastCommand, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest, unclearPodcastRequest,
 } from "@/lib/tutor/deck-intent";
 import { sourceDisagreement, CONFLICT_NOTICE } from "@/lib/ai/source-disagreement";
 import type { VoiceSource } from "./voice-source";
@@ -450,8 +450,9 @@ export async function runVoiceTurn(
     const combined = !pdf && explanationDeckMessage(userText);
     const command = pdfDeck ?? readDeckCommand(combined || userText) ?? readPodcastCommand(combined || userText);
     const unclearPdf = !command && asksForPdfDeck(userText);
-    if (!command && (unclearPdf || unclearDeckRequest(userText))) {
-      const question = unclearPdf ? pdfDeckQuestion(null)
+    const unclearPodcast = !command && unclearPodcastRequest(userText);
+    if (!command && (unclearPdf || unclearPodcast || unclearDeckRequest(userText))) {
+      const question = unclearPodcast ? "Podcast için tek bir PDF seçer misin veya konuyu açıkça söyler misin?" : unclearPdf ? pdfDeckQuestion(null)
         : "Kartları hangi konuda ve kaç tane hazırlayayım? İstersen doğru yanlış olarak da isteyebilirsin.";
       speak(question);
       await finish(question);
@@ -468,7 +469,9 @@ export async function runVoiceTurn(
       const history = pdf ? [] : [...input.seedHistory, ...input.history].slice(-8)
         .map(({ role, text }) => ({ role, text: text.slice(0, 1000) }));
       const missingSource = pdf ? (selected ? null : pdfDeck ? pdfDeckQuestion(pdfDeck) : "Podcast için tek bir PDF seçer misin?")
-        : resolveDeckTopic(command, history) ? null : "Hangi konu için istediğini de ekleyerek tekrar söyler misin?";
+        : source?.mode === "only"
+          ? "Yalnızca notlarını kullanıyorum. Tek bir PDF seçip “Bu PDF’den” diyerek isteğini tekrar söyler misin?"
+          : resolveDeckTopic(command, history) ? null : "Hangi konu için istediğini de ekleyerek tekrar söyler misin?";
       const clarification = screenFailed
         ? "İsteğini şu an kontrol edemedim. Biraz sonra tekrar dener misin?"
         : deckUncertain

@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { manualPractice } from "@/lib/adaptive/practice-level";
+import type { GovernorAction } from "@/lib/adaptive/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse } from "@/lib/api/guards";
@@ -12,6 +15,8 @@ import { trackAdaptiveEventServer } from "@/lib/adaptive/analytics";
 const bodySchema = z.object({
   examPrepId: z.string().uuid(),
   sessionId: z.string().uuid().optional(),
+  decisionTraceId: z.string().uuid().optional(),
+  practiceDirection: z.enum(["easier","harder"]).optional(),
   sessionMinutesRemaining: z.number().min(0).max(480).optional(),
   lastAnswerCorrect: z.boolean().nullable().optional(),
   hintCount: z.number().int().min(0).max(20).optional(),
@@ -38,17 +43,43 @@ export async function POST(request: Request) {
     sessionId = active?.id ?? null;
   }
 
-  const action = await nextAction(
-    service,
-    userId,
-    parsed.data.examPrepId,
-    sessionId,
-    {
-      sessionMinutesRemaining: parsed.data.sessionMinutesRemaining,
-      lastAnswerCorrect: parsed.data.lastAnswerCorrect,
-      hintCount: parsed.data.hintCount,
-    },
-  );
+  const { decisionTraceId, practiceDirection, examPrepId } = parsed.data;
+  if (practiceDirection && (!sessionId || !decisionTraceId)) return errorResponse(400, "invalid_input");
+  let current: GovernorAction | null = null;
+  if (sessionId) {
+    const { data } = await service.from("adaptive_learning_sessions")
+      .select("pending_action, pending_decision_trace_id")
+      .eq("id", sessionId).eq("exam_prep_id",examPrepId).eq("user_id",userId).eq("status","active").maybeSingle();
+    if (!data) return errorResponse(404,"not_found");
+    current = data.pending_action as GovernorAction | null;
+    if (decisionTraceId && (data.pending_decision_trace_id !== decisionTraceId || current?.decisionTraceId !== decisionTraceId)) {
+      return errorResponse(409, "stale_version");
+    }
+  }
+  const action = practiceDirection && current
+    ? manualPractice(current, practiceDirection, randomUUID())
+    : await nextAction(
+        service,
+        userId,
+        parsed.data.examPrepId,
+        sessionId,
+        {
+          sessionMinutesRemaining: parsed.data.sessionMinutesRemaining,
+          lastAnswerCorrect: parsed.data.lastAnswerCorrect,
+          hintCount: parsed.data.hintCount,
+        },
+      );
+
+  if (action && decisionTraceId && sessionId) {
+    const saved = await service.from("adaptive_learning_sessions").update({
+      pending_action: action, pending_decision_trace_id: action.decisionTraceId,
+      current_topic_key: action.topicKey, current_topic_id: action.topicId || null,
+      updated_at: new Date().toISOString(),
+    }).eq("id", sessionId).eq("exam_prep_id",examPrepId).eq("user_id",userId).eq("status","active")
+      .eq("pending_decision_trace_id",decisionTraceId).select("id").maybeSingle();
+    if (saved.error) return errorResponse(500, "save_failed");
+    if (!saved.data) return errorResponse(409,"stale_version");
+  }
 
   if (action) {
     trackAdaptiveEventServer("adaptive_intervention", {

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { unclearDeckRequest, deckIssue, readDeckCommand, resolveDeckTopic, type DeckCommand } from "@/lib/tutor/deck-intent";
+import { unclearDeckRequest, unclearPodcastRequest, deckIssue, readDeckCommand, readPodcastCommand, resolveDeckTopic, type DeckCommand } from "@/lib/tutor/deck-intent";
 
 const here: DeckCommand = { kind: "flashcards", count: 5, topic: null };
 const user = (text: string) => ({ role: "user" as const, text });
@@ -147,4 +147,69 @@ it("ses denemesi veya kısa cevap ders konusunu değiştirmez", () => {
     expect(resolveDeckTopic(here, [lesson, user(text)]), text).toBe(lesson.text);
   }
   expect(resolveDeckTopic(here, [user("Doğru orantı nedir?")])).toBe("Doğru orantı nedir?");
+});
+
+it("açık ders isteğinde çıkarma ve nazik konuşma kalıplarını ayırır", () => {
+  for (const text of [
+    "Bu konudan beş kart hazırlar mısın acaba?",
+    "Bu konudan 5 tane kart yapabilir miyiz?",
+    "Bana 5 kart yap olur mu?", "Bu dersle ilgili beş kart oluştur",
+    "Son anlattığın konudan beş kart oluştur", "Son anlattıklarından 5 kart çıkar",
+  ]) expect(readDeckCommand(text), text).toEqual(here);
+  expect(readDeckCommand("Bu konudan 5 tane doğru yanlış kartı çıkarır mısın?"))
+    .toEqual({ ...here, kind: "true_false" });
+  expect(readDeckCommand("Mitozdan beş bilgi kartı çıkarabilir misin?"))
+    .toEqual({ ...here, topic: "Mitoz" });
+
+  for (const text of ["5 kartı çıkar", "Listeden 5 kart çıkar", "Deste içinden 5 kart çıkar",
+    "Mitozdan 5 kart çıkarma", "Sakın mitozdan 5 kart çıkarma", "5 ya da 6 kart çıkar",
+    "Bu konudan beş kart hazırlar mısın acaba, yok vazgeçtim"]) {
+    expect(readDeckCommand(text), text).toBeNull();
+  }
+});
+
+it.each(["Yanlış yaptığım konulardan", "Yanlış defterimden", "Zorlandığım konular hakkında", "Sonuçlarımdan",
+  "Denemelerimden", "Notlarımdan", "Ders notlarımdan", "Yanlışlarımdan", "Cevaplarımdan", "Sınav sonuçlarımdan",
+  "Hata yaptığım konulardan", "Yapamadığım sorulardan", "Yaptığım hatalardan", "Çalıştığım konulardan",
+  "Dünkü dersten", "Defterden", "Kitabımdan"])("kişisel kaynağa konu uydurmaz · %s", source => {
+  const deck = source + " beş kart oluştur";
+  const podcast = source + " kısa bir podcast hazırlar mısın?";
+  expect(readDeckCommand(deck)).toBeNull();
+  expect(readPodcastCommand(podcast)).toBeNull();
+  expect(unclearDeckRequest(deck)).toBe(true);
+  expect(unclearPodcastRequest(podcast)).toBe(true);
+  expect(resolveDeckTopic(here, [user(deck), user(podcast)])).toBeNull();
+});
+
+it("aktarılan sözü, ücreti ve iptali yeni bir görev olarak netleştirmez", () => {
+  for (const text of ["Ali podcast hazırla dedi", "Ali diyor ki podcast oluştur", "Podcast hazırlama",
+    "Podcast istemiyorum", "İptal, podcast oluştur", "Örneğin podcast oluştur", "Kaç krediye podcast hazırlarsın?",
+    "“Podcast oluştur”", "Bekle, podcast oluştur", "Bu konudan podcast oluştur", "Anlamadım ve podcast hazırla"]) {
+    expect(unclearPodcastRequest(text), text).toBe(false);
+  }
+  expect(unclearPodcastRequest("Üç veya dört podcast hazırla")).toBe(true);
+  expect(unclearPodcastRequest("PDF'den bir podcast oluştur")).toBe(true);
+  expect(readPodcastCommand("Kütüphaneden podcast çıkar")).toBeNull();
+  for (const text of ["Sakın beş kart çıkar", "Örneğin beş kart oluştur", "Ali diyor ki 5 kart hazırla",
+    "İstemiyorum, bu konudan 5 kart çıkar", "Kaç krediye beş kart hazırla", "Beş kartı çıkarma"]) {
+    expect(unclearDeckRequest(text), text).toBe(false);
+  }
+});
+
+it("cevap, ses tercihi, öğretmenin görev yanıtı ve açıklama talebi son dersin yerine geçmez", () => {
+  const lesson = user("Üslü sayılar?");
+  const prompt = teacher("Üslü sayılar tekrar eden çarpımı gösterir.");
+  for (const follow of [user("D seçeneği"), user("A seçeneğini işaretledim"), user("Yavaş konuşur musun?"),
+    user("Kısalt"), user("Örnekle"), user("Hocam örnekle anlat"), user("Cevabım ışık enerjisi"),
+    user("Bence ışık enerjisi"), user("Aynı konuyu anlat"), user("Sıradaki ne?"), user("Ne demek istedin?"),
+    user("Örnekle açıklar mısın?"), user("Bir örnek vererek açıkla"), user("Konuşmayı bitir"),
+    teacher("Podcast isteğini aldım. Konuyu ve ücreti kontrol edip onaylayabilirsin.")]) {
+    expect(resolveDeckTopic(here, [follow]), follow.text).toBeNull();
+    expect(resolveDeckTopic(here, [lesson, prompt, follow]), follow.text).toBe(lesson.text);
+  }
+  expect(resolveDeckTopic(here, [lesson, user("Ses hızını açıkla")])).toBe("Ses hızını açıkla");
+  const podcast = readPodcastCommand("Peki, bu konudan bir podcast hazırla")!;
+  expect(podcast).toMatchObject({ kind: "podcast", topic: null });
+  const next = user("Bilge, fotosentez nasıl gerçekleşir?");
+  expect(resolveDeckTopic(podcast, [lesson, next, user("Örnekle anlat")])).toBe(next.text);
 });

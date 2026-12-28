@@ -95,6 +95,7 @@ export function mistakeDraftsFromAttempt(
       .map(normalizeQuizQuestion)
       .filter((question): question is QuizQuestion => question !== null);
     questions.forEach((question, index) => {
+      if (question.voided) return;
       const selected = selectedOptions(answers[String(index)]);
       if (!selected.length) return;
       if (sameOptionSet(selected, question.correct)) return;

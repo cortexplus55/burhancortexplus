@@ -851,6 +851,8 @@ export async function submitEvidence(
     token: input.evidence.idempotencyKey,
     ctx: {
       ...input.ctx,
+      practiceLevel: input.ctx?.practiceLevel ?? (evidence.activeAnswerMs != null
+        ? { topicKey: key, difficulty: updated.next.currentDifficulty, manual: false } : undefined),
       lastAnswerCorrect: evidence.correct,
       repeatedMisconception: updated.next.repeatedErrorCount >= 2,
       sessionMinutesRemaining: Number(sess?.planned_duration_minutes ?? 45),

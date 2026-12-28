@@ -125,9 +125,16 @@ export function applyMasteryEvidence(
   }
 
   let currentDifficulty: DifficultyLevel = current.currentDifficulty;
-  if (evidence.correct && streakCorrect >= 2) {
+  // Time affects the next practice level only. It never reduces mastery
+  // for a slow correct answer or counts a rapid guess as progress.
+  const elapsed = evidence.activeAnswerMs;
+  const duration = MASTERY_V1.practiceTimeMs;
+  const quick = elapsed == null || (elapsed >= duration.minimum && elapsed <= duration.quick);
+  const slowError = elapsed != null && elapsed >= duration.slow && !evidence.correct;
+  if (evidence.correct && streakCorrect >= 2 && quick &&
+      (elapsed == null || (evidence.independent && !evidence.retry && !evidence.hintUsed))) {
     currentDifficulty = bumpDifficulty(currentDifficulty, 1);
-  } else if (!evidence.correct && repeatedErrorCount >= 2) {
+  } else if (!evidence.correct && (slowError || repeatedErrorCount >= 2)) {
     currentDifficulty = bumpDifficulty(currentDifficulty, -1);
   }
 

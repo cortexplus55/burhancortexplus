@@ -356,7 +356,7 @@ export function reviewDraftsFromAttempt(input: {
       } catch {
         question = null;
       }
-      if (!question) return;
+      if (!question || question.voided) return;
       const selected = selectedOptions(answers[String(index)]);
       if (!selected.length || sameOptionSet(selected, question.correct)) return;
       const optionWhy = whyMap(question.options, question.optionWhy) ?? reasonsMap(question.options, question.optionReasons);

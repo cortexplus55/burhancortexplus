@@ -67,6 +67,7 @@ import { CHAT_SELF_CHECK_OPTIONS, loadOpenMistakes, reviewMistake } from "@/lib/
 import type { StudentMemory } from "@/lib/learning/student-memory/summary";
 
 const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+const permission = { since: "2026-01-01T00:00:00.000Z", stillAllowed: async () => true };
 const USER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const PREP_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
@@ -241,13 +242,13 @@ describe("sohbet ucu: hepsi bayrak arkasında, kapalıyken istem aynı", () => {
 
   it("bağlam bloğu yalnız dosya okunurken (bayrak açık, ana sohbet) ve dosya bloğunun yerine", () => {
     expect(route).toContain("const tutorContextEarly = dossierEarly");
-    expect(route).toContain("buildTutorStudentContext(service, userId, { dossier: dossierEarly })");
+    expect(route).toContain("buildTutorStudentContext(service, userId, { dossier: dossierEarly, noteSubject: permission ? message : undefined })");
     expect(route).toContain("((await tutorContextEarly)?.promptBlock || ((await dossierEarly)?.promptBlock ?? \"\"))");
     expect(route.match(/dossierBlock \? `\\n\\n\$\{dossierBlock\}` : ""/g)?.length).toBe(1);
   });
 
   it("öğretmen notları yanıttan sonra, yalnız bayrak açıkken ana sohbette ve var olan konuşmada", () => {
-    const at = route.indexOf("maybeWriteTutorNotes(service, { userId, conversationId: notedConversationId })");
+    const at = route.indexOf("maybeWriteTutorNotes(service, { userId, permission, conversationId: notedConversationId })");
     expect(at).toBeGreaterThan(route.indexOf('service.rpc("complete_chat_operation"'));
     // Öğretmen v3: karşılama cevabı turunda not yazımı ayrı (zorlanmış) yoldan; iki iş aynı konuşmada koşmaz.
     expect(route).toContain("if (teacherV2 && !rest.prepId && rest.conversationId && charge && !welcomeTurn) {");
@@ -513,11 +514,11 @@ describe("öğrenci bağlamı (saf kurucu)", () => {
 describe("öğrenci bağlamı yükleyicisi: yalnız kendi satırları, sınırlı, dosyanın okumasını paylaşır, önbellek", () => {
   afterEach(() => clearTutorContextCache());
 
-  it("üç ek sorgu: her biri user_id ile ve LIMIT'li; dosya verilince dosya tabloları sorgulanmaz", async () => {
+  it("izinli konuda üç ek sorgu. Her biri user_id ile ve LIMIT'li; dosya verilince dosya tabloları sorgulanmaz", async () => {
     const service = fakeService((call) =>
       call.table === "exam_prep_topic_mastery" ? { data: extras().masteryRows, error: null } : { data: [], error: null },
     );
-    const context = await buildTutorStudentContext(service as never, USER, { dossier: buildDossier(dossierInput()) });
+    const context = await buildTutorStudentContext(service as never, USER, { noteSubject: "Kesirler", dossier: buildDossier(dossierInput()) });
     expect(service.calls.map((call) => call.table).sort()).toEqual(["exam_prep_topic_mastery", "mistake_entries", "tutor_memory_notes"]);
     for (const call of service.calls) {
       const ops = call.ops.join(" ");
@@ -526,11 +527,36 @@ describe("öğrenci bağlamı yükleyicisi: yalnız kendi satırları, sınırl�
     }
     expect(service.calls.find((call) => call.table === "mistake_entries")!.ops.join(" ")).toContain('is:"mastered_at"');
     expect(context.signals.weak.map((state) => state.topic)).toEqual(["topic-alpha"]);
-    // İkinci okuma önbellekten; `fresh` yeniden okur.
-    await buildTutorStudentContext(service as never, USER, { dossier: buildDossier(dossierInput()) });
-    expect(service.calls).toHaveLength(3);
-    await buildTutorStudentContext(service as never, USER, { dossier: buildDossier(dossierInput()), fresh: true });
-    expect(service.calls).toHaveLength(6);
+    // Notlar her turda yeniden okunur. Diğer ikisi önbellekten gelir.
+    await buildTutorStudentContext(service as never, USER, { noteSubject: "Kesirler", dossier: buildDossier(dossierInput()) });
+    expect(service.calls).toHaveLength(4);
+    expect(service.calls[3].table).toBe("tutor_memory_notes");
+    await buildTutorStudentContext(service as never, USER, { noteSubject: "Kesirler", dossier: buildDossier(dossierInput()), fresh: true });
+    expect(service.calls).toHaveLength(7);
+  });
+
+  it("K061 · dersler arasında konu süzülür. Başka sunucuda düzeltme, silme ve izin iptali ilk turda görünür", async () => {
+    let row: string | null = "Kesirlerde payda kuralına takılıyor";
+    const service = fakeService(({ table }) => ({
+      data: table === "tutor_memory_notes" && row ? [{ note: row, kind: "stuck" }] : [], error: null,
+    }));
+    const turn = async (noteSubject?: string) => (await buildTutorStudentContext(service as never, USER, {
+      dossier: null, noteSubject,
+    })).promptBlock;
+    expect(await turn()).not.toContain("payda");
+    expect(service.calls.some(c => c.table === "tutor_memory_notes")).toBe(false);
+    expect(await turn("Kesirleri anlatır mısın?")).toContain("payda");
+    expect(await turn("İngilizce konuşma örneği ver")).not.toContain("payda");
+    row = "[Kesirler] Şekille daha rahat anlıyor";
+    const updated = await turn("Bilge, kesirlerde yardım et");
+    expect(updated).toContain("Şekille");
+    expect(updated).not.toContain("payda");
+    expect(await turn("Şekille geometri anlat")).not.toContain("Kesirler");
+    const count = service.calls.length;
+    expect(await turn()).not.toContain("Şekille");
+    expect(service.calls).toHaveLength(count);
+    row = null;
+    expect(await turn("Kesirler")).not.toContain("Şekille");
   });
 
   it("bir kaynak düşerse bağlam yine kurulur; not tablosu yoksa notsuz", async () => {
@@ -660,10 +686,29 @@ describe("öğretmen notları", () => {
     ],
   });
 
+  it("K061 · izinsiz geçmiş okunmaz. Geç gelen model iznin kapanmasını geçersiz kılamaz", async () => {
+    const service = notesService({ gap: 45 });
+    const { client, create } = fakeModel(modelReply);
+    const base = { userId: USER, conversationId: CONV, client, model: "test-model" };
+    const noAccess = await maybeWriteTutorNotes(service as never, { ...base, permission: null });
+    expect(noAccess.reason).toBe("permission_denied");
+    expect(service.calls).toHaveLength(0);
+    const check = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const result = await maybeWriteTutorNotes(service as never, { ...base, permission: { ...permission, stillAllowed: check } });
+    expect(result.written).toBe(0);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledTimes(2);
+    for (const call of service.calls.filter(c => c.table === "messages")) {
+      expect(call.ops.join(" ")).toContain('gte:"created_at"');
+      expect(call.ops.join(" ")).toContain(permission.since);
+    }
+    expect(service.calls.find(c => c.table === "tutor_memory_notes" && c.insert)).toBeUndefined();
+  });
+
   it("oturum bittiyse tek küçük çağrı, en çok 3 not yazılır, kullanım kaydı kredisiz koddan", async () => {
     const service = notesService({ gap: 45 });
     const { client, create } = fakeModel(modelReply);
-    const result = await maybeWriteTutorNotes(service as never, { userId: USER, conversationId: CONV, client, model: "test-model" });
+    const result = await maybeWriteTutorNotes(service as never, { userId: USER, permission, conversationId: CONV, client, model: "test-model" });
     expect(result).toEqual({ written: 3, reason: "session_gap" });
     expect(create).toHaveBeenCalledTimes(1);
     const request = (create.mock.calls[0] as unknown as [{ response_format: unknown; messages: { content: string }[] }])[0];
@@ -685,7 +730,7 @@ describe("öğretmen notları", () => {
       [{ gap: 45, notesTable: "noted" as const }, "already_noted"],
     ] as const) {
       const { client, create } = fakeModel(modelReply);
-      const result = await maybeWriteTutorNotes(notesService(options) as never, { userId: USER, conversationId: CONV, client, model: "test-model" });
+      const result = await maybeWriteTutorNotes(notesService(options) as never, { userId: USER, permission, conversationId: CONV, client, model: "test-model" });
       expect(result.reason).toBe(reason);
       expect(create).not.toHaveBeenCalled();
     }
@@ -696,7 +741,7 @@ describe("öğretmen notları", () => {
       throw new Error("down");
     });
     const result = await maybeWriteTutorNotes(notesService({ gap: 45 }) as never, {
-      userId: USER,
+      permission, userId: USER,
       conversationId: CONV,
       client: { chat: { completions: { create } } } as never,
       model: "test-model",

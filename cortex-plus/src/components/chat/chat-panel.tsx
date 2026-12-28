@@ -103,9 +103,9 @@ import { TeacherV3Welcome } from "@/components/chat/teacher-v3/teacher-v3-welcom
 import { loadRealtimeParts, preloadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
 import { TeacherDeck } from "@/components/chat/realtime/teacher-deck";
 import { useTeacherDeck } from "@/lib/tutor/use-teacher-deck";
-import { asksForPdfDeck, deckIssue, explanationDeckMessage, readPodcastCommand, resolveDeckTopic, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
+import { asksForPdfDeck, deckIssue, explanationDeckMessage, readPodcastCommand, resolveDeckTopic, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, unclearDeckRequest, unclearPodcastRequest } from "@/lib/tutor/deck-intent";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
-import { PodcastOffer } from "./realtime/podcast-offer";
+import { PodcastOffer, usePodcastSession } from "./realtime/podcast-offer";
 import { VoiceDeckOffer } from "./realtime/voice-deck-offer";
 import { CREDIT_COSTS } from "@/lib/credits/config";
 import { subscribeCredits, getCreditState } from "@/lib/credits/wallet-store";
@@ -687,6 +687,7 @@ function ChatPanelSession({
   const [voiceDeck, setVoiceDeck] = useState(false);
   const [voiceOffer, setVoiceOffer] = useState<DeckRequest | null>(null);
   const podcastActive = useRef(false);
+  const podcastSession = usePodcastSession(voiceOffer?.operationId);
   const [deckMinimized, setDeckMinimized] = useState(false);
   const allowDecks = v3 && audience === "student" && !liveTalkSlot;
   /** Canlı sesli dersin üst bilgi şeridinin yuvası (ses çubuğu şeridi buraya çizer). */
@@ -2210,9 +2211,11 @@ function ChatPanelSession({
       const pdfId = (pdfDeck || podcast?.pdf) && useDocuments && !options?.singleImage &&
         (!activeDocumentTitle.current || /\.pdf$/iu.test(activeDocumentTitle.current)) ? requestDocumentId : undefined;
       const needsPdf = allowDecks && !pdfId && asksForPdfDeck(text);
-      if ((podcast?.pdf && !pdfId) || needsPdf || (allowDecks && !deckCommand && unclearDeckRequest(text))) {
+      const unclearPodcast = allowDecks && !deckCommand && unclearPodcastRequest(task);
+      if (unclearPodcast || (podcast?.pdf && !pdfId) || needsPdf || (allowDecks && !deckCommand && unclearDeckRequest(text))) {
         setMessages((prev) => [...prev, { role: "assistant",
-          content: podcast?.pdf ? "Podcast için tek bir PDF seçer misin?" : needsPdf ? pdfDeckQuestion(pdfDeck) :
+          content: unclearPodcast ? "Podcast için tek bir PDF seçer misin veya konuyu açıkça yazar mısın?" :
+            podcast?.pdf ? "Podcast için tek bir PDF seçer misin?" : needsPdf ? pdfDeckQuestion(pdfDeck) :
             "Konuyu, kart türünü ve tek bir sayı yazar mısın? Örneğin “Fotosentezden 5 doğru yanlış kartı oluştur”." }]);
         chatOperationIds.current = null;
         completed = true;
@@ -3289,7 +3292,7 @@ function ChatPanelSession({
     const needsPdf = draftPdf && (pdfTitle ? !/\.pdf$/iu.test(pdfTitle) : !(useDocuments && activeDocumentId.current));
     const podcast = voiceOffer ? readPodcastCommand(explanationDeckMessage(voiceOffer.message) ?? voiceOffer.message) : null;
     const offer = allowDecks && voiceOffer ? podcast ? (
-      <PodcastOffer key={voiceOffer.operationId} command={podcast} request={voiceOffer}
+      <PodcastOffer key={voiceOffer.operationId} session={podcastSession} command={podcast} request={voiceOffer}
         onStart={() => { podcastActive.current = true; }}
         close={() => { podcastActive.current = false; setVoiceOffer(null); }} />
     ) : (

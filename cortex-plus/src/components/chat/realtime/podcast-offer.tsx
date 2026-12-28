@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { PODCAST_FORMAT_OPTIONS, podcastMinutesLabel } from "@/lib/learning/podcast-formats";
 import { normalizeChapters } from "@/lib/learning/podcast-script";
 import { studioPodcastReadyHref } from "@/lib/mobile/chat-production";
@@ -11,45 +11,70 @@ import type { DeckRequest } from "@/lib/tutor/deck-types";
 type Quote = { price: number; total: number };
 type Phase = "quote" | "ready" | "running" | "failed" | "unavailable" | "saved";
 
-export function PodcastOffer({ request, command, close, onStart }: {
+type Snapshot = { phase: Phase; quote: Quote | null; saved: string };
+
+// Teklif, sesli görüşmeden sohbete ve küçültülmüş derse taşınır. Tek
+// işlemi ChatPanel tutar. Pencere değişse de bekleyen istek aynı kalır.
+function newSession(operationId: string | undefined) {
+  let state: Snapshot = { phase: "quote", quote: null, saved: "" };
+  const watchers = new Set<() => void>();
+  let fetching = false;
+  return {
+    operationId,
+    get: () => state,
+    subscribe(fn: () => void) {
+      watchers.add(fn);
+      return () => { watchers.delete(fn); };
+    },
+    async loadQuote() {
+      if (fetching || state.phase !== "quote") return;
+      fetching = true;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const res = await fetch("/api/learning/podcast/generate", { cache: "no-store", signal: controller.signal });
+        const body = await res.json();
+        if (!res.ok || !Number.isSafeInteger(body?.price) || body.price < 0 ||
+          !Number.isSafeInteger(body.total) || body.total < 0) throw new Error();
+        this.update({ quote: { price: body.price, total: body.total }, phase: "ready" });
+      } catch {
+        this.update({ phase: "unavailable", quote: null });
+      } finally {
+        clearTimeout(timer);
+        fetching = false;
+      }
+    },
+    update(change: Partial<Snapshot>) {
+      state = { ...state, ...change };
+      watchers.forEach(fn => fn());
+    },
+  };
+}
+
+export function usePodcastSession(operationId?: string) {
+  return useMemo(() => newSession(operationId), [operationId]);
+}
+
+export function PodcastOffer({ request, command, close, onStart, session }: {
   request: DeckRequest;
   command: PodcastCommand;
   close: () => void;
   onStart: () => void;
+  session: ReturnType<typeof newSession>;
 }) {
-  const [phase, setPhase] = useState<Phase>("quote");
-  const [attempt, setAttempt] = useState(0);
-  const [saved, setSaved] = useState("");
-  const [quote, setQuote] = useState<Quote | null>(null);
-  const busy = useRef(false);
+  const { phase, quote, saved } = useSyncExternalStore(session.subscribe, session.get, session.get);
   const topic = command.pdf ? "Seçili PDF" : resolveDeckTopic(command, request.history);
   const format = PODCAST_FORMAT_OPTIONS.find(option => option.id === command.length);
-  const valid = Boolean(request.documentId) === command.pdf && Boolean(topic && topic.length >= 3);
+  const valid = session.operationId === request.operationId && Boolean(request.documentId) === command.pdf && Boolean(topic && topic.length >= 3);
   useEffect(() => {
-    if (!valid) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    let active = true;
-    void fetch("/api/learning/podcast/generate", { cache: "no-store", signal: controller.signal })
-      .then(async res => {
-        const body = await res.json();
-        if (!active) return;
-        if (!res.ok || !Number.isSafeInteger(body?.price) || body.price < 0 ||
-          !Number.isSafeInteger(body.total) || body.total < 0) throw new Error();
-        setQuote(body);
-        setPhase("ready");
-      })
-      .catch(() => { if (active) setPhase("unavailable"); })
-      .finally(() => clearTimeout(timer));
-    return () => { active = false; controller.abort(); clearTimeout(timer); };
-  }, [valid, attempt]);
+    if (valid && phase === "quote") void session.loadQuote();
+  }, [valid, phase, session]);
 
   if (!valid || !format) return null;
   async function start() {
-    if (!quote || busy.current || (phase !== "ready" && phase !== "failed")) return;
-    busy.current = true;
+    if (!quote || phase !== session.get().phase || (phase !== "ready" && phase !== "failed")) return;
+    session.update({ phase: "running" });
     onStart();
-    setPhase("running");
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 310000);
     try {
@@ -60,21 +85,18 @@ export function PodcastOffer({ request, command, close, onStart }: {
       });
       const data = await res.json();
       if (!res.ok && (data?.code === "price_changed" || res.status === 402)) {
-        setQuote(null);
-        setPhase("unavailable");
+        session.update({ phase: "unavailable", quote: null });
         return;
       }
       if (!res.ok || typeof data?.podcastId !== "string" || !/^[a-f0-9-]{36}$/i.test(data.podcastId) ||
           !data.title?.trim() || !normalizeChapters(data.chapters).length || data.length !== command.length ||
           (request.documentId ? data.source?.kind !== "document" || data.source.documentId !== request.documentId
             : data.source?.kind !== "topic")) throw new Error();
-      setSaved(studioPodcastReadyHref(data.podcastId));
-      setPhase("saved");
+      session.update({ phase: "saved", saved: studioPodcastReadyHref(data.podcastId) });
     } catch {
-      setPhase("failed");
+      session.update({ phase: "failed" });
     } finally {
       clearTimeout(timer);
-      busy.current = false;
     }
   }
 
@@ -88,7 +110,7 @@ export function PodcastOffer({ request, command, close, onStart }: {
       {phase === "ready" && quote ? <p>Bakiye {quote.total} Kredi · İşlem sonrası {Math.max(0, quote.total - quote.price)} Kredi</p> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         {phase === "unavailable" ? (
-          <button type="button" className="cx-deck-retry" onClick={() => { setPhase("quote"); setAttempt(n => n + 1); }}>Ücreti tekrar kontrol et</button>
+          <button type="button" className="cx-deck-retry" onClick={() => session.update({ phase: "quote" })}>Ücreti tekrar kontrol et</button>
         ) : null}
         {(phase === "ready" || phase === "failed") && quote ? (
           <button type="button" className="cx-deck-retry" disabled={phase === "ready" && quote.total < quote.price} onClick={() => void start()}>

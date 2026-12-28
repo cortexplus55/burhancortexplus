@@ -390,3 +390,55 @@ test("Bilge · yazılı açıklama biter, kart onayı iptal edilebilir @public",
   expect(produced).toBe(0);
   await expect(input).toBeEditable();
 });
+
+test("Bilge · onaylı podcast görüşme bitince sohbete taşınır @public", async ({ page }) => {
+  await offlineStudent(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await setup(page);
+  const message = "Üslü sayılar hakkında kısa bir podcast hazırla.";
+  let operationId = "", quotes = 0;
+  const requests: unknown[] = [];
+  const podcastId = "10000000-0000-4000-8000-000000000125";
+  let finish!: () => void;
+  const pending = new Promise<void>(r => { finish = r; });
+  await page.route("**/api/tutor/realtime-session/turn", async route => {
+    if (parseTurn(route).kind === "greeting") return route.fulfill(ndjson(greetingEvents(GREETING)));
+    const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
+    operationId = body.match(/name="deckOperationId"\r\n\r\n([\da-f-]+)/i)?.[1] ?? "";
+    const events = answerEvents(message, "Podcast isteğini aldım.");
+    events.splice(1, 1, { t: "deck_request", request: { operationId, message, history: [] } });
+    return route.fulfill(ndjson(events));
+  });
+  await page.route("**/api/learning/podcast/generate", async route => {
+    if (route.request().method() === "GET") {
+      quotes++;
+      return route.fulfill({ json: { price: 30, total: 42 } });
+    }
+    requests.push(route.request().postDataJSON());
+    await pending;
+    return route.fulfill({ json: { podcastId, length: "ozet", title: "Üslü sayılar", source: { kind: "topic" },
+      chapters: [{ title: "Taban", lines: [{ speaker: "ada", text: "Taban çarpılan sayıyı gösterir." }] }] } });
+  });
+  await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
+  await page.getByRole("button", { name: "Konuş" }).click();
+  await page.getByRole("button", { name: "Konuşmaya başla" }).click();
+  const call = page.getByRole("dialog", { name: "Sesli görüşme" });
+  await expect(call.getByText(GREETING, { exact: false }).first()).toBeVisible();
+  await expect(page.locator("section.cx-rv")).toHaveAttribute("data-status", "listening", { timeout: 12_000 });
+  expect(await speak(page)).toBe(true);
+  const offer = page.getByRole("group", { name: "Podcast isteği" });
+  try {
+    await call.getByRole("button", { name: "Podcast hazırla · 30 Kredi" }).click({ timeout: 12_000 });
+    await expect.poll(() => requests.length).toBe(1);
+    await call.getByRole("button", { name: "Görüşmeyi bitir" }).click();
+    await expect(call).toHaveCount(0);
+    await expect(offer).toContainText("Podcast hazırlanıyor");
+    await expect(offer.getByRole("button")).toHaveCount(0);
+  } finally {
+    finish();
+  }
+  await expect(offer.getByRole("link")).toHaveAttribute("href", "/studio/podcast?podcastId=" + podcastId);
+  expect(quotes).toBe(1);
+  expect(operationId).toHaveLength(36);
+  expect(requests).toEqual([{ topic: "Üslü sayılar", length: "ozet", approvedCredits: 30, clientRequestId: operationId }]);
+});

@@ -1,4 +1,5 @@
 import "server-only";
+import type { NotePermission } from "./note-permission";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type OpenAI from "openai";
 import { parseModelOutput } from "@/lib/ai/json-repair";
@@ -96,6 +97,7 @@ export const NOTES_SYSTEM =
   "- Yalnız bu mesajlarda açık kanıtı olan gözlem: öğrencinin takıldığı kural ya da adım, karıştırdığı iki kavram, tercih " +
   "ettiği anlatım (kısa adımlar, benzetme, örnek gibi), sağlamlaştırdığı bir beceri.\n" +
   `- Her gözlem en çok ${NOTE_MAX_WORDS} kelime, tek cümle, üçüncü tekil şahıs ("… karıştırıyor", "… tercih ediyor").\n` +
+  "- Konuya özgü notu konu adıyla başlat. Örnek: Kesirlerde ortak payda seçimini karıştırıyor.\n" +
   "- Kişisel ya da hassas bilgi YAZMA: ad, yaş, okul, aile, sağlık, duygu durumu, kişilik yorumu, iletişim bilgisi yok.\n" +
   "- Tahmin etme ve uydurma; kanıt yoksa boş dizi döndür.\n" +
   'Yalnız JSON döndür: {"notes":[{"note":"…","kind":"stuck|preference|strength"}]} — stuck: takıldığı nokta, ' +
@@ -195,7 +197,7 @@ export function parseTutorNotes(raw: string, windowText: string): TutorNote[] {
     const kind = (NOTE_KINDS as readonly string[]).includes(String(row.kind)) ? (row.kind as NoteKind) : null;
     if (!note || !kind) continue;
     if (note.length > NOTE_MAX_CHARS || wordsOf(note).length > NOTE_MAX_WORDS || wordsOf(note).length < 2) continue;
-    if (isSensitiveNote(note) || !groundedInWindow(note, windowText)) continue;
+    if (!validTutorNote(note) || !groundedInWindow(note, windowText)) continue;
     const key = fold(note).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -239,6 +241,37 @@ export async function generateTutorNotes(input: {
 
 type Rows<T> = { data: T[] | null; error: { message?: string; code?: string } | null; count?: number | null };
 
+// Eğitsel içerik ve öğrenciye ait kısa gözlemler. Düzenlenen notlar da güvenilmeyen veri.
+const unsafeNote = /\b(?:sistem|system|prompt|talimat\w*|ignore|yonerge\w*|unut|komut\w*|parola\w*|sifre\w*|http\w*)\b/u;
+export function validTutorNote(note: string): boolean {
+  return note.length <= NOTE_MAX_CHARS && wordsOf(note).length >= 2 && wordsOf(note).length <= NOTE_MAX_WORDS &&
+    !isSensitiveNote(note) && !unsafeNote.test(fold(note)) &&
+    !/[<>\p{Cc}\p{Cf}]/u.test(note);
+}
+
+// İlk belirgin kavramı ara. "Örnek", "soru" veya "adım" gibi ortak sözler eşleşme sağlamaz.
+// Öğrencinin belirlediği [konu] varsa not gövdesinden başka konu çıkarılmaz.
+const neutral = /^(?:ornek|ogrenc|ders|adim|soru|yardim|konu|yeni|acikla|tekrar|daha|kisa|uzun|seviy|kucuk|buyuk|detay|birlik|once|bilge|temel|gelis|tercih|cozum|prati|kural|islem|sekil|yontem|formul|kontrol|bizim|tane|biraz|herhan|yavas|calis|dogru|yanlis|ekle|ist[eia]|guclu|dikkat|kendi|gorsel|karis|denem|sadece|metin|yazili|basar)/u;
+const shortTopics = new Set(["tus", "yks", "tyt", "ayt", "lgs", "yds", "sql", "dna", "rna"]);
+function subjectWords(text: string): string[] {
+  return (fold(text.normalize("NFC")).match(/[a-z]{3,}/gu) ?? [])
+    .filter(w => (w.length > 3 || shortTopics.has(w)) && !GENERIC_STEMS.has(w.slice(0, 5)) && !neutral.test(w));
+}
+
+function termForms(word: string) {
+  const stem = word.replace(/(?:lar|ler|larin|lerin|larda|lerde|lari|leri|lere|lara|lerden|lardan|de|da|te|ta|den|dan|ten|tan|in|un|yi|yu|i|u)$/u, "");
+  return stem !== word && stem.length >= 4 ? [word, stem] : [word];
+}
+
+export function tutorNoteMatches(note: string, message: string): boolean {
+  const explicit = /^\[([^\]]+)\]/u.exec(note);
+  const subjects = subjectWords(explicit?.[1] ?? note);
+  if (!subjects.length) return false;
+  const terms = new Set(subjectWords(message).flatMap(termForms));
+  const matches = (word: string) => termForms(word).some(form => terms.has(form));
+  return explicit ? subjects.every(matches) : matches(subjects[0]);
+}
+
 export type NotesRunResult = { written: number; reason: string };
 
 /**
@@ -250,6 +283,7 @@ export async function maybeWriteTutorNotes(
   input: {
     userId: string;
     conversationId: string;
+    permission: NotePermission | null;
     now?: Date;
     client?: ChatClient;
     model?: string;
@@ -258,12 +292,16 @@ export async function maybeWriteTutorNotes(
   },
 ): Promise<NotesRunResult> {
   try {
+    const { permission } = input;
+    const denied = { written: 0, reason: "permission_denied" };
+    if (!permission) return denied;
     const [recent, assistants] = await Promise.all([
       service
         .from("messages")
         .select("role, content, created_at")
         .eq("conversation_id", input.conversationId)
         .eq("user_id", input.userId)
+        .gte("created_at", permission.since)
         .order("created_at", { ascending: false })
         .limit(NOTE_WINDOW + 2) as unknown as PromiseLike<Rows<{ role: string; content: string; created_at: string | null }>>,
       service
@@ -271,6 +309,7 @@ export async function maybeWriteTutorNotes(
         .select("id", { count: "exact", head: true })
         .eq("conversation_id", input.conversationId)
         .eq("user_id", input.userId)
+        .gte("created_at", permission.since)
         .eq("role", "assistant") as unknown as PromiseLike<Rows<never>>,
     ]);
     if (recent.error || assistants.error) return { written: 0, reason: "history_unavailable" };
@@ -292,6 +331,7 @@ export async function maybeWriteTutorNotes(
 
     const client = input.client ?? (env.OPENAI_API_KEY ? openaiClient({ apiKey: env.OPENAI_API_KEY }) : null);
     if (!client) return { written: 0, reason: "ai_not_configured" };
+    if (!(await permission.stillAllowed())) return denied;
     const model = input.model ?? contentModel();
     const result = await generateTutorNotes({ client, model, window: trigger.window, welcome: trigger.reason === "welcome_answer" });
     await recordUsage(service, {
@@ -305,6 +345,7 @@ export async function maybeWriteTutorNotes(
       console.info("tutor_memory_notes", { reason: trigger.reason, written: 0 });
       return { written: 0, reason: "no_notes" };
     }
+    if (!(await permission.stillAllowed())) return denied;
     const { error } = await service.from(TUTOR_NOTES_TABLE).insert(
       result.notes.map((note) => ({
         user_id: input.userId,
@@ -378,14 +419,14 @@ export async function deleteTutorNotes(
 }
 
 /** Son notlar (en çok 5, tekrarsız, yeniden eskiye). Tablo yoksa ya da okunamazsa boş. */
-export async function loadTutorNotes(service: SupabaseClient, userId: string): Promise<TutorNote[]> {
+export async function loadTutorNotes(service: SupabaseClient, userId: string, subject?: string): Promise<TutorNote[]> {
   try {
     const { data, error } = (await (service
       .from(TUTOR_NOTES_TABLE)
       .select("note, kind, created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .limit(NOTES_READ_LIMIT * 3) as unknown as PromiseLike<Rows<{ note: string | null; kind: string | null }>>));
+      .limit(NOTES_LIST_LIMIT) as unknown as PromiseLike<Rows<{ note: string | null; kind: string | null }>>));
     if (error) {
       if (!missingRelation(error)) console.warn("tutor_memory_notes_read_failed", { code: error.code ?? null });
       return [];
@@ -394,7 +435,7 @@ export async function loadTutorNotes(service: SupabaseClient, userId: string): P
     const out: TutorNote[] = [];
     for (const row of data ?? []) {
       const note = String(row.note ?? "").replace(/\s+/g, " ").trim();
-      if (!note || isSensitiveNote(note)) continue;
+      if (!validTutorNote(note) || (subject !== undefined && !tutorNoteMatches(note, subject))) continue;
       const key = fold(note).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
       if (seen.has(key)) continue;
       seen.add(key);

@@ -1,6 +1,7 @@
 "use client";
 
 import { cortexDevice, nativePluginHasMethod } from "@/lib/platform/native-device";
+import { jpegPayload, localImageCanvas } from "@/lib/upload/compress-image";
 import { reportResult } from "./first-lesson";
 
 const MAX_EDGE = 2048;
@@ -10,7 +11,7 @@ type LocalDetector = new () => { detect(source: HTMLCanvasElement): Promise<{raw
 async function localText(canvas: HTMLCanvasElement) {
   const device = await cortexDevice();
   if (device?.readReportText && nativePluginHasMethod("readReportText")) {
-    const jpeg = canvas.toDataURL("image/jpeg", 0.92).split(",")[1];
+    const jpeg = jpegPayload(canvas, 0.92);
     if (!jpeg || jpeg.length > 6_000_000) throw new Error("image_size");
     const result = await device.readReportText({ jpeg });
     return result.text;
@@ -22,19 +23,9 @@ async function localText(canvas: HTMLCanvasElement) {
 }
 
 async function readPhoto(file: File) {
-  const image = await createImageBitmap(file);
-  try {
-    const canvas = document.createElement("canvas");
-    const scale = Math.min(1, MAX_EDGE / Math.max(image.width, image.height));
-    canvas.width = Math.max(1, Math.round(image.width * scale));
-    canvas.height = Math.max(1, Math.round(image.height * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("image_unsupported");
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return reportResult(await localText(canvas));
-  } finally { image.close(); }
+  const canvas = await localImageCanvas(file, MAX_EDGE);
+  if (!canvas) throw new Error("image_unsupported");
+  return reportResult(await localText(canvas));
 }
 
 export async function readReport(file: File) {

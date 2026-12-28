@@ -31,7 +31,18 @@ web="$assets/public"
 test -d "$web"
 node_modules/.bin/esbuild scripts/mobile/bilge-device.tsx --bundle --jsx=automatic --platform=browser \
   --define:process.env.NODE_ENV='"production"' --target=es2022 --loader:.woff2=file --loader:.woff=file \
-  --loader:.ttf=file '--external:/*' --outfile="$web/probe.js"
+  --loader:.ttf=file --outfile="$web/probe.js" --metafile="$dir/inputs.json"
+# WKWebView ve Android WebView Node paketlerini diskte arayamaz. Bütün
+# çalışma zamanı bağımlılıkları ve ders stilleri test paketinde olmalı.
+node - "$dir/inputs.json" <<'NODE'
+const manifest = require(process.argv[2]);
+const js = Object.entries(manifest.outputs).find(([file]) => file.endsWith('/probe.js'))?.[1];
+if (!js?.cssBundle || js.imports.some(entry => entry.external)) throw new Error("Bilge WebView paketi eksik.");
+for (const input of ["src/components/chat/realtime/teacher-deck.tsx", "src/lib/tutor/use-teacher-deck.ts",
+    "src/components/chat/realtime/voice-deck-offer.tsx"]) {
+  if (!js.inputs[input]?.bytesInOutput) throw new Error("Eksik bileşen " + input);
+}
+NODE
 cat > "$web/index.html" <<'HTML'
 <!doctype html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -45,7 +56,11 @@ if [[ "$platform" == ios ]]; then
   xcrun simctl launch "$device" "$app"
   data=$(xcrun simctl get_app_container "$device" "$app" data)
 else
-  (cd "$dir/android" && ./gradlew assembleDebug --no-daemon --quiet)
+  # boot-check yalnız emülatörü ayırmak için ANDROID_USER_HOME tanımlar.
+  # Gradle asıl APK ile aynı geçici imza anahtarını kullanmalı. Bu alt kabuk
+  # emülatörün ana dizinini veya yüklü uygulamanın verisini değiştirmez.
+  (cd "$dir/android" && env -u ANDROID_USER_HOME -u ANDROID_AVD_HOME -u ANDROID_EMULATOR_HOME \
+    ./gradlew assembleDebug --no-daemon --quiet)
   adb install -r "$dir/android/app/build/outputs/apk/debug/app-debug.apk"
   adb shell am start -W -n "$app/.MainActivity"
 fi

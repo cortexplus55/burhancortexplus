@@ -245,6 +245,8 @@ export type StudentGlobalState = {
 };
 
 export type LearningEvidence = {
+  /** Visible answer time, only for server-graded practice. Never used for credits. */
+  activeAnswerMs?: number;
   topicId: string;
   topicKey: string;
   correct: boolean;
@@ -313,6 +315,7 @@ export type JevDecisionResult = {
 };
 
 export type GovernorAction = {
+  manualPracticeLevel?: boolean;
   action: LearningAction;
   topicId: string;
   topicKey: string;

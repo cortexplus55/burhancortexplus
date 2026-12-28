@@ -11,7 +11,7 @@ export function LabComparison({work}:{work:LabWork}) {
   if (!measure) return null;
   const {name,unit,from,to} = measure;
   const fmt = (value:number) => value.toLocaleString("tr",{maximumFractionDigits:2})+" "+unit;
-  return <div className="cx-experiment-bars text-sm" role="img" aria-label={name+" · "+fmt(from)+" → "+fmt(to)}>
+  return <div className="cx-experiment-bars text-sm" role="img" aria-label={name+". Başlangıç "+fmt(from)+". Şimdi "+fmt(to)}>
     {[from,to].map((value,index)=><div key={index}>
       <span>{index ? "Şimdi" : "Başlangıç"}</span>
       <i style={{width:value/Math.max(from,to)*100+"%"}}/>
