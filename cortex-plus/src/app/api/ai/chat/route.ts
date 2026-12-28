@@ -144,7 +144,7 @@ import {
 } from "@/lib/teacher/mistake-run";
 import { loadNotebookForTutor } from "@/lib/teacher/mistake-run-load";
 import { lessonPathAction, lessonPathRequested, lessonPathTurnLine, noExamRequested } from "@/lib/teacher/lesson-path";
-import { pdfIntroPages, pdfPosition } from "@/lib/teacher/pdf-intro";
+import { pdfCheckpoint, pdfIntroPages, pdfPosition, resumePdfExample } from "@/lib/teacher/pdf-intro";
 import { welcomeAnswerApplies } from "@/lib/teacher/welcome-turn";
 import { reviewMistake } from "@/lib/learning/mistake-notebook";
 import { notePermission } from "@/lib/tutor/note-permission";
@@ -179,6 +179,7 @@ const bodySchema = z.object({
   audience: z.enum(["student"]).default("student"),
   imageDocumentId: z.string().uuid().optional(),
   pdfIntro: z.literal(true).optional(),
+  resetPdfSource: z.literal(true).optional(),
   prepId: z.string().uuid().optional(),
   /**
    * Ana ekranda seçili hazırlık (15 Kasım 2026): sohbeti hazırlık yoluna (öğretmen JSON yolu) geçirmez; ana sohbet o
@@ -249,7 +250,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   );
   const historyEarly = quiet(
     rest.conversationId
-      ? Promise.resolve(service.from("messages").select("role,content,citations")
+      ? Promise.resolve(service.from("messages").select("id,role,content,citations,model")
           .eq("conversation_id", rest.conversationId).eq("user_id", userId).order("created_at", { ascending: false }).limit(16))
       : Promise.resolve(null),
   );
@@ -314,6 +315,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     let documentAttached = false;
     let introNote = "";
     let position = { current: 0, selected: 0 };
+    let resume: { id: string; content: string; model: string; references: number[] } | null = null;
     if (rest.imageDocumentId) {
       const { data: doc, error } = await service.from("documents")
         .select("storage_path,mime_type,file_name,status").eq("id", rest.imageDocumentId)
@@ -371,7 +373,31 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             !rest.prepId && !rest.contextPrepId && useDocuments && !documentsOnly) {
           const prior = await historyEarly;
           if (rest.conversationId && (!prior || prior.error)) throw new Error("history_unavailable");
-          position = pdfPosition(prior?.data?.[0], rest.imageDocumentId, message);
+          let recent = prior?.data ?? [];
+          // Sesli derste tek oturum 16 satırı aşabilir. Modele giden geçmişi
+          // büyütmeden, aynı hesap ve aynı sohbetin belge seçimlerini oku.
+          if (rest.conversationId && recent.length === 16 && !pdfCheckpoint(recent, rest.imageDocumentId)) {
+            const older = await service.from("messages").select("id,role,citations")
+              .eq("conversation_id", rest.conversationId).eq("user_id", userId)
+              .order("created_at", { ascending: false }).order("role").limit(1000);
+            if (older.error) throw new Error("history_unavailable");
+            recent = older.data ?? [];
+          }
+          position = pdfPosition(recent, rest.imageDocumentId, message);
+          if (rest.conversationId && resumePdfExample(message)) {
+            const checkpoint = pdfCheckpoint(recent, rest.imageDocumentId)?.row;
+            if (checkpoint?.id && checkpoint.role === "assistant") {
+              const previous = prior?.data?.find(row => row.id === checkpoint.id) ??
+                (await service.from("messages").select("id,content,model")
+                  .eq("conversation_id", rest.conversationId).eq("user_id", userId)
+                  .eq("role", "assistant").eq("id", checkpoint.id).maybeSingle()).data;
+              if (!previous?.content) throw new Error("history_unavailable");
+              resume = { id: previous.id, content: previous.content, model: previous.model || "saved",
+                references: Array.isArray(checkpoint.citations) ? checkpoint.citations
+                  .filter(c => c?.documentId === rest.imageDocumentId && Number.isSafeInteger(c.reference))
+                  .map(c => c.reference) : [] };
+            }
+          }
           const intro = pdfIntroPages(sourcePages, position.selected);
           if (!intro && position.selected) {
             return errorResponse(422, "PDF’nin sonuna geldik. Bu bölümde anlamadığın bir yeri sorabilirsin.");
@@ -485,6 +511,12 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const counted = await priorTurnsEarly;
       if (!counted || counted.error) throw new Error("history_unavailable");
       priorUserTurns = counted.count ?? 0;
+    }
+    if (resume && rest.conversationId) {
+      // Önceki ders adımını gösterirken yeni model isteği, mesaj ve kredi ayırma yok.
+      const refs = citationsForReferences(evidence, resume.references.length ? resume.references : [1]);
+      return chatResultResponse({ conversationId: rest.conversationId, messageId: resume.id,
+        content: resume.content, model: resume.model, creditsUsed: 0, citations: refs }, false);
     }
     const difficulty = assessQuestionDifficulty({ message, turn: priorUserTurns + 1, hasImage: Boolean(imageUrl) });
     // Gelişmiş sohbet Sigma. Plus ve ücretsiz istese de standart modele düşer.
@@ -1328,7 +1360,10 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     content = safeTutorText(content, characterId);
     if (direct?.remaining) content = direct.reply + "\n\n" + content;
     if (request.signal.aborted) throw new Error("request_cancelled");
+    const reset = rest.resetPdfSource && !useDocuments && !rest.imageDocumentId && !rest.prepId
+      ? pdfCheckpoint((await historyEarly)?.data ?? [])?.documentId : undefined;
     const storedCitations = withTypedSource(citations, {
+      reset,
       documentAttached, documentId: rest.imageDocumentId, prepId: rest.prepId, strict, pdfIntro: Boolean(introNote),
       pdfSection: charge && !direct ? position.selected : position.current,
     });

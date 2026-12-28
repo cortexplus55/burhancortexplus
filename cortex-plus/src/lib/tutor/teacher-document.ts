@@ -1,4 +1,5 @@
 import "server-only";
+import { pdfCheckpoint } from "@/lib/teacher/pdf-intro";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -10,19 +11,21 @@ type TeacherDocument =
   | null;
 
 /**
- * Yalnız son turun açık belge seçimi geçerlidir. Normal alıntılar otomatik aramadan
+ * Son turun açık seçimini kullan. Sınavsız PDF dersinde araya giren kısa tur konumu silmez. Normal alıntılar otomatik aramadan
  * gelebilir. Hazırlığın belgelerini de tek tek seçilmiş dosya saymıyoruz.
  */
 export async function loadTeacherDocument(
   client: SupabaseClient,
   userId: string,
   directId: string | undefined,
-  latest?: MessageSource,
+  history?: MessageSource | readonly MessageSource[],
 ): Promise<TeacherDocument> {
   let documentId = directId;
   let documentsOnly = false;
   let pdfIntro = false;
   if (documentId === undefined) {
+    const rows = !history ? [] : "role" in history ? [history] : history;
+    const latest = pdfCheckpoint(rows)?.row ?? rows[0];
     if (!latest || !Array.isArray(latest.citations)) return null;
     const markers = latest.citations.filter(value =>
       (value?.kind === "typed_source" && latest.role === "assistant") ||
@@ -34,7 +37,7 @@ export async function loadTeacherDocument(
       (marker.sourceMode !== "mixed" && marker.sourceMode !== "only")) return { status: "unavailable" };
     documentId = marker.documentId;
     documentsOnly = marker.sourceMode === "only";
-    pdfIntro = marker.kind === "typed_source" && !documentsOnly && marker.pdfIntro === true;
+    pdfIntro = !documentsOnly && marker.pdfIntro === true;
   }
   const parsed = z.string().uuid().safeParse(documentId);
   if (!parsed.success) return { status: "unavailable" };

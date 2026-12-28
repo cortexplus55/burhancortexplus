@@ -233,7 +233,7 @@ export default async function OgretmenPage({
   const [cockpit, lastStudiedId, document] = await Promise.all([
     withPreps ? loadHomeCockpit(supabase, user.id, skipKinds).catch(() => []) : Promise.resolve([]),
     native && withPreps ? loadLastStudiedPrepId(supabase, user.id) : Promise.resolve(null),
-    loadTeacherDocument(supabase, user.id, params.belge, rows?.[0]).catch(() => ({ status: "unavailable" as const })),
+    loadTeacherDocument(supabase, user.id, params.belge, rows ?? undefined).catch(() => ({ status: "unavailable" as const })),
   ]);
   const continueStep =
     withPreps && cockpit.length === 0

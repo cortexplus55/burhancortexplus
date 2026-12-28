@@ -1,17 +1,40 @@
 type SourcePage = { page: number; text: string };
 const limit = 12_000;
 
-// Bölüm numarası yalnızca aynı sohbetin, aynı PDF için son kaydedilmiş
-// öğretmen yanıtından gelir. Eski kayıtlar ilk bölümde başlamıştı.
-export function pdfPosition(latest: { role: string; citations: unknown } | undefined, documentId: string, message: string) {
-  const markers = latest?.role === "assistant" && Array.isArray(latest.citations)
-    ? latest.citations.filter(m => m?.kind === "typed_source" || m?.kind === "voice_source") : [];
-  const marker = markers[0];
-  if (markers.length !== 1 || marker.kind !== "typed_source" || marker.documentId !== documentId ||
-      marker.pdfIntro !== true || marker.prepId !== null || marker.sourceMode !== "mixed") return { current: 0, selected: 0 };
-  const current = Number.isSafeInteger(marker.pdfSection) && marker.pdfSection >= 0 ? marker.pdfSection : 0;
-  const command = message.toLocaleLowerCase("tr").trim().replace(/\s+/gu, " ").replace(/[.?!]+$/u, "");
-  const advance = /^(?:lütfen )?(?:devam(?: et| edelim)?|(?:bir )?sonraki (?:sayfa(?:lar)?(?:ya|a)?|bölüm(?:e)?)(?: geç| geçelim| geçer misin)?|kaldığımız yerden devam et)$/u.test(command);
+export type SourceRow = { role: string; citations: unknown };
+
+// En yeni satır başta. Kısa bir ara ve aynı PDF'ye bağlı sesli turlar
+// dersin yerini değiştirmez. Açık seçim değişikliği bu aramayı sonlandırır.
+export function pdfCheckpoint<T extends SourceRow>(rows: readonly T[], documentId?: string) {
+  let target = documentId;
+  for (const row of rows) {
+    if (!Array.isArray(row.citations)) continue;
+    const sources = row.citations.filter(m => (row.role === "assistant" &&
+      (m?.kind === "typed_source" || m?.kind === "source_reset")) ||
+      ((row.role === "assistant" || row.role === "user") && m?.kind === "voice_source"));
+    if (!sources.length) continue;
+    const [m] = sources;
+    if (sources.length !== 1 || m.kind === "source_reset" || m.prepId !== null ||
+        m.sourceMode !== "mixed" || !m.documentId || (target !== undefined && target !== m.documentId)) return null;
+    target = m.documentId;
+    if (m.pdfIntro === true) return { row, documentId: m.documentId as string,
+      section: Number.isSafeInteger(m.pdfSection) && m.pdfSection >= 0 ? m.pdfSection as number : 0 };
+    if (m.kind !== "voice_source") return null;
+  }
+  return null;
+}
+
+const commandText = (message: string) => message.toLocaleLowerCase("tr").trim().replace(/\s+/gu, " ").replace(/[.?!]+$/u, "");
+export function resumePdfExample(message: string) {
+  return /^(?:lütfen )?kaldı(?:ğımız|ğım) yerden devam(?: et| edelim)?$/u.test(commandText(message));
+}
+
+export function pdfPosition(latest: SourceRow | readonly SourceRow[] | undefined, documentId: string, message: string) {
+  const selected = pdfCheckpoint(!latest ? [] : "role" in latest ? [latest] : latest, documentId);
+  if (!selected) return { current: 0, selected: 0 };
+  const current = selected.section;
+  const command = commandText(message);
+  const advance = /^(?:lütfen )?(?:devam(?: et| edelim)?|(?:bir )?sonraki (?:sayfa(?:lar)?(?:ya|a)?|bölüm(?:e)?)(?: geç| geçelim| geçer misin)?)$/u.test(command);
   return { current, selected: advance ? current + 1 : current };
 }
 

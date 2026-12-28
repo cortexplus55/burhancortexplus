@@ -190,3 +190,65 @@ it("K087 · notu güvenilir ek kaynakla karşılaştırırken iki oranı ve sın
   expect(draft).not.toHaveBeenCalled();
   expect(rpc.mock.calls[0][1]).toMatchObject({ p_charge: false });
 });
+
+it.each(["kısa ara", "sesli tur"] as const)("K051 · %s ve yeniden açılış sonrası yarım örneği ücretsiz geri getirir", async gap => {
+  const bytes = await readFile("tests/fixtures/sinav-seti/AYT-Biyoloji-Insan-Fizyolojisi.pdf");
+  const { pages } = await extractText(bytes, "application/pdf");
+  const conversationId = "55555555-5555-4555-8555-555555555556";
+  const marker = { kind: "typed_source", documentId: id, prepId: null, sourceMode: "mixed", pdfIntro: true, pdfSection: 1 };
+  const ref = { reference: 1, documentId: id, documentName: "notlar.pdf", pageNumber: 6, chunkId: null };
+  const voice = { kind: "voice_source", documentId: id, prepId: null, sourceMode: "mixed" };
+  const turn = { user_id: userId, conversation_id: conversationId, role: "assistant" };
+  const saved = { ...turn, id: "55555555-5555-4555-8555-555555555557", created_at: 1, model: "test",
+    citations: [ref, marker], content: "Yarım kalan örnek · s.6–10 [1]. İkinci adımda kalmıştık." };
+  const messages = [{ ...turn, created_at: 3, content: "Tabii, ara verebiliriz.",
+    citations: gap === "kısa ara" ? [] : [voice] },
+    { ...turn, created_at: 2, role: "user", content: "Biraz ara verelim", citations: [] }, saved];
+  if (gap === "sesli tur") {
+    for (let i = 0; i < 20; i++) messages.unshift({ ...turn, created_at: i + 4, content: "Ara.", citations: [voice] });
+  }
+  const { client } = makeFakeDb({
+    documents: [doc], conversations: [{ id: conversationId, user_id: userId, deleted_at: null }], messages,
+    document_pages: pages.map((text, i) => ({ document_id: id, page_number: i + 1, text_content: text })),
+  });
+  const rpc = vi.fn(async (_name, input) => ({
+    data: { content: input.p_content, citations: input.p_citations, creditsUsed: 1, model: input.p_model }, error: null,
+  }));
+  auth.mockResolvedValue({ ok: true, ctx: { userId, service: { ...client, rpc } } });
+  reserve.mockResolvedValue({ ok: true, reservationId: "hold" });
+  draft.mockResolvedValue({ text: "Belgeden: Bu sayfaları inceleyelim [1].", tokensIn: 10, tokensOut: 5 });
+  const restored = await loadTeacherDocument(client, userId, undefined, messages);
+  expect(restored).toMatchObject({ status: "selected", documentId: id, pdfIntro: true });
+  const resume = await chat({ pdfIntro: true, conversationId, message: "Kaldığımız yerden devam et" });
+  expect(await resume.text()).toContain(saved.content);
+  expect(resume.headers.get("X-Source-Page")).toBe("6");
+  expect(resume.headers.get("X-Credits-Used")).toBe("0");
+  expect(reserve).not.toHaveBeenCalled();
+  expect(draft).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+  for (const [message, first] of [["Yarım örneği biraz daha açıkla", 6], ["Sonraki bölüme geç", 11], ["Devam et", 11]] as const) {
+    const result = await chat({ pdfIntro: true, conversationId, message });
+    expect(await result.text()).toContain("(s." + first + ",");
+    expect(draft.mock.calls.at(-1)![1].messages[0].content).toContain("notlar.pdf · s." + first + ": " + pages[first-1]);
+  }
+});
+
+it("K051 · açık değişiklik eski PDF adımına geri bağlanmaz, aynı PDF ses işareti bölümünü tanır", async () => {
+  const { pdfPosition } = await import("@/lib/teacher/pdf-intro");
+  const { withTypedSource } = await import("@/lib/ai/chat-operation");
+  const { client } = makeFakeDb({ documents: [doc] });
+  const marker = { kind: "voice_source", documentId: id, prepId: null, sourceMode: "mixed", pdfIntro: true, pdfSection: 1 };
+  const lesson = { role: "assistant", citations: [marker] };
+  expect(pdfPosition(lesson, id, "Kaldığımız yerden devam et")).toEqual({ current: 1, selected: 1 });
+  expect(pdfPosition(lesson, id, "Sonraki bölüme geç").selected).toBe(2);
+  for (const citations of [
+    withTypedSource([], { reset: id, documentAttached: false, strict: false }),
+    [{ ...marker, prepId: "other" }], [{ ...marker, documentId: "other" }],
+    [{ ...marker, sourceMode: "only" }], [marker, marker],
+  ]) {
+    const rows = [{ role: "assistant", citations }, lesson];
+    expect(pdfPosition(rows, id, "Devam et").selected).toBe(0);
+    const loaded = await loadTeacherDocument(client, userId, undefined, rows);
+    expect(loaded?.status === "selected" && loaded.pdfIntro).toBeFalsy();
+  }
+});

@@ -8,7 +8,7 @@ export type SavedChatResult = {
   creditsUsed: number; citations: ChatCitation[]; model: string;
 };
 
-type TypedSource = {
+type TypedSource = { kind: "source_reset"; documentId: string } | {
   kind: "typed_source";
   documentId: string;
   prepId: null;
@@ -20,8 +20,11 @@ type TypedSource = {
 /** Yalnız kullanıcı tarafından doğrudan eklenen, sunucuda okunmuş belgenin seçimi.
  * Görsel, hazırlık ve otomatik arama sonucu sesli görüşme için seçim oluşturmaz. */
 export function withTypedSource(citations: ChatCitation[], input: {
-  documentAttached: boolean; documentId?: string; prepId?: string; strict: boolean; pdfIntro?: boolean; pdfSection?: number;
+  documentAttached: boolean; documentId?: string; prepId?: string; strict: boolean; reset?: string; pdfIntro?: boolean; pdfSection?: number;
 }): (ChatCitation | TypedSource)[] {
+  if (input.reset && !input.documentAttached && !input.prepId) {
+    return [...citations, { kind: "source_reset", documentId: input.reset }];
+  }
   if (!input.documentAttached || input.prepId || !input.documentId) return citations;
   return [...citations, {
     kind: "typed_source", documentId: input.documentId, prepId: null, sourceMode: input.strict ? "only" : "mixed",

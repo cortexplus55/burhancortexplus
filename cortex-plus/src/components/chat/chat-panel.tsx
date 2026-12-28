@@ -741,6 +741,7 @@ function ChatPanelSession({
   const [status, setStatus] = useState<string | null>(null);
   const conversationId = useRef<string | undefined>(initialConversationId);
   const activeDocumentId = useRef<string | undefined>(initialDocumentId);
+  const resetPdfSource = useRef(false);
   const introDocumentId = useRef(initialPdfIntro ? initialDocumentId : undefined);
   const activeDocumentTitle = useRef(initialDocumentTitle);
   /** Yüklenen ek sayısı: yükleme sürerken ekran kararmasın (31 Ekim 2026). */
@@ -1407,6 +1408,7 @@ function ChatPanelSession({
   }
 
   function chooseGeneral() {
+    if (introDocumentId.current) resetPdfSource.current = true;
     activeDocumentId.current = undefined;
     introDocumentId.current = undefined;
     activeDocumentTitle.current = undefined;
@@ -1421,6 +1423,7 @@ function ChatPanelSession({
     abortRef.current?.abort();
     abortRef.current = null;
     chatOperationIds.current = null;
+    resetPdfSource.current = false;
     sequencesRef.current.clear();
     sequenceBusyRef.current = false;
     typedRef.current = null;
@@ -2197,6 +2200,7 @@ function ChatPanelSession({
         documentsOnly: useDocuments ? documentsOnly : false,
         audience,
         imageDocumentId: requestDocumentId,
+        ...(resetPdfSource.current && !useDocuments && !requestDocumentId ? { resetPdfSource: true } : {}),
         ...(requestDocumentId && requestDocumentId === introDocumentId.current && useDocuments && !documentsOnly &&
           !prepId && !contextPrepId ? { pdfIntro: true } : {}),
         prepId,
