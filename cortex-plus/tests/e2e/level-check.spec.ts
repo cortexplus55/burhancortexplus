@@ -19,6 +19,12 @@ test.describe("Seviye kontrolü", { tag: ["@public"] }, () => {
     for (let i = 0; i < 3; i++) {
       await expect(page.getByTestId("level-runner")).toContainText(`${i + 1} / 3`);
       await noOverflow(page);
+      const counter = page.locator(".lc-kicker span").filter({ hasText: `${i + 1} / 3` });
+      expect(await counter.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set(Array.from(range.getClientRects(), r => Math.round(r.top))).size;
+      })).toBe(1);
       await noOrdinal(page, "level-runner");
       await page.getByTestId("level-runner").getByRole("button", { name: new RegExp("Doğru şık") }).click();
       await expect(page.getByTestId("level-feedback")).toBeVisible();

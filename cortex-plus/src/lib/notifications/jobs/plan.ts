@@ -16,7 +16,7 @@ import {
  *  19:30  1. konu bitti (yalnız kampanya izni + anahtar)
  *  Öğrencinin saati (18:30 / 19:00 / 20:00 / 21:00): açık sınav tuzağı → günlük hatırlatma
  *  Davet, hediye ve hoş geldin telafisi günde bir kez, 19:00 diliminde.
- *  Her gündüz turu (08:00–21:30): mağaza denemesinin bitiş hatırlatması (bitişe 18–30 saat kalan; L-2).
+ *  Her gündüz turu (08:00–21:30): mağaza denemesinin bitiş hatırlatması (bitişe 18–37 saat kalan; L-2).
  */
 export type PlannedJob =
   | { kind: "expiry" }

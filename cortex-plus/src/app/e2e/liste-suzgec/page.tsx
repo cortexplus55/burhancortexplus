@@ -45,7 +45,8 @@ export default async function E2eListFilterPage({ searchParams }: { searchParams
     { id: "d3", fileName: "Üçüncü sunum.pptx", status: "error" as const },
   ];
   return (
-    <div className="dark cp-sor-root">
+    // SorShell gibi belge başlığı da kök html öğesinin temasını izler.
+    <div className="cp-sor-root">
       <main id={MAIN_CONTENT_ID} className="cp-sor-main cx-app-main">
         <PageShell title="Belgelerim">
           <div className="cp-docs">

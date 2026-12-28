@@ -323,6 +323,28 @@ test.describe("masaüstü", () => {
 
 test.describe("Bilge · işlemle konuş", () => {
   test.use({ viewport: { width: 390, height: 844 }, userAgent: APP_UA, hasTouch: true });
+  test("Bilge · büyük yazıda tahta düğmeleri sürenin altında kalmaz @public", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.route("**/api/teacher/lesson-memory", route => route.fulfill({ json: { memory: null } }));
+    await setup(page, { power: true });
+    await page.goto("/e2e/sesli-gorusme?baslat=0");
+    await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
+    const call = page.getByRole("dialog", { name: "Sesli görüşme" });
+    await expect(call.locator(".cx-call-headline")).toHaveText("Dinliyorum", { timeout: 12_000 });
+    expect(await speak(page, 700)).toBe(true);
+    await expect(call.locator('[data-visual="power"]')).toBeVisible({ timeout: 12_000 });
+    await page.evaluate(() => document.documentElement.style.setProperty("font-size", "200%", "important"));
+    const zoom = call.getByRole("button", { name: "Tahtayı büyüt" });
+    const closeBoard = call.getByRole("button", { name: "Sohbet · Tahtayı kapat" });
+    await zoom.click({ trial: true });
+    await closeBoard.click({ trial: true });
+    const clock = call.locator(".cx-lesson-meta .cx-call-clock");
+    await expect(clock).toBeVisible();
+    expect(await clock.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await zoom.click();
+    await expect(call.getByRole("button", { name: "Tahtayı küçült" })).toBeVisible();
+  });
+
   test("üslü sayılar, seçim, duraklatma ve araçlar @public", async ({ page }) => {
     await page.route("**/api/teacher/lesson-memory", route => route.fulfill({ json: { memory: null } }));
     const mocks = await setup(page, { power: true });

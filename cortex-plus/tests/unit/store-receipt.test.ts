@@ -1,15 +1,16 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  buyStoreProduct, recoverStoreTransaction, ensureStorePurchases, logOutStorePurchases, restoreStorePurchases, storePriceStrings,
+  buyStoreProduct, recoverStoreTransaction, ensureStorePurchases, logOutStorePurchases, restoreStorePurchases, storePriceStrings, storeTrialQuote, storeTrialDays,
 } from "@/lib/platform/native-purchases";
 
 const store = vi.hoisted(() => ({
   isConfigured: vi.fn(async () => ({ isConfigured: false })),
-  getCustomerInfo: vi.fn(), invalidateCustomerInfoCache: vi.fn(), getAppUserID: vi.fn(),
+  checkTrialOrIntroductoryPriceEligibility: vi.fn(), getCustomerInfo: vi.fn(), invalidateCustomerInfoCache: vi.fn(), getAppUserID: vi.fn(),
   configure: vi.fn(), purchaseStoreProduct: vi.fn(), getProducts: vi.fn(), restorePurchases: vi.fn(),
 }));
 vi.mock("@revenuecat/purchases-capacitor", () => ({
   Purchases: store,
+  INTRO_ELIGIBILITY_STATUS: { INTRO_ELIGIBILITY_STATUS_ELIGIBLE: 2 },
   PURCHASES_ERROR_CODE: {
     PURCHASE_CANCELLED_ERROR: "1", PAYMENT_PENDING_ERROR: "20", NETWORK_ERROR: "10", PURCHASE_NOT_ALLOWED_ERROR: "3",
     PRODUCT_ALREADY_PURCHASED_ERROR: "6", UNSUPPORTED_ERROR: "24",
@@ -171,4 +172,46 @@ it("uygulama yeniden açılınca aboneliğin doğrulanması için tek güncel ma
   }}}});
   expect(await recoverStoreTransaction("student","plus_monthly","subscription",Date.now()-5000)).toBe("GPA.current");
   expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+const playTrial = {
+  ...monthly,
+  priceString: "€12,99",
+  defaultOption: { freePhase: { billingPeriod: { unit: "DAY", value: 3 } } },
+};
+it("deneme süresi ve fiyatı aynı mağaza yanıtından okunur, ödeme açılmaz", async () => {
+  store.getProducts.mockResolvedValue({ products: [playTrial] });
+  expect(await storeTrialQuote("plus_monthly", "student")).toEqual({ days: 3, price: "€12,99" });
+  expect(store.getProducts).toHaveBeenCalledTimes(1);
+  expect(await storeTrialDays("plus_monthly")).toBe(3);
+  expect(store.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+it("başka öğrencinin deneme fiyatı dönmez, sorgu sırasında çıkışta da reddedilir", async () => {
+  expect(await storeTrialQuote("plus_monthly", "other")).toBeNull();
+  expect(store.getProducts).not.toHaveBeenCalled();
+  store.getProducts.mockImplementation(async () => {
+    await logOutStorePurchases();
+    return { products: [playTrial] };
+  });
+  expect(await storeTrialQuote("plus_monthly", "student")).toBeNull();
+});
+it.each([[playTrial, playTrial], [{ ...playTrial, priceString: "  " }], [{ ...playTrial, identifier: "other" }]].map(products => ({ products })))(
+  "birden çok seçenek, eksik fiyat ya da ilgisiz ürün teklif oluşturmaz · %#", async response => {
+    store.getProducts.mockResolvedValue(response);
+    expect(await storeTrialQuote("plus_monthly", "student")).toBeNull();
+  },
+);
+it("iOS deneme fiyatı için uygunluk ile işlem bitimindeki öğrenci eşleşmeli", async () => {
+  const product = { ...monthly, identifier: "plus_monthly", priceString: "$8.99",
+    introPrice: { price: 0, periodUnit: "DAY", periodNumberOfUnits: 3, cycles: 1 } };
+  store.getProducts.mockResolvedValue({ products: [product] });
+  store.checkTrialOrIntroductoryPriceEligibility.mockResolvedValue({ plus_monthly: { status: 1 } });
+  expect(await storeTrialQuote("plus_monthly", "student")).toBeNull();
+  store.checkTrialOrIntroductoryPriceEligibility.mockResolvedValue({ plus_monthly: { status: 2 } });
+  expect(await storeTrialQuote("plus_monthly", "student")).toEqual({ days: 3, price: "$8.99" });
+  store.checkTrialOrIntroductoryPriceEligibility.mockImplementation(async () => {
+    await logOutStorePurchases();
+    return { plus_monthly: { status: 2 } };
+  });
+  expect(await storeTrialQuote("plus_monthly", "student")).toBeNull();
 });

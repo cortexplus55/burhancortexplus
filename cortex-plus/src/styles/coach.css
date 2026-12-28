@@ -14,7 +14,10 @@
   color: var(--c-brand);
   font: var(--t-label-13);
   font-weight: 600;
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   animation: cp-streak-pop 0.45s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -23,6 +26,8 @@
 }
 
 .cp-coach {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font: var(--t-body-14);
   line-height: 1.5;

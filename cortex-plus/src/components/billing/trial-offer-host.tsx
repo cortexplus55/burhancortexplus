@@ -14,7 +14,7 @@ import {
 import { useCreditWallet } from "@/lib/credits/wallet-store";
 import {
   ensureStorePurchases,
-  storeTrialDays,
+  storeTrialQuote,
 } from "@/lib/platform/native-purchases";
 import { useNativeApp } from "@/lib/platform/use-native-app";
 import { useAutoLayer } from "@/lib/ui/use-auto-layer";
@@ -23,7 +23,7 @@ import type { TrialOfferScreen as TrialOfferScreenType } from "@/components/bill
 /**
  * Deneme teklifinin kabuktaki tek ev sahibi (11 Aralık 2026, L-2). Yalnız uygulamada çalışır:
  *  1. Sunucuya sorar (`/api/app/trial-offer`: satın alma açık mı, hesap uygun mu, fiyat).
- *  2. Mağazaya sorar (`storeTrialDays`): deneme bu hesaba gerçekten sunuluyor ve süresi bizim yazdığımızla aynı mı.
+ *  2. Mağazaya sorar (`storeTrialQuote`): deneme bu hesaba gerçekten sunuluyor ve süresi bizim yazdığımızla aynı mı.
  *  3. İkisi de evetse teklif "var" olur ("Yetersiz Kredi" penceresi düğme gösterir). Hesap yeniyse ve bu cihazda daha önce
  *     gösterilmediyse, ana sekmelerden birinde, açık bir pencere yokken bir kez kendiliğinden açılır; gösterilince işaret
  *     yazılır (reddedene bir daha kendiliğinden çıkmaz).
@@ -66,6 +66,7 @@ export function TrialOfferHost() {
   const [Screen, setScreen] = useState<ComponentType<Parameters<typeof TrialOfferScreenType>[0]> | null>(null);
   useEffect(() => {
     if (!native) return;
+    setTrialOfferInfo(null);
     let cancelled = false;
     void (async () => {
       const response = await fetch("/api/app/trial-offer", { cache: "no-store" }).catch(() => null);
@@ -73,14 +74,16 @@ export function TrialOfferHost() {
       const base = body?.offer;
       if (cancelled || !base || !body?.apiKey || !body.userId) return;
       if (!(await ensureStorePurchases(body.apiKey, body.userId))) return;
-      const days = await storeTrialDays(base.productId);
-      if (cancelled || !offersStoreTrial(days)) return;
-      const info: TrialOfferInfo = { ...base, apiKey: body.apiKey, userId: body.userId };
+      if (cancelled) return;
+      const quote = await storeTrialQuote(base.productId, body.userId);
+      if (cancelled || !quote?.price?.trim() || !offersStoreTrial(quote.days) || base.days !== quote.days) return;
+      const info: TrialOfferInfo = { ...base, storePrice: quote.price, apiKey: body.apiKey, userId: body.userId };
       autoRef.current = body.auto === true;
       setTrialOfferInfo(info);
     })();
     return () => {
       cancelled = true;
+      setTrialOfferInfo(null);
     };
   }, [native]);
 
@@ -133,6 +136,7 @@ export function TrialOfferHost() {
   return (
     <Screen
       priceKurus={info.priceKurus}
+      storePrice={info.storePrice}
       days={info.days}
       start={new Date()}
       balance={wallet.summary?.totalCredits ?? null}

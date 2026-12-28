@@ -59,6 +59,7 @@ export function isStoreTrialPlan(slug: string | null | undefined): boolean {
 }
 
 const DAY_MS = 86_400_000;
+const TRIAL_CANCELLATION = "Deneme bitmeden en az 24 saat önce mağazadan iptal edersen ücret alınmaz.";
 
 /** Kısa tarih, Türkiye saatiyle: "13 Ara". Zaman çizgisinde mono büyük harfle yazılır. */
 export function trialDateLabel(at: Date): string {
@@ -67,34 +68,33 @@ export function trialDateLabel(at: Date): string {
 
 export type TrialStop = { key: "today" | "reminder" | "end"; label: string; date: string; title: string; body: string };
 
-/**
- * Deneme teklifinin zaman çizgisi: bugün başlar, bitişten bir gün önce hatırlatırız, son gün biter. Gün etiketleri
- * başlangıçtan sayılır ("2. GÜN" başlangıçtan 2 gün sonra, hatırlatma bitişten ~24 saat önce), yanlarında gerçek tarih.
- */
-export function trialTimeline(start: Date, priceKurus: number, days: number = STORE_TRIAL_DAYS): TrialStop[] {
-  const reminderDay = Math.max(1, days - 1);
-  const at = (offset: number) => trialDateLabel(new Date(start.getTime() + offset * DAY_MS));
+/** Deneme teklifinde tahmini hatırlatma aralığı gösterilir. Gerçek bitiş saatini mağaza belirler. */
+export function trialTimeline(start: Date, priceKurus: number, days: number = STORE_TRIAL_DAYS, storePrice?: string): TrialStop[] {
+  const end = start.getTime() + days * DAY_MS;
+  const reminderDate = (hours: number) => trialDateLabel(new Date(Math.max(start.getTime(), end - hours * 3_600_000)));
+  const first = reminderDate(TRIAL_END_WINDOW_HOURS.to);
+  const last = reminderDate(TRIAL_END_WINDOW_HOURS.from);
   return [
     {
       key: "today",
-      label: "BUGÜN",
-      date: at(0),
+      label: "BAŞLANGIÇ",
+      date: trialDateLabel(start),
       title: "Plus açılır",
       body: `${storeTrialCredits(days)} Paket Kredisi hesabına gelir; her özellik kredinle açık.`,
     },
     {
       key: "reminder",
-      label: `${reminderDay}. GÜN`,
-      date: at(reminderDay),
-      title: "Sana haber veririz",
-      body: "Bildirim ve e-posta: Denemen yarın bitiyor.",
+      label: "HATIRLATMA",
+      date: first === last ? first : `${first} – ${last}`,
+      title: "Bildirim ve e-posta",
+      body: "Hatırlatma gecikebilir. İptal için bildirimi bekleme.",
     },
     {
       key: "end",
       label: `${days}. GÜN`,
-      date: at(days),
+      date: trialDateLabel(new Date(end)),
       title: "Deneme biter",
-      body: `Devam edersen ${formatTryWhole(priceKurus)} / ay başlar. İstemezsen o güne kadar iptal et; ücret alınmaz.`,
+      body: `Devam edersen ${storePrice || formatTryWhole(priceKurus)} / ay başlar. ${TRIAL_CANCELLATION}`,
     },
   ];
 }
@@ -104,14 +104,14 @@ export const TRIAL_CTA = `${STORE_TRIAL_DAYS} gün ücretsiz dene`;
 
 /** Deneme sonrası fiyat ve iptal kuralı (ekranda düğmenin hemen altında, aynı okunurlukta). */
 export function trialPriceLine(priceKurus: number, storePrice?: string | null): string {
-  return `Sonra ${storePrice || formatTryWhole(priceKurus)} / ay. Deneme bitmeden en az 24 saat önce mağazadan iptal edersen ücret alınmaz.`;
+  return `Sonra ${storePrice || formatTryWhole(priceKurus)} / ay. ${TRIAL_CANCELLATION}`;
 }
 
 /** Teklif ekranının fiyat kartı. */
-export function trialPriceCard(priceKurus: number): { title: string; body: string } {
+export function trialPriceCard(priceKurus: number, storePrice?: string): { title: string; body: string } {
   return {
-    title: `${STORE_TRIAL_DAYS} gün ücretsiz, sonra ${formatTryWhole(priceKurus)} / ay`,
-    body: "Deneme bitmeden en az 24 saat önce mağazadan iptal edersen ücret alınmaz.",
+    title: `${STORE_TRIAL_DAYS} gün ücretsiz, sonra ${storePrice || formatTryWhole(priceKurus)} / ay`,
+    body: TRIAL_CANCELLATION,
   };
 }
 
@@ -130,10 +130,10 @@ export function continueWithCreditsLabel(balance: number | null | undefined): st
 export const TRIAL_OFFER_DEFAULT_BALANCE = WELCOME_CREDITS;
 
 /**
- * Bitiş hatırlatmasının penceresi (saat): bitişe 18–30 saat kalan deneme. İş yalnız gündüz koşar (08:00–22:00); 12 saatlik
- * pencere 10 saatlik geceden uzun olduğu için her bitiş saatine en az bir gündüz turu düşer ("~24 saat önce").
+ * İlk tur bitişe 37 saat kala açılır. Gündüz turları arasındaki en uzun boşluk 10,5 saattir.
+ * Eski denemeler ve geciken işler için alt sınır 18 saatte kalır. Bu pencere teslim garantisi değildir.
  */
-export const TRIAL_END_WINDOW_HOURS = { from: 18, to: 30 } as const;
+export const TRIAL_END_WINDOW_HOURS = { from: 18, to: 37 } as const;
 
 /**
  * Deneme bittiğinde mağaza aboneliği başlatmazsa (iptal ya da ödeme alınamadı) dönemin kapanması için beklenen süre: ücretli
@@ -155,19 +155,20 @@ export function storeTrialEndedNotice(cancelled: boolean): { title: string; body
 }
 
 /** Bitiş hatırlatması (uygulama içi + telefon + e-posta). */
-export function trialEndNotice(endsAt: string | Date, priceKurus: number | null): { title: string; body: string } {
+export function trialEndNotice(endsAt: string | Date): { title: string; body: string } {
   const end = typeof endsAt === "string" ? new Date(endsAt) : endsAt;
   const when = new Intl.DateTimeFormat("tr-TR", {
     timeZone: "Europe/Istanbul",
     day: "numeric",
     month: "long",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   }).format(end);
-  const price = typeof priceKurus === "number" && priceKurus > 0 ? `${formatTryWhole(priceKurus)} / ay` : "aylık ücret";
+  // Hesaba özgü mağaza fiyatı sunucuda bilinmiyor. Web fiyatını yenileme tutarı olarak göstermeyiz.
   return {
-    title: "Plus denemen yarın bitiyor",
-    body: `Deneme bitişi: ${when}. Devam edersen ${price} başlar; istemezsen bugün mağazanın abonelik ayarlarından iptal et, ücret alınmaz.`,
+    title: "Plus denemen bitiyor",
+    body: `Deneme bitişi: ${when} (Türkiye saati). ${TRIAL_CANCELLATION} Aylık ücreti mağazanın abonelik ayarlarında görebilirsin.`,
   };
 }
 

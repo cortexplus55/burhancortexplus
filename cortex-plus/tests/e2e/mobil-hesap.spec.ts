@@ -229,3 +229,33 @@ test("140 · 320 × 568 · Grup kurma formu açıkken alt düğmeye erişilir", 
   await expect(root.locator("#class-name")).toBeHidden();
   await checkWidth(page);
 });
+
+test("115, 127, 136, 141 · büyük yazıda görünüm cihazdan geniş olmamalı", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  for (const route of ["/e2e/ilk-adim", "/e2e/mobil-hesap?ekran=127", "/e2e/mobil-hesap?ekran=136", "/e2e/sinif-paylas"]) {
+    await page.goto(route);
+    await expect(page.locator("[data-cp-screen]").first()).toBeVisible();
+    const widths = await page.evaluate(async () => {
+      document.documentElement.style.setProperty("font-size", "200%", "important");
+      await document.fonts.ready;
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      return [window.innerWidth, document.documentElement.scrollWidth];
+    });
+    expect(widths, route).toEqual([360, 360]);
+  }
+});
+
+test("129 · dar ekranda sayılar kullanım adındaki harfleri alt satıra itmez", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/e2e/kullanim");
+  const entry = page.getByTestId("usage-breakdown").getByText("Öğretmenle sohbet");
+  await expect(entry).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await entry.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const top = node.getBoundingClientRect().top;
+    const count = node.nextElementSibling!.getBoundingClientRect();
+    return range.getClientRects().length === 1 && count.top > top;
+  })).toBe(true);
+});

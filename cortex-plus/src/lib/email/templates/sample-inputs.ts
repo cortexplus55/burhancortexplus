@@ -105,7 +105,6 @@ export const SAMPLE_WEEKLY_STUDY_DIGEST: WeeklyStudyDigestInput = {
 export const SAMPLE_STORE_TRIAL_ENDING: StoreTrialEndingInput = {
   firstName: "Elif",
   endsAt: "2026-12-14T07:00:00.000Z",
-  priceKurus: 59900,
   origin: SAMPLE_ORIGIN,
 };
 

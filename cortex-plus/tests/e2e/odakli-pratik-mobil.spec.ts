@@ -104,6 +104,18 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844]]) {
       return controls.top >= thread.getBoundingClientRect().top && gap >= 8 && gap <= 64;
     })).toBe(true);
     await actions.getByRole("button").last().click({ trial: true });
+    const tools = chat.locator(".cp-sor-composer-tools");
+    await expect(tools.getByRole("button", { name: "Araçlar", exact: true })).toBeVisible();
+    await expect(tools.getByRole("button", { name: "Ruh hali ve ayarlar" })).toBeVisible();
+    // click() kendiliğinden yana kaydırabilir. Dokunma merkezlerini önce mevcut konumda denetle.
+    expect(await tools.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    const covered = await chat.locator(".cp-sor-composer-toolbar button:visible").evaluateAll(buttons =>
+      buttons.filter(button => {
+        const box = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return Math.min(box.width, box.height) < 43.5 || !button.contains(hit);
+      }).map(button => button.getAttribute("aria-label") ?? button.textContent));
+    expect(covered).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   });
 }

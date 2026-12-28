@@ -597,7 +597,11 @@
   }
   .cp-redpen[data-cp-screen="21"] .cp-redpen-head {flex-wrap:wrap;gap:12px;}
   .cp-redpen[data-cp-screen="21"] .cp-redpen-text {line-height:1.52;min-width:0;}
-  .cp-radar[data-cp-screen="23"] .cp-radar-svg {display:block;max-width:20rem;margin-inline:auto;}
+  .cp-radar[data-cp-screen="23"] .cp-radar-svg {display:block;max-width:min(100%,20rem);margin-inline:auto;}
+  .cp-radar[data-cp-screen="23"] .cp-radar-legend {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+    padding-inline: 10px;
+  }
 }
 
 @media screen and (max-width: 639px) {

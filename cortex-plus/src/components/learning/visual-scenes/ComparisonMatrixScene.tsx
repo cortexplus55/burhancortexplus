@@ -44,7 +44,12 @@ export function layoutComparison(data: ReelComparison, frame: SceneFrame): Compa
     const pad = Math.round(8 * k);
     let y = y0 + headH + 10;
     const rows = data.rows.map((row, index) => {
-      const labelBox = place(`row${index}-label`, row.label, content.x + 4, y + pad, { maxWidth: labelW - 8, maxLines: lines, fontSize: 11.5 * k, minFontSize: 9, weight: 800 });
+      // Tek sözcüklü başlık önce yazı tabanı korunarak tek satırda denenir.
+      // Tam sığmazsa kesmek yerine eski çok satırlı yerleşime dön.
+      const label = (single: boolean) => place(`row${index}-label`, row.label, content.x + 4, y + pad,
+        { maxWidth: labelW - 8, maxLines: lines, fontSize: 11.5 * k, minFontSize: 9, weight: 800, single });
+      const wholeWord = frame.portrait && !/\s/.test(row.label) ? label(true) : null;
+      const labelBox = wholeWord && !wholeWord.truncated ? wholeWord : label(false);
       const leftBox = place(`row${index}-left`, row.left, leftX + 8, y + pad, { maxWidth: cellW - 30, maxLines: lines, fontSize: 11.5 * k, minFontSize: 9 });
       const rightBox = place(`row${index}-right`, row.right, rightX + 8, y + pad, { maxWidth: cellW - 30, maxLines: lines, fontSize: 11.5 * k, minFontSize: 9 });
       const h = Math.max(labelBox.rect.h, leftBox.rect.h, rightBox.rect.h) + pad * 2;

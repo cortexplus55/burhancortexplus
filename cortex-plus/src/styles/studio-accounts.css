@@ -1648,3 +1648,26 @@
 @media (max-width: 340px) {
   .signup-account-panel[data-cp-screen="105"] { padding-inline: 10px; }
 }
+
+/* 115, 129. Kullanım sayısı ile tutar alt sırada, özellik adı tam genişlikte. */
+@media screen and (max-width: 430px) {
+  [data-cp-screen="129"] .cx-usage-row:not(.cx-usage-row--earned) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 10px;
+  }
+  [data-cp-screen="129"] .cx-usage-row:not(.cx-usage-row--earned) .cx-usage-label { grid-column: 1 / -1; }
+  [data-cp-screen="129"] .cx-usage-credits { text-align: end; }
+  [data-cp-screen="115"] .cp-first-step-chip { min-height: 44px; }
+}
+
+/* Metin büyütülünce simge ve ana sayfa etiketi korunur. */
+@media screen and (max-width: 640px) {
+  header.mkh .mkh-bar { container: mkbar / inline-size; }
+}
+@container mkbar (max-width: 17em) {
+  header.mkh .mkh-brand .mkh-word { display: none; }
+  header.mkh .mkh-bar .mkh-brand { min-width: 44px; justify-content: center; }
+  header.mkh .mkh-bar > div:last-child { min-width: 0; gap: 4px; }
+  header.mkh .mkh-bar .mkh-cta { min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: center; line-height: 1.15; padding: 4px 8px; }
+  header.mkh .mkh-bar > div:last-child > button { width: 44px; height: 44px; flex-shrink: 0; }
+}

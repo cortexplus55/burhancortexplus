@@ -102,27 +102,34 @@ export async function buyStoreProduct(productId: string, kind: StorePurchaseKind
 }
 
 /**
- * Mağaza bu hesaba ücretsiz deneme sunuyor mu (L-2, 11 Aralık 2026)? Sunuyorsa denemenin gün sayısı, bilinmiyorsa ya da
+ * Mağaza bu hesaba ücretsiz deneme sunuyor mu (L-2, 11 Aralık 2026)? Sunuyorsa aynı üründen süre ve aylık fiyat, bilinmiyorsa ya da
  * sunmuyorsa null: ekran o zaman "ücretsiz" kelimesini yazmaz. Google Play yalnız hesabın uygun olduğu teklifleri döndürür
  * (varsayılan teklifin ücretsiz evresi); App Store'da tanıtım fiyatı 0 olmalı ve hesap uygun olmalı (bilinmiyorsa uygun
  * sayılmaz).
  */
-export async function storeTrialDays(productId: string): Promise<number | null> {
-  if (!configuredFor) return null;
+export async function storeTrialQuote(productId: string, userId: string): Promise<{ days: number; price: string } | null> {
+  if (!userId || configuredFor !== userId) return null;
   try {
     const { Purchases, PRODUCT_CATEGORY, INTRO_ELIGIBILITY_STATUS } = await plugin();
     const { products } = await Purchases.getProducts({ productIdentifiers: [productId], type: PRODUCT_CATEGORY.SUBSCRIPTION });
     const product = verifiedProduct(products, productId, "subscription");
-    if (!product) return null;
+    if (!product || configuredFor !== userId) return null;
     const playDays = trialDaysFromPhase(product.defaultOption?.freePhase?.billingPeriod);
-    if (playDays) return playDays;
+    if (playDays) return { days: playDays, price: product.priceString };
     const introDays = trialDaysFromIntro(product.introPrice);
     if (!introDays) return null;
     const eligibility = await Purchases.checkTrialOrIntroductoryPriceEligibility({ productIdentifiers: [product.identifier] });
-    return eligibility[product.identifier]?.status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE ? introDays : null;
+    return configuredFor === userId &&
+      eligibility[product.identifier]?.status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE
+      ? { days: introDays, price: product.priceString } : null;
   } catch {
     return null;
   }
+}
+
+export async function storeTrialDays(productId: string): Promise<number | null> {
+  if (!configuredFor) return null;
+  return (await storeTrialQuote(productId, configuredFor))?.days ?? null;
 }
 
 /**

@@ -330,6 +330,17 @@ const REEL_LAYOUTS = {
 } as const;
 
 describe("sketch_reel 5 sahneli akış sahneleri", () => {
+  it("093 · dikey karşılaştırma tablosunda Sınavda başlığının son harfi ayrı satıra düşmez", () => {
+    const comparison = parseReelVisual(REEL.comparison);
+    if (comparison?.kind !== "comparison") throw new Error("Karşılaştırma sahnesi okunamadı");
+    const layout = layoutComparison(comparison, sceneFrame("9:16", "video"));
+    const label = layout.rows[2]!.label;
+    expect(label.lines).toEqual(["Sınavda"]);
+    expect(label.fontSize).toBeGreaterThanOrEqual(VIDEO_PORTRAIT_FONT_FLOOR);
+    expect(label.truncated).toBe(false);
+    expect(layoutIssues(layout)).toEqual([]);
+  });
+
   for (const [kind, raw] of Object.entries(REEL)) {
     for (const mode of MODES) {
       it(`${kind} ${mode}: render ve sıfır taşma/çakışma`, () => {

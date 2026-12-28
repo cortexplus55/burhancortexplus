@@ -112,6 +112,24 @@ function docItem(id: string, fileName: string, status: DocumentFilterItem["statu
 }
 
 describe("Belgelerim listesi", () => {
+  it.each(["light", "dark"])("073 · başlık uygulamadaki gibi html temasını devralır (%s)", async (theme) => {
+    const root = document.documentElement;
+    const previous = root.className;
+    vi.stubEnv("E2E_FIXTURE", "1");
+    vi.stubEnv("VERCEL_ENV", "test");
+    try {
+      root.className = `cx-native ${theme}`;
+      const { default: ListFilterPage } = await import("@/app/e2e/liste-suzgec/page");
+      render(await ListFilterPage({ searchParams: Promise.resolve({}) }));
+      const heading = screen.getByRole("heading", { level: 1, name: "Belgelerim" });
+      expect(heading.closest(".cp-sor-root .cp-sor-main.cx-app-main")).toBeTruthy();
+      expect(heading.closest(".light, .dark")).toBe(root);
+    } finally {
+      root.className = previous;
+      vi.unstubAllEnvs();
+    }
+  });
+
   const items = [
     docItem("a", "Biyoloji özet.pdf", "ready", "pdf"),
     docItem("b", "Tahta fotoğrafı.jpg", "processing", "photo"),

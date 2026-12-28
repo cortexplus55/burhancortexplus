@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { creditLabel } from "@/lib/credits/config";
+import { useIsFounder } from "@/lib/student/student-shell-context";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 
 import { toast } from "sonner";
@@ -93,6 +95,8 @@ export function ExplainStudio({
   const [closed, setClosed] = useState<string[]>([]);
   const [gapRetry, setGapRetry] = useState<{ point: string }[] | null>(null);
 
+  // Sunucu Anlatarak Öğren için sözlü sınav tarifesini verir. Yönetici önizlemesinde kabuk muafiyeti kaldırır.
+  const assessmentCost = useIsFounder() ? 0 : creditCost;
   const words = wordCount(text);
   const ready = words >= MIN_WORDS;
   const topicHistory = useMemo(() => history.filter((row) => row.topic === topic || !topic), [history, topic]);
@@ -409,7 +413,9 @@ export function ExplainStudio({
             disabled={!ready}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ls-accent,#5b6cff)] px-5 py-2.5 text-sm font-bold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Anlatımımı değerlendir
+            {assessmentCost != null && Number.isSafeInteger(assessmentCost) && assessmentCost >= 0
+              ? `Değerlendir · ${creditLabel(assessmentCost)}`
+              : "Anlatımımı değerlendir"}
           </button>
         </div>
       </div>

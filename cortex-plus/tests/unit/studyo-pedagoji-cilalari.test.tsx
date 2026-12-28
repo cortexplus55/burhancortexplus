@@ -28,7 +28,7 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("@/lib/student/student-shell-context", () => ({
   useStudentShellAccount: () => ({ isPremium: true }),
-  useIsFounder: () => false,
+  useIsFounder: vi.fn(() => false),
 }));
 vi.mock("@/lib/learning/studio-speech", () => ({
   speakTurkish: vi.fn(),
@@ -65,6 +65,8 @@ vi.mock("@/lib/learning/explain-history-store", () => ({
 }));
 
 import { EXPLAIN_TOO_SHORT_MESSAGE, isLongEnough, MIN_WORDS } from "@/lib/learning/explain-review";
+import { actionCreditCost, creditLabel } from "@/lib/credits/config";
+import { useIsFounder } from "@/lib/student/student-shell-context";
 import { ExplainStudio } from "@/components/learning/studio/explain-studio";
 import { OralStudio } from "@/components/learning/studio/oral-studio";
 import {
@@ -145,6 +147,27 @@ describe("Anlatarak Öğren: en az 6 kelime (ekran ve uç tek sabitten)", () => 
     expect(studio).toContain("words >= MIN_WORDS");
     expect(studio).toContain("en az ${MIN_WORDS} kelime gerekiyor");
     expect(studio).not.toMatch(/en az 15|>= 15/);
+  });
+
+  it.each([0, actionCreditCost("ORAL_EXAM_GENERATE")!, 7])("094 · son düğme %i kredilik sunucu tutarını gösterir", (cost) => {
+    render(<ExplainStudio creditCost={cost} initialTopic="Katı basıncı" />);
+    fireEvent.click(screen.getByRole("button", { name: "Anlatmaya başla" }));
+    fireEvent.change(screen.getByLabelText("Anlatımın"), { target: { value: words(6) } });
+    expect(screen.getByRole("button", { name: `Değerlendir · ${creditLabel(cost)}` })).toBeTruthy();
+    expect(postStudio).not.toHaveBeenCalled();
+  });
+
+  it("094 · iki tarifede de girişteki sözlü tutarı geçerlidir, muaf hesapta sıfır görünür", () => {
+    const cost = actionCreditCost("ORAL_EXAM_GENERATE");
+    expect(cost).toBe(actionCreditCost("ORAL_EXAM_GENERATE", 1, "v2"));
+    vi.mocked(useIsFounder).mockReturnValue(true);
+    try {
+      render(<ExplainStudio creditCost={cost} initialTopic="Katı basıncı" />);
+      fireEvent.click(screen.getByRole("button", { name: "Anlatmaya başla" }));
+      expect(screen.getByRole("button", { name: `Değerlendir · ${creditLabel(0)}` })).toBeTruthy();
+    } finally {
+      vi.mocked(useIsFounder).mockReturnValue(false);
+    }
   });
 
   it("yazma ekranı: 5 kelimede düğme kapalı ve ipucu 6 der; 6 ve 7 kelimede açık", () => {
