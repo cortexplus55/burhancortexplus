@@ -66,7 +66,11 @@
 .v2-gem { display: none; }
 @media (max-width: 900px),
        screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
-  [data-cp-design] {
+  /* The multi-course home and its dock follow the selected native theme. */
+  [data-cp-design]:where(:not(
+    .cxm-home[data-cp-screen="3"],
+    .cp-sor-root:has(.cxm-home[data-cp-screen="3"]) > .cp-sor-bottomnav
+  )) {
     --cx-bg-0: var(--v2-bg);
     --cx-bg-1: var(--v2-surface);
     --cx-bg-2: var(--v2-raised);
@@ -119,6 +123,8 @@
   }
   [data-cp-design="A"], [data-cp-design="B"] {color-scheme: dark;}
   [data-cp-design="C"] {color-scheme: light;}
+  .cxm-home[data-cp-screen="3"],
+  .cp-sor-root:has(.cxm-home[data-cp-screen="3"]) > .cp-sor-bottomnav {color-scheme: inherit;}
   .cx-page[data-cp-design] { padding-inline: var(--v2-space); min-block-size: 100%; }
   [data-cp-design] :is(.v2-title, .cx-page-title) {
     font: 700 clamp(26px, 8.2vw, 36px)/1.16 var(--v2-head);

@@ -74,8 +74,10 @@
     padding-bottom: calc(var(--cxm-ask-size) + 20px);
   }
   .cxm-home[data-cp-design] > :is(.cxm-focus, .cxm-first) {
-    margin-block: auto;
     flex-shrink: 0;
+  }
+  .cxm-home[data-cp-design]:where(:not([data-cp-screen="3"])) > :is(.cxm-focus, .cxm-first) {
+    margin-block: auto;
   }
   .cxm-home[data-cp-design] > .cxm-strip { flex: none; }
   /* A list can end under the dock in the middle of a scroll. Carry the
@@ -83,7 +85,7 @@
   .cp-sor-root:has(> .cp-sor-main > [data-cp-design="C"], > .cxm-home[data-cp-design="C"]) {
     --v2-dock-bg: #ebeafa;
   }
-  .cp-sor-root:has(> .cp-sor-main > [data-cp-design="A"], .cxm-home[data-cp-design="A"], .cxm-first[data-cp-screen="4"]) {
+  .cp-sor-root:has(> .cp-sor-main > [data-cp-design="A"], .cxm-home[data-cp-design="A"]:not([data-cp-screen="3"]), .cxm-first[data-cp-screen="4"]) {
     --v2-dock-bg: #090911;
   }
   .cp-sor-root:has(> .cp-sor-main > [data-cp-design="B"]) { --v2-dock-bg: #061015; }
@@ -94,6 +96,19 @@
     pointer-events: none;
     inset: -8px calc(-12px - env(safe-area-inset-right, 0px)) calc(-12px - env(safe-area-inset-bottom, 0px)) calc(-12px - env(safe-area-inset-left, 0px));
     background: linear-gradient(transparent, var(--v2-dock-bg, transparent) 12px);
+  }
+}
+
+/* Geçmiş occupies a row above the strip on the actual phone home. Reserve
+   that space in the ring, without shrinking the button or the reading text. */
+@media screen and (max-width: 767px) and (orientation: portrait) {
+  .cp-sor-main:has(> .cx-thist) .cxm-home[data-cp-screen="3"] {
+    --cxm-ring: clamp(92px, 60svh - 322px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px), 212px);
+  }
+  @media (max-height: 700px) {
+    .cp-sor-main:has(> .cx-thist) .cxm-home[data-cp-screen="3"] { gap: 5px; }
+    .cp-sor-main:has(> .cx-thist) .cxm-home[data-cp-screen="3"] .cxm-focus { gap: 4px; }
+    .cp-sor-main:has(> .cx-thist) .cxm-home[data-cp-screen="3"] .cxm-strip-box { height: 56px; }
   }
 }
 
