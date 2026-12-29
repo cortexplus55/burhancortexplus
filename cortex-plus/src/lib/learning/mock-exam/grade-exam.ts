@@ -15,7 +15,8 @@ import {
   type OpenGradeItem,
   type OpenJudgement,
 } from "@/lib/learning/mock-exam/open-grade";
-import { analyzeWorkSteps, mergeStepVerdicts, workStepFeedback } from "@/lib/learning/mock-exam/work-steps";
+import { leadingValue, modelResult, normalizeNumberText } from "@/lib/learning/result-values";
+import { analyzeWorkSteps, isUnansweredStep, mergeStepVerdicts, workStepFeedback } from "@/lib/learning/mock-exam/work-steps";
 import { deriveRedPen } from "@/lib/learning/mock-exam/red-pen";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
 import { maybeRescheduleMissedDays } from "@/lib/learning/missed-day-reschedule";
@@ -189,7 +190,10 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
       rubric: type === "short_answer" || type === "open"
         ? scopedRubric(String(row.question_text ?? ""), rubric) : rubric,
       modelAnswer: (row.model_answer as string) ?? null,
-      numericExpected: extractNum(row.model_answer ?? row.correct_answer),
+      // Açık çözümde ilk sayı genellikle veridir. 18/12 = 3/2 = 1,5 için beklenen sonuç 18 olamaz.
+      numericExpected: type === "short_answer" || type === "open"
+        ? openExpected(row.model_answer ?? row.correct_answer)
+        : extractNum(row.model_answer ?? row.correct_answer),
       numericUnit: extractUnit(String(row.model_answer ?? row.correct_answer ?? "")),
       numericTolerance: null,
     };
@@ -206,9 +210,16 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     return Array.isArray(raw) ? raw.join(" ") : String(raw ?? "");
   };
   const rubricOf = (q: GradeableQuestion) => (q.rubric?.length ? q.rubric : [{ criterion: "Ana nokta", points: q.points }]);
-  const openQuestions = gradeables.filter(
-    (q) => (q.type === "short_answer" || q.type === "open") && answerTextOf(q).trim(),
-  );
+  const openQuestions = gradeables.filter((q) => {
+    if (q.type !== "short_answer" && q.type !== "open") return false;
+    const answer = answerTextOf(q).trim();
+    if (!answer) return false;
+    // Yanıt vermemek puan kazandırmaz. Tam ifade bir dil sorusunun doğru karşılığı olabilir.
+    if (!isUnansweredStep(answer)) return true;
+    const phrase = answer.toLocaleLowerCase("tr").replace(/[\s.,!?…:;]+/gu, " ").trim();
+    return [q.modelAnswer, q.correctAnswer, ...q.correctAnswers, ...rubricOf(q).map(r => r.criterion)]
+      .some(text => typeof text === "string" && text.toLocaleLowerCase("tr").includes(phrase));
+  });
   const judged = await judgeOpenAnswers(
     service,
     userId,
@@ -530,6 +541,11 @@ function polishSummary(score: number): string {
   if (score >= 80) return "Deneme sonucun güçlü; zayıf konuları pekiştirmen yeterli.";
   if (score >= 50) return "Temel konular duruyor; düşük yüzdeli konulara dön.";
   return "Önce düşük yüzdeli konuların dersini tekrarla, sonra yeni deneme çöz.";
+}
+
+function openExpected(raw: unknown): number | null {
+  const reference = String(raw ?? "");
+  return modelResult(reference) ?? leadingValue(normalizeNumberText(reference)) ?? extractNum(reference);
 }
 
 function extractNum(raw: unknown): number | null {

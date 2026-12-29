@@ -16,7 +16,7 @@ import { creditCostsFor, creditLabel } from "@/lib/credits/config";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { notebookKey, readNotebook, type NotebookDraft } from "@/lib/board/notebook-draft";
 import {
-  boardIntentKey, boardRequestTag, boardRetryPending, clearBoardIntent, readBoardIntent, writeBoardIntent, type BoardIntent,
+  boardIntentKey, boardRequestTag, boardRetryPending, clearBoardIntent, previousBoardAfterRefusal, readBoardIntent, writeBoardIntent, type BoardIntent,
 } from "@/lib/board/pending-board";
 import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
@@ -42,7 +42,7 @@ type ViewState =
   | { kind: "compose"; shortfall: boolean; message?: string; missing?: { checkedAt: number; solution?: string | null } }
   | { kind: "waiting"; question: string; checking?: boolean }
   | { kind: "error"; question: string; refunded: boolean; requestId: string; wallet?: string; incompatible?: boolean }
-  | { kind: "ready"; data: BoardResponse; question: string; receipt?: string };
+  | { kind: "ready"; data: BoardResponse; question: string; receipt?: string; resumeAtEnd?: boolean };
 
 export type BoardLauncherProps = {
   initialQuestion: string;
@@ -206,8 +206,8 @@ function BoardSession({
           return;
         }
         if (response.status === 402) {
-          clearBoardIntent(intentKey, requestId);
-          setLast(null);
+          const prior = previousBoardAfterRefusal(intentKey, requestId, known);
+          setLast(prior);
           // Genel "Yetersiz Kredi" penceresi istek gözlemcisiyle açılır; burada demo öne çıkar.
           setDraft(text);
           setView({ kind: "compose", shortfall: true });
@@ -238,12 +238,15 @@ function BoardSession({
         if (recover && (data.saved !== true || !data.question?.trim())) throw new Error("incomplete_recovery");
         const current = readBoardIntent(intentKey);
         if (current?.requestId === requestId) {
-          writeBoardIntent(intentKey, { ...current, delivered: true });
+          const delivered = { ...current, delivered: true };
+          writeBoardIntent(intentKey, delivered);
+          setLast(delivered);
         }
         solutionRef.current = null;
         const wallet = walletLine(data.balance);
         const message = data.restored ? "Kayıtlı tahta açıldı. Tekrar kredi düşmedi." : "Tahtan kaydedildi.";
         setView({ kind: "ready", data, question: data.question ?? text,
+          resumeAtEnd: recover?.delivered === true && recover.completed === true,
           receipt: data.saved && wallet ? message + " " + wallet : undefined,
         });
       } catch {
@@ -286,6 +289,7 @@ function BoardSession({
           model={data.model}
           onOpenNotebook={onOpenNotebook}
           suspended={open}
+          resumeAtEnd={view.resumeAtEnd}
           teacherName={data.teacherName || teacherName}
           audio={data.token ? { boardId: data.boardId, token: data.token } : null}
           closeHref={closeHref}

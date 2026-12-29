@@ -1,4 +1,4 @@
-import { examReviewDigest } from "@/lib/learning/mock-exam/independent-review";
+import { examReviewDigest, reviewExamChoices } from "@/lib/learning/mock-exam/independent-review";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -36,9 +36,10 @@ const credits = vi.hoisted(() => {
 const quiz = vi.hoisted(() => ({
   fail: false,
   twoKeysOnce: false,
+  reviewQuestion: false,
   /** İlk denemede boş dönen konular (canlıda Nefroloji). */
   failOnce: new Set<string>(),
-  calls: [] as Array<{ topicLabel?: string; held?: string; multi?: boolean }>,
+  calls: [] as Array<{ topicLabel?: string; held?: string; multi?: boolean; model?: string }>,
   oral: [] as Array<{ topicLabel: string; count: number }>,
 }));
 /** Modelin cevabı; varsayılan "{}" (motor soru çıkaramaz, kredi yolu görünür). */
@@ -103,15 +104,28 @@ vi.mock("@/lib/learning/exam-quiz-generate", () => ({
     heldReservationId?: string;
     count?: number;
     multi?: boolean;
+    model?: string;
     topicLabel?: string;
   }) => {
-    quiz.calls.push({ topicLabel: input.topicLabel, held: input.heldReservationId, multi: input.multi });
+    quiz.calls.push({ topicLabel: input.topicLabel, held: input.heldReservationId, multi: input.multi, model: input.model });
     if (!input.heldReservationId) {
       const claim = await credits.reserveCredits(input.service, input.userId, "PRACTICE_EXAM_GENERATE", input.idempotencyKey ?? "");
       if (!claim.ok) return { ok: false, status: 409, error: claim.reason };
     }
     if (quiz.fail) return { ok: false, status: 503, error: "generation_failed" };
     if (input.topicLabel && quiz.failOnce.delete(input.topicLabel)) return { ok: false, status: 503, error: "generation_failed" };
+    if (quiz.reviewQuestion) {
+      const item = {
+        text: "f(x) = 2x - 3 ve g(x) = x² + 1 ise g(f(5)) kaçtır?",
+        options: ["50", "49", "26", "47"], correct: ["50"], multi: false,
+        explanation: "Önce f(5) = 7, ardından g(7) = 50 bulunur.",
+        optionWhy: ["Önce içteki fonksiyon uygulanır.", "Bir eklenmemiş.", "İç fonksiyon atlanmış.", "Dış fonksiyon yanlış."],
+      };
+      const verdicts = quiz.calls.length === 1 ? "0100" : "1000";
+      const issues = await reviewExamChoices(async () => ({ rows: [{ index: 0, verdicts }] }),
+        { topic: "Bileşke", source: "", questions: [item] });
+      return { ok: true, questions: [{ ...item, examReview: issues.length ? undefined : examReviewDigest(item, "50") }] };
+    }
     const count = input.count ?? 1;
     const twoKeys = quiz.twoKeysOnce;
     quiz.twoKeysOnce = false;
@@ -139,6 +153,7 @@ import { defaultSlots } from "@/lib/learning/mock-exam/blueprint";
 import { assembleMockExamQuestions, createMockExam, topUpTargets } from "@/lib/learning/mock-exam/create";
 import { gradeMockExam } from "@/lib/learning/mock-exam/grade-exam";
 import { parseOpenGrade } from "@/lib/learning/mock-exam/open-grade";
+import { env } from "@/lib/env";
 import { runTeacherQuiz } from "@/lib/learning/teacher-quiz-run";
 
 const TOPICS = [
@@ -206,6 +221,7 @@ beforeEach(() => {
   credits.recordUsage.mockClear();
   quiz.fail = false;
   quiz.twoKeysOnce = false;
+  quiz.reviewQuestion = false;
   quiz.calls = [];
   quiz.oral = [];
   quiz.failOnce = new Set();
@@ -342,6 +358,26 @@ describe("yazılı deneme: eksik kalan konu", () => {
     expect(credits.reserveCredits).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("8.9 · bağımsız çözüm çelişirse yedek model aynı rezervasyonla çağrılır (abone %s)", async isPremium => {
+    const { id: topicId, label: topicLabel } = TOPICS[0];
+    quiz.reviewQuestion = true;
+    const result = await assembleMockExamQuestions({
+      service: fakeService() as never, userId: "u1", isPremium, prepTitle: "Deneme",
+      chargeKey: "key", reservationId: "res:ilk", documentId: null, topics: [TOPICS[0]],
+      blueprint: {
+        preset: "real", questionCount: 1, durationMinutes: 5, slots: [{ type: "mcq", points: 7 }],
+        allocation: [{ topicId, topicLabel, count: 1, weightPercent: null, examHeavy: false }],
+        formatSummary: null, fromSyllabus: true, allowNumeric: false,
+      },
+    });
+    expect(quiz.calls.map(call => call.model)).toEqual([env.OPENAI_CONTENT_MODEL, env.OPENAI_ADVANCED_MODEL]);
+    expect(quiz.calls.every(call => call.held === "res:ilk")).toBe(true);
+    expect(credits.reserveCredits).not.toHaveBeenCalled();
+    expect(result.questions).toHaveLength(1);
+    expect(result.questions[0].text).toContain("g(f(5))");
+    expect(result.questions[0].correctAnswers).toEqual(["50"]);
+  });
+
   it("ilk turda boş dönen konu yeniden denenir; listenin ilk konusu değil", async () => {
     quiz.failOnce = new Set(["Nefroloji"]);
     const service = fakeService();
@@ -462,6 +498,57 @@ describe("yazılı deneme: kıyas ürünü gibi çoktan seçmeli + açık uçlu"
       expect(failed.result).toMatchObject({ok:false, status:503});
       expect(failed.reviews).toEqual({});
     }
+  });
+
+  it.each(["18/12 = 3/2 = 1,5", "3/2"])("K028 · eşdeğer iki çözüm tam puan, tek hata tek kayıp, yanıtsız soru sıfır · %s", async modelAnswer => {
+    const answers = {
+      a: "Oran = 18/12 = 1,5",
+      b: "Oran = 3/2 = 1,5",
+      c: "Oran = 18/12 = 1,4",
+      d: "Bilmiyorum.",
+    };
+    const service = fakeService({
+      practice_exams: { id: "e1", title: "Oran", user_id: "u1", deadline_at: null, blueprint: null },
+      practice_exam_questions: Object.keys(answers).map(id => ({
+        id, question_type: "open", question_text: "18'in 12'ye oranını işlemle göster.", points: 10,
+        model_answer: modelAnswer, rubric: [
+          { criterion: "İşlem", points: 6 }, { criterion: "Sonuç", points: 4 },
+        ],
+      })),
+    });
+    // Denetçi son satıra da met:true döndürse cevapsız soru puan kazanamaz.
+    ai.reply = JSON.stringify({ items: Object.values(answers).map((answer, index) => ({
+      index, criteria: [
+        { index: 0, met: true, quote: answer.split(" = ").slice(0, 2).join(" = ") },
+        { index: 1, met: index !== 2, wrong: index === 2, quote: answer.split(" = ").at(-1) },
+      ],
+    })) });
+    const result = await gradeMockExam({
+      service: service as never, userId: "u1", examId: "e1", answers,
+      submission: { token: "t1", submittedAt: Date.now() },
+    });
+    expect(result.ok).toBe(true);
+    const rows = service.inserted.practice_exam_item_reviews[0] as Array<{ question_id: string; points_earned: number; is_correct: boolean }>;
+    expect(rows.map(row => [row.question_id, row.points_earned, row.is_correct])).toEqual([
+      ["a", 10, true], ["b", 10, true], ["c", 6, false], ["d", 0, false],
+    ]);
+  });
+
+  it("K028 · örnek yanıttaki Bilmiyorum çevirisi gerçek bir cevaptır", async () => {
+    const service = fakeService({
+      practice_exams: { id: "e1", title: "Dil", user_id: "u1", deadline_at: null, blueprint: null },
+      practice_exam_questions: [{
+        id: "a", question_type: "short_answer", question_text: "I don't know ifadesini Türkçeye çevir.",
+        model_answer: "Bilmiyorum.", points: 5, rubric: [{ criterion: "Anlamı korur", points: 5 }],
+      }],
+    });
+    ai.reply = JSON.stringify({ items: [{ index: 0, criteria: [{ index: 0, met: true, quote: "Bilmiyorum" }] }] });
+    const result = await gradeMockExam({
+      service: service as never, userId: "u1", examId: "e1", answers: { a: "Bilmiyorum." },
+      submission: { token: "t1", submittedAt: Date.now() },
+    });
+    expect(result).toMatchObject({ ok: true, correct: 1 });
+    expect(ai.calls).toBe(1);
   });
 
   it("ayrıştırıcı: bilinmeyen soru ve ölçüt dizini, alıntısız 'met' düşer", () => {

@@ -102,16 +102,17 @@ export async function collectDailyDigest(
   options: { now?: Date; windowMs?: number } = {},
 ): Promise<DailyDigest> {
   const now = options.now ?? new Date();
+  const until = now.toISOString();
   const since = new Date(now.getTime() - (options.windowMs ?? DIGEST_WINDOW_MS)).toISOString();
 
   // Destek sözü (plan 4.9, 24 saat): pencerede gelen talepler ve süresi geçmiş açık talepler.
   const slaCutoff = new Date(now.getTime() - SUPPORT_SLA.hours * 3_600_000).toISOString();
   const [signups, payments, failures, stuck, supportOpened, supportOverdue] = await Promise.all([
-    service.from("profiles").select("id", { count: "exact", head: true }).gte("created_at", since),
-    service.from("payments").select("amount_try, status").gte("created_at", since).limit(2000),
-    service.from("lesson_generation_failures").select("reason").gte("created_at", since).limit(5000),
+    service.from("profiles").select("id", { count: "exact", head: true }).gte("created_at", since).lte("created_at", until),
+    service.from("payments").select("amount_try, status").gte("created_at", since).lte("created_at", until).limit(2000),
+    service.from("lesson_generation_failures").select("reason").gte("created_at", since).lte("created_at", until).limit(5000),
     listStuckGenerations(service, { now: now.getTime(), limit: 50 }),
-    service.from("support_requests").select("id", { count: "exact", head: true }).gte("created_at", since),
+    service.from("support_requests").select("id", { count: "exact", head: true }).gte("created_at", since).lte("created_at", until),
     service
       .from("support_requests")
       .select("id", { count: "exact", head: true })

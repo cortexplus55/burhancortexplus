@@ -859,6 +859,32 @@ describe("Bilge · doğrudan üretim yerine onay", () => {
   });
 });
 
+it("K087 · iki PDF içinden okunan sayfaları tahta ve ses birlikte karşılaştırır", async () => {
+  const { PDFDocument } = await import("pdf-lib");
+  const { extractText } = await import("@/lib/documents/extract-text");
+  const document = async (id: string, pageNumber: number, content: string) => {
+    const pdf = await PDFDocument.create();
+    for (let i = 0; i < pageNumber; i++) {
+      pdf.addPage().drawText(i === pageNumber - 1 ? content : "Kapak");
+    }
+    const result = await extractText(Buffer.from(await pdf.save()), "application/pdf");
+    expect(result.total).toBe(pageNumber);
+    const index = result.pages.findIndex(page => page.includes("Deney hacmi"));
+    expect(index).toBe(pageNumber - 1);
+    return { documentId: id, documentName: id + ".pdf", pageNumber: index + 1, content: result.pages[index] };
+  };
+  const docs = [await document("A", 2, "Deney hacmi: 250 mL"), await document("B", 4, "Deney hacmi = 0,5 litre")];
+  const h = turnHarness({ searchDocuments: async () => docs });
+  const events = await run(h, baseInput({
+    source: { mode: "only", documentIds: ["A", "B"] },
+    audioParts: [new File(["Notlarımda deney hacmi nedir?"], "not.wav", { type: "audio/wav" })],
+  }));
+  expect(events.find(e => e.t === "card")?.card.body).toBe("A.pdf · s. 2 · 250 mL / B.pdf · s. 4 · 0,5 litre");
+  expect(events.at(-1)).toMatchObject({ t: "done", text: expect.stringContaining("farklı değerler") });
+  expect(h.llmCalls).toHaveLength(0);
+  expect(h.searchWeb).not.toHaveBeenCalled();
+});
+
 it("K087 · yalnız notlar kipinde iki sayfanın çelişkisini gösterir, üçüncü değer üretmez", async () => {
   const docs = [
     { documentId: "a", documentName: "Birinci.pdf", pageNumber: 4, content: "Deney süresi: 45 dakika." },

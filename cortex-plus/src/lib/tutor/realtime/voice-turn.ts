@@ -43,7 +43,7 @@ import {
   type WebFinding,
 } from "@/lib/tutor/realtime/voice-grounding";
 import { speechCheck } from "@/lib/learning/speech-confirmation";
-import { buildVoiceMessages, type VoiceChatMessage, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
+import { buildVoiceTurnPlan, type VoiceChatMessage, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 
 /*
   Yazı tabanlı ses motorunun bir turu (4 Aralık 2026). Saf orkestrasyon: model, arama ve seslendirme bağımlılık olarak
@@ -679,7 +679,7 @@ export async function runVoiceTurn(
   // restrictions set by the student's active exercise.
   const instructions = input.instructions.split("\n")
     .filter(line => !line.startsWith("PASİF BİLGİ (") || !focus.conflicts(line)).join("\n");
-  const messages = buildVoiceMessages({
+  const { messages, check: lessonCheck } = buildVoiceTurnPlan({
     instructions: directExplanation
       ? instructions + "\nDoğrudan yanıtla. Terimi tanımıyorsan tahmin etme, kısa bir açıklama iste."
       : instructions,
@@ -703,7 +703,36 @@ export async function runVoiceTurn(
   // "Evet. [hatalı tanım]" akışta ayrı parçalarda gelebilir. Yalnız tek
   // başına kalan onayı beklet, normal cümlenin sesini hemen başlat.
   const approvals: string[] = [];
+  // Only constrain a closing check in an explanation. Keep the first answer,
+  // clarification, exercise and source flows intact. A question inside an
+  // explanation ("Neden? Çünkü…") is not a closing check.
+  let closingQuestion: string | null = null;
+  const releaseQuestion = (final = false) => {
+    if (!closingQuestion) return;
+    const text = closingQuestion;
+    closingQuestion = null;
+    if (final) {
+      const clarify = /(?:kastediyor|kastettin|hangisini|hangi (?:konu|adım|anlam|sayfa|terim)|netleştirebilir|tekrar söyler)/u.test(text.toLocaleLowerCase("tr"));
+      // A streamed opening clause can be split at a comma. Count completed
+      // statements, not audio pieces, before allowing a closing question.
+      const example = spoken.filter(line => /[.!…]$/u.test(line)).length > 1 ||
+        spoken.some(line => /(?:örneğin|mesela|örnek olarak)/u.test(line.toLocaleLowerCase("tr")));
+      if (!clarify && (lessonCheck !== "once" || !example)) return;
+    }
+    speak(text);
+  };
+  const explain = (sentence: string) => {
+    if (lessonCheck && spoken.length && sentence.endsWith("?")) {
+      const words = sentence.toLocaleLowerCase("tr").replace(/[^\p{L}\d]+/gu, " ").trim();
+      if (/^(?:(?:şimdi|peki) )?(?:anladın mı|anlaşıldı mı|devam edelim mi|buraya kadar tamam mı|hazır mısın)$/u.test(words)) return;
+      closingQuestion ??= sentence;
+      return;
+    }
+    releaseQuestion();
+    speak(sentence);
+  };
   const releaseApprovals = () => {
+    if (approvals.length) releaseQuestion();
     for (const yes of approvals) speak(yes);
     approvals.length = 0;
   };
@@ -716,13 +745,14 @@ export async function runVoiceTurn(
     const checked: ReturnType<typeof checkSpokenClaim> = applyDefinitions ? checkSpokenClaim(sentence) : { text: sentence };
     if (checked.stop) {
       approvals.length = 0;
+      closingQuestion = null;
       correctedDefinition = true;
       const replacement = hintRequested ? checked.hint ?? "Önce verilen büyüklüklerin birimlerini karşılaştır." : checked.text;
       for (const part of replacement.split(/(?<=[.!?])\s+/u)) speak(part);
       return;
     }
     releaseApprovals();
-    speak(checked.text);
+    explain(checked.text);
   };
   const publish = (chunk: ReturnType<SpokenTextStream["push"]>) => {
     if (correctedDefinition) return;
@@ -738,6 +768,8 @@ export async function runVoiceTurn(
       if (cardSent) break;
       const card = sanitizeBoardCard(raw);
       if (!card || impersonates(card.title + " " + card.body, character)) continue;
+      // In explanations the board holds the example, not a second quiz.
+      if (lessonCheck && card.body.includes("?") && /^(?:soru|kontrol|sıra sende|sen dene|alıştırma)(?:\s|$)/u.test(card.title.toLocaleLowerCase("tr"))) continue;
       if (focus.conflicts(card.title + " " + card.body)) continue;
       if (applyDefinitions && card.kind === "formula" && badArithmetic(card.body)) continue;
       // Kart bazen açıklamadan önce gelir. Hatalı başlık veya tek bir
@@ -856,6 +888,7 @@ export async function runVoiceTurn(
     const joined = held.join(" ");
     if (impersonates(joined, character)) {
       approvals.length = 0;
+      closingQuestion = null;
       for (const sentence of safeTutorText(joined, character).split(/(?<=[.!?])\s+/)) {
         if (!direct || sentence !== TUTOR_IDENTITY) speak(sentence);
       }
@@ -864,6 +897,7 @@ export async function runVoiceTurn(
     }
   }
   releaseApprovals();
+  releaseQuestion(true);
   if (!gotText || !spoken.length) {
     await Promise.all(ttsJobs);
     if (approval && !await approval) return;

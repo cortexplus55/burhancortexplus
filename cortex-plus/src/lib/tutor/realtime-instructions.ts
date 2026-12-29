@@ -110,13 +110,13 @@ export const VOICE_TEACHING = [
 const SPOKEN_LESSON = [
   "Bu turda ilk cümlede kısa, doğrudan cevap ver. İlk kez öğreniyorsa küçük bir örnekle başla.",
   "Temel ilişkiyi bir olayla göster, tanımı tekrarlama. Yeni öğreniyorsa örneğin ardındaki kuralı söyle, zaten biliyorsa zorlandığı tek ayrımı göster.",
-  "Genel bir devam izni isteme, öğrenciyi sınama. İki ila dört kısa cümle kullan. Bir dersi anlattıysan ilgili tahta kartını en sona koy.",
+  "Genel bir devam izni isteme, art arda sorularla öğrenciyi sınama. İki ila dört kısa cümle kullan. Bir dersi anlattıysan ilgili tahta kartını en sona koy.",
   "Konu belirsizse, doğrulama gerekiyorsa, güvenli değilse veya öğrenci farklı bir biçim istiyorsa bu biçimi kullanma.",
 ].join(" ");
 
 // This affects the pacing of this turn only. Never award points for an
 // acknowledgement, self-reported confidence or a model's compliment.
-function exampleCheck(request: string, previous: readonly { role: string; content: string }[]) {
+function exampleUnderstood(request: string, previous: readonly { role: string; content: string }[]) {
   const prompt = previous.at(-3);
   const answer = previous.at(-2);
   const feedback = previous.at(-1);
@@ -131,10 +131,15 @@ function exampleCheck(request: string, previous: readonly { role: string; conten
       !answer.content.includes("?") && terms(answer.content).length >= 2 &&
       /(?:çünkü|bu yüzden|dolayısıyla|olduğu için|dığından|diğinden|sonucunda|=)/u.test(answer.content.toLocaleLowerCase("tr")) &&
       terms(request).some(word => terms(prompt.content).includes(word) || terms(answer.content).includes(word))) {
-    return "Son yanıtta öğrencinin gerekçesi doğrulanmış görünüyor. Aynı ilişkiyi gerçekten kendi sözüyle uyguladığını kontrol et. Doğruysa bu açıklamayı örnekle bitir, yeniden soru sorma. Yanlışsa karışan bağı düzelt.";
+    return true;
   }
-  return "Ana fikir ve örnek tamamlanınca, öğrenci henüz kendi sözüyle doğru uygulamadıysa tek kısa davet sorusuyla örnekteki bir koşul değişirse ne olacağını sor. Önce yanıtını bekle. Doğru gerekçe zaten varsa soru ekleme. Tahmin veya yalnız onay kanıt sayılmaz.";
+  return false;
 }
+
+const exampleCheck = {
+  none: "Son yanıtta öğrencinin gerekçesi doğrulanmış görünüyor. Aynı ilişkiyi gerçekten kendi sözüyle uyguladığını kontrol et. Doğruysa bu açıklamayı örnekle bitir, yeniden soru sorma. Yanlışsa karışan bağı düzelt.",
+  once: "Ana fikir ve örnek tamamlanınca, öğrenci henüz kendi sözüyle doğru uygulamadıysa tek kısa davet sorusuyla örnekteki bir koşul değişirse ne olacağını sor. Önce yanıtını bekle. Doğru gerekçe zaten varsa soru ekleme. Tahmin veya yalnız onay kanıt sayılmaz.",
+};
 
 function lessonFollowUp(request: string, last?: VoiceChatMessage): string | null {
   if (last?.role !== "assistant") return null;
@@ -237,7 +242,7 @@ const VOICE_HISTORY_CHARS = 600;
  * bloğu ve öğrencinin şimdiki sözü (son mesaj). Önceki konu ve hazırlık yönergeye dayatılmaz; yalnız geçmiş mesaj olarak
  * durur.
  */
-export function buildVoiceMessages(input: {
+export function buildVoiceTurnPlan(input: {
   instructions: string;
   seedHistory: readonly VoiceHistoryTurn[];
   history: readonly VoiceHistoryTurn[];
@@ -246,7 +251,7 @@ export function buildVoiceMessages(input: {
   uncertain?: readonly string[];
   imageDataUrl?: string | null;
   grounding?: string | null;
-}): VoiceChatMessage[] {
+}): { messages: VoiceChatMessage[]; check: keyof typeof exampleCheck | null } {
   const turns = (list: readonly VoiceHistoryTurn[]) =>
     list
       .map((turn) => ({ role: turn.role, content: clip(plainHistoryText(turn.role === "assistant" ? safeTutorText(turn.text) : turn.text), VOICE_HISTORY_CHARS) }))
@@ -283,9 +288,13 @@ export function buildVoiceMessages(input: {
   ]);
   if (practice) instructions += "\n" + practice.instruction;
   const messages: VoiceChatMessage[] = [{ role: "system", content: instructions }, ...previous];
+  let check: keyof typeof exampleCheck | null = null;
   if (input.grounding) messages.push({ role: "system", content: input.grounding });
   else if (!practice && !pointedStep && !sign && !input.imageDataUrl && !input.uncertain?.length) {
-    const step = followUp ?? (dialogue?.offerNext ? SPOKEN_LESSON + " " + exampleCheck(input.userText, previous) : null);
+    if (!followUp && dialogue?.cue === "explain" && !input.instructions.includes("Bağımsız uygulama sürüyor")) {
+      check = dialogue.offerNext && !exampleUnderstood(input.userText, previous) ? "once" : "none";
+    }
+    const step = followUp ?? (dialogue?.offerNext && check ? SPOKEN_LESSON + " " + exampleCheck[check] : null);
     if (step) messages.push({ role: "system", content: step });
   }
   let text = voiceUserText(input.userText, input.uncertain ?? []);
@@ -295,5 +304,9 @@ export function buildVoiceMessages(input: {
       ? { role: "user", content: [{ type: "text", text }, { type: "image_url", image_url: { url: input.imageDataUrl } }] }
       : { role: "user", content: text },
   );
-  return messages;
+  return { messages, check };
+}
+
+export function buildVoiceMessages(input: Parameters<typeof buildVoiceTurnPlan>[0]): VoiceChatMessage[] {
+  return buildVoiceTurnPlan(input).messages;
 }

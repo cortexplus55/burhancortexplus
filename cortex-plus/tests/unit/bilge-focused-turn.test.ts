@@ -201,3 +201,68 @@ it.each(["Fotosentezden beş kart hazırla", "Bu konudan kısa bir podcast hazı
     expect(result.speech.join(" ")).toContain("Bu PDF’den");
   }
 });
+
+const density = "Yoğunluk birim hacimdeki kütledir. Örneğin aynı şişede daha çok kütle varsa yoğunluk artar.";
+const probe = "Kütle sabitken hacim iki katına çıkarsa yoğunluk nasıl değişir?";
+const densityBoard = "[[tahta|formula|Yoğunluk|d = m / V]]";
+const generalVoice = { mode: "general" as const, documentIds: [] };
+
+it.each([
+  ["Yoğunluk artar çünkü aynı hacimde daha fazla kütle var.", ""],
+  ["Sanırım artar çünkü aynı hacimde daha fazla kütle var.", probe],
+  ["Anladım.", probe],
+])("4.7 • tek bir sözlü kavrama kontrolü, aynı adımı yeniden sınamaz • %s", async (reason, expected) => {
+  const result = await turn("Yoğunluğu anlat.", [density, "Anladın mı?", probe, "Peki neden?", densityBoard].join(" "), {
+    source: generalVoice,
+    history: [
+      { role: "assistant", text: "Sabit hacimde kütle artarsa yoğunluk ne olur?" },
+      { role: "user", text: reason },
+      { role: "assistant", text: "Doğru, hacim sabitken kütleyle birlikte artar." },
+    ],
+  });
+  const spoken = [density, expected].filter(Boolean).join(" ");
+  expect(result.speech.join(" ")).toBe(spoken);
+  expect(result.events.filter(e => e.t === "sentence").map(e => e.text).join(" ")).toBe(spoken);
+  expect(result.events.at(-1)).toMatchObject({ t: "done", text: spoken });
+  expect(result.cards).toHaveLength(1);
+  expect(result.cards[0]?.title).toBe("Yoğunluk");
+});
+
+it("4.7 • sorusuz anlatımda yoklamayı tahta veya ses üzerinden geri getirmez", async () => {
+  const result = await turn("Yoğunluğu anlat ama soru sorma.", [density, probe, "[[tahta|concept|Soru|Sence ne olur?]]"].join(" "), {
+    source: generalVoice,
+  });
+  expect(result.speech.join(" ")).toBe(density);
+  expect(result.cards).toEqual([]);
+});
+
+it("4.7 • belirsizlik sorusu ve öğrencinin açık alıştırma isteği korunur", async () => {
+  const source = { mode: "general" as const, documentIds: [] };
+  const clarify = "İki ayrı anlamı var. Fizikteki yoğunluğu mu nüfus yoğunluğunu mu kastediyorsun?";
+  expect((await turn("Yoğunluğu anlat.", clarify, { source })).speech.join(" ")).toBe(clarify);
+  const exercise = "İlk örneğe bakalım. Kütle artarsa ne olur? Hacim sabit mi?";
+  expect((await turn("Bana iki soru sor.", exercise, { source })).speech.join(" ")).toBe(exercise);
+});
+
+it("4.7 • ilk açıklamayı bölmez, daha örnek vermeden soru eklemez", async () => {
+  const core = "Yoğunluk birim hacimdeki kütledir.";
+  const response = await turn("Yoğunluğu anlat.", core + " " + probe, { source: generalVoice });
+  expect(response.speech.join(" ")).toBe(core);
+  const explanation = core + " Neden? Çünkü aynı hacimde daha çok kütle yoğunluğu artırır.";
+  const result = await turn("Yoğunluğu anlat ama soru sorma.", explanation, { source: generalVoice });
+  expect(result.speech.join(" ")).toBe(explanation);
+});
+
+it("4.7 • açık tercih sonraki anlatıma taşınır, belirsizliği netleştiren soru korunur", async () => {
+  const input = { source: generalVoice, history: [{ role: "user" as const, text: "Bana soru sorma." }] };
+  const result = await turn("Yoğunluğu anlat.", density + " " + probe, input);
+  expect(result.speech.join(" ")).toBe(density);
+  const clarify = "İki ayrı anlamı var. Fizikteki yoğunluğu mu nüfus yoğunluğunu mu kastediyorsun?";
+  expect((await turn("Yoğunluğu anlat.", clarify, input)).speech.join(" ")).toBe(clarify);
+});
+
+it("4.7 • ilk cümledeki virgül ayrı bir örnek sayılmaz", async () => {
+  const core = "Eşit hacimlerde karşılaştırma yaparken, kütleyi hacme bölerek yoğunluğu buluruz.";
+  const result = await turn("Yoğunluğu anlat.", core + " " + probe, { source: generalVoice });
+  expect(result.speech.join(" ")).toBe(core);
+});

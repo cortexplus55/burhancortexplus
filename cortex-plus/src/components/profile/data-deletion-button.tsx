@@ -2,6 +2,9 @@
 
 import { useRef, useState, useTransition } from "react";
 import { clearOfflineStudy } from "../../../mobile/www/offline-study.js";
+import { clearStudyHandoff } from "@/lib/auth/clear-study-handoff";
+import { clearNotebookDrafts } from "@/lib/board/notebook-draft";
+import { clearRunningJobs } from "@/lib/learning/running-jobs";
 import { toast } from "sonner";
 import { requestDataDeletion } from "@/app/actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -22,6 +25,9 @@ export function DataDeletionButton() {
     startTransition(async () => {
       const result = await requestDataDeletion();
       if (result.ok) {
+        clearStudyHandoff();
+        clearNotebookDrafts();
+        clearRunningJobs();
         await clearOfflineStudy();
         toast.success(result.status === "completed" ? ACCOUNT_DELETION_COPY.done : ACCOUNT_DELETION_COPY.queued);
         window.location.href = "/";

@@ -1,5 +1,8 @@
 import { marginLabel } from "@/lib/admin/margin-label";
-import { dailyBalance } from "@/lib/admin/daily-operations";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DailyOverview } from "@/components/admin/daily-overview";
+import { dailyBalance, readDailyEvents } from "@/lib/admin/daily-operations";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +16,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
   üretim. Üçüncü cron yok (Hobby sınırı) — günlük `subscription-renewal` turunun sonunda gider;
   aynı gün iki kez gitmez; posta öğrenci adı ya da e-postası taşımaz.
 */
+vi.mock("@/components/admin/daily-cost-form", () => ({ DailyCostForm: () => null }));
 vi.mock("@/lib/email/mailer", () => ({
   sendEmail: vi.fn(async () => ({ ok: true })),
 }));
@@ -37,6 +41,7 @@ type State = {
 };
 
 function table(state: State, name: string): Row[] {
+  if (name === "subscriptions") return [];
   if (name === "profiles") return state.profiles;
   if (name === "payments") return state.payments;
   if (name === "lesson_generation_failures") return state.failures;
@@ -70,6 +75,20 @@ function client(state: State, db?: PGlite): SupabaseClient {
         },
         gte: (col: string, value: string) => {
           filters.push((row) => String(row[col]) >= value);
+          return builder;
+        },
+        lte: (col: string, value: string) => {
+          filters.push((row) => String(row[col]) <= value);
+          return builder;
+        },
+        in: (col: string, values: string[]) => {
+          filters.push(row => values.includes(String(row[col])));
+          return builder;
+        },
+        not: (col: string, op: string, query: string) => {
+          if (op !== "in") throw new Error(op);
+          const excluded = new Set(query.slice(1, -1).split(","));
+          filters.push(row => !excluded.has(String(row[col])));
           return builder;
         },
         lt: (col: string, value: string) => {
@@ -127,6 +146,27 @@ function state(): State {
 }
 
 describe("günlük özet: sayım", () => {
+  it("9.1 · aynı saatte kesilen panel ve özet aynı hataları sayar, ödeme kontrolü önce gelir", async () => {
+    const source = state();
+    const midnight = "2026-10-17T21:00:00.000Z";
+    const next = new Date(NOW.getTime() + 1).toISOString();
+    source.payments.push({ status: "failed", created_at: midnight }, { status: "failed", created_at: next });
+    source.failures.push({ reason: "slow_generation", created_at: midnight },
+      { reason: "generation_failed", created_at: NOW.toISOString() }, { reason: "generation_failed", created_at: next });
+    const service = client(source);
+    const events = await readDailyEvents(service, NOW);
+    const digest = await collectDailyDigest(service, { now: NOW, windowMs: NOW.getTime() - Date.parse(midnight) });
+    expect(events).toMatchObject({ payments: 1, lessons: 1 });
+    expect(digest.payments.failed).toBe(events.payments);
+    expect(digest.failures.total).toBe(events.lessons);
+    expect(digest.failures.slow).toBe(1);
+    const html = renderToStaticMarkup(createElement(DailyOverview, {
+      events, balance: null, snapshot: null, day: digestDayKey(NOW), calls: null,
+    }));
+    expect(html).toMatch(/Öncelikli kontroller.*1 başarısız ödeme.*1 ders üretim hatası.*Bugün/u);
+    expect(html.match(/href="([^"]+)"/u)?.[1]).toBe("/admin/odemeler");
+  });
+
   it("son 24 saati sayar; yavaş üretim başarısız sayılmaz; takılı iş yalnız 10 dk'dan eski creating", async () => {
     const digest = await collectDailyDigest(client(state()), { now: NOW });
     expect(digest.signups).toBe(2);
