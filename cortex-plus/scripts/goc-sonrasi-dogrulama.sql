@@ -104,7 +104,17 @@ satir(sira, goc, kontrol, tamam, deger) AS (
          AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 2, NULL),
   (29, '17 canli_yazi_maliyeti', 'canlı yazıya dökümün giriş fiyatı tanımlı',
      (SELECT count(*) FROM public.ai_model_prices
-        WHERE model = 'gpt-live-transcribe' AND input_per_1k > 0 AND output_per_1k >= 0) = 1, NULL)
+        WHERE model = 'gpt-live-transcribe' AND input_per_1k > 0 AND output_per_1k >= 0) = 1, NULL),
+  (30, '18 board_retry_guard', 'eski ve iade edilmiş tahta istekleri kapalı, yeni işlev yalnız sunucuya açık',
+     EXISTS (SELECT 1 FROM pg_proc p
+        WHERE p.oid = to_regprocedure('public.credit_reserve_amount(uuid,text,integer,text,jsonb)')
+          AND strpos(p.prosrc, 'board_update_required') > 0 AND strpos(p.prosrc, 'board_request_closed') > 0)
+     AND EXISTS (SELECT 1 FROM pg_proc p
+        WHERE p.oid = to_regprocedure('public.credit_reserve_board_v2(uuid,integer,text)')
+          AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+          AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+          AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+          AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

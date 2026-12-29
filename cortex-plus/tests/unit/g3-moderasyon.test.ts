@@ -157,7 +157,9 @@ describe("her yol: kriz → yönlendirme, üretim yok, kredi düşmüyor", () =>
 
   it("tahta", async () => {
     const { POST } = await import("@/app/api/learning/board/route");
-    const body = await expectSafe(await POST(post({ question: CRISIS })));
+    const { draftScope } = await import("@/lib/student/draft-scope");
+    const body = await expectSafe(await POST(post({ boardQuestion: CRISIS, requestId: crypto.randomUUID(),
+      account: draftScope("11111111-1111-4111-8111-111111111111") })));
     expect(body.code).toBe("safety_support");
   });
 

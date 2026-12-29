@@ -61,7 +61,7 @@ beforeEach(() => {
   state.premium = false;
   state.rpc.mockReset();
   state.rpc.mockImplementation(async (name: string) => {
-    if (name === "credit_reserve_amount") return { data: "res-1", error: null };
+    if (name === "credit_reserve_amount" || name === "credit_reserve_board_v2") return { data: "res-1", error: null };
     if (name === "credit_claim_operation") return { data: { state: "claimed", amount: 0 }, error: null };
     return { data: null, error: null };
   });
@@ -129,15 +129,20 @@ describe("kredi ayırma", () => {
 
   it("saatte 300 krediyi aşan harcama beklemeye düşer, kredi ayrılmaz", async () => {
     state.flag = true;
-    const user = `hizli-${Math.random()}`;
+    const user = crypto.randomUUID();
     for (let i = 0; i < 12; i += 1) {
-      const result = await reserveCredits(service(), user, "BOARD_LESSON_GENERATE", `h${i}`);
+      const key = `board:${user}:${crypto.randomUUID()}`;
+      const result = await reserveCredits(service(), user, "BOARD_LESSON_GENERATE", key);
       expect(result.ok, `deneme ${i}`).toBe(true);
+      expect(state.rpc).toHaveBeenCalledWith("credit_reserve_board_v2", {
+        p_user_id: user, p_amount: 25, p_idempotency_key: key,
+      });
     }
-    state.rpc.mockClear();
-    const over = await reserveCredits(service(), user, "BOARD_LESSON_GENERATE", "h-over");
-    expect(over).toMatchObject({ ok: false, refusal: { kind: "rate" } });
     expect(state.rpc).not.toHaveBeenCalledWith("credit_reserve_amount", expect.anything());
+    state.rpc.mockClear();
+    const over = await reserveCredits(service(), user, "BOARD_LESSON_GENERATE", `board:${user}:${crypto.randomUUID()}`);
+    expect(over).toMatchObject({ ok: false, refusal: { kind: "rate" } });
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 });
 

@@ -2,16 +2,21 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { Send, X } from "lucide-react";
 import { BoardPlayer } from "@/components/board/board-player";
 import { BoardNotebook } from "@/components/board/board-notebook";
 import { primeBoardAudio } from "@/lib/board/audio-loader";
-import { BOARD_COPY, BOARD_SOLUTION_KEY } from "@/lib/board/copy";
+import { BOARD_COPY, BOARD_SOLUTION_KEY, boardCredits } from "@/lib/board/copy";
 import { exportBoardImage } from "@/lib/board/export";
 import type { BoardModel } from "@/lib/board/model";
 import "@/styles/board.css";
 import { useEntitlementUi } from "@/components/entitlements/entitlement-ui";
 import { creditCostsFor, creditLabel } from "@/lib/credits/config";
+import { useStudentShellAccount } from "@/lib/student/student-shell-context";
+import {
+  boardIntentKey, boardRequestTag, boardRetryPending, clearBoardIntent, readBoardIntent, writeBoardIntent, type BoardIntent,
+} from "@/lib/board/pending-board";
 import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 /**
@@ -24,11 +29,17 @@ type BoardResponse =
   | { boardId: string; mode: "board"; model: BoardModel; token: string | null; teacherName: string; saved: boolean }
   | { boardId: string; mode: "notebook"; title: string; text: string; teacherName: string; saved: boolean };
 
+function walletLine(balance: unknown) {
+  if (balance === null) return "Bakiye şu an doğrulanamıyor.";
+  return typeof balance === "number" && Number.isSafeInteger(balance) && balance >= 0
+    ? `Bakiyen ${creditLabel(balance)}.` : "";
+}
+
 type ViewState =
-  | { kind: "compose"; shortfall: boolean }
-  | { kind: "waiting"; question: string }
-  | { kind: "error"; question: string; refunded: boolean }
-  | { kind: "ready"; data: BoardResponse; question: string };
+  | { kind: "compose"; shortfall: boolean; message?: string; missing?: { checkedAt: number; solution?: string | null } }
+  | { kind: "waiting"; question: string; checking?: boolean }
+  | { kind: "error"; question: string; refunded: boolean; requestId: string; wallet?: string; incompatible?: boolean }
+  | { kind: "ready"; data: BoardResponse; question: string; receipt?: string };
 
 export type BoardLauncherProps = {
   initialQuestion: string;
@@ -66,7 +77,30 @@ function dropQuestionFromUrl(): void {
   }
 }
 
-export function BoardLauncher({
+export function BoardPrepUnavailable() {
+  return (
+    <div className={`cx-board ${BOARD_FONT_CLASS}`} data-status="error">
+      <header className="cx-board-top">
+        <Link href="/ogretmen" className="cx-board-icon" aria-label={BOARD_COPY.close}><X aria-hidden /></Link>
+        <div className="cx-board-heading"><p className="cx-board-title">{BOARD_COPY.title}</p></div>
+        <span className="cx-board-spacer" aria-hidden />
+      </header>
+      <div className="cx-board-wait" role="status">
+        <p className="cx-board-wait-question">Hazırlığını doğrulayamadık.</p>
+        <p className="cx-board-wait-line">Yeni bir tahta başlatılmadı.</p>
+        <button type="button" className="cx-board-primary" onClick={() => window.location.reload()}>{BOARD_COPY.retry}</button>
+      </div>
+    </div>
+  );
+}
+
+export function BoardLauncher(props: BoardLauncherProps) {
+  const account = useStudentShellAccount()?.draftScope;
+  return <BoardSession key={boardIntentKey(account, props.prepId)} {...props} account={props.endpoint ? undefined : account} />;
+}
+
+function BoardSession({
+  account,
   initialQuestion,
   prepId,
   fromSolution,
@@ -74,61 +108,151 @@ export function BoardLauncher({
   closeHref,
   endpoint = "/api/learning/board",
   demoHref = "/tahta/ornek",
-}: BoardLauncherProps) {
+}: BoardLauncherProps & { account?: string }) {
+  const intentKey = boardIntentKey(account, prepId);
+  const [last, setLast] = useState<BoardIntent | null>(null);
   const [view, setView] = useState<ViewState>({ kind: "compose", shortfall: false });
   const usage = useEntitlementUi()?.usage ?? null;
+  const price = usage ? creditCostsFor(usage.tariff).board_lesson : boardCredits();
+  useEffect(() => {
+    if (view.kind !== "ready" || !view.receipt) return;
+    const id = toast(view.receipt);
+    return () => { toast.dismiss(id); };
+  }, [view]);
   const [draft, setDraft] = useState(initialQuestion);
+  const approvedPrice = useRef<number | undefined>(undefined);
   const startedRef = useRef(false);
   const solutionRef = useRef<string | null | undefined>(undefined);
   const busyRef = useRef(false);
 
   const start = useCallback(
-    async (question: string) => {
+    async (question: string, previousId?: string, recover?: BoardIntent) => {
       const text = question.trim();
-      if (text.length < 2 || busyRef.current) return;
+      if ((!recover && text.length < 2) || busyRef.current) return;
+      // The solve card opens a draft. A changed question must not inherit the old answer.
+      if (!recover && fromSolution) {
+        if (solutionRef.current === undefined) solutionRef.current = readSolution();
+        if (text !== initialQuestion.trim()) solutionRef.current = null;
+        if (!previousId) approvedPrice.current = price;
+      }
+      const known = readBoardIntent(intentKey);
+      // Başka sekmede başlayıp henüz gösterilmemiş bir isteği ezme.
+      if (known && !recover && (known.requestId !== last?.requestId || known.startedAt !== last?.startedAt)) {
+        setLast(known);
+        setDraft(text);
+        setView({ kind: "compose", shortfall: false });
+        return;
+      }
+      const same = known && known.tag === boardRequestTag(known.requestId, text, solutionRef.current);
+      const requestId = recover?.requestId ?? previousId ?? (same ? known.requestId : crypto.randomUUID());
+      if (!recover && intentKey) {
+        const intent = { requestId, tag: boardRequestTag(requestId, text, solutionRef.current),
+          questionTag: boardRequestTag(requestId, text), startedAt: Date.now() };
+        if (!writeBoardIntent(intentKey, intent)) {
+          setDraft(text);
+          setView({ kind: "compose", shortfall: false, message: BOARD_COPY.storageError });
+          return;
+        }
+        setLast(intent);
+      }
       busyRef.current = true;
       primeBoardAudio();
       dropQuestionFromUrl();
-      if (fromSolution && solutionRef.current === undefined) solutionRef.current = readSolution();
-      setView({ kind: "waiting", question: text });
+      setView({ kind: "waiting", question: recover ? BOARD_COPY.checking : text, checking: !!recover });
       try {
+        const checkedAt = Date.now();
         const response = await fetch(endpoint, {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            question: text,
+            ...(recover ? { recoverOnly: true, tag: recover.tag } : {
+              boardQuestion: text,
+              ...(fromSolution ? { approvedCredits: approvedPrice.current } : {}),
+              ...(solutionRef.current ? { solution: solutionRef.current } : {}),
+            }),
             ...(prepId ? { prepId } : {}),
-            ...(solutionRef.current ? { solution: solutionRef.current } : {}),
-            requestId: crypto.randomUUID(),
+            account,
+            requestId,
           }),
         });
+        if (recover && !response.ok) {
+          const payload = await response.json().catch(() => null);
+          if (response.status === 409 && payload?.code === "board_refunded" && payload.refunded === true) {
+            clearBoardIntent(intentKey, requestId);
+            setLast(null);
+            setView({ kind: "compose", shortfall: false, message: [BOARD_COPY.refunded, walletLine(payload.balance)].filter(Boolean).join(" ") });
+            return;
+          }
+          const notFound = response.status === 404 && payload?.code === "board_not_found";
+          // Çözüm sekme kapandığında kaybolabilir. Varsa yalnız bellekte tut,
+          // böylece ücret onayında kontrol edilen içerik değişmez.
+          if (notFound && fromSolution && solutionRef.current === undefined) solutionRef.current = readSolution();
+          const missing = notFound ? { checkedAt, solution: solutionRef.current } : undefined;
+          setView({ kind: "compose", shortfall: false, missing, message: [missing ? BOARD_COPY.missing : BOARD_COPY.pending, walletLine(payload?.balance)].filter(Boolean).join(" ") });
+          return;
+        }
         if (response.status === 402) {
+          clearBoardIntent(intentKey, requestId);
+          setLast(null);
           // Genel "Yetersiz Kredi" penceresi istek gözlemcisiyle açılır; burada demo öne çıkar.
           setDraft(text);
           setView({ kind: "compose", shortfall: true });
           return;
         }
         if (!response.ok) {
-          setView({ kind: "error", question: text, refunded: response.status >= 500 });
+          const payload = await response.json().catch(() => null);
+          if (payload?.refunded === true || payload?.code === "price_changed") {
+            clearBoardIntent(intentKey, requestId);
+            setLast(null);
+          }
+          if (payload?.code === "price_changed") {
+            setDraft(text);
+            setView({ kind: "compose", shortfall: false, message:
+              "Tahta ücreti değişti. Kredi düşmedi. Sayfayı yenileyip yeni tutarı kontrol et." });
+            return;
+          }
+          setView({ kind: "error", question: text, requestId, refunded: payload?.refunded === true,
+            wallet: walletLine(payload?.balance),
+            incompatible: response.status === 400 || payload?.code === "board_update_required",
+          });
           return;
         }
-        const data = (await response.json()) as BoardResponse;
-        setView({ kind: "ready", data, question: text });
+        const data = (await response.json()) as BoardResponse & { question?: string; balance?: number | null; restored?: boolean };
+        if (!data?.boardId || (data.mode === "board" ? !data.model : data.mode !== "notebook" || !data.text)) {
+          throw new Error("incomplete_board");
+        }
+        if (recover && (data.saved !== true || !data.question?.trim())) throw new Error("incomplete_recovery");
+        const current = readBoardIntent(intentKey);
+        if (current?.requestId === requestId) {
+          writeBoardIntent(intentKey, { ...current, delivered: true });
+        }
+        solutionRef.current = null;
+        const wallet = walletLine(data.balance);
+        const message = data.restored ? "Kayıtlı tahta açıldı. Tekrar kredi düşmedi." : "Tahtan kaydedildi.";
+        setView({ kind: "ready", data, question: data.question ?? text,
+          receipt: data.saved && wallet ? message + " " + wallet : undefined,
+        });
       } catch {
-        setView({ kind: "error", question: text, refunded: true });
+        setView(recover ? { kind: "compose", shortfall: false, message: BOARD_COPY.pending }
+          : { kind: "error", question: text, requestId, refunded: false });
       } finally {
         busyRef.current = false;
       }
     },
-    [endpoint, fromSolution, prepId],
+    [account, endpoint, fromSolution, initialQuestion, intentKey, last, prepId, price],
   );
 
   useEffect(() => {
-    if (startedRef.current || !initialQuestion.trim()) return;
+    if (startedRef.current) return;
     startedRef.current = true;
-    void start(initialQuestion);
-  }, [initialQuestion, start]);
+    const prior = readBoardIntent(intentKey);
+    if (prior) {
+      // Kapanıştan sonra adres eski soruyu taşısa bile ödeme otomatik başlamaz.
+      dropQuestionFromUrl();
+      setLast(prior);
+    } else if (!fromSolution && initialQuestion.trim()) void start(initialQuestion);
+  }, [fromSolution, initialQuestion, intentKey, start]);
 
   const followUp = useCallback((question: string) => void start(question), [start]);
 
@@ -155,9 +279,13 @@ export function BoardLauncher({
     );
   }
 
+  const missing = view.kind === "compose" ? view.missing : undefined;
+  const retryBlocked = !!last && !!missing && boardRetryPending(last, missing.checkedAt, draft,
+    draft.trim() === initialQuestion.trim() ? missing.solution : null);
+  const pending = !!last && !last.delivered && view.kind === "compose" && (!missing || retryBlocked);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void start(draft);
+    if (!pending) void start(draft);
   };
 
   return (
@@ -175,15 +303,21 @@ export function BoardLauncher({
         {view.kind === "waiting" ? (
           <>
             <p className="cx-board-wait-question">{view.question}</p>
-            <div className="cx-board-wait-ring" role="progressbar" aria-label={BOARD_COPY.preparing} />
-            <p className="cx-board-wait-line">{BOARD_COPY.preparing}</p>
+            <div className="cx-board-wait-ring" role="progressbar" aria-label={view.checking ? BOARD_COPY.checking : BOARD_COPY.preparing} />
+            <p className="cx-board-wait-line">{view.checking ? null : BOARD_COPY.preparing}</p>
           </>
         ) : view.kind === "error" ? (
           <>
             <p className="cx-board-wait-question">{BOARD_COPY.failed}</p>
-            {view.refunded ? <p className="cx-board-wait-line">{BOARD_COPY.refunded}</p> : null}
-            <button type="button" className="cx-board-primary" onClick={() => void start(view.question)} data-board-retry>
-              {BOARD_COPY.retry}
+            <p className="cx-board-wait-line">{view.incompatible
+              ? "Bu sürümle işleme devam edilemiyor. Uygulamayı güncelle ve önceki işlemini kontrol et."
+              : view.refunded ? BOARD_COPY.refunded : BOARD_COPY.unconfirmed}</p>
+            {view.wallet && <p className="cx-board-wait-line">{view.wallet}</p>}
+            <button type="button" className="cx-board-primary" onClick={() => {
+              if (view.incompatible) window.location.reload();
+              else void start(view.question, view.refunded ? undefined : view.requestId);
+            }} data-board-retry>
+              {view.incompatible ? "Sayfayı yenile" : view.refunded ? `Yeni tahta · ${creditLabel(price)}` : BOARD_COPY.retry}
             </button>
             <Link href={demoHref} className="cx-board-link">
               {BOARD_COPY.demoLink}
@@ -191,6 +325,13 @@ export function BoardLauncher({
           </>
         ) : (
           <form className="cx-board-compose" onSubmit={submit}>
+            {view.message && <p className="cx-board-wait-line">{retryBlocked
+              ? "İlk isteğin hâlâ işleniyor olabilir. Aynı soru için tekrar kredi harcamadan önce işlemi kontrol et."
+              : view.message}</p>}
+            {last && <button type="button" className={pending ? "cx-board-primary" : "cx-board-link"}
+              onClick={() => void start("", undefined, last)} data-board-recover>
+              {last.delivered ? BOARD_COPY.openPrevious : BOARD_COPY.checkPrevious}
+            </button>}
             <label className="cx-board-wait-question" htmlFor="cx-board-question">
               {BOARD_COPY.composeTitle}
             </label>
@@ -203,9 +344,9 @@ export function BoardLauncher({
               maxLength={400}
               rows={3}
             />
-            <button type="submit" className="cx-board-primary" disabled={draft.trim().length < 2} data-board-start>
+            <button type="submit" className="cx-board-primary" disabled={pending || draft.trim().length < 2} data-board-start>
               {/* K2 (bayrak ui.v2.kullanim): bedel öğrencinin tarifesinden (K1'de tahta 25). */}
-              {usage ? `${BOARD_COPY.title} · ${creditLabel(creditCostsFor(usage.tariff).board_lesson)}` : BOARD_COPY.start()}
+              {BOARD_COPY.title} · {creditLabel(price)}
             </button>
             {view.shortfall ? <p className="cx-board-wait-line">{BOARD_COPY.shortfall}</p> : null}
             <Link href={demoHref} className="cx-board-link" data-board-demo>

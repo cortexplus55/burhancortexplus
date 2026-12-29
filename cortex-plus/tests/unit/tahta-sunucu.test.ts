@@ -45,9 +45,13 @@ import { authorBoard } from "@/lib/board/generate";
 import { boardSampleScript, boardSampleModel } from "@/lib/board/samples";
 import { boardAudience } from "@/lib/board/audience";
 import { boardQuestionFromSolution, boardSolutionText } from "@/lib/board/solution";
+import { draftScope } from "@/lib/student/draft-scope";
+import { boardRequestTag } from "@/lib/board/pending-board";
 import { boardHref } from "@/lib/board/copy";
 
 const USER = "11111111-1111-4111-8111-111111111111";
+const RESERVATION = "88888888-8888-4888-8888-888888888888";
+const scoped = { account: draftScope(USER), requestId: "99999999-9999-4999-8999-999999999999" };
 const PREP = "22222222-2222-4222-8222-222222222222";
 const DOC = "33333333-3333-4333-8333-333333333333";
 
@@ -79,7 +83,22 @@ function prepService(owned: boolean, ownDocuments: string[] = [DOC]) {
         error: null,
       }),
   };
-  return { from: vi.fn((table: string) => (table === "documents" ? docChain : prepChain)), filters };
+  const deliveryChain = (table: string) => {
+    const query = {
+      select: () => query, eq: () => query,
+      maybeSingle: async () => {
+        const row = saveBoardLesson.mock.calls.at(-1)?.[1];
+        if (table === "credit_wallets") return { data: { period_credits: 70, bonus_topup_credits: 3 } };
+        if (!row) return { data: null };
+        return { data: table === "credit_reservations"
+          ? { id: RESERVATION, status: "committed", action_code: "BOARD_LESSON_GENERATE" }
+          : { ...row, exam_prep_id: row.prepId, teacher_character: row.teacherCharacter } };
+      },
+    };
+    return query;
+  };
+  return { from: vi.fn((table: string) => table === "documents" ? docChain
+    : ["credit_wallets", "credit_reservations", "board_lessons"].includes(table) ? deliveryChain(table) : prepChain), filters };
 }
 
 beforeEach(() => {
@@ -253,16 +272,32 @@ describe("uçlar", () => {
     return { ok: true, ctx: { userId: USER, service, userMetadata: { teacher_character: "duru" } } };
   }
 
+  it("fotoğraf çözümünden gelen onay tutarı yalnız fiyat denetimine gider", async () => {
+    withUser.mockResolvedValue(ctx(prepService(true)));
+    runWithTeacherModel.mockResolvedValue({ ok: false, status: 409, error: "price_changed", reasons: [] });
+    const { POST } = await import("@/app/api/learning/board/route");
+    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST",
+      body: JSON.stringify({ ...scoped, boardQuestion: "İvme nedir?", approvedCredits: 5 }) }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "price_changed" });
+    expect(runWithTeacherModel.mock.calls.at(-1)?.[1]).toMatchObject({ approvedCredits: 5 });
+  });
+
   it("tahta: yerleşimden geçmiş model, imzalı ses belirteci ve öğretmenin adı döner", async () => {
     withUser.mockResolvedValue(ctx(prepService(true)));
     const model = boardSampleModel("newton");
-    runWithTeacherModel.mockResolvedValue({ ok: true, result: { mode: "board", model, attempts: 1, repaired: [] } });
+    runWithTeacherModel.mockImplementation(async (_service, options) => {
+      const result = { mode: "board", model, attempts: 1, repaired: [] };
+      await options.beforeCommit(result, RESERVATION);
+      expect(saveBoardLesson).toHaveBeenCalledTimes(1);
+      return { ok: true, result };
+    });
     saveBoardLesson.mockResolvedValue(true);
     const { POST } = await import("@/app/api/learning/board/route");
-    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ question: "Newton'un ikinci yasası" }) }));
+    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ ...scoped, boardQuestion: "Newton'un ikinci yasası" }) }));
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toMatchObject({ mode: "board", teacherName: "Duru", saved: true });
+    expect(body).toMatchObject({ mode: "board", teacherName: "Duru", saved: true, balance: 73, restored: false });
     expect(typeof body.token).toBe("string");
     expect(verifyBoardLines(body.token, { userId: USER, boardId: body.boardId, items: model.speech })).toHaveLength(model.speech.length);
     const options = runWithTeacherModel.mock.calls[0]![1] as { actionCode: string; label: string; reasoningEffort: string };
@@ -272,9 +307,34 @@ describe("uçlar", () => {
   it("tahta: başkasının hazırlığı 404, kredi ayrılmaz", async () => {
     withUser.mockResolvedValue(ctx(prepService(false)));
     const { POST } = await import("@/app/api/learning/board/route");
-    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ question: "Soru", prepId: PREP }) }));
+    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ ...scoped, boardQuestion: "Soru", prepId: PREP }) }));
     expect(response.status).toBe(404);
     expect(runWithTeacherModel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { question: "Işık nedir?" },
+    { question: "Işık nedir?", requestId: scoped.requestId },
+    { ...scoped, question: "Işık nedir?" },
+    { boardQuestion: "Işık nedir?", requestId: scoped.requestId },
+    { boardQuestion: "Işık nedir?", account: scoped.account },
+  ])("eski veya eksik sözleşmede model, kesinti, teslim ve iade yok (%j)", async body => {
+    const service = prepService(true);
+    withUser.mockResolvedValue(ctx(service));
+    const { POST } = await import("@/app/api/learning/board/route");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await POST(new Request("http://localhost/api/learning/board", {
+        method: "POST", body: JSON.stringify("requestId" in body ? { ...body, requestId: crypto.randomUUID() } : body),
+      }));
+      expect(response.status).toBe(409);
+      const result = await response.json();
+      expect(result).toMatchObject({ code: "board_update_required", creditsUsed: 0, balance: 73 });
+      expect(result).not.toHaveProperty("refunded");
+      expect(result).not.toHaveProperty("boardId");
+    }
+    expect(service.from.mock.calls).toEqual([["credit_wallets"], ["credit_wallets"]]);
+    expect(runWithTeacherModel).not.toHaveBeenCalled();
+    expect(saveBoardLesson).not.toHaveBeenCalled();
   });
 
   it("tahta: hazırlığın notu, kuralları ve şema sayfası yazara gider", async () => {
@@ -287,17 +347,18 @@ describe("uçlar", () => {
       sourceRules: ["g = 10 alınız."],
     });
     let captured: { prompt?: unknown } = {};
-    runWithTeacherModel.mockImplementation(async (_service, options: { work: (ask: unknown) => Promise<unknown> }) => {
+    runWithTeacherModel.mockImplementation(async (_service, options: { work: (ask: unknown) => Promise<unknown>; beforeCommit: (r: unknown, id: string) => Promise<void> }) => {
       const fake = vi.fn(async (_system: string, user: string) => {
         captured = { prompt: user };
         return boardSampleScript("newton");
       });
       const result = (await options.work(fake)) as { ok: true; result: unknown };
+      await options.beforeCommit(result.result, RESERVATION);
       return { ok: true, result: result.result };
     });
     saveBoardLesson.mockResolvedValue(true);
     const { POST } = await import("@/app/api/learning/board/route");
-    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ question: "F=ma", prepId: PREP }) }));
+    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ ...scoped, boardQuestion: "F=ma", prepId: PREP }) }));
     expect(response.status).toBe(200);
     expect(String(captured.prompt)).toContain("NOTUN KURALLARI");
     expect(String(captured.prompt)).toContain("g = 10 alınız.");
@@ -316,7 +377,7 @@ describe("uçlar", () => {
     });
     let captured = "";
     let model: { elements: { kind: string }[] } | null = null;
-    runWithTeacherModel.mockImplementation(async (_service, options: { work: (ask: unknown) => Promise<unknown> }) => {
+    runWithTeacherModel.mockImplementation(async (_service, options: { work: (ask: unknown) => Promise<unknown>; beforeCommit: (r: unknown, id: string) => Promise<void> }) => {
       const fake = vi.fn(async (_system: string, user: string) => {
         captured = user;
         const script = boardSampleScript("newton");
@@ -324,12 +385,13 @@ describe("uçlar", () => {
         return { ...script, steps: [...script.steps, { type: "figure", documentId: DOC, page: 3 }] };
       });
       const result = (await options.work(fake)) as { ok: true; result: { model: typeof model } };
+      await options.beforeCommit(result.result, RESERVATION);
       model = result.result.model;
       return { ok: true, result: result.result };
     });
     saveBoardLesson.mockResolvedValue(true);
     const { POST } = await import("@/app/api/learning/board/route");
-    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ question: "F=ma", prepId: PREP }) }));
+    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ ...scoped, boardQuestion: "F=ma", prepId: PREP }) }));
     expect(response.status).toBe(200);
     expect(service.filters).toMatchObject({ ids: [DOC], user: USER, deleted: true });
     expect(captured).not.toContain(`documentId ${DOC}`);
@@ -340,10 +402,127 @@ describe("uçlar", () => {
     withUser.mockResolvedValue(ctx(prepService(true)));
     runWithTeacherModel.mockResolvedValue({ ok: false, status: 402, error: "INSUFFICIENT_CREDITS", reasons: [], credit: { required: 5, available: 2, deficit: 3 } });
     const { POST } = await import("@/app/api/learning/board/route");
-    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ question: "Soru" }) }));
+    const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ ...scoped, boardQuestion: "Soru" }) }));
     expect(response.status).toBe(402);
     expect(await response.json()).toMatchObject({ code: "INSUFFICIENT_CREDITS", required: 5 });
     expect(saveBoardLesson).not.toHaveBeenCalled();
+  });
+
+  describe("aynı istekte tahtayı kurtarma", () => {
+    const requestId = "a4b97a9f-045a-4854-84a6-319d070a1231";
+    const id = "5b50d0c6-9bc4-4dcd-84ab-a660ba05a333";
+    const held = { id, action_code: "BOARD_LESSON_GENERATE", idempotency_key: `board:${USER}:${requestId}`, user_id: USER };
+    const lesson = { mode: "board", model: boardSampleModel("newton") };
+    type Tables = Record<string, Record<string, unknown>>;
+    function database(tables: Tables, broken = false) {
+      withUser.mockResolvedValue(ctx({ from(table: string) {
+        const criteria: Record<string, unknown> = {};
+        const query = {
+          select: () => query,
+          eq: (k: string, v: unknown) => { criteria[k] = v; return query; },
+          maybeSingle: async () => {
+            const row = tables[table];
+            if (broken || criteria.user_id !== USER) return { data: null, error: { code: "denied" } };
+            return { data: row && Object.entries(criteria).every(([k,v]) => row[k] === v) ? row : null, error: null };
+          },
+        };
+        return query;
+      } }));
+    }
+    async function launch(question = "Newton?", solution?: string) {
+      const { POST } = await import("@/app/api/learning/board/route");
+      return POST(new Request("http://localhost/api/learning/board", {
+        method: "POST", body: JSON.stringify({ boardQuestion: question, solution, requestId, account: draftScope(USER) }),
+      }));
+    }
+    async function recover(overrides: Record<string, unknown> = {}) {
+      const { POST } = await import("@/app/api/learning/board/route");
+      return POST(new Request("http://localhost/api/learning/board", {
+        method: "POST", body: JSON.stringify({
+          recoverOnly: true, requestId, account: draftScope(USER), tag: boardRequestTag(requestId, "Newton?"), ...overrides,
+        }),
+      }));
+    }
+    it("kapanıştan sonra boş, süren, iade bekleyen ya da iade edilmiş işlemde yeni tahsilat başlatmaz", async () => {
+      const tables: Tables = {};
+      database(tables);
+      expect((await recover()).status).toBe(404);
+      tables.credit_reservations = { ...held, status: "reserved" };
+      expect((await recover()).status).toBe(409);
+      tables.credit_reservations = { ...held, status: "refunded", amount: 5, ledger_key: "tahta2" };
+      expect(await (await recover()).json()).not.toHaveProperty("refunded");
+      tables.credit_ledger = { user_id: USER, delta: 5, entry_type: "refund", idempotency_key: "refund:tahta2" };
+      expect(await (await recover()).json()).toMatchObject({ code: "board_refunded", refunded: true });
+      expect(await (await launch()).json()).toMatchObject({ code: "board_refunded", refunded: true });
+      expect((await recover({ boardQuestion: "Başka soru" })).status).toBe(400);
+      expect((await recover({ question: "Başka soru" })).status).toBe(400);
+      expect((await recover({ account: draftScope("other") })).status).toBe(409);
+      expect(runWithTeacherModel).not.toHaveBeenCalled();
+      expect(saveBoardLesson).not.toHaveBeenCalled();
+      expect(loadPrepChatGrounding).not.toHaveBeenCalled();
+    });
+    it.each([lesson, { mode: "notebook", title: "Kuvvet", text: "İvme" }])("tahta ya da yazı önce kaydedilir, kayıp yanıtta tek üretim yapılır ($mode)", async result => {
+      const tables: Tables = {};
+      database(tables);
+      saveBoardLesson.mockImplementationOnce(async (_s, row) => {
+        tables.board_lessons = { ...row, user_id: row.userId, exam_prep_id: row.prepId, teacher_character: row.teacherCharacter };
+        return true;
+      });
+      runWithTeacherModel.mockImplementationOnce(async (_s, opts) => {
+        expect(opts.idempotencyKey).toBe(held.idempotency_key);
+        await opts.beforeCommit(result, id);
+        expect(tables.board_lessons.id).toBeTruthy();
+        tables.credit_reservations = { ...held, status: "committed" };
+        return { ok: false, status: 409, error: "operation_in_progress" };
+      });
+      const a = await launch();
+      expect(a.status).toBe(200);
+      const b = await launch();
+      expect(b.status).toBe(200);
+      const first = await a.json();
+      expect((await recover({ requestId: requestId.toUpperCase() })).status).toBe(200);
+      expect(await b.json()).toMatchObject({ mode: result.mode, boardId: first.boardId, saved: true, teacherName: "Duru" });
+      const recovered = await recover();
+      expect(recovered.status).toBe(200);
+      expect(await recovered.json()).toMatchObject({ mode: result.mode, boardId: first.boardId, question: "Newton?", saved: true, balance: null, restored: true });
+      expect((await recover({ tag: boardRequestTag(requestId, "Başka soru") })).status).toBe(409);
+      expect((await recover({ prepId: PREP })).status).toBe(409);
+      expect((await launch("Başka soru")).status).toBe(409);
+      expect((await launch("Newton?", "Başka çözüm")).status).toBe(409);
+      tables.board_lessons.user_id = "other";
+      expect((await recover()).status).toBe(409);
+      expect((await launch()).status).toBe(409);
+      expect(saveBoardLesson).toHaveBeenCalledTimes(1);
+      expect(runWithTeacherModel).toHaveBeenCalledTimes(1);
+    });
+    it.each([false, true])("süren veya okunamayan işlemde yeni ücret başlatılmaz (%s)", async broken => {
+      database({ credit_reservations: { ...held, status: "reserved" } }, broken);
+      const response = await launch();
+      expect(response.status).toBe(409);
+      expect(await response.json()).not.toHaveProperty("refunded");
+      expect(runWithTeacherModel).not.toHaveBeenCalled();
+    });
+    it.each([0, 4, 5])("iade için aynı öğrenci ve tam tutara ait hareket gerekir (%i)", async delta => {
+      const tables: Tables = {};
+      database(tables);
+      runWithTeacherModel.mockImplementationOnce(async () => {
+        tables.credit_reservations = { ...held, status: "refunded", amount: 5, ledger_key: "tahta1" };
+        tables.credit_ledger = { user_id: USER, delta, entry_type: "refund", idempotency_key: "refund:tahta1" };
+        return { ok: false, status: 503, error: "generation_failed", refunded: true };
+      });
+      const response = await launch();
+      expect(response.status).toBe(delta === 5 ? 503 : 409);
+      expect((await response.json()).refunded).toBe(delta === 5 ? true : undefined);
+    });
+    it("kaydedilmeyen sonuç teslim edilemez", async () => {
+      database({});
+      saveBoardLesson.mockResolvedValueOnce(false);
+      runWithTeacherModel.mockImplementationOnce(async (_s, opts) => {
+        await expect(opts.beforeCommit(lesson, id)).rejects.toThrow("board_not_saved");
+        return { ok: false, status: 503, error: "delivery_failed" };
+      });
+      expect((await launch()).status).toBe(409);
+    });
   });
 
   it("ses: yalnız imzalı satırlar seslendirilir; belirteç yoksa 403", async () => {
