@@ -245,7 +245,11 @@ satir(sira, goc, kontrol, tamam, deger) AS (
      EXISTS (SELECT 1 FROM pg_trigger t
        WHERE t.tgrelid=to_regclass('public.payments') AND t.tgname='check_pending_store_amount'
          AND t.tgfoid=to_regprocedure('public.check_pending_store_amount()')
-         AND t.tgtype=19 AND t.tgenabled IN ('O','A') AND NOT t.tgisinternal), NULL)
+         AND t.tgtype=19 AND t.tgenabled IN ('O','A') AND NOT t.tgisinternal), NULL),
+  (59, 'realtime_fallback_prices', 'yedek seslendirmede metin ve ses ücretlerinin ikisi de tanımlı',
+     (SELECT count(*) FROM public.ai_model_prices
+      WHERE model IN ('gpt-realtime-2.1','gpt-realtime-2.1-audio')
+        AND input_per_1k > 0 AND output_per_1k > 0) = 2, NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

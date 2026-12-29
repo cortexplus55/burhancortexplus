@@ -10,7 +10,7 @@ import { WINDOW_KEYS, type WindowKey, type Windows } from "@/lib/admin/cockpit-m
     yazar) + ücretsiz deneme oturumu başına bir dakika (deneme en çok 60 sn). İade edilen ve henüz bekleyen dakika yok.
   - Oturum: ilk dakikası kesinleşmiş ücretli oturum (anahtar `realtime_voice:<oturum>:m1`) + kalan deneme kaydı
     (bağlantı kurulamayan denemenin kaydı silinir, sayılmaz).
-  - Gerçek maliyet ($): `REALTIME_VOICE` kullanım satırları × fiyat satırı (`ai_model_prices`); fiyat satırı yoksa satırın
+  - Tahmini maliyet ($): `REALTIME_VOICE` kullanım satırları × fiyat satırı (`ai_model_prices`); fiyat satırı yoksa satırın
     kendi tahmini; ikisi de yoksa "fiyatsız" sayılır ve ekranda söylenir.
   - Hediyeyi kullanan kişi (11 Aralık 2026'dan beri ilk 2 dakika hediye; eski 1 dk deneme aynı kayıtla): penceredeki
     hediye kaydının farklı öğrencileri. Hediyeden sonra kredi harcayan: hediyesinden SONRAKİ ilk kredi kesintisi pencerede.
@@ -31,7 +31,9 @@ export type VoiceSpend = { userId: string; at: string };
 export type VoiceCockpit = {
   minutes: VoiceCount;
   sessions: VoiceCount;
+  /** Yalnız tüm satırların tutarı bilinen dolu pencerelerde toplam gösterilir. */
   costUsd: VoiceMoney;
+  knownCostUsd: VoiceMoney;
   /** Fiyatı bulunamayan kullanım satırı (penceredeki). */
   unpriced: VoiceCount;
   trialUsers: VoiceCount;
@@ -52,13 +54,13 @@ function inWindow(at: string, since: string): boolean {
   return Number.isFinite(time) && time >= Date.parse(since);
 }
 
-function perWindow<T>(windows: Windows, fn: (since: string) => T): Record<WindowKey, T> {
+function perWindow<T>(windows: Windows, fn: (since: string, key: WindowKey) => T): Record<WindowKey, T> {
   const out = {} as Record<WindowKey, T>;
-  for (const key of WINDOW_KEYS) out[key] = fn(windows[key]);
+  for (const key of WINDOW_KEYS) out[key] = fn(windows[key], key);
   return out;
 }
 
-const rounded = (value: number) => Math.round(value * 1e4) / 1e4;
+const rounded = (value: number) => Math.round(value * 1e9) / 1e9;
 
 export function voiceCockpit(input: {
   windows: Windows;
@@ -86,24 +88,27 @@ export function voiceCockpit(input: {
       : null,
   );
 
-  const costUsd = perWindow(windows, (since) => {
+  const costs = perWindow(windows, (since) => {
     if (!input.usage) return null;
-    let total = 0;
+    let known = 0;
+    let missing = 0;
     for (const row of input.usage) {
       if (!inWindow(row.at, since)) continue;
       const price = input.prices ? priceForModel(row.model, input.prices) : null;
-      if (price) total += (row.tokensIn / 1000) * price.input + (row.tokensOut / 1000) * price.output;
-      else if (row.estimate != null) total += row.estimate;
+      const valid = Number.isSafeInteger(row.tokensIn) && row.tokensIn >= 0 &&
+        Number.isSafeInteger(row.tokensOut) && row.tokensOut >= 0;
+      const cost = valid && price && price.input >= 0 && price.output >= 0 &&
+        (!row.tokensIn || price.input > 0) && (!row.tokensOut || price.output > 0)
+        ? (row.tokensIn * price.input + row.tokensOut * price.output) / 1000 : null;
+      if (cost != null && Number.isFinite(cost) && cost > 0) known += cost;
+      else if (row.estimate != null && Number.isFinite(row.estimate) && row.estimate > 0) known += row.estimate;
+      else missing++;
     }
-    return rounded(total);
+    return { known: known > 0 ? rounded(known) : null, missing };
   });
-  const unpriced = perWindow(windows, (since) =>
-    input.usage
-      ? input.usage.filter(
-          (row) => inWindow(row.at, since) && !(input.prices && priceForModel(row.model, input.prices)) && row.estimate == null,
-        ).length
-      : null,
-  );
+  const costUsd = perWindow(windows, (_, key) => costs[key]?.missing ? null : costs[key]?.known ?? null);
+  const knownCostUsd = perWindow(windows, (_, key) => costs[key]?.known ?? null);
+  const unpriced = perWindow(windows, (_, key) => costs[key]?.missing ?? null);
 
   const trialUsers = perWindow(windows, (since) =>
     input.trials ? new Set(input.trials.filter((row) => inWindow(row.at, since)).map((row) => row.userId)).size : null,
@@ -147,5 +152,5 @@ export function voiceCockpit(input: {
       : null,
   );
 
-  return { minutes, sessions, costUsd, unpriced, trialUsers, convertedAfterTrial, spentAfterTrial };
+  return { minutes, sessions, costUsd, knownCostUsd, unpriced, trialUsers, convertedAfterTrial, spentAfterTrial };
 }

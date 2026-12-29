@@ -28,6 +28,7 @@ const MIGRATIONS = [
   "20261121230000_gpt4o_transcribe_price.sql",
   "20261210125000_model_gecisi_fiyatlari.sql",
   "20261221150000_canli_yazi_maliyeti.sql",
+  "20261229103500_realtime_fallback_prices.sql",
 ].map((file) => path.resolve(__dirname, "../../supabase/migrations", file));
 
 function pricedModels(): Map<string, { input: number; output: number }> {
@@ -45,8 +46,8 @@ describe("ai_model_prices tohumu", () => {
   const priced = pricedModels();
 
   it("bütün satırları okuyabiliyor (luna, Realtime, model geçişi dahil)", () => {
-    // 8 ilk tohum + 6 Realtime + gpt-4o-transcribe + 4 model geçişi + canlı yazıya döküm.
-    expect(priced.size).toBe(20);
+    // 8 ilk tohum + 6 Realtime + gpt-4o-transcribe + 4 model geçişi + canlı yazıya döküm + 2 yedek.
+    expect(priced.size).toBe(22);
   });
 
   it("bir dakikalık canlı yazıya döküm 180 süre birimiyle ayrı fiyatlanır", () => {
@@ -66,10 +67,23 @@ describe("ai_model_prices tohumu", () => {
     // Seslendirme Realtime modeli (10 Aralık 2026): metin ve ses satırı ayrı yazılır (`speech.ts` realtimeUsageRows).
     ["seslendirme (metin)", env.OPENAI_TTS_MODEL],
     ["seslendirme (ses)", `${env.OPENAI_TTS_MODEL}-audio`],
+    ["yedek metin", env.OPENAI_TTS_FALLBACK_MODEL],
+    ["yedek ses", `${env.OPENAI_TTS_FALLBACK_MODEL}-audio`],
     ["çözümleme", env.OPENAI_STT_MODEL],
     ["gömme", EMBEDDING_MODEL],
   ])("%s modelinin fiyatı var: %s", (_label, model) => {
     expect(priced.has(model)).toBe(true);
+  });
+
+  it.each([
+    ["gpt-realtime-2.1", 4, 24],
+    ["gpt-realtime-2.1-audio", 32, 64],
+    ["gpt-realtime-2.1-mini", 0.6, 2.4],
+    ["gpt-realtime-2.1-mini-audio", 10, 20],
+  ] as const)("bir milyon birim için bağımsız girdi ve çıktı · %s", (model, input, output) => {
+    const rate = priceForModel(model, priced);
+    expect(usageCostUsd(rate, 1_000_000, 0)).toBe(input);
+    expect(usageCostUsd(rate, 0, 1_000_000)).toBe(output);
   });
 
   it("her fiyat pozitif — sıfır fiyat sessizce bedava sayardı", () => {

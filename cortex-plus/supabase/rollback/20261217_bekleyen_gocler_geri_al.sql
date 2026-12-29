@@ -5,6 +5,10 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261229103500_realtime_fallback_prices
+-- Önceki uygulama da bu satırları okuyabilir. Gider geçmişi eksilmesin diye
+-- fiyatları koru. Prova yalnız kendi eklediği ve bedeli değişmeyen satırları kaldırır.
+
 -- ── 20261229094100_store_pending_amount
 -- Uygulama geri alınırken tutar denetimini koruyun. Yalnız eşdeğer denetim hazırsa
 -- 20261229094100_store_pending_amount.sql tetikleyici ve işlevi birlikte kaldırır.

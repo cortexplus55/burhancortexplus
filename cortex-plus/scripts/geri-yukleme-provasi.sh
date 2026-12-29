@@ -153,9 +153,16 @@ CREATE TABLE IF NOT EXISTS prova.sabit (ad text PRIMARY KEY, deger text);
 INSERT INTO prova.sabit VALUES ('canli_yazi_once',
   (SELECT to_jsonb(p)::text FROM public.ai_model_prices p WHERE model = 'gpt-live-transcribe'))
 ON CONFLICT (ad) DO UPDATE SET deger = EXCLUDED.deger;
+-- Her aday fiyatı ayrı ayrı sakla. Eski bir özel fiyatın korunması da sınanır.
+INSERT INTO prova.sabit (ad, deger)
+SELECT m.model, (SELECT to_jsonb(p)::text FROM public.ai_model_prices p WHERE p.model=m.model)
+FROM (VALUES ('gpt-realtime-2.1'),('gpt-realtime-2.1-audio')) m(model)
+ON CONFLICT (ad) DO UPDATE SET deger = EXCLUDED.deger;
 -- Her kimlik × satır güvenliği açık her tablo: görünen satır sayısı ya da hata kodu. Kimlik etiketi kişisel veri taşımaz.
 CREATE OR REPLACE FUNCTION prova.cek(p_asama text) RETURNS void LANGUAGE plpgsql AS $fn$
 DECLARE u record; t record; n text;
+  yeni_ses text[] := ARRAY(SELECT ad FROM prova.sabit WHERE deger IS NULL
+    AND ad IN ('gpt-realtime-2.1','gpt-realtime-2.1-audio') AND p_asama = 'sonra');
   yeni_fiyat boolean := p_asama = 'sonra' AND EXISTS
     (SELECT 1 FROM prova.sabit WHERE ad = 'canli_yazi_once' AND deger IS NULL);
 BEGIN
@@ -185,6 +192,13 @@ BEGIN
                           WHERE model = 'gpt-live-transcribe' AND input_per_1k = 0.094444 AND output_per_1k = 0)
           THEN RAISE EXCEPTION 'Yeni model fiyatı görünmüyor'; END IF;
           n := (n::bigint - 1)::text;
+        END IF;
+        IF t.relname = 'ai_model_prices' AND cardinality(yeni_ses) > 0 THEN
+          IF (SELECT count(*) FROM public.ai_model_prices WHERE model=ANY(yeni_ses)
+               AND (model,input_per_1k,output_per_1k) IN (('gpt-realtime-2.1',0.004,0.024),
+                                                         ('gpt-realtime-2.1-audio',0.032,0.064))) <> cardinality(yeni_ses)
+          THEN RAISE EXCEPTION 'Yedek ses modeli için yeni fiyat görünmüyor'; END IF;
+          n := (n::bigint - cardinality(yeni_ses))::text;
         END IF;
         RESET ROLE;
       EXCEPTION WHEN OTHERS THEN
@@ -239,6 +253,10 @@ BEGIN
                                          WHERE model = 'gpt-live-transcribe')) THEN
     RAISE EXCEPTION 'Önceden kayıtlı canlı yazı fiyatı değişti';
   END IF;
+  IF EXISTS (SELECT 1 FROM prova.sabit s WHERE ad IN ('gpt-realtime-2.1','gpt-realtime-2.1-audio')
+             AND deger IS NOT NULL AND deger IS DISTINCT FROM
+             (SELECT to_jsonb(p)::text FROM public.ai_model_prices p WHERE p.model=s.ad))
+  THEN RAISE EXCEPTION 'Önceden kayıtlı yedek model fiyatı değişti'; END IF;
   -- a) Erişim: göçten önce var olan her tablo × kimlik için görünen satır sayısı aynı.
   SELECT count(*) INTO n FROM prova.olcum a JOIN prova.olcum b ON b.kim = a.kim AND b.tablo = a.tablo
    WHERE a.asama = 'once' AND b.asama = 'sonra' AND a.sonuc IS DISTINCT FROM b.sonuc;
@@ -370,6 +388,14 @@ DO $$ BEGIN
 END $$;
 SQL
   sql <<'SQL'
+DELETE FROM public.ai_model_prices p USING prova.sabit s
+ WHERE s.ad=p.model AND s.deger IS NULL AND (p.model,p.input_per_1k,p.output_per_1k)
+   IN (('gpt-realtime-2.1',0.004,0.024),('gpt-realtime-2.1-audio',0.032,0.064));
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM prova.sabit s WHERE ad IN ('gpt-realtime-2.1','gpt-realtime-2.1-audio')
+             AND deger IS DISTINCT FROM (SELECT to_jsonb(p)::text FROM public.ai_model_prices p WHERE p.model=s.ad))
+  THEN RAISE EXCEPTION 'Yedek ses modeli fiyatları eski durumuna dönmedi'; END IF;
+END $$;
 DELETE FROM public.ai_model_prices
  WHERE model = 'gpt-live-transcribe' AND input_per_1k = 0.094444 AND output_per_1k = 0
    AND EXISTS (SELECT 1 FROM prova.sabit WHERE ad = 'canli_yazi_once' AND deger IS NULL);
