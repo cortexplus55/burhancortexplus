@@ -305,7 +305,9 @@ describe("readPdfBatch OCR claim release on quota failure (B5)", () => {
     let claimCalls = 0;
     const releases: number[] = [];
 
-    mocks.extractImageText.mockImplementation(async () => {
+    mocks.extractImageText.mockImplementation(async (_image, _mime, options) => {
+      options.onAttempt({ model: "first", response: "a-" + options.scanOrdinal, tokensIn: 12, tokensOut: 1, outcome: "failed" });
+      options.onAttempt({ model: "second", response: "b-" + options.scanOrdinal, tokensIn: 1, tokensOut: 1, outcome: "completed" });
       // Stay in OCR long enough for sibling claim failures to surface.
       await new Promise((resolve) => setTimeout(resolve, 40));
       return {
@@ -357,7 +359,16 @@ describe("readPdfBatch OCR claim release on quota failure (B5)", () => {
         Date.now() + 60_000,
         null,
         4,
+        "pdf-reservation",
       );
+      const entries = mocks.recordUsage.mock.calls.map(([, row]) => row);
+      expect(entries).toHaveLength(4);
+      for (const page of [1, 2]) {
+        expect(entries.filter(row => row.trace.turn === "doc-1:" + page)).toMatchObject([
+          { reservationId: "pdf-reservation", tokensIn: 12, trace: { response: "a-" + page, outcome: "failed" } },
+          { reservationId: "pdf-reservation", tokensIn: 1, trace: { response: "b-" + page, outcome: "completed" } },
+        ]);
+      }
 
       // Let sibling handlers flush.
       await new Promise((resolve) => setTimeout(resolve, 80));

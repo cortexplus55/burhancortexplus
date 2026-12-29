@@ -111,7 +111,7 @@ export async function featureReport(service: SupabaseClient, key: WindowKey, now
     if (cost === null) {
       const input = nonnegative(row.tokens_in);
       const output = nonnegative(row.tokens_out);
-      if (input !== null && output !== null) {
+      if (input !== null && output !== null && (input > 0 || output > 0)) {
         cost = nonnegative(usageCostUsd(priceForModel(String(row.model), prices), input, output));
       }
     }

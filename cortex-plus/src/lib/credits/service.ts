@@ -1,4 +1,5 @@
 import "server-only";
+import { usageIdentity, type UsageTrace } from "@/lib/billing/usage-meter";
 import { invalidateSessionUserContext } from "@/lib/auth/session-context";
 import { priceForModel, usageCostUsd, type ModelPrice } from "@/lib/billing/model-price";
 import { randomUUID } from "crypto";
@@ -648,6 +649,8 @@ export type UsageCode =
   /** Ücretsiz hesabın tek seferlik 1 dakikalık denemesinin kalıcı kanıtı (0 jeton, 0 $); ilk satır kazanır. */
   | "REALTIME_VOICE_TRIAL";
 
+let legacyMeterWarning = false;
+
 export async function recordUsage(
   service: SupabaseClient,
   params: {
@@ -659,24 +662,41 @@ export async function recordUsage(
     reservationId?: string | null;
     /** Biliniyorsa tahmini maliyet (ai_model_prices × birim). Verilmezse NULL kalır (gider okuma anında hesaplanır). */
     costUsdEstimate?: number | null;
+    trace?: UsageTrace;
   },
 ) {
   // tokensIn/Out = FATURALANAN BIRIM. Metin modellerinde jeton; seslendirmede
   // gonderilen karakter, cozumlemede yuklenen kilobayt. Fiyat satirlari
   // (ai_model_prices) her model icin ayni birimle yaziliyor.
-  const costUsdEstimate =
-    params.costUsdEstimate !== undefined && params.costUsdEstimate !== null
-      ? params.costUsdEstimate
-      : await estimateUsageCost(service, params.model, params.tokensIn, params.tokensOut);
-  await service.from("ai_usage_events").insert({
+  const measured = params.trace?.measurement !== "unknown" &&
+    [params.tokensIn, params.tokensOut].every(n => Number.isSafeInteger(n) && n >= 0) &&
+    (params.tokensIn > 0 || params.tokensOut > 0);
+  const estimate = params.costUsdEstimate ?? (measured
+    ? await estimateUsageCost(service, params.model, params.tokensIn, params.tokensOut) : null);
+  const cost = estimate !== null && Number.isFinite(estimate) && estimate >= 0 ? estimate : null;
+  const { id, metering } = usageIdentity(params, measured, cost !== null);
+  const event = {
+    id,
     user_id: params.userId,
     action_code: params.actionCode,
     model: params.model,
-    tokens_in: params.tokensIn,
-    tokens_out: params.tokensOut,
+    tokens_in: measured ? params.tokensIn : 0,
+    tokens_out: measured ? params.tokensOut : 0,
     reservation_id: params.reservationId ?? null,
-    cost_usd_estimate: costUsdEstimate,
-  });
+    cost_usd_estimate: cost,
+  };
+  // Telemetri hatası başarılı üretimi tekrarlatmamalı veya krediyi değiştirmemeli.
+  try {
+    let result = await service.from("ai_usage_events").insert({ ...event, metering });
+    if (result?.error && ["PGRST204", "42703"].includes(result.error.code) && /\bmetering\b/i.test(result.error.message)) {
+      if (!legacyMeterWarning) console.warn("usage_metering_column_unavailable");
+      legacyMeterWarning = true;
+      result = await service.from("ai_usage_events").insert(event);
+    }
+    if (result?.error && result.error.code !== "23505") console.warn("usage_write_failed", result.error.code);
+  } catch {
+    console.warn("usage_write_failed");
+  }
 }
 
 /*
@@ -701,7 +721,7 @@ async function estimateUsageCost(service: SupabaseClient, model: string, tokensI
         prices: new Map(
           (data as { model: string; input_per_1k: number | string; output_per_1k: number | string }[]).map((p) => [
             p.model,
-            { input: Number(p.input_per_1k), output: Number(p.output_per_1k) },
+            { input: Number(p.input_per_1k ?? NaN), output: Number(p.output_per_1k ?? NaN) },
           ]),
         ),
       };

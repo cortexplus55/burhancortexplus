@@ -401,6 +401,7 @@ describe("dış istek süre sınırları ve gömme gider kaydı", () => {
       model: "text-embedding-3-small",
       tokensIn: 42,
       tokensOut: 0,
+      trace: { stage: "embedding", outcome: "completed" },
     });
 
     // Kayıt patlarsa gömme yine döner.

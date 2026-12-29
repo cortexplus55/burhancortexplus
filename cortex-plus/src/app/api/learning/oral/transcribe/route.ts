@@ -45,7 +45,6 @@ export async function POST(request: Request) {
 
   let uncertain: string[] = [];
   const text = await transcribeAudio(file, scores => { uncertain = uncertainWords(scores); });
-  if (!text) return errorResponse(503, "transcribe_unavailable");
 
   /*
     Cozumlemenin bedeli krediden dusmuyor ama bize para ediyor; bugune kadar
@@ -54,13 +53,16 @@ export async function POST(request: Request) {
     dogru orantili oldugu icin fatura birimi olarak o yaziliyor. Cikti da
     gercek: donen metnin karakter sayisi.
   */
-  void recordUsage(guard.ctx.service, {
+  await recordUsage(guard.ctx.service, {
     userId: guard.ctx.userId,
     actionCode: "STT_TRANSCRIBE",
     model: env.OPENAI_STT_MODEL,
-    tokensIn: Math.ceil(file.size / 1024),
-    tokensOut: text.length,
+    tokensIn: text ? Math.ceil(file.size / 1024) : 0,
+    tokensOut: text?.length ?? 0,
+    trace: { basis: "free", stage: "stt", measurement: "derived", unit: "kb_characters",
+      outcome: text ? "completed" : "failed" },
   });
+  if (!text) return errorResponse(503, "transcribe_unavailable");
 
   return NextResponse.json({ text, ...(uncertain.length ? { uncertain } : {}) }, { headers: { "Cache-Control": "no-store" } });
 }

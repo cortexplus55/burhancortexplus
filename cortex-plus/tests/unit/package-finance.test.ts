@@ -14,6 +14,15 @@ const tariff = { model: "ses", input_per_1k: 0.3, output_per_1k: 0.1 };
 afterEach(() => vi.useRealTimers());
 
 describe("Özellik maliyeti", () => {
+  it("ölçüm gelmeyince tarife bulunsa bile sıfıra çevirmez", async () => {
+    const { client } = makeFakeDb({
+      ai_usage_events: [{ ...usage, tokens_in: 0, tokens_out: 0, cost_usd_estimate: null },
+        { ...usage, cost_usd_estimate: 0.2 }],
+      ai_model_prices: [tariff],
+    });
+    expect((await featureReport(client, "today", now))?.[0][1]).toEqual({ calls: 2, usd: 0.2, unknown: true });
+  });
+
   it("aramayı ve ücretsiz çağrıyı kayıtlı tutardan sayar, geçmişi yeni tarifeyle fiyatlamaz", async () => {
     const { client, db } = makeFakeDb({
       ai_usage_events: [

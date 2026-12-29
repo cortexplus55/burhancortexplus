@@ -1,4 +1,5 @@
 import "server-only";
+import type { UsageTrace } from "@/lib/billing/usage-meter";
 import { extractText } from "@/lib/documents/extract-text";
 import {
   extractImagePages,
@@ -44,7 +45,7 @@ import { mapExtractFailure, userMessageForProcessError } from "@/lib/documents/p
 export const EMBEDDING_MODEL = "text-embedding-3-small";
 
 /** Gömme kullanımının kaydı: kimin hesabına ve hangi iş koduyla (`ai_usage_events`). */
-export type EmbeddingUsage = { service: SupabaseClient; userId: string; actionCode: UsageCode };
+export type EmbeddingUsage = { service: SupabaseClient; userId: string; actionCode: UsageCode; reservationId?: string | null; context?: Pick<UsageTrace, "operation" | "turn" | "basis"> };
 
 /** Gömme isteğinin süre sınırı: SDK varsayılanı (10 dk, 2 yeniden deneme) belge işlemeyi fonksiyon ömrü boyunca askıda bırakıyordu. */
 export const EMBEDDING_TIMEOUT_MS = 30_000;
@@ -53,29 +54,26 @@ export async function embedTexts(texts: string[], usage?: EmbeddingUsage): Promi
   if (texts.length === 0) return [];
   if (!env.OPENAI_API_KEY) throw new Error("embedding_unavailable");
   const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: EMBEDDING_TIMEOUT_MS, maxRetries: 1 });
+  const meter = async (outcome: "completed" | "failed", tokensIn: number, response?: string) => {
+    if (!usage) return;
+    try {
+      await recordUsage(usage.service, {
+        userId: usage.userId, actionCode: usage.actionCode, model: EMBEDDING_MODEL,
+        tokensIn, tokensOut: 0, reservationId: usage.reservationId,
+        trace: { ...usage.context, stage: "embedding", response, outcome },
+      });
+    } catch {
+      console.warn("embedding_usage_record_failed");
+    }
+  };
   const response = await openai.embeddings.create({
     model: EMBEDDING_MODEL,
     input: texts,
+  }).catch(async error => {
+    await meter("failed", 0);
+    throw error;
   });
-  // Gider kaydı (6 Kasım 2026): gömmeler hiç kayda geçmiyordu, maliyet sayfası onları saymıyordu.
-  // Kayıt beklenmez (aramayı yavaşlatmasın); düşerse gömme yine döner (görüntü okumasıyla aynı kalıp).
-  const promptTokens = Number(response.usage?.prompt_tokens ?? 0);
-  if (usage && promptTokens > 0) {
-    // `Promise.resolve().then` eşzamanlı fırlatmayı da yakalar.
-    void Promise.resolve()
-      .then(() =>
-        recordUsage(usage.service, {
-          userId: usage.userId,
-          actionCode: usage.actionCode,
-          model: EMBEDDING_MODEL,
-          tokensIn: promptTokens,
-          tokensOut: 0,
-        }),
-      )
-      .catch((err: unknown) => {
-        console.warn("embedding_usage_record_failed", { message: err instanceof Error ? err.message : String(err) });
-      });
-  }
+  await meter("completed", Number(response.usage?.prompt_tokens ?? 0), response._request_id ?? undefined);
   const ordered = [...response.data].sort((a, b) => a.index - b.index);
   if (ordered.length !== texts.length || ordered.some((item, index) => item.index !== index || !item.embedding?.length || item.embedding.some((n) => !Number.isFinite(n)))) {
     throw new Error("embedding_incomplete");
@@ -665,11 +663,12 @@ export async function searchDocumentChunksAcross(
   userId: string,
   query: string,
   documentIds: string[],
-  options: { limit?: number; minSimilarity?: number; perDocument?: number } = {},
+  options: { limit?: number; minSimilarity?: number; perDocument?: number; voice?: EmbeddingUsage["context"] } = {},
 ): Promise<DocumentMatch[]> {
   const ids = [...new Set(documentIds.filter(Boolean))].slice(0, 12);
   if (!ids.length) return [];
-  const [embedding] = await embedTexts([query], { service, userId, actionCode: "AI_CHAT_STANDARD" });
+  const [embedding] = await embedTexts([query], { service, userId,
+    actionCode: options.voice ? "REALTIME_VOICE" : "AI_CHAT_STANDARD", context: options.voice });
   if (!embedding) return [];
   const perDocument = options.perDocument ?? 2;
   const minSimilarity = options.minSimilarity ?? MIN_CHUNK_SIMILARITY;

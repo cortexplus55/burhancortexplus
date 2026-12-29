@@ -15,7 +15,7 @@ import {
   type OptionCount,
 } from "@/lib/learning/student-pedagogy";
 import { releasePodcastCredits, type PodcastSettlement } from "@/lib/learning/podcast-settlement";
-import { commitCredits, creditShortfallExtras, recordUsage, type CreditShortfall, type UsageCode, refusalCode, reserveCredits } from "@/lib/credits/service";
+import { commitCredits, creditShortfallExtras, type CreditShortfall, type UsageCode, refusalCode, reserveCredits } from "@/lib/credits/service";
 import {
   balanceKerem,
   keremShare,
@@ -41,7 +41,8 @@ import {
   podcastCheckSource,
 } from "@/lib/learning/podcast-check";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
-import { billedModel, fastTier } from "@/lib/learning/teacher-tier";
+import { teacherCompletion } from "./teacher-usage";
+import { fastTier } from "@/lib/learning/teacher-tier";
 import { QUIZ_FIX_DEADLINE_MS, teacherQuizLoop } from "@/lib/learning/teacher-quiz-run";
 import { balanceQuizQuestions } from "@/lib/learning/option-balance";
 import { dropTemplateClones } from "@/lib/learning/anti-clone";
@@ -462,7 +463,10 @@ async function runTeacherPodcastInner(
     const profile = shared ? "" : await profileLoad;
     const makeAsk = (served: ReturnType<typeof fastTier>): AskJson => async (system, user, role) => {
       calls += 1;
-      const response = await openai.chat.completions.create({
+      const response = await teacherCompletion(service, {
+        userId: input.userId, actionCode: shared ?? (free ? "CONTENT_PREFETCH" : input.actionCode),
+        operation: input.idempotencyKey, model, reservationId: reservation.reservationId, attempt: calls,
+      }, openai.chat.completions.create({
         model,
         response_format: { type: "json_object" },
         ...served,
@@ -474,15 +478,7 @@ async function runTeacherPodcastInner(
           { role: "system", content: withStudentProfile(system, profile) },
           { role: "user", content: user },
         ],
-      });
-      await recordUsage(service, {
-        userId: input.userId,
-        actionCode: shared ?? (free ? "CONTENT_PREFETCH" : input.actionCode),
-        model: billedModel(model, response.service_tier),
-        tokensIn: response.usage?.prompt_tokens ?? 0,
-        tokensOut: response.usage?.completion_tokens ?? 0,
-        reservationId: reservation.reservationId,
-      }).catch(() => undefined);
+      }));
       return parseModelJson(response.choices[0]?.message?.content ?? "");
     };
     const ask = makeAsk(tier);

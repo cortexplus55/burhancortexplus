@@ -160,7 +160,15 @@ export function prepareSpeech(signal: AbortSignal) {
   return prepareSpeechSocket(model, env.OPENAI_API_KEY, signal);
 }
 
+export type SpeechAttempt = {
+  usage: SpeechUsageRow[];
+  response?: string;
+  outcome: "completed" | "cancelled" | "failed" | "unknown";
+  characters?: boolean;
+};
+
 export type SpeakInput = {
+  onAttempt?: (result: SpeechAttempt) => void;
   prepared?: PreparedSpeech;
   text: string;
   voice: string;
@@ -185,7 +193,15 @@ async function speakOnce(model: string, input: SpeakInput, apiKey: string): Prom
     const usage: SpeechUsageRow[] = [];
     const streaming = typeof input.onAudioChunk === "function";
     for (let attempt = 0; attempt < (streaming ? 1 : 2); attempt += 1) {
+      let reported = false;
       const result = await speakWithRealtime({
+        onResponse: (units, id, status) => {
+          reported = true;
+          input.onAttempt?.({
+            usage: realtimeUsageRows(model, units), response: id,
+            outcome: status === "completed" || status === "cancelled" || status === "failed" ? status : "unknown",
+          });
+        },
         apiKey,
         model,
         text: input.text,
@@ -196,6 +212,12 @@ async function speakOnce(model: string, input: SpeakInput, apiKey: string): Prom
         signal: input.signal,
         ...(input.prepared ? { prepared: input.prepared } : {}),
         ...(streaming ? { onAudioDelta: input.onAudioChunk } : {}),
+      }).catch(error => {
+        if (!reported) input.onAttempt?.({
+          usage: [{ model, tokensIn: 0, tokensOut: 0 }],
+          outcome: input.signal?.aborted ? "cancelled" : "failed",
+        });
+        throw error;
       });
       usage.push(...realtimeUsageRows(model, result.usage));
       const score = verbatimScore(input.text, result.transcript);
@@ -226,7 +248,13 @@ async function speakOnce(model: string, input: SpeakInput, apiKey: string): Prom
       ...(typeof input.speed === "number" ? { speed: input.speed } : {}),
     },
     { signal: input.signal ?? AbortSignal.timeout(timeoutMs) },
-  );
+  ).catch(error => {
+    input.onAttempt?.({ usage: [{ model, tokensIn: 0, tokensOut: 0 }], characters: true,
+      outcome: input.signal?.aborted ? "cancelled" : "failed" });
+    throw error;
+  });
+  input.onAttempt?.({ usage: [{ model, tokensIn: input.text.length, tokensOut: 0 }], characters: true,
+    response: response.headers?.get("x-request-id") ?? undefined, outcome: "completed" });
   const audio = Buffer.from(await response.arrayBuffer());
   return {
     audio,
@@ -285,6 +313,7 @@ export async function synthesizeLine(
   text: string,
   speaker: SpeakerId,
   style?: SpeechStyle,
+  onAttempt?: SpeakInput["onAttempt"],
 ): Promise<SynthResult | null> {
   if (!env.OPENAI_API_KEY) return null;
   const clean = text.trim();
@@ -292,6 +321,7 @@ export async function synthesizeLine(
   try {
     const result = await speakText({
       text: clean,
+      onAttempt,
       voice: voiceFor(speaker, style),
       instructions: style ? styleCharacter(style).speechInstructions : SPEAKER_STYLE[speaker],
     });

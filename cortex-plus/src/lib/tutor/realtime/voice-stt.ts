@@ -112,7 +112,7 @@ async function transcribeWith(
 export async function transcribeVoice(
   client: OpenAI,
   file: File,
-  input: { signal: AbortSignal; log?: (event: string, data: Record<string, unknown>) => void },
+  input: { signal: AbortSignal; onFailure?: (model: string) => void; log?: (event: string, data: Record<string, unknown>) => void },
 ): Promise<SttResult> {
   const seconds = audioSeconds(file);
   try {
@@ -126,6 +126,7 @@ export async function transcribeVoice(
       confidence: meanTokenProbability(primary.logprobs as { logprob?: number }[] | null),
     };
   } catch (error) {
+    input.onFailure?.(VOICE_STT_MODEL);
     if (input.signal.aborted) throw error;
     input.log?.("voice_stt_fallback", {
       model: VOICE_STT_MODEL,
@@ -144,6 +145,7 @@ export async function transcribeVoice(
       confidence: meanTokenProbability(backup.logprobs as { logprob?: number }[] | null),
     };
   } catch (error) {
+    input.onFailure?.(VOICE_STT_FALLBACK_MODEL);
     if (input.signal.aborted) throw error;
     throw new SttFailedError();
   }

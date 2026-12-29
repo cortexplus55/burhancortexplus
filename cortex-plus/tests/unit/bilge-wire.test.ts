@@ -61,7 +61,7 @@ function installTransport(fault?: "stt-429" | "llm-400" | "speech-retry" | "sock
         emit({ type: "response.output_audio.delta", delta });
         emit({ type: "response.output_audio.delta", delta });
         emit({ type: "response.output_audio_transcript.done", transcript: fault === "speech-retry" ? "Başka bir cümle." : this.text });
-        emit({ type: "response.done", response: { status: "completed", usage: fault === "no-usage" ? null : { input_tokens: 8, output_tokens: 16 } } });
+        emit({ type: "response.done", response: { status: "completed", usage: fault === "no-usage" ? null : { input_tokens: 8, output_tokens: 16, output_token_details: { audio_tokens: 14, text_tokens: 2 } } } });
       }
     }
   }
@@ -273,4 +273,36 @@ it("QA · eksik veya sınır dışı dil modeli kullanımı sonraki isteği kapa
   expect(wire.uploads).toHaveLength(1);
   expect(budget.state.closed).toBe(true);
   await expect(budget.turn(1, () => runBilgeTurn())).rejects.toThrow("budget_order");
+});
+
+it.each(["paid", "founder", "gift"] as const)("K094 • %s oturumunda bir söz, üç çağrı, dört kalem, tek kayıt", async access => {
+  const transport = installTransport();
+  // Canlı koşucu defteri kapatır. Bu yerel test gerçek kayıt kodunu yalnız bellek DB'siyle çalıştırır.
+  vi.resetModules();
+  vi.doUnmock("@/lib/credits/service");
+  vi.doMock("@/lib/ai/speech-health", () => ({ noteSpeechSuccess() {}, noteSpeechModelMissing: async () => {} }));
+  const { voiceTurnDeps } = await import("@/lib/tutor/realtime/voice-turn-deps");
+  const saved: { metering: { operation: string; turn: string; response: string; stage: string; basis: string } }[] = [];
+  const db = { from: (table: string) => table === "ai_model_prices" ? { select: async () => ({ data: [] }) }
+    : { insert: async (row: typeof saved[number]) => { saved.push(row); return { error: null }; } } };
+  const { deps, flushUsage } = voiceTurnDeps(db as never, "synthetic", {
+    session: { id: "secret-session", access }, documents: false, screen: false,
+  });
+  const signal = new AbortController().signal;
+  const audio = new File([new Uint8Array(16044)], "one.wav", { type: "audio/wav" });
+  const result = await deps.stt(audio, signal);
+  deps.usage({ kind: "stt", model: result.model, tokensIn: 2, tokensOut: 0 });
+  await deps.llm({ signal, tools: false, messages: [{ role: "user", content: "Yedi kere altı" }], onEvent: () => {} });
+  const tts = await deps.tts({ text: "Kırk iki.", voice: "marin", speed: 1, signal });
+  for (const row of tts.usage ?? []) deps.usage({ ...row, kind: "tts" });
+  await flushUsage();
+  await flushUsage();
+  expect([transport.chats.length, transport.uploads.length, transport.spoken.length]).toEqual([1, 1, 1]);
+  const traces = saved.map(row => row.metering);
+  expect(traces.map(t => t.stage)).toEqual(["stt", "llm", "tts", "tts"]);
+  expect(traces.map(t => t.basis)).toEqual(Array(4).fill(access === "gift" ? "gift" : access === "founder" ? "exempt" : "voice_meter"));
+  expect(new Set(traces.map(t => t.response)).size).toBe(3);
+  expect(new Set(traces.map(t => t.operation)).size).toBe(1);
+  expect(new Set(traces.map(t => t.turn)).size).toBe(1);
+  expect(JSON.stringify(saved)).not.toMatch(/secret-session|Yedi kere|Kırk iki/);
 });

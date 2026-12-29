@@ -226,6 +226,8 @@ function rateLimitWaitMs(error: unknown, attempt: number): number {
 /** Below this, a new attempt (or a 429 wait) cannot finish before the deadline. */
 const MIN_ATTEMPT_MS = 3_000;
 
+export type ReadAttempt = ModelUsage & { response?: string; outcome: "completed" | "failed" };
+
 async function readWith(
   openai: OpenAI,
   model: string,
@@ -234,11 +236,14 @@ async function readWith(
   prompt: string,
   accept: (raw: string) => string | null,
   fast = false,
+  onAttempt?: (entry: ReadAttempt) => void,
+  backup?: () => string | undefined,
 ): Promise<Attempt> {
   let rateLimited = false;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const remaining = deadlineMs - Date.now();
     if (remaining < MIN_ATTEMPT_MS) break;
+    backup?.(); // Önceki denemeden yedek model taşınmaz.
     try {
       const completion = await openai.chat.completions.create(
         {
@@ -264,8 +269,16 @@ async function readWith(
       const tokensOut = completion.usage?.completion_tokens ?? 0;
       const raw = completion.choices[0]?.message?.content?.trim() ?? "";
       const servedTier = (completion as { service_tier?: string | null }).service_tier ?? null;
-      return { text: accept(raw), tokensIn, tokensOut, rateLimited, servedTier };
+      const text = accept(raw);
+      const fallback = backup?.();
+      if (fallback) onAttempt?.({ model, tokensIn: 0, tokensOut: 0, outcome: "failed" });
+      onAttempt?.({ model: billedModel(fallback || model, servedTier), response: completion.id,
+        tokensIn, tokensOut, outcome: text ? "completed" : "failed" });
+      return { text, tokensIn, tokensOut, rateLimited, servedTier };
     } catch (error) {
+      const fallback = backup?.();
+      if (fallback) onAttempt?.({ model, tokensIn: 0, tokensOut: 0, outcome: "failed" });
+      onAttempt?.({ model: fallback || model, tokensIn: 0, tokensOut: 0, outcome: "failed" });
       if (!isRateLimitError(error)) break;
       rateLimited = true;
       const wait = rateLimitWaitMs(error, attempt);
@@ -311,6 +324,7 @@ export async function extractImageText(
   buffer: Buffer,
   mimeType: string,
   options?: {
+    onAttempt?: (entry: ReadAttempt) => void;
     deadlineMs?: number;
     /** Sayfanın sırası. 31 Ekim 2026'dan beri okuma modelini seçmez (sayfa sınırı kalktı); çağıranlar sırayı taşır. */
     scanOrdinal?: number;
@@ -342,11 +356,12 @@ export async function extractImageText(
   }
 
   const pageDeadlineMs = options?.deadlineMs ?? Date.now() + 60_000;
+  let backup: string | undefined;
   const openai = openaiClient({
     apiKey: env.OPENAI_API_KEY,
     timeout: Math.min(60_000, Math.max(5_000, pageDeadlineMs - Date.now())),
     maxRetries: 0,
-  });
+  }, model => { backup = model; });
 
   const ladder = imageReadLadder();
   const usage: ModelUsage[] = [];
@@ -370,6 +385,8 @@ export async function extractImageText(
         return isUsableOcrText(cleaned) ? cleaned : null;
       },
       options?.fast === true,
+      options?.onAttempt,
+      () => { const value = backup; backup = undefined; return value; },
     );
     if (attempt.tokensIn || attempt.tokensOut) {
       usage.push({ model: billedModel(model, attempt.servedTier), tokensIn: attempt.tokensIn, tokensOut: attempt.tokensOut });

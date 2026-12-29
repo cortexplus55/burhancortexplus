@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   if (!session.ok) return outcomeResponse(session.outcome);
   // A4 eki (bayrak prep_station_context): web aramasına yalnız konu gider.
   const topicOnlySearch = await isFeatureEnabled(service, PREP_STATION_CONTEXT_FLAG, userId).catch(() => false);
-  const { deps, flushUsage } = voiceTurnDeps(service, userId, topicOnlySearch ? { topicOnlySearch } : {});
+  const { deps, flushUsage } = voiceTurnDeps(service, userId, { topicOnlySearch, session: session.state });
   deps.teachingCue = voiceTutorNotes(guard.ctx);
   if (metered) deps.authorizeReply = (signal, phase) => authorizeVoiceReply(service, ledger, userId, sessionId, signal, phase);
   return voiceTurnStream({ body: parsed.value, state: session.state, deps, flushUsage, requestSignal: request.signal });

@@ -35,6 +35,7 @@ export type RealtimeSpeechInput = {
    * Akışlı seslendirme (11 Aralık 2026, T-3): her ses parçası gelir gelmez (ham PCM, 16 bit, 24 kHz, tek kanal).
    * Sonuç yine bütün olarak döner.
    */
+  onResponse?: (usage: RealtimeSpeechUsage, id: string | undefined, status: string | undefined) => void;
   onAudioDelta?: (pcm: Buffer) => void;
   /** Test ve yerel ölçüm için WebSocket kurucusu (varsayılan: Node 22'nin yerleşik WebSocket'i). */
   socketFactory?: (url: string, init: { headers: Record<string, string> }) => RealtimeSocketLike;
@@ -146,7 +147,7 @@ function usageOf(raw: unknown): RealtimeSpeechUsage {
   const usage = (raw ?? {}) as UsageShape;
   return {
     textIn: Number(usage.input_token_details?.text_tokens ?? usage.input_tokens ?? 0) || 0,
-    audioOut: Number(usage.output_token_details?.audio_tokens ?? usage.output_tokens ?? 0) || 0,
+    audioOut: Number(usage.output_token_details?.audio_tokens ?? Math.max(0, (usage.output_tokens ?? 0) - (usage.output_token_details?.text_tokens ?? 0))) || 0,
     textOut: Number(usage.output_token_details?.text_tokens ?? 0) || 0,
   };
 }
@@ -303,7 +304,13 @@ export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeS
         return;
       }
       if (type === "response.done") {
-        const response = (event.response ?? {}) as { status?: string; status_details?: { error?: { code?: string; message?: string } }; usage?: unknown };
+        const response = (event.response ?? {}) as { id?: string; status?: string; status_details?: { error?: { code?: string; message?: string } }; usage?: unknown };
+        const units = usageOf(response.usage);
+        const detail = (response.usage as UsageShape | undefined)?.output_token_details;
+        // Yalnız toplam çıktı döndüyse tamamını ses diye fiyatlamak yanıltır.
+        // Teslim edilen ses ve eski SDK sonucu değişmeden giderde eksik bileşen açık kalır.
+        if (detail?.audio_tokens == null && detail?.text_tokens == null) units.audioOut = 0;
+        input.onResponse?.(units, response.id, response.status);
         if (response.status === "failed") {
           finish({ ok: false, error: providerError({ error: response.status_details?.error }) });
           return;

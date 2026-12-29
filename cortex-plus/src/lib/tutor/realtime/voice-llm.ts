@@ -78,47 +78,61 @@ export async function streamVoiceAnswer(
     tools?: boolean;
     signal: AbortSignal;
     onEvent: (event: LlmEvent) => void;
+    onAttempt?: (usage: { model: string; response?: string; tokensIn: number; tokensOut: number;
+      outcome: "completed" | "failed" | "cancelled" }) => void;
     model?: string;
   },
 ): Promise<void> {
   const model = input.model ?? contentModel();
   const reasoning = isReasoningModel(model);
   const run = async (effort: string | null, withTools: boolean) => {
-    const stream = await client.chat.completions.create(
-      {
-        model,
-        messages: input.messages,
-        stream: true,
-        stream_options: { include_usage: true },
-        ...(reasoning && effort ? { reasoning_effort: effort as "low" } : {}),
-        ...samplingParams(model, { temperature: 0.5, maxTokens: VOICE_MAX_OUTPUT_TOKENS }),
-        ...(withTools ? { tools: [RESEARCH_TOOL], tool_choice: "auto" as const } : {}),
-      },
-      { signal: input.signal, timeout: VOICE_LLM_TIMEOUT_MS, maxRetries: 0 },
-    );
-    const calls = new Map<number, { id: string; name: string; args: string }>();
-    for await (const chunk of stream) {
-      const choice = chunk.choices[0];
-      const text = choice?.delta?.content ?? "";
-      if (text) input.onEvent({ type: "text", text });
-      for (const call of choice?.delta?.tool_calls ?? []) {
-        const entry = calls.get(call.index) ?? { id: "", name: "", args: "" };
-        if (call.id) entry.id = call.id;
-        if (call.function?.name) entry.name += call.function.name;
-        if (call.function?.arguments) entry.args += call.function.arguments;
-        calls.set(call.index, entry);
-      }
-      if (chunk.usage) {
-        input.onEvent({
-          type: "usage",
+    let response: string | undefined;
+    let tokensIn = 0, tokensOut = 0;
+    let completed = false;
+    try {
+      const stream = await client.chat.completions.create(
+        {
           model,
-          tokensIn: chunk.usage.prompt_tokens ?? 0,
-          tokensOut: chunk.usage.completion_tokens ?? 0,
-        });
+          messages: input.messages,
+          stream: true,
+          stream_options: { include_usage: true },
+          ...(reasoning && effort ? { reasoning_effort: effort as "low" } : {}),
+          ...samplingParams(model, { temperature: 0.5, maxTokens: VOICE_MAX_OUTPUT_TOKENS }),
+          ...(withTools ? { tools: [RESEARCH_TOOL], tool_choice: "auto" as const } : {}),
+        },
+        { signal: input.signal, timeout: VOICE_LLM_TIMEOUT_MS, maxRetries: 0 },
+      );
+      const calls = new Map<number, { id: string; name: string; args: string }>();
+      for await (const chunk of stream) {
+        response ||= chunk.id;
+        const choice = chunk.choices[0];
+        const text = choice?.delta?.content ?? "";
+        if (text) input.onEvent({ type: "text", text });
+        for (const call of choice?.delta?.tool_calls ?? []) {
+          const entry = calls.get(call.index) ?? { id: "", name: "", args: "" };
+          if (call.id) entry.id = call.id;
+          if (call.function?.name) entry.name += call.function.name;
+          if (call.function?.arguments) entry.args += call.function.arguments;
+          calls.set(call.index, entry);
+        }
+        if (chunk.usage) {
+          tokensIn = chunk.usage.prompt_tokens ?? 0;
+          tokensOut = chunk.usage.completion_tokens ?? 0;
+          input.onEvent({
+            type: "usage",
+            model,
+            tokensIn: chunk.usage.prompt_tokens ?? 0,
+            tokensOut: chunk.usage.completion_tokens ?? 0,
+          });
+        }
       }
-    }
-    for (const call of calls.values()) {
-      if (call.name) input.onEvent({ type: "tool", id: call.id || `call_${calls.size}`, name: call.name, args: call.args });
+      for (const call of calls.values()) {
+        if (call.name) input.onEvent({ type: "tool", id: call.id || `call_${calls.size}`, name: call.name, args: call.args });
+      }
+      completed = true;
+    } finally {
+      input.onAttempt?.({ model, response, tokensIn, tokensOut,
+        outcome: input.signal.aborted ? "cancelled" : completed ? "completed" : "failed" });
     }
   };
   if (!reasoning) {

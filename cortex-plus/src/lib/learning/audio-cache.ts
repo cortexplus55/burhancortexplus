@@ -1,7 +1,7 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { createServiceClient } from "@/lib/supabase/server";
-import { audioHash, legacyAudioHash, synthesizeLine, type SpeechStyle } from "@/lib/ai/speech";
+import { audioHash, legacyAudioHash, synthesizeLine, type SpeechStyle, type SpeechAttempt } from "@/lib/ai/speech";
 import { PODCAST_TTS_CONCURRENCY, mapWithConcurrency } from "@/lib/learning/podcast-formats";
 import type { SpeakerId } from "@/lib/learning/podcast-script";
 import { tutorSpeechCreditsV2 } from "@/lib/credits/config";
@@ -211,6 +211,7 @@ async function ensureAudio(
    */
   userId?: string,
   options?: AudioProgress,
+  reservationId?: string | null,
 ): Promise<AudioTrack[] | null> {
   if (!lines.length) return null;
 
@@ -249,10 +250,38 @@ async function ensureAudio(
   // Satırlar sırayla beklenmez: aynı anda PODCAST_TTS_CONCURRENCY (6) ses üretilir.
   // Biten satır, bekleyenlerin tamamını beklemeden oynatıcıya yazılır.
   if (missing.length) {
+    const operation = reservationId || randomUUID();
     try {
       await mapWithConcurrency(missing, PODCAST_TTS_CONCURRENCY, async (job) => {
         // Sağlayıcı bir satırda takılırsa satır üç kez denenir (19 Ekim 2026). Yükleme de bir kez daha.
-        const result = await retrying(() => synthesizeLine(job.line.text, job.line.speaker, job.line.style), SYNTH_RETRY_MS);
+        const legacy = legacyPaid.has(job.hash);
+        const actionCode = legacy ? "TTS_MIGRATION" : options?.usageCode ?? "TTS_SYNTHESIZE";
+        const turn = randomUUID();
+        let attempt = 0;
+        const result = await retrying(async () => {
+          const attempts: SpeechAttempt[] = [];
+          const audio = await synthesizeLine(job.line.text, job.line.speaker, job.line.style, entry => attempts.push(entry));
+          // Harcama, depolama ve teslimden bağımsızdır. Dönen toplu usage ikinci kez yazılmaz.
+          if (userId) {
+            // Ayrıntılı deneme bildirmeyen eski bağdaştırıcının her kalemini bir kez koru.
+            if (!attempts.length && audio) {
+              for (const row of audio.usage) attempts.push({ usage: [row], outcome: "unknown" });
+            }
+            for (const entry of attempts) {
+              attempt++;
+              const localResponse = randomUUID();
+              await Promise.all(entry.usage.map(row => recordUsage(service, {
+                userId, actionCode, ...row, reservationId: legacy ? null : reservationId,
+                trace: { operation, turn, attempt, localResponse, response: entry.response, outcome: entry.outcome, stage: "tts",
+                  basis: legacy ? "technical" : actionCode === "SHARED_CONTENT_MEDIA" ? "preparation"
+                    : reservationId ? "reservation" : "included",
+                  ...(entry.characters ? { unit: "characters", measurement: "derived" } : {}),
+                },
+              })));
+            }
+          }
+          return audio;
+        }, SYNTH_RETRY_MS);
         if (!result) throw new Error("speech_failed");
         const path = `${job.hash.slice(0, 2)}/${job.hash}.${result.format.ext}`;
         const upload = () =>
@@ -273,12 +302,6 @@ async function ensureAudio(
         );
         if (writeError) throw new Error("cache_write_failed");
         cache.set(job.hash, { path, durationMs: result.durationMs });
-        if (userId) {
-          const actionCode = legacyPaid.has(job.hash) ? "TTS_MIGRATION" : options?.usageCode ?? "TTS_SYNTHESIZE";
-          for (const row of result.usage) {
-            void recordUsage(service, { userId, actionCode, model: row.model, tokensIn: row.tokensIn, tokensOut: row.tokensOut });
-          }
-        }
         for (let index = 0; index < lines.length; index += 1) {
           if (hashes[index] === job.hash) await emit(index);
         }
@@ -425,7 +448,7 @@ export async function synthesizeCharged(
 
   let tracks: AudioTrack[] | null;
   try {
-    tracks = await ensureAudio(service, lines, userId, options);
+    tracks = await ensureAudio(service, lines, userId, options, reservationId);
   } catch {
     // Network exceptions must release the same reservation as ordinary failures.
     tracks = null;

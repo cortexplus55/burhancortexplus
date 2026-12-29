@@ -198,6 +198,21 @@ describe("Realtime seslendirme istemcisi", async () => {
     expect(socket.closed).toBe(true);
   });
 
+  it.each([
+    [{ output_tokens: 16 }, 0, 0],
+    [{ output_tokens: 16, output_token_details: { text_tokens: 5 } }, 11, 5],
+    [{ output_token_details: { audio_tokens: 11, text_tokens: 5 } }, 11, 5],
+  ] as const)("ses ve metni çift fiyatlamaz, başarısız yanıtın ölçüsünü saklar (%j)", async (usage, audioOut, textOut) => {
+    const socket = fakeSocket();
+    const onResponse = vi.fn();
+    const promise = rt.speakWithRealtime({ apiKey: "k", model: "x", text: "a", voice: "marin",
+      timeoutMs: 5_000, socketFactory: () => socket, onResponse });
+    socket.onopen?.({});
+    socket.emit({ type: "response.done", response: { id: "r", status: "failed", usage } });
+    await expect(promise).rejects.toThrow();
+    expect(onResponse).toHaveBeenCalledExactlyOnceWith({ textIn: 0, audioOut, textOut }, "r", "failed");
+  });
+
   it("'model yok' hatası ayrı kodla döner (yedeğe geçiş için); ayar reddi de isteği düşürür", async () => {
     const socket = fakeSocket();
     const promise = rt.speakWithRealtime({ apiKey: "k", model: "x", text: "a", voice: "marin", timeoutMs: 5_000, socketFactory: () => socket });

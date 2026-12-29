@@ -13,10 +13,11 @@ import {
   studentPedagogyBlock,
   withStudentProfile,
 } from "@/lib/learning/student-pedagogy";
-import { commitCredits, creditShortfallExtras, recordUsage, refundCredits, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
+import { commitCredits, creditShortfallExtras, refundCredits, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
-import { billedModel, fastTier } from "@/lib/learning/teacher-tier";
+import { teacherCompletion } from "./teacher-usage";
+import { fastTier } from "@/lib/learning/teacher-tier";
 import { dropNearDuplicates } from "@/lib/learning/item-dedup";
 import { dropTemplateClones } from "@/lib/learning/anti-clone";
 import { runTopicTestShards } from "@/lib/learning/quiz-shards";
@@ -586,7 +587,10 @@ async function runTeacherQuizInner(
   const ask: AskJson = async (system, user, role) => {
     calls += 1;
     const blind = exam && role === "verify";
-    const response = await openai.chat.completions.create({
+    const response = await teacherCompletion(service, {
+      userId: input.userId, actionCode: free ? "CONTENT_PREFETCH" : input.actionCode,
+      operation: input.idempotencyKey, model, reservationId: reservation.reservationId, attempt: calls,
+    }, openai.chat.completions.create({
       model,
       response_format: { type: "json_object" },
       ...tier,
@@ -596,15 +600,7 @@ async function runTeacherQuizInner(
         { role: "system", content: blind ? system : withStudentProfile(system, profile) },
         { role: "user", content: user },
       ],
-    }, blind ? { timeout: QUIZ_SANITY_TIMEOUT_MS, maxRetries: 0 } : undefined);
-    await recordUsage(service, {
-      userId: input.userId,
-      actionCode: free ? "CONTENT_PREFETCH" : input.actionCode,
-      model: billedModel(model, response.service_tier),
-      tokensIn: response.usage?.prompt_tokens ?? 0,
-      tokensOut: response.usage?.completion_tokens ?? 0,
-      reservationId: reservation.reservationId,
-    }).catch(() => undefined);
+    }, blind ? { timeout: QUIZ_SANITY_TIMEOUT_MS, maxRetries: 0 } : undefined));
     return parseModelJson(response.choices[0]?.message?.content ?? "");
   };
 

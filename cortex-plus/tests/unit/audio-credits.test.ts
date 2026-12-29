@@ -262,10 +262,22 @@ describe("ücretli seslendirme yolu", () => {
 
   it("üretim başarısızsa krediyi iade ediyor", async () => {
     const service = fakeService({ uploadFails: true });
+    mocks.synthesizeLine.mockImplementationOnce(async (text, _speaker, _style, report) => {
+      const usage = [{ model: "gpt-realtime-2.1", tokensIn: 9, tokensOut: 2 },
+        { model: "gpt-realtime-2.1-audio", tokensIn: 0, tokensOut: 13 }];
+      report({ response: "r1", outcome: "failed", usage: [{ ...usage[0], tokensIn: 0, tokensOut: 0 }] });
+      report({ response: "r2", outcome: "completed", usage });
+      return { audio: Buffer.from("wav"), durationMs: 1234, chars: text.length, format: { mime: "audio/wav", ext: "wav" }, usage };
+    });
     const result = await synthesizeCharged(asService(service), "user-1", [
       line("Yeni"),
     ]);
 
+    expect(mocks.recordUsage.mock.calls.map(([, entry]) => entry)).toMatchObject([
+      { reservationId: "res-1", trace: { response: "r1", outcome: "failed", attempt: 1 } },
+      { reservationId: "res-1", tokensIn: 9, trace: { response: "r2", outcome: "completed", attempt: 2 } },
+      { reservationId: "res-1", tokensOut: 13, trace: { response: "r2", attempt: 2 } },
+    ]);
     expect(result).toEqual({ ok: false, reason: "audio_unavailable" });
     expect(mocks.refundCredits).toHaveBeenCalledWith(expect.anything(), "res-1");
     expect(mocks.commitCredits).not.toHaveBeenCalled();
