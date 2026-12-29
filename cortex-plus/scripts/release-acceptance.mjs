@@ -1,5 +1,7 @@
 // Karar 10.9–10.10. Onay, denenen sürümle sınırlıdır. İçerik ve ortam ayrı ayrı doğrulanır.
 import { pathToFileURL } from "node:url";
+// Production runs Node 24 before installing dependencies. This catalogue has only type imports.
+import { PLAN_CREDIT_GRANTS, TOPUP_PACKS } from "../src/lib/credits/config.ts";
 
 const controls = [
   "gallery", "physicalAndroid", "physicalIOS", "realTutor", "payments", "privacy",
@@ -12,6 +14,25 @@ const decisionIds = [
   ...Array.from({ length: 100 }, (_, i) => "K" + String(i + 1).padStart(3, "0")),
   ...Array.from({ length: 80 }, (_, i) => (3 + Math.floor(i / 10)) + "." + (i % 10 + 1)),
 ];
+
+// Finance attests to the worst permitted use of each paid offer after taxes
+// and cost allocation. CI gets only the sign, never invoice lines or amounts.
+const offers = ["web", "android", "ios"].flatMap(channel =>
+  [...PLAN_CREDIT_GRANTS, ...TOPUP_PACKS].map(({ slug }) => channel + "/" + slug));
+
+function fullUseAccepted(review, sha) {
+  if (review?.sha !== sha || !Array.isArray(review.results) || Object.keys(review).length !== 2) return false;
+  const missing = new Set(offers);
+  if (!missing.size || missing.size !== offers.length || review.results.length !== missing.size) return false;
+  for (const row of review.results) {
+    if (typeof row?.channel !== "string" || typeof row.slug !== "string" ||
+        Object.keys(row).length !== 4 || row.allCostsAllocated !== true ||
+        !(row.netSign === 1 || Object.is(row.netSign, 0)) ||
+        !missing.delete(row.channel + "/" + row.slug)) return false;
+  }
+  return missing.size === 0;
+}
+
 export function accepted(approval, sha, rollout) {
   const ids = approval?.acceptedDecisions;
   if (!Array.isArray(ids) || ids.length !== decisionIds.length) return false;
@@ -24,6 +45,7 @@ export function accepted(approval, sha, rollout) {
   // The same-SHA review attests to actual invoices. Never infer the margin
   // from a displayed, rounded percentage or expose invoice data in a CI variable.
   if (!Number.isFinite(approval.netMarginPct) || approval.netMarginPct < 25 || approval.netMarginPct > 100) return false;
+  if (!fullUseAccepted(approval.fullUseReview, sha)) return false;
   const stages = rollout?.stages;
   return rollout?.target === "production" && Array.isArray(stages) && stages.length === 3 &&
     [5, 25, 100].every((n, i) => stages[i]?.targetPercentage === n &&

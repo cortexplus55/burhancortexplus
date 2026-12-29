@@ -4,13 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, expect } from "vitest";
 import { accepted } from "../../scripts/release-acceptance.mjs";
+import { STORE_CONSUMABLES, STORE_PRODUCTS } from "../../src/lib/billing/store-products";
+import { PLAN_CREDIT_GRANTS, TOPUP_PACKS } from "../../src/lib/credits/config";
 
 const sha = "a".repeat(40);
 const acceptedDecisions = [
   ...Array.from({length:100},(_, i) => "K" + String(i+1).padStart(3,"0")),
   ...[3,4,5,6,7,8,9,10].flatMap(section => Array.from({length:10},(_,i)=>section + "." + (i+1))),
 ];
+// Only the sign leaves the private finance review. These figures are synthetic.
+const web = [...PLAN_CREDIT_GRANTS, ...TOPUP_PACKS].map(item => item.slug);
+const store = [...STORE_PRODUCTS, ...STORE_CONSUMABLES].map(item => item.slug);
+const results = ["web", "android", "ios"].flatMap(channel =>
+  (channel === "web" ? web : store).map(slug => ({ channel, slug, allCostsAllocated: true, netSign: 1 })));
 const record = {
+  fullUseReview: { sha, results },
   acceptedDecisions, sameRevisionTests:true, realPdf:true, costReview:true,
   ownerLessonDesignApproved: true, invoicesVerified: true, netMarginPct: 25,
   sha, ownerApproved: true, critical: 0, high: 0, journeys: 10, light: 150, dark: 150,
@@ -89,4 +97,39 @@ it("8.10 · tahmini maliyet, eksik fatura ve yüzde 25'e yuvarlanan marj kabul e
   for (const netMarginPct of [25, 25.01, 50]) {
     expect(accepted({ ...record, netMarginPct }, sha, rollout)).toBe(true);
   }
+});
+
+it("K094 · toplam marj %26 olsa bile her kanal ve pakette tam kullanım zarar etmemeli", () => {
+  expect([...store].sort()).toEqual([...web].sort());
+  expect(results).toHaveLength(15);
+  const check = (rows: unknown[]) =>
+    accepted({ ...record, netMarginPct: 26, fullUseReview: { sha, results: rows } }, sha, rollout);
+  for (const [index, item] of results.entries()) {
+    const change = (fields: object) => results.map((row, i) => i === index ? { ...row, ...fields } : row);
+    expect(check(change({ netSign: Math.sign(-1) })), item.slug + "/" + item.channel).toBe(false);
+    expect(check(change({ netSign: 0 }))).toBe(true);
+    expect(check(change({ netSign: 0, allCostsAllocated: false }))).toBe(false);
+    expect(check(results.filter((_, i) => i !== index))).toBe(false);
+    expect(check(change(results[(index + 1) % results.length]))).toBe(false);
+  }
+  expect(check([...results].reverse())).toBe(true);
+  expect(check([...results, results[0]])).toBe(false);
+});
+
+it("8.10 · eksik gider, eski sürüm, bilinmeyen paket veya geçersiz sonuç kabul edilmez", () => {
+  const check = (fullUseReview: unknown) => accepted({ ...record, netMarginPct: 26, fullUseReview }, sha, rollout);
+  for (const invalid of [null, undefined, true, { sha }, { results }, { sha: "b".repeat(40), results }]) {
+    expect(check(invalid)).toBe(false);
+  }
+  const replace = (row: unknown) => check({ sha, results: [row, ...results.slice(1)] });
+  for (const netSign of [null, undefined, -0, NaN, Infinity, -1, 2, 0.001, "0", false]) {
+    expect(replace({ ...results[0], netSign })).toBe(false);
+  }
+  for (const allCostsAllocated of [undefined, null, false, "true"]) {
+    expect(replace({ ...results[0], allCostsAllocated })).toBe(false);
+  }
+  for (const fields of [{ channel: "other" }, { slug: "other" }, { invoice: "test" }]) {
+    expect(replace({ ...results[0], ...fields })).toBe(false);
+  }
+  expect(replace(null)).toBe(false);
 });
