@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { lightAnswers, lightContext, lightFeedback } from "./light-role";
 import { ratioFeedback, type RatioIssue } from "../ratio-reasoning";
 import { gradeSectionCheck } from "@/lib/learning/lesson-play";
 import { sectionCheckSchema } from "@/lib/learning/teaching-standards";
@@ -49,7 +50,7 @@ export type Command = { teacher?: TeacherCharacterId | "auto"; action: "teacher"
 export type Checkpoint = {
   revision: number;
   phase: "intro" | "example" | "apply" | "repair" | "retry" | "result" | "report";
-  answers: Partial<Record<"apply" | "retry" | "transfer", { correct: boolean; at: number; point?: number; ratioIssue?: RatioIssue }>>;
+  answers: Partial<Record<"apply" | "retry" | "transfer", { correct: boolean; at: number; point?: number; ratioIssue?: RatioIssue; lightIssue?: number }>>;
   teacher?: TeacherCharacterId;
   supportRequested?: boolean;
   deferred?: boolean;
@@ -66,8 +67,14 @@ export function assessPracticeResponse(item: Practice["apply"], text: string) {
   return gradeSectionCheck(item.check, { text }, rubric);
 }
 
-function grade(item: Practice["apply"], text: string) {
+function grade(p: Practice, item: Practice["apply"], text: string) {
   const verdict = assessPracticeResponse(item, text);
+  if (verdict.unmeasured && !verdict.clarification && lightContext(p, item)) {
+    const role = gradeSectionCheck(item.check, { text }, lightAnswers);
+    if (!role.unmeasured && !role.half) {
+      return { correct: role.correct, point: 0, lightIssue: role.repairPoint };
+    }
+  }
   if (verdict.unmeasured || verdict.half) return null;
   return { correct: verdict.correct, point: verdict.repairPoint ?? 0, ratioIssue: verdict.ratioIssue };
 }
@@ -129,8 +136,10 @@ export function view(p: Practice, state: Checkpoint, now: number): PracticeView 
   // belonging to a measured miss, after that specific question has closed.
   const coaching = !question && last?.correct === false && last.ratioIssue
     ? ratioFeedback(p[step].check.prompt, last.ratioIssue) : undefined;
-  const feedback = coaching ? coaching.message + " " + coaching.explanation : !question && last?.correct === false && p[step].feedbackFromSource
-    ? p[step].check.explanation : undefined;
+  const light = !question && last?.correct === false && last.lightIssue != null && lightContext(p, p[step])
+    ? lightFeedback[last.lightIssue] : undefined;
+  const feedback = light ?? (coaching ? coaching.message + " " + coaching.explanation : !question && last?.correct === false && p[step].feedbackFromSource
+    ? p[step].check.explanation : undefined);
   const repair = phase === "repair" && state.supportRequested ? p.repairs[0] :
     last?.point == null ? null : p.repairs[last.point];
   const evidence = answers.transfer?.correct ? "delayed" : answers.transfer ? "review" :
@@ -166,7 +175,7 @@ export async function advanceWithMeaning(p: Practice, state: Checkpoint, command
 
 // Only this module can supply a verified result. A command never carries a grade.
 function advanceChecked(p: Practice, state: Checkpoint, cmd: Command, now: number,
-  verified?: { correct: boolean; point: number; ratioIssue?: RatioIssue }): Checkpoint | "unclear" | "conflict" {
+  verified?: { correct: boolean; point: number; ratioIssue?: RatioIssue; lightIssue?: number }): Checkpoint | "unclear" | "conflict" {
   if (cmd.revision !== state.revision) return "conflict";
   const { phase } = view(p, state, now);
   const next = { ...state, revision: state.revision + 1 };
@@ -193,10 +202,13 @@ function advanceChecked(p: Practice, state: Checkpoint, cmd: Command, now: numbe
   if (cmd.action !== "submit" || (phase !== "apply" && phase !== "retry" && phase !== "transfer")) return "conflict";
   const text = cmd.text?.trim();
   if (!text || text.length > 600 || (p.upload && /[?？]/u.test(text))) return "unclear";
-  const outcome = grade(p[phase], text) ?? verified;
+  const outcome = grade(p, p[phase], text) ?? verified;
   if (!outcome) return "unclear";
   next.answers = { ...state.answers, [phase]: {
-    at: now, correct: outcome.correct, ...(outcome.ratioIssue ? { ratioIssue: outcome.ratioIssue } : {}), ...(!outcome.correct ? { point: outcome.point } : {}),
+    at: now, correct: outcome.correct,
+    ...(outcome.ratioIssue ? { ratioIssue: outcome.ratioIssue } : {}),
+    ...(outcome.lightIssue != null ? { lightIssue: outcome.lightIssue } : {}),
+    ...(!outcome.correct ? { point: outcome.point } : {}),
   } };
   if (phase === "transfer") return { ...next, phase: "report" };
   if (phase === "apply" && !outcome.correct) return { ...next, phase: "repair" };
