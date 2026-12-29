@@ -645,3 +645,35 @@ it("K039 · aynı tarihte ilerlemeye göre haftalık ve aylık konu gerekçesi d
     expect(JSON.stringify(nodes)).toBe(snapshot);
   } finally { vi.unstubAllEnvs(); }
 });
+
+it("K039 · konu neti ve kalan gerçek tarihler iki dönem için ayrı çalışmaya dönüşür", () => {
+  vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+  try {
+    const programGoal = readProgramGoal({ examTrack: "yks", officialPlan: { exam: "yks", alan: "ea", singleSubject: false },
+      programGoal: { programId: "bilkent-2026-hukuk-tam", targetRank: 8000 } });
+    const nodes: HomeNode[] = ["Üslü sayılar", "Tarih", "Tarih", "Eski"].map((topicTitle, i) => ({
+      ...lesson, id: String(i), sortOrder: i, status: i === 3 ? "done" : "ready",
+      sessionMeta: { topicTitle, calendarDate: ["2027-02-02", "2027-02-03", "2027-02-18", "2027-02-01"][i] },
+    }));
+    const props = { programGoal, nodes, examDate: "2027-03-12", renderedAt: Date.parse("2027-02-01T08:00Z"),
+      topicBadges: { "üslü sayılar": "weak", tarih: "weak", eski: "weak" } as const };
+    const practice = [
+      { topic: "Üslü sayılar", wrong: 2, net: 2.5, answered: 5, priority: 0.066, focus: "reference" as const },
+      { topic: "Tarih", wrong: 3, net: 1.25, answered: 5, priority: 0.0525, focus: "reference" as const },
+    ];
+    const plan = () => screen.getByRole("region", { name: "YKS bölüm hedefin" }).textContent;
+    renderHome({ ...props, programPractice: practice });
+    expect(plan()).toContain("Haftanın önceliği Üslü sayılar");
+    expect(plan()).toContain("5 alıştırmada 2,5 net");
+    expect(plan()).toContain("Test ağırlığını");
+    expect(plan()).not.toContain("Eski");
+    cleanup();
+    renderHome({ ...props, programPractice: practice.slice(1), topicBadges: { tarih: "weak", "üslü sayılar": "learned" } });
+    expect(plan()).toContain("3 Şubat gününe kadar 3 yanlışını yeniden çöz");
+    expect(plan()).toContain("18 Şubat gününe kadar aynı konuda");
+    cleanup();
+    renderHome(props);
+    expect(plan()).toContain("gereken net bilinmiyor");
+    expect(plan()).not.toContain("alıştırmada");
+  } finally { vi.unstubAllEnvs(); }
+});

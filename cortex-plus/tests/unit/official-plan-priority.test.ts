@@ -33,8 +33,9 @@ const units = [history, math];
 const automatic = { manualOrder: false, now };
 const plan = { exam: "lgs" as const, units };
 
-function database(options: { rows?: typeof old[]; manual?: boolean; disabled?: boolean; fail?: boolean; preferences?: unknown } = {}) {
+function database(options: { responses?: unknown[]; rows?: typeof old[]; manual?: boolean; disabled?: boolean; fail?: boolean; preferences?: unknown } = {}) {
   const db = fakeSupabase(c => {
+    if (c.table === "item_responses") return { data: options.responses ?? [] };
     if (c.table === "feature_flags") return { data: { enabled: !options.disabled } };
     if (c.table === "outcome_mastery") return options.fail ? { error: { code: "offline" } } : { data: options.rows ?? [] };
     if (c.table === "exam_preps") return {
@@ -199,6 +200,39 @@ describe("K039 · bölümün alanı ve ölçülen düzey", () => {
     return refreshOfficialOrder(db.service, { userId: "u", prepId: "p", now, topics });
   }
 
+  it("K039 · aynı EA ve takvimde gerçek yanıt açığı, bölüm eşiği ve son hafta birlikte işlenir", async () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    const answers = (wrong: number[]) => units.flatMap((u, i) => {
+      const pool = poolUnit(poolIdFromSetupId(u.unitId)!)!;
+      const outcome = pool.outcomes.find(o => u.codes.includes(o.code))!;
+      return Array.from({ length: 5 }, (_, j) => ({
+        unit_id: pool.unitId, outcome_id: outcome.outcomeId, item_id: i + "-" + j,
+        correct: j >= wrong[i]!, chosen: 0, created_at: past,
+      }));
+    });
+    async function planFor(programId: string, wrong = [2, 3], days = 45, manual = false, targetRank = 8000) {
+      const prefs = { ...preferences("ea"), programGoal: { programId, targetRank } };
+      const db = database({ manual, preferences: prefs, responses: answers(wrong) });
+      const topics = topicOnlyScheduleTopics(titles, titles).map(topic => ({ ...topic, measuredLevel: "weak" as const }));
+      const result = await refreshOfficialOrder(db.service, { userId: "u", prepId: "p", now, topics, daysToExam: days });
+      for (const c of db.calls.filter(c => c.table === "item_responses")) {
+        expect(has(c, "eq", "user_id", "u") && has(c, "eq", "prep_id", "p")).toBe(true);
+      }
+      return result.map(t => t.title);
+    }
+    try {
+      const bursa = "buu-2026-hukuk", ankara = "bilkent-2026-hukuk-tam";
+      const reversed = titles.slice().reverse();
+      expect(await planFor(bursa)).toEqual(reversed);
+      expect(await planFor(ankara)).toEqual(titles);
+      expect(await planFor(ankara, [2, 3], 45, false, 300)).toEqual(reversed);
+      expect(await planFor(bursa, [2, 3], 4)).toEqual(titles);
+      expect(await planFor(bursa, [4, 1])).toEqual(titles);
+      expect(await planFor(bursa, [2, 3], 45, true)).toEqual(titles);
+      expect(await planFor(bursa, [2, 3], 0)).toEqual(titles);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("2026 test ağırlıkları, aynı programdaki Tarih ve Coğrafya testleri ve bilinmeyen ders", () => {
     const weight = (area: "say" | "ea" | "soz", program: string, part = "AYT") =>
       programTestWeight(area, "yks-2026-" + program, part);
@@ -261,4 +295,30 @@ describe("K039 · bölümün alanı ve ölçülen düzey", () => {
       expect(await order(preferences("soz", 0))).toEqual(original);
     } finally { vi.unstubAllEnvs(); }
   });
+});
+
+it("K039 · yalnız geçerli işaretlenmiş son farklı sorular ölçülür, başka hazırlık veya eksik ölçüm kullanılmaz", async () => {
+  const { programPractice } = await import("@/lib/curriculum/program-practice");
+  const u = plannedTopics(buildSetupTree("yks"), {
+    subjectKeys: ["tyt-matematik"], removedOutcomes: [], removedUnits: [],
+  })[0]!;
+  const pool = poolUnit(poolIdFromSetupId(u.unitId)!)!;
+  const prefs = { examTrack: "yks", officialPlan: { exam: "yks", singleSubject: false, alan: "ea", units: [u] },
+    programGoal: { programId: "buu-2026-hukuk", targetRank: 8000 } };
+  const base = { unit_id: pool.unitId, outcome_id: pool.outcomes.find(o => u.codes.includes(o.code))!.outcomeId,
+    correct: true, chosen: 0, created_at: past };
+  const data = [{ ...base, item_id: "1" }, { ...base, item_id: "1", correct: false },
+    { ...base, item_id: "2", correct: false }, { ...base, item_id: "3", chosen: null },
+    { ...base, item_id: "4", outcome_id: "else" }, { ...base, item_id: "5", created_at: "2029-02-01" }];
+  const db = fakeSupabase(() => ({ data }));
+  const input = { userId: "u", prepId: "p", preferences: prefs, now, daysToExam: 5 };
+  vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+  try {
+    expect(await programPractice(db.service as never, input)).toEqual([]);
+    data.push({ ...base, item_id: "6" });
+    expect(await programPractice(db.service as never, input)).toMatchObject([{ answered: 3, wrong: 1, net: 1.75, focus: "lastWeek" }]);
+    expect(has(db.calls[0]!, "eq", "item_bank.status", "verified")).toBe(true);
+    expect(has(db.calls[0]!, "eq", "prep_id", "p")).toBe(true);
+    expect(has(db.calls[0]!, "eq", "user_id", "u")).toBe(true);
+  } finally { vi.unstubAllEnvs(); }
 });

@@ -57,6 +57,7 @@ import { toast } from "sonner";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { addDays, isoWeekday, istanbulDay } from "@/lib/istanbul-day";
+import type { PracticeGoal } from "@/lib/curriculum/program-practice";
 import type { readProgramGoal } from "@/lib/learning/target-plan";
 import { suggestSavedLesson } from "@/lib/learning/lesson-revisit";
 import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
@@ -193,7 +194,7 @@ function planDuration(minutes: number): string {
 // Yolun görünüm için dağıttığı tarihlerden hedef üretme. Yalnız kayıttaki
 // bugünden itibaren kalan planlı adımlar. Hafta, ay sonunda kesilmez.
 function remainingProgramWork(nodes: readonly HomeNode[], skipKinds: ReadonlySet<string>, today: string,
-  examDate: string | null, badges: Record<string, MasteryBadge>) {
+  examDate: string | null, badges: Record<string, MasteryBadge>, practice: PracticeGoal[]) {
   const sunday = addDays(today, 7 - isoWeekday(today));
   const month = today.slice(0, 7);
   const weekly: HomeNode[] = [];
@@ -209,6 +210,21 @@ function remainingProgramWork(nodes: readonly HomeNode[], skipKinds: ReadonlySet
   }
   function priority(steps: HomeNode[], period: string) {
     const ordered = steps.slice().sort((a, b) => a.sortOrder - b.sortOrder);
+    const byName = new Map(practice.map(p => [p.topic, p]));
+    const weak = [...new Set(ordered.map(s => s.sessionMeta?.topicTitle?.trim()).filter((t): t is string =>
+      !!t && badges[t.toLocaleLowerCase("tr-TR")] === "weak"))];
+    if (weak.length && weak.every(t => byName.has(t))) {
+      const best = weak.map(t => byName.get(t)!).sort((a, b) => b.priority - a.priority)[0]!;
+      const why = best.focus === "lastWeek" ? "Son hafta, test ağırlığını da dikkate aldık."
+        : best.focus === "reference" ? "Geçmiş taban sırası hedefinden daha iyi. Test ağırlığını da dikkate aldık."
+        : "Zayıf konuların içinde net kaybın burada en yüksek.";
+      const due = ordered.filter(s => s.sessionMeta?.topicTitle?.trim() === best.topic)
+        .map(s => s.sessionMeta!.calendarDate!).sort().at(-1)!;
+      const date = new Date(due).toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "UTC" });
+      if (best.wrong) return period + " önceliği " + best.topic + ". " + why + " Son " + best.answered +
+        " alıştırmada " + best.net.toLocaleString("tr-TR") + " net. " + date + " gününe kadar " +
+        (period === "Haftanın" ? best.wrong + " yanlışını yeniden çöz." : "aynı konuda yeni örneklerle ilerlemeni kontrol et.");
+    }
     for (const level of ["weak", "developing", "unmeasured", "learned"]) {
       for (const step of ordered) {
         const title = step.sessionMeta?.topicTitle?.trim();
@@ -417,6 +433,7 @@ export function ExamPrepHome({
   firstTopicLock = null,
   officialNote = null,
   programGoal = null,
+  programPractice = [],
   radioItems = [],
   analysis = null,
   program = null,
@@ -442,6 +459,7 @@ export function ExamPrepHome({
   /** Resmî müfredattan kurulduysa kaynak notu (sunucuda kayıttan üretilir). */
   officialNote?: string | null;
   programGoal?: ReturnType<typeof readProgramGoal>;
+  programPractice?: PracticeGoal[];
   /** 1. konu özeti; ücretsiz hesapta kilitli adım varsa dolu (`freeTopicLocks`). */
   firstTopicLock?: FirstTopicSummary | null;
   /**
@@ -561,7 +579,7 @@ export function ExamPrepHome({
   const skipKindSet = useMemo(() => new Set(pathSkipKinds), [pathSkipKinds]);
   const goal = process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" ? programGoal : null;
   const remainingWork = (goal || (examType === "YKS" && process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1")) ? remainingProgramWork(
-    nodes, skipKindSet, istanbulDay(renderedAt == null ? undefined : new Date(renderedAt)), examDate, topicBadges,
+    nodes, skipKindSet, istanbulDay(renderedAt == null ? undefined : new Date(renderedAt)), examDate, topicBadges, goal && examDate ? programPractice : [],
   ) : null;
   /**
    * Sıralı yol (3 Aralık 2026, Merkezi Kredi): etkin adım = sırayla ilk geçilmemiş (bitmemiş, atlanmamış) adım. Yalnız o
@@ -1061,7 +1079,8 @@ export function ExamPrepHome({
               <ExternalAnchor href={goal.url} className="underline">
                 {goal.year} taban sırası {goal.rank.toLocaleString("tr-TR")}
               </ExternalAnchor>
-            </p></>}
+            </p>
+            <p>{programPractice.length ? "Netler yalnızca bu hazırlıktaki alıştırmalarına ait." : "Bölüm için gereken net bilinmiyor. Öncelikler mevcut planına dayanıyor."}</p></>}
             {remainingWork?.count && <p>Takviminde kalan · {remainingWork.count}</p>}
             {remainingWork?.week && <p>{remainingWork.week}</p>}
             {remainingWork?.month && <p>{remainingWork.month}</p>}

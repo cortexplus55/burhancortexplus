@@ -1,5 +1,7 @@
 # CortexPlus · 180 kararın uygulama ve kabul raporu
 
+- **29 Aralık · K039 · 138e974c üzerine.** [Aynı EA düzeyi ve tarih](../tests/unit/official-plan-priority.test.ts) için önce Bursa Hukuk örneği başarısız oldu. Aynı ilk 8.000 hedefinde Bursa ve Bilkent hukukta kontrol tekrarı, hedef değişimi, son hafta, ölçülen zayıflığın değişmesi, elle sıra ve eksik ölçüm geçti. [Öğrenci ekranı](../tests/unit/exam-prep-home-path.test.tsx) ilk hafta ve ayın farklı çalışma tarihlerini, kalan konuyu ve alıştırma netini gösteriyor. 4 dosyada 78/78 yerel, veriler sentetik. [Planlama tercihi](../src/lib/curriculum/program-practice.ts) tekil son yanıtlardaki net kaybını karşılaştırır. Son hafta veya geçmiş taban sırası öğrencinin hedefinden daha iyiyse ÖSYM test ağırlığını da gözetir. Yetersiz veya karşılaştırılamayan veride mevcut plan korunur. Sıra net veya ustalık üretmez. Tek bir bölüm için gerekli net, gerçek öğrenci sonucu, diğer sınavlar ve fiziksel cihaz kabulü açık. Bayraklar değişmedi.
+
 28 Aralık 2026 · [Taslak #942](https://github.com/cortexplus55/burhancortexplus/pull/942) · [Merkezi matris](https://chatgpt.com/space/page_b4d7c01387d4819196bcab72ebe591c2) · [Ana plan](https://chatgpt.com/c/6b2ff935-a714-83eb-9733-fdc23cdcf231?messageId=88fca243-43fe-5d70-812e-3835b2b6b557)
 
 **K051 ve 10.2 · Görsel kabul reddedildi.** Burhan 6458fc5e raporundaki sınavsız ders görüntüsünü reddetti. Önceki işlev testleri tasarım onayı sağlamaz. Yeni karşılaştırmadan sonra Burhan’ın ayrı görsel onayı gerekiyor.

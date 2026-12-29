@@ -1,4 +1,5 @@
 import "server-only";
+import { programPractice } from "./program-practice";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ADAPTIVE_LEARNING_FLAG, isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { poolUnit } from "@/lib/content-pool/keys";
@@ -89,7 +90,7 @@ export async function planOfficialUnits<U extends Planned>(
 /** Takvimi yenilerken yalnız otomatik ve resmî yol. Öğrencinin sırası,
  * başka kaynaktan eklenen konular ve başlatılan adımlar korunur. */
 export async function refreshOfficialOrder(
-  service: SupabaseClient, input: { userId: string; prepId: string; topics: ScheduleTopicInput[]; now?: Date },
+  service: SupabaseClient, input: { userId: string; prepId: string; topics: ScheduleTopicInput[]; now?: Date; daysToExam?: number },
 ): Promise<ScheduleTopicInput[]> {
   const { topics, userId, prepId } = input;
   if (topics.length < 2 || topics.some(t => t.sourceRefs?.length || t.prerequisites?.length)) return topics;
@@ -117,5 +118,12 @@ export async function refreshOfficialOrder(
   }
   if (!competingChains(units) && !units.some(u => u.schedule.measuredLevel === "weak")) return topics;
   const priorities = await readPriorities(service, userId, { exam: plan.exam, units }, input.now ?? new Date(), data.learning_preferences);
+  const practice = await programPractice(service, { ...input, preferences: data.learning_preferences }).catch(() => []);
+  const losses = new Map(practice.map(item => [item.topic, item.priority]));
+  const weak = units.filter(u => u.rating === "zayif");
+  // Eksik veri eski sırayı değiştirmez. Farklı ölçekleri birbiriyle kıyaslama.
+  if (weak.length > 1 && weak.every(u => losses.has(u.topic) && priorities.has(u))) {
+    for (const u of weak) priorities.get(u)!.practiceLoss = losses.get(u.topic);
+  }
   return orderOfficialUnits(units, { priorities }).map(unit => unit.schedule);
 }

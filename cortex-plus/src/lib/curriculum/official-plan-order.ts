@@ -7,9 +7,11 @@ export type OfficialUnitPriority = {
   /** Pay ve risk 0–1 aralığında. Bilinmeyen değer öncelik kazandırmaz. */
   examWeight: number | null;
   forgettingRisk: number | null;
+  practiceLoss?: number;
 };
 
 function score(input?: OfficialUnitPriority) {
+  if (input?.practiceLoss != null) return input.practiceLoss;
   const ratio = (v?: number | null) => v != null && Number.isFinite(v) ? Math.max(0, Math.min(v, 1)) : 0;
   return PRIORITY_V1.importanceWeight * ratio(input?.examWeight) +
     PRIORITY_V1.reviewUrgencyWeight * ratio(input?.forgettingRisk);

@@ -1,6 +1,7 @@
 import { practiceRoot } from "@/lib/learning/local-practice/gate";
 import { generalLessonEntry } from "@/lib/learning/local-practice/server";
 import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
+import { programPractice } from "@/lib/curriculum/program-practice";
 import { readProgramGoal } from "@/lib/learning/target-plan";
 import { randomUUID } from "node:crypto";
 import type { MasteryBadge } from "@/lib/learning/mastery-policy";
@@ -38,6 +39,7 @@ import {
 } from "@/lib/learning/exam-prep-hrefs";
 import {
   isFeatureEnabled,
+  ADAPTIVE_LEARNING_FLAG,
   PDF_LEARNING_V2_FLAG,
 } from "@/lib/admin/feature-flags";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -759,7 +761,8 @@ export default async function ExamPrepDetailPage({
     scheduleV2?.requiredMinutes && !openedNodeIds.length && !attemptRows.length &&
     !nodes.some(n => n.status === "done" || n.status === "skipped")
     ? prepTopics.find(t => t.id === firstTopicId || t.documentTopicNodeId === firstTopicId) : null;
-  const [{ previewNode, lessonPreview }, lateBaseline, unitCheck, { mapUnits, prepNet }, camp, pendingMaterials, dueReviews, expressOn, firstPrice] =
+  const goal = process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" ? readProgramGoal(prep.learning_preferences) : null;
+  const [{ previewNode, lessonPreview }, lateBaseline, unitCheck, { mapUnits, prepNet }, camp, pendingMaterials, dueReviews, expressOn, firstPrice, practice] =
     await Promise.all([
       (async () => {
         // Merkezi Kredi (3 Aralık 2026): ücretsiz hesabın konu kilidi kalktı; yolda kilitli (🔒) adım yok.
@@ -823,6 +826,14 @@ export default async function ExamPrepDetailPage({
         userId: user.id, prepId, topicId: firstTopic.id, preferences: prep.learning_preferences,
         topicLabel: ready?.sessionMeta?.topicTitle?.trim() || firstTopic.label,
       }).catch(() => null) : Promise.resolve(null),
+      goal && prep.exam_date && !examPassed ? (async () => {
+        if (!await isFeatureEnabled(service, ADAPTIVE_LEARNING_FLAG, user.id)) return [];
+        const { data } = await service.from("exam_preps").select("topic_order_manual")
+          .eq("user_id", user.id).eq("id", prepId).maybeSingle();
+        if (data?.topic_order_manual !== false) return [];
+        return programPractice(service, { userId: user.id, prepId, preferences: prep.learning_preferences,
+          daysToExam: daysUntilExam(prep.exam_date as string) });
+      })().catch(() => []) : [],
     ]);
   const radioItems = await radioRead;
   const pathNodes = firstPrice == null ? homeNodes : homeNodes.map(node =>
@@ -886,7 +897,8 @@ export default async function ExamPrepDetailPage({
         pathFooter={camp ? <CampCard offer={camp} /> : null}
         prepId={prep.id}
         officialNote={officialPlanNote(prep.learning_preferences) ?? officialSourceNote(readCurriculumRef(prep.learning_preferences))}
-        programGoal={process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" ? readProgramGoal(prep.learning_preferences) : null}
+        programGoal={goal}
+        programPractice={practice}
         shareTools={{}}
         examResult={examResultView}
         // Başlık ortak temizleyiciden (1 Aralık 2026): kayıtlı eski adlarda "A , B" kalmışsa düzgün yazılır.

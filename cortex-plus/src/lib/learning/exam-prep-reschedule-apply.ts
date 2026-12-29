@@ -262,7 +262,7 @@ export async function rebuildPrepSchedule(
   const plan = pendingWorkPlan(input.nodes.filter((n) => !protectedNodes.some((p) => p.id === n.id)));
   const growth = input.growth ?? "redistribute";
   const completed = completedRefsFromDoneNodes(protectedNodes);
-  const topics = await refreshOfficialOrder(service, input).catch(() => input.topics);
+  const topics = await refreshOfficialOrder(service, { ...input, daysToExam: daysUntilExam(input.examDate) }).catch(() => input.topics);
   const rebuilt = redistributeRemainingSchedule({
     previous: input.previous,
     completed,
