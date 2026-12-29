@@ -24,6 +24,8 @@ const record = {
   sha, ownerApproved: true, critical: 0, high: 0, journeys: 10, light: 150, dark: 150,
   gallery: true, physicalAndroid: true, physicalIOS: true, realTutor: true, payments: true,
   privacy: true, learning: true, restore: true, load: true, retryReview: true, database: true, rollback: true,
+  legacyPaidWritesBlocked: true, singleWriterVerified: true, legacyWritesDrained: true,
+  priorChargesReconciled: true, compatibleRollbackVerified: true,
 };
 const rollout = { target: "production", stages: [5,25,100].map(targetPercentage =>
   ({ targetPercentage, requireApproval: targetPercentage < 100 })) };
@@ -132,4 +134,13 @@ it("8.10 · eksik gider, eski sürüm, bilinmeyen paket veya geçersiz sonuç ka
     expect(replace({ ...results[0], ...fields })).toBe(false);
   }
   expect(replace(null)).toBe(false);
+});
+
+it("K066 ve K069 · eski yazıcı, eksik mutabakat veya korunmasız geri dönüş varken %5 başlamaz", () => {
+  for (const field of ["legacyPaidWritesBlocked", "singleWriterVerified", "legacyWritesDrained",
+    "priorChargesReconciled", "compatibleRollbackVerified"]) {
+    for (const value of [false, undefined, "true"]) {
+      expect(accepted({ ...record, [field]: value }, sha, rollout), field).toBe(false);
+    }
+  }
 });

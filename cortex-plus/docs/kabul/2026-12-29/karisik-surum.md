@@ -20,6 +20,18 @@ Yeni istek `boardQuestion`, öğrenci kapsamı ve işlem kimliğini birlikte gö
 
 ## Geçişte denetlenecek yollar
 
+**29 Aralık · 65838106 yalnız ana ekranı değiştirdi.** #941 ile aynı ücretli yazma yollarını içerir. İleri şema ve yeni yazıcı devreye girdikten sonra bu iki sürüm de doğrudan geri dönüş hedefi olamaz. Ana ekranın %100 yayını çift kesinti riskinin çözüldüğünü göstermez.
+
+[Yayın denetimi](../../../scripts/release-acceptance.mjs) aynı SHA için aşağıdaki beş kanıtı ayrı ayrı arar. Her biri `CP_RELEASE_ACCEPTANCE` içinde yalnız gerçek doğrulama sonrasında `true` olabilir. Betik yönlendirme yapmaz ve canlı kayıtları okumaz.
+
+| Alan | Gerekli kanıt |
+| --- | --- |
+| `legacyPaidWritesBlocked` | Eski oturumlar ücretli yazamıyor. Eski mağaza istemcisi güncellenmeden yeni satın alma başlatamıyor. |
+| `singleWriterVerified` | İki istemcide de tahta, ödeme, geri yükleme, bildirim, zamanlanmış işler ve işçi tekrarları aynı uyumlu sunucuya gidiyor. Hedef yoksa ücretli işlem kapalı. |
+| `legacyWritesDrained` | Eski süreçlerin başlamış ücretli işleri bitti ve kuyruktan eski yazıcıya iş dönmüyor. |
+| `priorChargesReconciled` | Geçmişte kesinti ile teslim veya özgün fiş arasına giren yarım işlemler kayıt üzerinden uzlaştırıldı. |
+| `compatibleRollbackVerified` | İleri şemayı ve tek teslim korumasını koruyan geri dönüş hedefinde kayıp yanıt ve çift bildirim denendi. |
+
 1. Ücretli yeni işleri durdur, açık sekmeleri ve uygulamaları güncellemeye yönlendir. Eski uygulamadaki doğrudan mağaza SDK çağrısı için ayrı engel gerekir. Adayın tahta denetimi SDK’yı kapatamaz.
 2. Tahta oluşturma ve salt kurtarma, ödeme başlatma ve durum denetimi, ödeme sağlayıcısı bildirimleri, mağaza bildirimleri, abonelik yenileme ve hazırlık işçileri uyumlu sunucuda kalmalı. Uyumlu hedef yoksa yeni ücretli yazım durmalı. Alınmış bildirimleri kaybetme veya işlenmeden kabul edilmiş gösterme.
 3. Eski süreçleri boşalt. Kesintisi kesinleşmiş ancak ilişkili kaydı bulunamayan tahtayı veya eksik fişi elle uzlaştır. Önceki hareketi metin ve saate göre yeni siparişle birleştirme. Özgün kayıt doğrulanmadan kredi veya iade verme.

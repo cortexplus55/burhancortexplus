@@ -7,6 +7,9 @@ const controls = [
   "gallery", "physicalAndroid", "physicalIOS", "realTutor", "payments", "privacy",
   "learning", "restore", "load", "retryReview", "database", "rollback",
   "realPdf", "sameRevisionTests", "costReview", "invoicesVerified", "ownerLessonDesignApproved",
+  // Client percentages do not isolate payment callbacks, workers or old SDKs.
+  "legacyPaidWritesBlocked", "singleWriterVerified", "legacyWritesDrained",
+  "priorChargesReconciled", "compatibleRollbackVerified",
 ];
 // A sample passing, a partial decision, or a duplicate ID is not acceptance.
 // This list belongs to the owner's SHA-bound record, never to the CI test totals.
