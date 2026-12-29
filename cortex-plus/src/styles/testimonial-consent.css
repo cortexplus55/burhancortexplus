@@ -83,3 +83,10 @@
     transition: none;
   }
 }
+
+.cp-set-tm button.cp-set-tm-switch {
+  height:44px;
+  border-block:6px solid transparent;
+  background-clip:padding-box;
+}
+.cp-set-tm button.cp-set-tm-switch::after { inset:0; }

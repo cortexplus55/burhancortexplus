@@ -772,3 +772,17 @@ html:not(.cx-native) body:has([data-cookie-banner]) .cinematic-marketing {
   color: var(--cx-text-muted, inherit);
   font-size: 0.8125rem;
 }
+
+/* Büyütülmüş metinde üç eşit eylemin etiketleri üst üste binmesin. */
+.cp-cookie-bar {
+  container: cookie-choice / inline-size;
+  max-height: 75vh;
+  max-height: 75dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+@container cookie-choice (max-width: 17em) {
+  .cp-cookie-bar .cp-cookie-actions { grid-template-columns: minmax(0, 1fr); }
+  .cp-cookie-bar .cp-cookie-btn { min-height: max(44px, 1.8rem); }
+}

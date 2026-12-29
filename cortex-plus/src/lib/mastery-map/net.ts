@@ -18,7 +18,7 @@ export const NET_TARGET_MASTERY = 0.85;
 export const NET_NO_DATA = "Henüz yeterli veri yok";
 
 /** Resmî yanlış kuralı: kaç yanlış bir doğruyu götürür (0 = götürmez). */
-export function wrongRule(exam: string): number {
+export function wrongRule(exam: string): 0 | 3 | 4 {
   if (exam === "LGS") return 3;
   if (exam === "YDS") return 0;
   return 4;
@@ -50,6 +50,8 @@ export type NetEstimate = (
       low: number;
       high: number;
       maxNet: number;
+      /** Yalnız hesaba katılan derslerin kuralı aynıysa. Eski tahminlerde bulunmaz. */
+      wrongRule?: ReturnType<typeof wrongRule>;
       /** Ders soru sayılarından en az biri tahmini dağılım (ör. KPSS alt dersleri). */
       estimated?: boolean;
       top: { unitId: string; title: string; gain: number }[];
@@ -77,6 +79,7 @@ export function estimateNet(units: NetUnit[], subjects: NetSubject[]): NetEstima
   let low = 0;
   let high = 0;
   let maxNet = 0;
+  const rules = new Set<ReturnType<typeof wrongRule>>();
   const gains: { unitId: string; title: string; gain: number }[] = [];
   for (const u of units) {
     const subject = bySubject.get(u.subjectKey);
@@ -84,6 +87,7 @@ export function estimateNet(units: NetUnit[], subjects: NetSubject[]): NetEstima
     if (!subject || !count) continue;
     const w = subject.questionCount / count;
     const rule = wrongRule(subject.exam);
+    if (w > 0 && u.outcomes.length) rules.add(rule);
     let gain = 0;
     for (const o of u.outcomes) {
       const p = masteryValue(o.state);
@@ -99,7 +103,11 @@ export function estimateNet(units: NetUnit[], subjects: NetSubject[]): NetEstima
   if (maxNet <= 0) return { status: "no_data", responses };
   gains.sort((a, b) => b.gain - a.gain);
   const estimated = units.some((u) => bySubject.get(u.subjectKey)?.estimated);
-  return { status: "ok", responses, estimated, net: r1(net), low: r1(low), high: r1(high), maxNet: Math.round(maxNet), top: gains.filter((g) => g.gain >= 0.1).slice(0, 3) };
+  return {
+    status: "ok", responses, estimated, net: r1(net), low: r1(low), high: r1(high), maxNet: Math.round(maxNet),
+    ...(rules.size === 1 ? { wrongRule: [...rules][0] } : {}),
+    top: gains.filter((g) => g.gain >= 0.1).slice(0, 3),
+  };
 }
 
 /**

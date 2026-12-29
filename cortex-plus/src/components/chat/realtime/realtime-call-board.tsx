@@ -6,7 +6,7 @@ import { hasLessonVisual, LessonVisual } from "./lesson-visual";
 import { BoardFigure } from "@/components/chat/realtime/board-figure";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { UnicodeFormulaText } from "@/components/parity/unicode-formula";
-import { splitTurkishSentences } from "@/lib/text/turkish-sentences";
+import { notebookLines, notebookPages } from "@/lib/tutor/realtime/notebook-pages";
 import { boardItems, boardKicker } from "@/lib/tutor/realtime/call-screen";
 import type { LessonBoard } from "@/lib/tutor/realtime/live-board";
 
@@ -56,21 +56,59 @@ export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, tog
   const panel = useRef<HTMLElement>(null);
   const follow = useRef(true);
   const scroll = useRef(0);
-  const lines = card ? (card.kind === "summary" ? boardItems(card) : []) : splitTurkishSentences(spoken);
+  const [starts, setStarts] = useState([0]);
+  const [pinnedRow, setPinnedRow] = useState<number | null>(null);
+  const lines = card ? (card.kind === "summary" ? boardItems(card) : []) : notebookLines(spoken);
 
+  const markedRow = selection ? lines.findIndex(line => line.trim().slice(0, 160) === selection.trim().slice(0, 160)) : -1;
+  const page = pinnedRow === null ? starts.length - 1 : Math.max(0, starts.findLastIndex(start => start <= pinnedRow));
+  const first = starts[page];
+  const last = starts[page + 1] ?? lines.length;
+  useLayoutEffect(() => {
+    const paper = panel.current;
+    const list = paper?.querySelector<HTMLOListElement>(".cx-call-board-list");
+    if (!open || !paper || !list || visual || expanded) {
+      setStarts(current => current.length === 1 ? current : [0]);
+      return;
+    }
+    let active = true;
+    const fit = () => {
+      if (!active || !paper.clientHeight) return;
+      const rows = Array.from(list.children) as HTMLElement[];
+      const available = paper.getBoundingClientRect().bottom - list.getBoundingClientRect().top
+        - paper.scrollTop - (parseFloat(getComputedStyle(paper).paddingBottom) || 0) - 8;
+      list.dataset.measuring = "";
+      const heights = rows.map(row => row.getBoundingClientRect().height);
+      delete list.dataset.measuring;
+      const next = notebookPages(heights, available, parseFloat(getComputedStyle(list).rowGap) || 0);
+      setStarts(prev => prev.join() === next.join() ? prev : next);
+    };
+    fit();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    observer?.observe(paper);
+    void document.fonts?.ready.then(fit);
+    return () => { active = false; observer?.disconnect(); };
+  }, [card, spoken, open, visual, expanded]);
   useLayoutEffect(() => {
     if (open && panel.current) panel.current.scrollTop = scroll.current;
   }, [open]);
 
   useLayoutEffect(() => {
     follow.current = true;
+    setPinnedRow(null);
     scroll.current = 0;
-  }, [card?.id]);
+  }, [card?.id, board.key]);
+  useLayoutEffect(() => {
+    if (markedRow >= 0) setPinnedRow(markedRow);
+  }, [markedRow]);
 
   useLayoutEffect(() => {
     const node = panel.current;
-    if (node && spoken && follow.current && !expanded) node.scrollTop = node.scrollHeight;
-  }, [spoken, card, open, expanded]);
+    if (node && starts.length > 1) {
+      node.scrollTop = 0;
+    }
+    else if (node && spoken && follow.current && !expanded) node.scrollTop = node.scrollHeight;
+  }, [spoken, card, open, expanded, page, starts]);
 
   return (
     <div className="cx-call-topic" data-open={open} data-expanded={open && expanded}>
@@ -153,14 +191,16 @@ export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, tog
               {onPoint && <button type="button" aria-label="Kavramı işaretle" onClick={() => select(card.body)} />}
             </div>
           ) : lines.length ? (
+            <>
             <ol className="cx-call-board-list">
               {lines.map((line, index) => {
                 const writing = !card && waiting && index === lines.length - 1;
                 return (
-                  <li key={index} aria-current={writing ? "step" : undefined}>
+                  <li key={index} data-outside={index < first - 1 || index >= last || undefined}
+                    data-carry={index === first - 1 || undefined} aria-current={writing ? "step" : undefined}>
                     <span className="cx-call-board-number" aria-hidden="true">{index + 1}</span>
                     <button type="button" className={"cx-lesson-line" + (/^\$[^$]+\$$/u.test(line) ? " cx-call-board-formula" : "")}
-                      aria-pressed={selection === line} onClick={() => select(line)}>
+                      aria-pressed={index === markedRow} onClick={() => select(line)}>
                       <UnicodeFormulaText text={line} />
                       {writing && <Pencil className="cx-call-board-pencil" size={14} aria-hidden="true" />}
                     </button>
@@ -168,6 +208,13 @@ export function RealtimeCallBoard({ board, onPoint, selected, open, waiting, tog
                 );
               })}
             </ol>
+            {starts.length > 1 && <nav className="cx-notebook-pages" aria-label="Defter sayfaları">
+              <button type="button" className="cx-call-chip" disabled={!page} onClick={() => setPinnedRow(starts[page - 1])}>Önceki</button>
+              <span aria-live="polite">{page + 1} / {starts.length}</span>
+              <button type="button" className="cx-call-chip" disabled={page + 1 >= starts.length}
+                onClick={() => setPinnedRow(page + 2 === starts.length ? null : starts[page + 1])}>Sonraki</button>
+            </nav>}
+            </>
           ) : waiting ? <p className="cx-call-board-body" role="status">Açıklama hazırlanıyor…</p> : null}
           </>}
           </div>

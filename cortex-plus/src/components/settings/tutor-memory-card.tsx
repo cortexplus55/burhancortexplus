@@ -98,7 +98,7 @@ export function TutorMemoryCard() {
   if (state.kind === "loading" || state.kind === "hidden") return null;
 
   return (
-    <section className="cp-set-group cp-tmem" aria-labelledby="cp-tmem-title">
+    <section id="ogretmen-notlari" className="cp-set-group cp-tmem" tabIndex={-1} aria-labelledby="cp-tmem-title">
       <h2 id="cp-tmem-title" className="cp-set-group-title">
         {COPY.title}
       </h2>
