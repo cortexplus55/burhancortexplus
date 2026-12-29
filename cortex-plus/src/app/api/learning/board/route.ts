@@ -214,15 +214,27 @@ export async function POST(request: Request) {
     if (previous.state === "pending") return errorResponse(409, "operation_in_progress");
   }
 
+  // İstemci istek kimliği göndermese de kaydı kesinleştirmeden önce doğrula.
+  // Eski akışta, bu iki işlem arasındaki kapanışta ücret kalıyor, ders kayboluyordu.
+  const legacyId = delivery ? null : crypto.randomUUID();
+  let legacySaved = false;
   const outcome = await runWithTeacherModel(service, {
     userId,
     actionCode: BOARD_ACTION_CODE,
     idempotencyKey: key,
     ...(parsed.data.approvedCredits !== undefined ? { approvedCredits: parsed.data.approvedCredits } : {}),
-    ...(delivery ? {
-      hardDeadlineMs: 225_000,
-      beforeCommit: (result: BoardResult, reservation: string) => delivery.save(result, reservation, characterId),
-    } : {}),
+    hardDeadlineMs: 225_000,
+    beforeCommit: async (result: BoardResult, reservation: string) => {
+      if (delivery) return delivery.save(result, reservation, characterId);
+      if (!legacyId) throw new Error("board_id_missing");
+      legacySaved = await saveBoardLesson(service, {
+        id: legacyId, userId, prepId: prepId ?? null, question,
+        title: resultTitle(result), mode: result.mode,
+        model: result.mode === "board" ? result.model : { title: result.title, text: result.text },
+        teacherCharacter: characterId,
+      });
+      if (!legacySaved) throw new Error("board_not_saved");
+    },
     label: "teacher_board",
     topic: question,
     prepTitle: prep?.title ?? null,
@@ -254,21 +266,10 @@ export async function POST(request: Request) {
   }
   if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
 
+  if (!legacyId || !legacySaved) return errorResponse(409, "operation_in_progress");
   const result = outcome.result;
-  const boardId = crypto.randomUUID();
-  const saved = await saveBoardLesson(service, {
-    id: boardId,
-    userId,
-    prepId: prepId ?? null,
-    question,
-    title: resultTitle(result),
-    mode: result.mode,
-    model: result.mode === "board" ? result.model : { title: result.title, text: result.text },
-    teacherCharacter: characterId,
-  });
-
   markFirstTitle(result);
-  return respond(boardId, result, character.name, saved);
+  return respond(legacyId, result, character.name, true);
 
   function markFirstTitle(result: BoardContent) {
     // İlk başlık öğretim hafızasına (bayrak açıksa; ilk tahtada paket boş olsa da yazılır ki sonraki tahta bilsin).

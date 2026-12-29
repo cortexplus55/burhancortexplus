@@ -41,6 +41,19 @@ function mockService(
 }
 
 describe("refundStalePendingReservations — allowlist", () => {
+  it.each([true, false, "unavailable"])("tahtada yalnız kilitli tutar denetiminin sonucu sayılır · %s", async outcome => {
+    const { service } = mockService([{ id: "tahta", action_code: "BOARD_LESSON_GENERATE", status: "pending" }]);
+    const rpc = vi.fn(async () => {
+      if (outcome === "unavailable") throw new Error("missing function");
+      return { data: outcome, error: null };
+    });
+    Object.assign(service, { rpc });
+    expect(await refundStalePendingReservations(service, { force: true })).toBe(outcome === true ? 1 : 0);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("refund_stale_board_reservation", {
+      p_user_id: "u1", p_reservation_id: "tahta",
+    });
+  });
+
   beforeEach(() => {
     resetStaleCleanupCooldownForTests();
   });

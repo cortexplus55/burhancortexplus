@@ -91,6 +91,7 @@ function schema() {
     slice(wallet,"ALTER TABLE public.credit_wallets","CREATE OR REPLACE FUNCTION public.grant_welcome_credits"),
     slice(wallet,"CREATE OR REPLACE FUNCTION public.credit_commit","REVOKE ALL ON FUNCTION public.welcome_credit_amount"),
     source("20261228200000_credit_reservation_scope"),
+    source("20261229094000_stale_board_refund"),
     slice(source("20261211170000_tahta_dersleri"), "CREATE TABLE IF NOT EXISTS public.board_lessons", "ALTER TABLE public.board_lessons"),
     "INSERT INTO auth.users(id) VALUES ('"+USER+"'); INSERT INTO profiles(id) VALUES ('"+USER+"');",
     "INSERT INTO credit_wallets(user_id,period_credits,period_credits_total,period_expires_at,bonus_topup_credits) "+

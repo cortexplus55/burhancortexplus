@@ -269,7 +269,12 @@ describe("uçlar", () => {
   it("tahta: yerleşimden geçmiş model, imzalı ses belirteci ve öğretmenin adı döner", async () => {
     withUser.mockResolvedValue(ctx(prepService(true)));
     const model = boardSampleModel("newton");
-    runWithTeacherModel.mockResolvedValue({ ok: true, result: { mode: "board", model, attempts: 1, repaired: [] } });
+    runWithTeacherModel.mockImplementation(async (_service, options) => {
+      const result = { mode: "board", model, attempts: 1, repaired: [] };
+      await options.beforeCommit(result, "reservation");
+      expect(saveBoardLesson).toHaveBeenCalledTimes(1);
+      return { ok: true, result };
+    });
     saveBoardLesson.mockResolvedValue(true);
     const { POST } = await import("@/app/api/learning/board/route");
     const response = await POST(new Request("http://localhost/api/learning/board", { method: "POST", body: JSON.stringify({ question: "Newton'un ikinci yasası" }) }));
@@ -290,6 +295,22 @@ describe("uçlar", () => {
     expect(runWithTeacherModel).not.toHaveBeenCalled();
   });
 
+  it("istek kimliği olmayan eski istemcide de kayıt yoksa tahsilata izin vermez", async () => {
+    withUser.mockResolvedValue(ctx(prepService(true)));
+    saveBoardLesson.mockResolvedValueOnce(false);
+    runWithTeacherModel.mockImplementationOnce(async (_service, options) => {
+      await expect(options.beforeCommit({ mode: "notebook", title: "Işık", text: "Enerji" }, "r"))
+        .rejects.toThrow("board_not_saved");
+      return { ok: false, status: 503, error: "delivery_failed" };
+    });
+    const { POST } = await import("@/app/api/learning/board/route");
+    const response = await POST(new Request("http://localhost/api/learning/board", {
+      method: "POST", body: JSON.stringify({ question: "Işık nedir?" }),
+    }));
+    expect(response.status).toBe(503);
+    expect(saveBoardLesson).toHaveBeenCalledTimes(1);
+  });
+
   it("tahta: hazırlığın notu, kuralları ve şema sayfası yazara gider", async () => {
     withUser.mockResolvedValue(ctx(prepService(true)));
     loadPrepChatGrounding.mockResolvedValue({
@@ -300,12 +321,13 @@ describe("uçlar", () => {
       sourceRules: ["g = 10 alınız."],
     });
     let captured: { prompt?: unknown } = {};
-    runWithTeacherModel.mockImplementation(async (_service, options: { work: (ask: unknown) => Promise<unknown> }) => {
+    runWithTeacherModel.mockImplementation(async (_service, options: { work: (ask: unknown) => Promise<unknown>; beforeCommit: (r: unknown, id: string) => Promise<void> }) => {
       const fake = vi.fn(async (_system: string, user: string) => {
         captured = { prompt: user };
         return boardSampleScript("newton");
       });
       const result = (await options.work(fake)) as { ok: true; result: unknown };
+      await options.beforeCommit(result.result, "reservation");
       return { ok: true, result: result.result };
     });
     saveBoardLesson.mockResolvedValue(true);
@@ -329,7 +351,7 @@ describe("uçlar", () => {
     });
     let captured = "";
     let model: { elements: { kind: string }[] } | null = null;
-    runWithTeacherModel.mockImplementation(async (_service, options: { work: (ask: unknown) => Promise<unknown> }) => {
+    runWithTeacherModel.mockImplementation(async (_service, options: { work: (ask: unknown) => Promise<unknown>; beforeCommit: (r: unknown, id: string) => Promise<void> }) => {
       const fake = vi.fn(async (_system: string, user: string) => {
         captured = user;
         const script = boardSampleScript("newton");
@@ -337,6 +359,7 @@ describe("uçlar", () => {
         return { ...script, steps: [...script.steps, { type: "figure", documentId: DOC, page: 3 }] };
       });
       const result = (await options.work(fake)) as { ok: true; result: { model: typeof model } };
+      await options.beforeCommit(result.result, "reservation");
       model = result.result.model;
       return { ok: true, result: result.result };
     });

@@ -33,7 +33,7 @@ export async function checkBoard(db,userId) {
     },
   };
   const requestId = randomUUID();
-  const key = "board:"+requestId;
+  const key = "board:"+userId+":"+requestId;
   const question = "Bir kenarı 4 cm olan karenin alanı nedir?";
   const { model, severe } = layoutBoard({ title:"Karenin alanı",question,summary:["İki kenarı çarp."],
     steps:[{type:"say",text:"Karede kenarlar eşittir."},{type:"formula",id:"a",tex:"4 \\times 4 = 16"},
@@ -50,7 +50,18 @@ export async function checkBoard(db,userId) {
   db.restart();
   assert.equal((await recover()).state,"pending");
   assert.equal(reserve(),first);
-  db.sql("SELECT credit_refund("+literal(first)+");");
+  const stale = (id,user=userId) => db.sql("SELECT refund_stale_board_reservation("+literal(user)+","+literal(id)+");");
+  const age = id => db.sql("UPDATE credit_reservations SET created_at=now()-interval '2 days',"+
+    "updated_at=now()-interval '2 days' WHERE id="+literal(id)+";");
+  assert.equal(stale(first),"f");
+  age(first);
+  assert.equal(stale(first,randomUUID()),"f");
+  db.sql("UPDATE credit_reservations SET amount=6 WHERE id="+literal(first)+";");
+  assert.equal(stale(first),"f");
+  assert.equal(balance(),95);
+  db.sql("UPDATE credit_reservations SET amount=5 WHERE id="+literal(first)+";");
+  assert.equal(stale(first),"t");
+  assert.equal(stale(first),"f");
   db.restart();
   assert.equal((await recover()).state,"refunded");
   assert.equal(balance(),100);
@@ -75,5 +86,10 @@ export async function checkBoard(db,userId) {
   assert.equal(db.sql("SELECT count(*) FROM board_lessons;"),"1");
   assert.equal(db.sql("SELECT count(*) FROM credit_reservations WHERE status='committed';"),"1");
   assert.equal(db.sql("SELECT sum(delta) FROM credit_ledger;"),"-5");
+  age(second);
+  assert.equal(stale(second),"f");
+  assert.equal(balance(),95);
+  assert.equal(db.sql("SELECT count(*) FROM credit_ledger WHERE entry_type='refund';"),"1");
+  console.log("PASS stale board: fresh, wrong owner, wrong amount and committed protected, one verified refund");
   console.log("PASS board PostgreSQL restart at reserve, refund, save and commit, one delivery, net five credits");
 }

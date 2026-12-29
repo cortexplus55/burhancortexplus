@@ -432,6 +432,7 @@ export const STALE_REFUND_ACTION_CODES: readonly ActionCode[] = [
   "AUDIO_SYNTHESIZE",
   // A podcast reservation covers one generation request (at most 300 seconds).
   "PODCAST_GENERATE",
+  "BOARD_LESSON_GENERATE",
   /**
    * Canlı sesli öğretmenin dakikası (21 Kasım 2026): her dakika en geç bir sonraki dakikada, bitişte ya da bekçide
    * kesinleşir. 10 dakikadan eski "bekliyor" satırı yalnız işlev çökünce kalır; öğrenci lehine iade edilir.
@@ -484,6 +485,17 @@ export async function refundStalePendingReservations(
       if (!(STALE_REFUND_ACTION_CODES as readonly string[]).includes(code)) continue;
       if (code === "DOCUMENT_PAGE_PROCESS" || !row.user_id || row.status !== "pending") continue;
       if (options.userId && options.userId !== row.user_id) continue;
+      if (code === "BOARD_LESSON_GENERATE") {
+        // Kayıt, sahiplik, özgün kesinti ve süre aynı kilit içinde denetlenir.
+        // Göç eksikse ya da kanıt yoksa genel iade yoluna düşme.
+        try {
+          const settled = await service.rpc("refund_stale_board_reservation", {
+            p_user_id: row.user_id, p_reservation_id: row.id,
+          });
+          if (settled.data === true && !settled.error) refunded += 1;
+        } catch { /* Kesinleşen iade sonraki taramada zaten listelenmez. */ }
+        continue;
+      }
       // RPC yanıtı kaybolabilir veya bu sırada iş kesinleşmiş olabilir.
       // Yalnız aynı kullanıcıya aynı tutar döndüyse say.
       await refundCredits(service, row.id).catch(() => undefined);
