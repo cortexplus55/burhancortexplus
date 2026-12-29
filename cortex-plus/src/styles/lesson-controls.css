@@ -169,6 +169,8 @@
   .cx-call[data-board="true"] .cx-call-board .cx-lesson-paper:has(> .cx-call-board-list) .cx-call-figure { max-height: 37dvh; margin: 0 auto; }
 }
 
+/* Satırlar gizlendiğinde ölçülen alanın da daralıp sayfa sayısını artırmasını engelle. */
+.cx-call[data-board="true"] .cx-call-board:has(.cx-call-board-list) { flex: 1 1 0; }
 .cx-call-board-list:not([data-measuring]) > li[data-outside] { display:none; }
 .cx-call-board-list > li[data-carry] { color:var(--call-ink-blue); border-bottom:1px dashed currentColor; }
 .cx-notebook-pages { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:6px; grid-column:1/-1; font:500 14px/1.4 var(--font-ui,sans-serif); }

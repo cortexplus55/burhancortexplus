@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeRefundPlan,
+  refundCreditSummary,
   isPaymentRefundLedgerEntry,
   reconcileDeltaRef,
   refundLedgerIdempotencyKey,
@@ -267,5 +268,19 @@ describe("refundLedgerIdempotencyKey / labels", () => {
         idempotency_key: "payment_refund:cp:full",
       }),
     ).toBe(true);
+  });
+});
+
+describe("İade hareketi açıklaması", () => {
+  it("eşzamanlı veya daha yeni hak korunduğunda öğrenciye harcama atfetmez", () => {
+    const label = refundCreditSummary({state:"applied",reversed:0,unrecovered:600});
+    expect(label).toContain("600 kredi geri alınamadı");
+    expect(label).toContain("karşılaştırın");
+    expect(label).not.toMatch(/harcanmış|0 kredi geri alındı/u);
+  });
+  it("kısmi geri almayı ayırır, bekleyen siparişi tamamlanmış göstermez", () => {
+    expect(refundCreditSummary({state:"applied",reversed:250,unrecovered:50})).toContain("250 kredi geri alındı · 50 kredi geri alınamadı");
+    expect(refundCreditSummary({state:"pending",reversed:250})).toBe("");
+    expect(refundCreditSummary(null)).toBe("");
   });
 });

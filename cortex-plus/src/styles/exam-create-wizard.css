@@ -3654,3 +3654,20 @@
   .apw .apw-track-picker, .apw .apw-subject-form, .apw .apw-official-entry + .apw-subject-form,
   .apw .apw-subject-form .apw-subject-next { margin-top: .375rem; }
 }
+
+.apw-daily-minutes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.apw-daily-minutes select {
+  min-height: 44px;
+  font-size: 1rem;
+  padding-inline: 0.6rem;
+  color: var(--c-text);
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border-strong);
+  border-radius: 0.85rem;
+}

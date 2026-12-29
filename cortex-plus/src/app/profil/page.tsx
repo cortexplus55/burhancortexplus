@@ -1,3 +1,4 @@
+import { SettingsSearch } from "@/components/settings/settings-search";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -62,7 +63,7 @@ export default async function ProfilPage() {
             week={dashboard.week}
             stats={week}
           />
-        ) : null}
+        ) : <SettingsSearch profile memoryAvailable={memoryAvailable} />}
         <ProfileCard
           name={name}
           initial={initial}

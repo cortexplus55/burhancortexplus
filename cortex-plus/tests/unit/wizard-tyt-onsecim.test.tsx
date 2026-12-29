@@ -233,3 +233,129 @@ it("3.10 · analiz biterken süreyi 30 dakikaya indirip kalan soruları atlayın
   const body = JSON.parse(String(creates()[0]![1]?.body));
   expect(body).toMatchObject({dailyMinutes:30,documentIds:["document"],examDate,topics:["Basınç","Kaldırma kuvveti"]});
 });
+
+describe("Özel sınavın günlük süresi", () => {
+  const wizard = () => render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={vi.fn()} />);
+  const duration = () => within(screen.getByRole("group", { name: "Günlük çalışma süresi" }));
+  const pick30 = () => fireEvent.click(duration().getByRole("button", { name: "30 dk" }));
+  const selectMath = () => fireEvent.click(screen.getAllByRole("button", { name: "Matematik" })[0]!);
+
+  it("30 dk seçimini sekme kapanırken bir kez yazar, geri yükler, sıfırlayınca 45 dk seçer", () => {
+    const panel = wizard();
+    selectMath();
+    expect(duration().getAllByRole("button").map(button => button.textContent)).toEqual([
+      "25 dk", "30 dk", "45 dk", "60 dk", "90 dk",
+    ]);
+    pick30();
+    window.dispatchEvent(new Event("pagehide"));
+    panel.unmount();
+    const writes = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "PUT");
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(String(writes[0]![1]?.body)).draft).toMatchObject({ subject: "Matematik", dailyMinutes: 30 });
+    expect(readExamWizardDraft()?.dailyMinutes).toBe(30);
+
+    wizard();
+    expect(duration().getByRole("button", { pressed: true }).textContent).toBe("30 dk");
+    fireEvent.click(screen.getByRole("button", { name: "Baştan başla" }));
+    fireEvent.click(screen.getByRole("button", { name: "Evet, baştan başla" }));
+    expect(readExamWizardDraft()).toBeNull();
+    selectMath();
+    expect(duration().getByRole("button", { pressed: true }).textContent).toBe("45 dk");
+  });
+
+  it.each([30, 35])("uzak taslaktaki %i dakikayı aynı değerle gösterir", async dailyMinutes => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ draft: {
+      v: 1, step: "modality", updatedAt: new Date().toISOString(), subject: "Fizik", dailyMinutes,
+    } }));
+    wizard();
+    const minutes = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Günlük süre" });
+    expect(minutes.value).toBe(String(dailyMinutes));
+  });
+
+  it("dokunulmayan sekme kapanırken başka sekmenin yeni süresini ezmez", () => {
+    const draft = parseExamWizardDraft({
+      v: 1, step: "date", updatedAt: new Date().toISOString(), subject: "Fizik", dailyMinutes: 45,
+    })!;
+    writeExamWizardDraft(draft);
+    const panel = wizard();
+    writeExamWizardDraft({ ...draft, dailyMinutes: 30 });
+    panel.unmount();
+    expect(readExamWizardDraft()?.dailyMinutes).toBe(30);
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+  });
+
+  it("geciken uzak taslak öğrencinin yeni 30 dk seçimini ezmez", async () => {
+    vi.useFakeTimers();
+    let resolve!: (response: Response) => void;
+    const remote = new Promise<Response>(done => { resolve = done; });
+    vi.mocked(fetch).mockReturnValueOnce(remote);
+    wizard();
+    selectMath();
+    pick30();
+    await act(async () => {
+      resolve(Response.json({ draft: {
+        v: 1, step: "date", updatedAt: new Date().toISOString(), subject: "Eski ders", dailyMinutes: 90,
+      } }));
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    expect(duration().getByRole("button", { pressed: true }).textContent).toBe("30 dk");
+    expect(readExamWizardDraft()).toMatchObject({ subject: "Matematik", dailyMinutes: 30 });
+    const writes = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "PUT");
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(String(writes[0]![1]?.body)).draft.dailyMinutes).toBe(30);
+  });
+
+  it("hesap değişirse çıkışta önceki öğrencinin 30 dk seçimini yazmaz", () => {
+    const panel = wizard();
+    selectMath();
+    pick30();
+    setExamWizardDraftOwner("another-user");
+    panel.unmount();
+    expect(readExamWizardDraft()).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+  });
+
+  it("analiz biterken değiştirilen süre hem planda hem oluşturma isteğinde kalır", async () => {
+    vi.useFakeTimers();
+    const examDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+    writeExamWizardDraft(parseExamWizardDraft({
+      v: 1, step: "language", updatedAt: new Date().toISOString(), subject: "Fizik", examDate,
+      materials: [{ id: "document", fileName: "Fizik.pdf", pageCount: 12 }],
+    })!);
+    let ready!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { ready = resolve; });
+    const net = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/exam-prep/intake")) return pending;
+      if (String(input).endsWith("/documents/process")) return Response.json({ status: "completed" });
+      if (String(input).endsWith("/exam-prep/create") && init?.method === "POST") return Response.json({ prepId: "plan" });
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", net);
+    wizard();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(net.mock.calls.some(([url]) => String(url).endsWith("/exam-prep/intake"))).toBe(true);
+    const next = () => fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
+    next();
+    const minutes = screen.getByRole<HTMLSelectElement>("combobox", { name: "Günlük süre" });
+    expect(minutes.value).toBe("45");
+    await act(async () => {
+      fireEvent.change(minutes, { target: { value: "30" } });
+      ready(Response.json({ draft: { topics: ["Basınç"] } }));
+    });
+    expect(minutes.value).toBe("30");
+    next();
+    fireEvent.click(screen.getAllByRole("radio")[0]!);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    next();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(screen.getByTestId("plan-summary")).toBeTruthy();
+    expect(screen.getByText(/Günde 30 dakika/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hadi öğrenmeye başlayalım" }));
+    const creates = () => net.mock.calls.filter(([url]) => String(url).endsWith("/exam-prep/create"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(creates()).toHaveLength(1);
+    expect(JSON.parse(String(creates()[0]![1]?.body))).toMatchObject({
+      dailyMinutes: 30, documentIds: ["document"], examDate, topics: ["Basınç"],
+    });
+  });
+});

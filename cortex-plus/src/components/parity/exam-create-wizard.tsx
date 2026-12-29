@@ -2722,10 +2722,10 @@ export function ExamCreateWizard({
         <section className="apw-step">
           <h1>{WIZARD_COPY.modalityTitle}</h1>
           <TeacherSay>{WIZARD_COPY.modalityLead}</TeacherSay>
-          <label className="apw-card-hint">
+          <label className="apw-card-hint apw-daily-minutes">
             Günlük süre{" "}
             <select value={dailyMinutes} onChange={event => setDailyMinutes(Number(event.target.value))}>
-              {DAILY_MINUTE_CHOICES.map(value => <option key={value} value={value}>{value} dk</option>)}
+              {dailyMinuteChoices(dailyMinutes).map(value => <option key={value} value={value}>{value} dk</option>)}
             </select>
           </label>
           <div className="apw-choices" role="group" aria-label="Çalışma biçimi">
@@ -3568,7 +3568,7 @@ export function DateStep({
         <h2 className="apw-card-title">Günlük çalışma süresi</h2>
         <p className="apw-card-hint">Her gün ayırabileceğin süre; plan günlere bu süreye göre dağıtılır.</p>
         <div className="apw-seg-wrap apw-seg-wrap--even" role="group" aria-label="Günlük çalışma süresi">
-          {DAILY_MINUTE_CHOICES.map((minutes) => (
+          {dailyMinuteChoices(dailyMinutes).map((minutes) => (
             <button
               key={minutes}
               type="button"
@@ -3661,4 +3661,10 @@ function CheckRow({
       </span>
     </button>
   );
+}
+
+function dailyMinuteChoices(current: number) {
+  return DAILY_MINUTE_CHOICES.some(minutes => minutes === current)
+    ? DAILY_MINUTE_CHOICES
+    : [...DAILY_MINUTE_CHOICES, current].sort((a, b) => a - b);
 }

@@ -862,23 +862,64 @@ describe("merkezi kredi göçü (PGlite)", () => {
       expect(await sale.refund()).toMatchObject({ ok: true, noop: true });
     });
 
-    it("başka siparişin bekleyen iadesini veya başka bir referansı kullanmaz", async () => {
+    async function pendingRenewal(timing: "ordered" | "same") {
       const user = await newAccount();
       const a = await order(user);
       const b = await order(user);
       await a.pay();
       await b.pay();
+      // PGlite ardışık işlemlere aynı zamanı verebilir. Yalnız bu iki hak kaydının sırasını sabitle.
+      const grants = await db.query(
+        `UPDATE credit_ledger a SET created_at = b.created_at - $4::interval
+           FROM credit_ledger b
+          WHERE a.user_id = $1 AND b.user_id = a.user_id
+            AND a.entry_type = 'period_grant' AND b.entry_type = 'period_grant'
+            AND a.idempotency_key = $2 AND b.idempotency_key = $3
+          RETURNING a.created_at = b.created_at AS simultaneous`,
+        [user, "paytr:" + a.merchant_oid, "paytr:" + b.merchant_oid, timing === "ordered" ? "1 second" : "0 seconds"],
+      );
+      expect(grants.rows).toEqual([{ simultaneous: timing === "same" }]);
       const pending = (await db.query<{ id: string }>(
         "INSERT INTO refunds(payment_id, amount_try, reason) VALUES ($1, 59900, $2) RETURNING id",
         [b.id, JSON.stringify({ kind: "payment_refund", state: "pending", ref: "held", payment_id: b.id })],
       )).rows[0]!.id;
+      return { user, a, b, pending };
+    }
+
+    it("başka siparişin bekleyen iadesini veya başka bir referansı kullanmaz", async () => {
+      const { user, a, b, pending } = await pendingRenewal("ordered");
       const before = await snapshot(user);
       expect(await a.refund(59900, "held", pending)).toMatchObject({ ok: false, error: "pending_refund_mismatch" });
       expect(await b.refund(100, "held", pending)).toMatchObject({ ok: false, error: "pending_refund_mismatch" });
       expect(await b.refund(59900, "other", pending)).toMatchObject({ ok: false, error: "pending_refund_mismatch" });
       expect(await snapshot(user)).toEqual(before);
-      expect(await b.refund(59900, "held", pending)).toMatchObject({ ok: true, refund_id: pending, reversed: 600 });
+      expect(await b.refund(59900, "held", pending)).toMatchObject({
+        ok: true, refund_id: pending, reversed: 600, unrecovered: 0, skip_subscription: false,
+      });
+      expect((await wallet(user)).period_credits).toBe(0);
       expect(await b.refund(59900, "held", pending)).toMatchObject({ ok: true, noop: true });
+    });
+
+    it("aynı anda yazılan iki dönem hakkı ayırt edilemezse 600 kredi korunur ve iade bir kez kaydedilir", async () => {
+      const { user, b, pending } = await pendingRenewal("same");
+      const before = await snapshot(user);
+      expect(before.wallet.period_credits).toBe(600);
+      expect(await b.refund(59900, "held", pending)).toMatchObject({
+        ok: true, refund_id: pending, is_full: true, to_reverse: 600, reversed: 0, unrecovered: 600,
+        skip_subscription: true, cancel_subscription: false, shrink_period_end: null,
+      });
+      expect(await snapshot(user)).toEqual(before);
+      expect(await b.refund(59900, "held", pending)).toMatchObject({ ok: true, noop: true });
+      expect(await snapshot(user)).toEqual(before);
+      const records = await db.query(
+        `SELECT p.status, r.id, r.amount_try, r.reason::jsonb AS detail
+           FROM payments p JOIN refunds r ON r.payment_id = p.id WHERE p.id = $1`,
+        [b.id],
+      );
+      expect(records.rows).toMatchObject([{
+        status: "refunded", id: pending, amount_try: 59900,
+        detail: { state: "applied", ref: "held", reversed: 0, unrecovered: 600, skip_subscription: true },
+      }]);
     });
   });
 
