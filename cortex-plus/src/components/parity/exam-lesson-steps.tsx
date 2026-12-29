@@ -7,7 +7,6 @@ import { dedupePathLabels } from "@/lib/learning/path-labels";
 import { Listen } from "./lesson-listen";
 import { LessonRevisit } from "./lesson-revisit";
 import { OfflineSave } from "@/components/native/offline-study";
-import { repairExamples } from "@/lib/learning/lesson-repair";
 import { lessonRevisit, markRevisit, type RevisitItem, type RevisitMarks } from "@/lib/learning/lesson-revisit";
 import { useLocalNotebookVoice, useNotebookVoice } from "./live-notebook/notebook-voice";
 import { LESSON_WAIT_LIMIT_MS, showsWaitStep } from "./lesson-wait";
@@ -1583,10 +1582,11 @@ export function ExamLessonSteps({
         : picked != null && answerIndex != null && picked === answerIndex),
   );
   const hasVerdict = Boolean(check && revealed && !ungradable && (gradeResult || answerIndex != null));
-  const repair = step.kind === "section" && hasVerdict && !correct && gradeResult && rawCheck
-    ? repairExamples(play, step.sectionIndex, [rawCheck.prompt, gradeResult.retryCheck?.prompt ?? ""], gradeResult, picked)
-      .find(candidate => !step.blocks.some(block => block.type === "example" && block.example.prompt === candidate.prompt))
-    : undefined;
+  const repair = step.kind === "section" && hasVerdict && !correct && !gradeResult?.unmeasured
+    ? gradeResult?.repairExample : undefined;
+  const canSkip = mustAnswer && !guided && !building && !!onFinish && !!onRevisit && !grading && !advancing &&
+    ((step.kind === "section" && !lessonAnswers[step.sectionIndex]) ||
+      (step.kind === "retry" && !retryAnswers[step.sectionIndex]));
 
   function resetAnswer() {
     pendingGrade.current = null;
@@ -1827,7 +1827,8 @@ export function ExamLessonSteps({
     <a className="als-icon" href={closeHref} aria-label="Dersi kapat"><X className="h-4 w-4" aria-hidden /></a>
   ) :
     onClose || closeHref ? (
-      <button type="button" className="als-icon" onClick={requestClose} aria-label="Dersi kapat">
+      <button type="button" className="als-icon" onClick={requestClose} aria-label="Dersi kapat"
+        title={canSkip ? "Soruyu geç veya dersten çık" : undefined} aria-haspopup="dialog">
         <X className="h-4 w-4" aria-hidden />
       </button>
     ) : null;
@@ -2004,6 +2005,14 @@ export function ExamLessonSteps({
               <button type="button" className="als-cta" onClick={() => setCloseConfirmOpen(false)}>
                 Derse dön
               </button>
+              {canSkip && (
+                <button type="button" className="als-secondary" onClick={() => {
+                  setCloseConfirmOpen(false);
+                  void next();
+                }}>
+                  Soruyu geç · ölçülmez
+                </button>
+              )}
               <button type="button" className="als-secondary als-secondary--danger" onClick={confirmClose}>
                 Çık
               </button>

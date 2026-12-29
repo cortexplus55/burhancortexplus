@@ -26,7 +26,7 @@ export type CheckGradeVariant = "primary" | "retry";
 
 export type PublicSectionCheck = Omit<
   SectionCheck,
-  "answerIndex" | "answer" | "expectedPoints" | "acceptedPhrasings" | "optionWhy" | "whyRight" | "whyWrong" | "explanation"
+  "answerIndex" | "answer" | "expectedPoints" | "acceptedPhrasings" | "optionWhy" | "whyRight" | "whyWrong" | "explanation" | "repairExample"
 > & {
   /** Açıklama cevaptan sonra sunucudan gelir; oynatmada yok. */
   explanation?: string;
@@ -402,6 +402,7 @@ export function gradeExplainAnswer(
 }
 
 export type GradeCheckResult = {
+  repairExample?: { prompt: string; solution: string };
   /** Ne yanlış ne başarı. Cevabı açıklama, tekrara alma, ilerlemeye yazma. */
   unmeasured?: true;
   clarification?: "partial" | "skip";

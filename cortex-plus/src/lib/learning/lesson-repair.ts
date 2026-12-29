@@ -1,4 +1,5 @@
-import { screenConcept } from "./lesson-v3";
+import { screenCheck, screenConcept, type LessonV3 } from "./lesson-v3";
+import { nearDuplicate } from "./item-dedup";
 import type { PublicLessonV3 } from "./lesson-play-v3";
 import type { GradeCheckResult } from "./lesson-play";
 import type { RevisitItem } from "./lesson-revisit";
@@ -9,6 +10,38 @@ export const lessonStem = (line: string) =>
 const terms = (line: string) => new Set(lessonStem(line).split(" ")
   .filter(token => token.length >= 4 && !/^(?:doğru|yanlış|olan|için|daha|göre|örnek|çünkü|olarak|hangisi)$/u.test(token))
   .map(token => token.slice(0, 5)));
+
+/** Only the graded check's own sealed example may be new. Never mine a future page or
+ * present a worked example the student has already read as an alternative. */
+export function freshRepairExample(lesson: LessonV3, index: number, grade: GradeCheckResult) {
+  const screen = lesson.screens[index];
+  const check = screen && screenCheck(screen);
+  const extra = check?.repairExample;
+  if (!extra || grade.correct || grade.half || grade.unmeasured || !screen.source?.page ||
+      extra.file !== screen.source.file || extra.page !== screen.source.page ||
+      extra.concept !== screenConcept(screen)) return;
+  const pattern = (s: string) => lessonStem(s).replace(/\p{N}+/gu, "#");
+  function repeats(a: string, b: string) {
+    const x = pattern(a), y = pattern(b);
+    return x === y || (Math.min(x.length, y.length) >= 12 && (x.includes(y) || y.includes(x))) ||
+      nearDuplicate(x, y);
+  }
+  const used = [check.prompt, check.explanation, grade.retryCheck?.prompt, grade.explanation,
+    grade.whyWrong, grade.whyRight, ...(grade.optionWhy ?? [])];
+  for (const part of lesson.screens.slice(0, index + 1)) {
+    for (const block of part.blocks) {
+      if (block.type === "example") used.push(block.example.prompt, block.example.solution);
+      if (block.type === "text") used.push(block.text);
+      if (block.type === "check") {
+        used.push(block.check.prompt);
+        if (part !== screen) used.push(block.check.repairExample?.prompt, block.check.repairExample?.solution);
+      }
+    }
+  }
+  if (repeats(extra.prompt, extra.solution) ||
+      used.some(s => s && (repeats(extra.prompt, s) || repeats(extra.solution, s)))) return;
+  return { prompt: extra.prompt, solution: extra.solution };
+}
 
 /** Match the student's actual choice to an existing solved example. Do not
  * reuse the primary or retry prompt, cross a source, or open a later screen. */

@@ -114,10 +114,10 @@ it("zorlanılan kavram ilk sıradadır, doğru yanıta da aynı yerden dönüleb
   expect(screen.queryByText(example.solution)).toBeNull();
 });
 
-function mount(correct: boolean) {
+function mount(correct: boolean, repairExample?: typeof example) {
   const onFinish = vi.fn();
   const onRevisit = vi.fn();
-  const grade = vi.fn().mockResolvedValue({ correct, explanation: answer });
+  const grade = vi.fn().mockResolvedValue({ correct, explanation: answer, repairExample });
   const props = { lesson, onFinish, onRevisit, gradeCheck: grade, positionKey: "lesson:active" };
   const { unmount } = render(<ExamLessonSteps {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
@@ -207,10 +207,32 @@ it("farklı örnek yoksa tereddüt için takvim kaydı sözü vermez", async () 
   } finally { vi.unstubAllGlobals(); }
 });
 
-it("K014 • gerekçeli örnekten sonraki ikinci yanlış dersi kilitlemez ve ilk yanıtı değiştirmez", async () => {
-  const { onFinish, grade } = mount(false);
+it("K014 • tek örnekli eski derste ipucunu gösterir, önceki çözümü yeni diye tekrarlamaz", async () => {
+  mount(false);
   await screen.findByText(/Yanlış/);
-  expect(screen.getByLabelText("Farklı örnek").textContent).toContain(example.solution);
+  expect(screen.getByText(answer)).toBeTruthy();
+  expect(screen.queryByLabelText("Farklı örnek")).toBeNull();
+  expect(screen.queryByText(example.solution)).toBeNull();
+});
+
+it("K014 • öğrenci kavramayı geçince doğru, yanlış, tekrar veya değerlendirme yazılmaz", async () => {
+  const grade = vi.fn(), onFinish = vi.fn(), onRevisit = vi.fn();
+  render(<ExamLessonSteps lesson={lesson} gradeCheck={grade} onFinish={onFinish} onRevisit={onRevisit} onClose={vi.fn()} />);
+  for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Dersi kapat" }));
+  fireEvent.click(screen.getByRole("button", { name: /Soruyu geç.*ölçülmez/ }));
+  await waitFor(() => expect(onFinish).toHaveBeenCalledWith([], {}, {}));
+  expect(grade).not.toHaveBeenCalled();
+  expect(onRevisit).toHaveBeenCalledWith([]);
+});
+
+it("K014 • gerekçeli örnekten sonraki ikinci yanlış dersi kilitlemez ve ilk yanıtı değiştirmez", async () => {
+  const fresh = { prompt: "Bir saat altı eş zaman aralığına bölündü. Tek aralığın paydası nedir?",
+    solution: "Saatteki aralıkları say. Altı eş aralık, bir saatin altıda birini gösterir." };
+  const { onFinish, grade } = mount(false, fresh);
+  await screen.findByText(/Yanlış/);
+  expect(screen.getByLabelText("Farklı örnek").textContent).toContain(fresh.solution);
+  expect(screen.queryByText(example.solution)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
   fireEvent.click(screen.getByRole("button", { name: /Başla/ }));
   fireEvent.click(screen.getByRole("button", { name: /Bir/ }));

@@ -6,6 +6,15 @@ import { pageFacts, pageLesson } from "@/lib/learning/local-practice/page-lesson
 const fixture = (name: string) => readFile("tests/fixtures/" + name);
 const pdf = "application/pdf";
 
+it("Newton notu okunuyor ama üç gerekçeli soru yok, fizik dersini başka belgeden kurmaz", async () => {
+  const bytes = await fixture("feature-audit/Fizik-Newtonun-Hareket-Yasalari.pdf");
+  const { pages } = await extractText(bytes, pdf, 1, 1);
+  const text = pages[0].replace(/\s+/gu, " ");
+  expect(text).toMatch(/sağa 30 N, sola 12 N.*sağa doğru 18 N/);
+  expect(text).not.toMatch(/Soru 1 *:|Gerekçe *:/);
+  expect(await pageLesson(bytes, "not.pdf", 1)).toBe("insufficient");
+}, 30_000);
+
 it("AYT fasikülünde 65 sayfa gerçekte okunur, genel ders için olmayan örnek dayatılmaz", async () => {
   const bytes = await fixture("sinav-seti/AYT-Biyoloji-Insan-Fizyolojisi.pdf");
   const { ok, total, pages } = await extractText(bytes, pdf);

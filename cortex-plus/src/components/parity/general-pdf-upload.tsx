@@ -75,7 +75,11 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
           reason === "no_text" ? "Sayfada okunabilir metin yok. Tarama için metin katmanı gerekiyor." :
           reason === "too_dense" ? "Bu sayfa çok yoğun. Daha kısa bir bölüm seç." :
           "Yeterli açıklama ve doğrulanabilir örnek bulamadım. Başka bir sayfa seçebilirsin.";
-        setError("Bu PDF henüz desteklenmiyor. " + detail);
+        setError(reason === "insufficient"
+          ? "Sayfayı okudum. Bu pilotta doğrulanabilir örnek ve üç gerekçeli soru aynı sayfada olmalı. " +
+            "Başka bir sayfa seç veya şu başlıkları sırayla yazıp her birinin sonuna iki nokta koy. " +
+            "Konu, Anlatım, Çözümlü örnek, Çözüm. Soru 1, Soru 2 ve Soru 3 için ayrı ayrı Cevap ve Gerekçe ekle."
+          : "Bu PDF henüz desteklenmiyor. " + detail);
       } else if (response.status === 404 && attached) {
         setError("Bu belge hazır değil veya erişilemiyor. Sohbete dönüp tek bir PDF seçebilirsin.");
       } else if (response.status === 409) {

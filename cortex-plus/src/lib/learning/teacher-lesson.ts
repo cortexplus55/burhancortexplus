@@ -556,6 +556,10 @@ export const TEACHER_SYSTEM =
   "Tek doğru şık. Soru cevabı vermesin; sayma sorusu ('kaç tür vardır') yok. " +
   "explanation doğru cevabın nedenini söyler VE her çeldiricinin gerçekte ne olduğunu söyler. optionWhy her şık için bir " +
   `ya da iki cümle (şık sayısı kadar). ${WRONG_OPTION_COACHING_RULE} ` +
+  "Yanlışta aynı açıklamayı yineleme, hatayı başka bir yöntemle açıkla. Yalnız aynı kaynak sayfasında aynı kavramı " +
+  "farklı bir bağlamda gösteren ikinci bir çözümlü örnek varsa check.repairExample ekle. concept, file ve page " +
+  "ekranın kavramı ve kaynağıyla birebir eşleşsin. prompt ve solution kısa olsun. Önceki örneği, ana soruyu veya " +
+  "tekrar sorusunu kopyalama, sadece sayıları değiştirme. Kaynak yetersizse bu alanı yazma. " +
   // 29 Ekim 2026 (Paket H): kök tamlığı ve anahtar–açıklama kuralı ders, test ve deneme yazarında aynı metin.
   `${OPTION_ORDER_RULE} ${FUNCTION_NOTATION_RULE} ${SELF_CONTAINED_STEM_RULE} ${KEY_CONSISTENCY_RULE} ` +
   "review: öğrenci bu soruyu yanlış yaparsa ders sonunda sorulan ikinci sorudur; tam bir soru yaz (prompt, options, " +

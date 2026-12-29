@@ -38,7 +38,7 @@ export function LessonPlay({ life, listenFirst, sampleOwner, subject }: { life: 
           {lessonBuilding && (payload as { previewCorrected?: boolean }).previewCorrected ? (
             <p className="als-time-chip" role="status">İlk ekran kontrol edildi ve güncellendi.</p>
           ) : null}
-          {/* Yapısal ders adım adım gelir: her bölüm kendi kontrolüyle biter ve öğrenci cevaplamadan ilerleyemez. */}
+          {/* Bir kontrolü geçmek cevap veya yanlış kaydı oluşturmaz. */}
           <ExamLessonSteps
             key={attemptId + ":" + life.generationId}
             positionKey={life.resumeEnabled && !life.reviewSaved && attemptId && life.generationId

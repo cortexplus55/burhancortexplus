@@ -5,7 +5,8 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api/guards";
 import { meaningEnabled, tryMeaning } from "../meaning";
 import { buildLessonRetryCheck, sealSectionCheck, resolveCheckForGrade, gradeLessonSectionCheck, type CheckGradeVariant, type LessonCheckAnswer } from "@/lib/learning/lesson-play";
-import { readLessonV2 } from "@/lib/learning/lesson-v3";
+import { readLessonV2, readLessonV3 } from "@/lib/learning/lesson-v3";
+import { freshRepairExample } from "@/lib/learning/lesson-repair";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import type { NodeContext } from "@/lib/learning/node/context";
 
@@ -57,6 +58,10 @@ export async function gradeCheckAction(context: NodeContext): Promise<NextRespon
       if (!verified.unmeasured && variant === "primary") verified.retryCheck = sealSectionCheck(buildLessonRetryCheck(section.check, language, body));
       return NextResponse.json({ ok: true, ...verified });
     }
+  }
+  if (variant === "primary" && !result.correct && !result.half && !result.unmeasured && section?.check?.repairExample) {
+    const original = readLessonV3(attempt.payload.lesson);
+    if (original) result.repairExample = freshRepairExample(original, sectionIndex, result);
   }
   return NextResponse.json({ ok: true, ...result });
 }
