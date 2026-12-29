@@ -1,3 +1,4 @@
+import { draftScope } from "@/lib/student/draft-scope";
 import { randomUUID } from "node:crypto";
 import {
   parityShellName,
@@ -82,7 +83,7 @@ export async function loadParityShellProps(
       protected: streakState.protected,
       used: streakState.used,
     },
-    account,
+    account: { ...account, draftScope: draftScope(userId) },
     emailUnverified,
     promo,
     recentConversations,

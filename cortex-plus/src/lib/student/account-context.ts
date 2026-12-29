@@ -12,6 +12,7 @@ import { getSessionUserContext } from "@/lib/auth/session-context";
 import { walletSummaryFromRow, type WalletSummary } from "@/lib/credits/wallet-view";
 
 export type StudentAccountContext = {
+  draftScope?: string;
   audience: Audience;
   balance: number;
   freeAllowanceRemaining: number;

@@ -40,6 +40,7 @@ export type ReservationResult =
       ok: false;
       reason:
         | "insufficient_credits"
+        | "price_changed"
         | "invalid_action"
         | "document_too_large"
         | "operation_in_progress"
@@ -114,6 +115,8 @@ export async function reserveCredits(
     amount?: number;
     /** K1: `credit_tariff_v2` açıkken çağıranın hesapladığı tutar (ör. 150 karakterlik ses birimi, taranmış belge). */
     amountV2?: number;
+    /** Onay tutarı fiyat belirlemez. Sunucu tarifesi değiştiyse kesinti öncesinde dur. */
+    approvedCredits?: number;
     metadata?: Record<string, unknown>;
   } = {},
 ): Promise<ReservationResult> {
@@ -124,6 +127,7 @@ export async function reserveCredits(
       ? (options.amountV2 ?? options.amount ?? actionCreditCost(actionCode, quantity, "v2"))
       : (options.amount ?? actionCreditCost(actionCode, quantity));
   if (amount === null) return { ok: false, reason: "document_too_large" };
+  if (options.approvedCredits !== undefined && amount !== options.approvedCredits) return { ok: false, reason: "price_changed" };
   // K4: ücretsiz planda (bayrak free_daily_credits) Pro'ya özel işler kredisi olsa bile kapalı.
   if (amount > 0 && (await freePlanLocks(service, userId, actionCode))) {
     return { ok: false, reason: "insufficient_credits", refusal: { kind: "plus_required" } };
@@ -144,13 +148,21 @@ export async function reserveCredits(
     return { ok: false, reason: "insufficient_credits", refusal: { kind: "photo_abuse" } };
   }
 
-  const { data, error } = await service.rpc("credit_reserve_amount", {
-    p_user_id: userId,
-    p_action_code: actionCode,
-    p_amount: Math.max(0, Math.trunc(amount)),
-    p_idempotency_key: idempotencyKey,
-    p_metadata: { ...(options.metadata ?? {}), feature: featureForAction(actionCode), quantity },
-  });
+  const charge = Math.max(0, Math.trunc(amount));
+  // Eski şemada veya belirsiz RPC yanıtında ikinci bir ücret yolu deneme.
+  const { data, error } = actionCode === "BOARD_LESSON_GENERATE"
+    ? await service.rpc("credit_reserve_board_v2", {
+        p_user_id: userId,
+        p_amount: charge,
+        p_idempotency_key: idempotencyKey,
+      })
+    : await service.rpc("credit_reserve_amount", {
+        p_user_id: userId,
+        p_action_code: actionCode,
+        p_amount: charge,
+        p_idempotency_key: idempotencyKey,
+        p_metadata: { ...(options.metadata ?? {}), feature: featureForAction(actionCode), quantity },
+      });
 
   if (error) {
     const shortfall = parseInsufficient(error.message ?? "");
@@ -358,13 +370,16 @@ export type CreditWallet = {
 };
 
 /** Cüzdanın iki havuzu (süresi geçmiş paket kredisi 0 gösterilir; SQL ilk kesintide 0'lar). */
-export async function readCreditWallet(service: SupabaseClient, userId: string): Promise<CreditWallet | null> {
+export async function readCreditWallet(service: SupabaseClient, userId: string, options: { requireRow?: boolean } = {}): Promise<CreditWallet | null> {
   const { data, error } = await service
     .from("credit_wallets")
     .select("period_credits, period_credits_total, period_expires_at, bonus_topup_credits, welcome_credits_granted_at")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) return null;
+  if (options.requireRow && (!data || !Number.isSafeInteger(data.period_credits) ||
+      !Number.isSafeInteger(data.bonus_topup_credits) || data.period_credits < 0 || data.bonus_topup_credits < 0 ||
+      (data.period_expires_at != null && !Number.isFinite(Date.parse(data.period_expires_at))))) return null;
   const row = (data ?? {}) as Record<string, unknown>;
   const expiresAt = typeof row.period_expires_at === "string" ? row.period_expires_at : null;
   const expired = expiresAt !== null && Date.parse(expiresAt) <= Date.now();
