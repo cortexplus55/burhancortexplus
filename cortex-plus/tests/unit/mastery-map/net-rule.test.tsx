@@ -14,7 +14,8 @@ import { makeFakeDb } from "../helpers/fake-supabase";
 afterEach(cleanup);
 
 it("K033 · LGS kartında aynı öğrencinin aralığı yeni sonuçla güncellenir ve hesapla aynı kural yazılır", async () => {
-  const subject = buildSetupTree("lgs").subjects.find((s) => s.key === "lgs-2027-matematik")!;
+  const programId = "lgs-2027-matematik";
+  const subject = buildSetupTree("lgs").subjects.find((s) => s.key === programId)!;
   const unit = subject.units[0]!;
   const prefs = { officialPlan: { exam: "lgs", units: [{ unitId: unit.id, programId: unit.programId }] } };
   const { code, text } = unit.outcomes[0]!;
