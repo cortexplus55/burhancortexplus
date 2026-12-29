@@ -5,69 +5,68 @@
   kayboldu" diyor.
 - Proje uzun süre duraklayıp kurtarılamıyor ya da bölge arızası.
 
-## Bugünkü durum (11 Aralık 2026)
+## Bugünkü durum (17 Aralık 2026, G1)
 - Supabase **Free**: Supabase'in kendi otomatik yedeği **yok**, PITR yok.
 - **Gece yedeği GitHub Actions'ta** (ücretsiz): `.github/workflows/veritabani-yedek.yml`. Her gece 03:00
   (İstanbul) canlı veritabanının `public`, `auth` ve `supabase_migrations` şemalarının dökümünü alır, içeriğini
-  doğrular, AES-256 ile şifreler, şifreyi açma provası yapar ve 14 gün saklanan bir Actions dosyası (artifact)
-  olarak bırakır. Şifresiz döküm hiçbir yere yüklenmez, bağlantı adresi günlüğe yazılmaz.
+  doğrular, **açık anahtarla (age) şifreler**, açma provası yapar ve Supabase Storage'daki **özel `db-backups`
+  kovasına** yükler. 14 günden eski yedekler aynı işte silinir.
+- **Neden değişti:** repo herkese açık. 16 Aralık'a kadar yedek, Actions dosyası (artifact) olarak bırakılıyordu ve
+  herkes indirebiliyordu (şifreliydi, ama simetrik parolayla). Artık artifact yok; koşucuda yalnız **açık anahtar**
+  durur, yedeği açan **gizli anahtar yalnız ürün sahibinde**.
 - **İş kendi kendini denetler; biri tutmazsa kırmızı düşer** (kırmızı iş GitHub'dan e-posta gönderir):
-  - depo sırlarından biri yoksa (11 Aralık 2026'ya kadar iş bu durumda "başarılı" bitip yedek almadan
-    atlıyordu; ilk zamanlanmış çalışma, 11 Aralık 14:35 UTC, tam böyle geçti ve dosya bırakmadı),
+  - Sırlardan biri yoksa iş **kırmızı** düşer (11 Aralık 2026'ya kadar iş bu durumda "başarılı" bitip yedek almadan
+    atlıyordu),
   - sunucu sürümü okunamazsa (bağlantı adresi ya da şifre yanlış),
   - döküm 100 KB'tan küçükse,
   - `pg_restore --list`'te `public.profiles`, `public.documents`, `public.credit_wallets`, `auth.users` ve
     `supabase_migrations.schema_migrations` tablolarının **verisi** yoksa,
-  - şifreli dosya aynı parolayla açılınca dökümün birebir aynısını vermezse (açma provası).
-- Döküm kabı koşucunun kullanıcısıyla çalışır (kök olarak yazılan dosyayı `shred -u` silemezdi; iş hiç
-  çalışmadığı için bu hata 11 Aralık'a kadar görülmemişti).
+  - açma provası tutmazsa: dosya ürün sahibinin anahtarına ve yalnız koşucuda yaşayan geçici bir anahtara şifrelenir;
+    geçici anahtarla açılan dosya dökümün birebir aynısı olmalı (geçici anahtar iş bitince silinir),
+  - kova özel değilse, yükleme düşerse ya da kovadaki dosyanın boyutu yereldekiyle aynı değilse.
 - **Kapsam dışı:** Storage dosyaları (`lesson-audio` ses önbelleği, `video/` sahneleri, öğrencinin yüklediği
   belge asılları). Ses yeniden üretilebilir (ücretli); belge asılları için yedek yok.
 - Bütün göçler eklemeli (`supabase/migrations/`); yıkıcı SQL ürün sahibinde.
-- Supabase Pro'ya geçiş (günlük yedek, 7 gün; PITR isteğe bağlı) **sonraya** bırakıldı. Geçilince gece yedeği
-  ikinci kopya olarak kalabilir.
 
 ## Kurulum (bir kez, ürün sahibi)
 
-### 1. İki GitHub sırrını ekle
+### 1. Gizli anahtarı sakla
+G1'i hazırlayan oturum anahtar çiftini üretti ve gizli anahtarı `C:\Users\burha\cortex-yedek-age-anahtari.txt`
+dosyasına yazdı. **Bu dosyanın içeriğini parola yöneticine taşı, sonra dosyayı sil.** Kaybolursa yedekler açılamaz.
+Açık anahtar (gizli değil) iş akışının `BACKUP_AGE_RECIPIENT` satırında.
+
+### 2. GitHub sırları
 GitHub → `cortexplus55/burhancortexplus` → **Settings → Secrets and variables → Actions → New repository secret**.
 
 | Ad | Değer |
 |---|---|
-| `SUPABASE_DB_URL` | Supabase → proje `dgjfyewgrukglsehyntc` → üstteki **Connect** → **Session pooler** → URI. `[YOUR-PASSWORD]` yerine veritabanı şifresini yaz (şifreyi bilmiyorsan: Project Settings → Database → **Reset database password**; uygulama bu şifreyi kullanmıyor, Supabase'in HTTPS anahtarlarıyla çalışıyor). |
-| `BACKUP_PASSPHRASE` | Uzun, rastgele bir parola (en az 24 karakter). **Parola yöneticinde sakla**: kaybolursa yedekler açılamaz. Kimseyle paylaşma, dosyaya yazma. |
+| `SUPABASE_DB_URL` | (zaten var) Supabase → **Connect** → **Session pooler** → URI, şifreli. |
+| `SUPABASE_BACKUP_KEY` | Supabase → proje `dgjfyewgrukglsehyntc` → **Project Settings → API Keys** → **secret key** (`sb_secret_…`). Yalnız yedeği özel kovaya yüklemek için. Ayrı bir secret key oluşturup adını "github-yedek" koymak, gerektiğinde tek başına iptal etmeyi kolaylaştırır. |
 
-Sırlardan biri yoksa iş **kırmızı** düşer ("Depo sırrı eksik" yazar). Sırları ekledikten sonra hemen 2. adım:
-zamanlanmış çalışmayı beklemeyin.
+`BACKUP_PASSPHRASE` artık kullanılmıyor; silebilirsin.
 
-### 2. İlk yedeği elle çalıştır
-GitHub → **Actions** → solda **Veritabanı yedeği** → **Run workflow** → `main` → **Run workflow**. Birkaç
-dakika sonra iş yeşil olmalı; sayfanın altında `veritabani-yedek-YYYYMMDD-HHMM` adlı dosya görünür.
-Kırmızıysa adımın günlüğüne bak: "Sunucu sürümü okunamadı" genelde yanlış bağlantı adresi ya da şifredir.
+### 3. İlk yedeği elle çalıştır
+GitHub → **Actions** → **Veritabanı yedeği** → **Run workflow** → `main`. İş yeşil olmalı; Supabase → Storage →
+`db-backups` kovasında `cortex-YYYYMMDD-HHMM.dump.age` ve `.sha256` görünür. Kova **Private** olmalı.
 
-### 3. Sentry uyarılarını aç
-Sentry → proje → **Alerts → Create Alert → Issues**. Üç kural; her birinde eylem
-**Send a notification to: Member / e-posta** → `cortexplus@cortexplus.app`, ortam `production`.
+### 4. Sentry uyarıları
+Sentry → proje → **Alerts → Create Alert → Issues**: "Yeni hata", "Ani artış" (saatte 50+), "Geri dönen hata";
+eylem e-posta `cortexplus@cortexplus.app`, ortam `production`, Action interval 30 dakika.
 
-| Kural adı | Koşul (WHEN) | Not |
-|---|---|---|
-| Yeni hata | "A new issue is created" | Daha önce hiç görülmemiş her hata. |
-| Ani artış | "The issue is seen more than 50 times in 1 hour" | Sayıyı trafiğe göre ayarla; amaç yayından sonra patlayan hatayı yakalamak. |
-| Geri dönen hata | "The issue changes state from resolved to unresolved" | Çözüldü denen hata tekrar çıkınca. |
-
-Her kuralda **Action interval** 30 dakika yeterli (aynı hata için e-posta yağmuru olmasın). Kaydettikten sonra
-kuralın sayfasındaki **Send Test Notification** ile e-postanın geldiğini gör.
-
-## Yedeği indirip açmak
-1. Actions → Veritabanı yedeği → istediğin gecenin çalıştırması → altta yedek dosyasını indir, zip'i aç
-   (`cortex-YYYYMMDD-HHMM.dump.gpg` ve `.sha256`).
-2. Bütünlük: `sha256sum -c cortex-YYYYMMDD-HHMM.sha256` → `OK` yazmalı.
-3. Şifreyi çöz (parola sorulur):
+## Yedeği indirip açmak (geri yükleme)
+1. Supabase → Storage → `db-backups` → istediğin gecenin `.dump.age` ve `.sha256` dosyalarını indir.
+2. Bütünlük: `sha256sum -c cortex-YYYYMMDD-HHMM.sha256` → `OK`.
+3. Şifreyi çöz (age gerekir; Windows: `winget install FiloSottile.age`). Gizli anahtarı parola yöneticinden geçici
+   bir dosyaya (`anahtar.txt`) koy:
    ```
-   gpg --decrypt --output cortex.dump cortex-YYYYMMDD-HHMM.dump.gpg
+   age -d -i anahtar.txt -o cortex.dump cortex-YYYYMMDD-HHMM.dump.age
    ```
 4. İçine bak: `pg_restore --list cortex.dump | head` (PostgreSQL 15+ istemcisi gerekir).
-5. İşin bitince şifresiz `cortex.dump` dosyasını sil.
+5. İşin bitince şifresiz `cortex.dump` ve geçici `anahtar.txt` dosyalarını sil.
+
+16 Aralık 2026'dan önceki yedekler Actions dosyasıydı ve simetrik parolayla (gpg) şifreliydi:
+`gpg --decrypt --output cortex.dump cortex-YYYYMMDD-HHMM.dump.gpg`. Yeni yerde taze yedek oluşunca eski Actions
+dosyaları silinir.
 
 ## Geri dönüş provası (ayda bir; ilki lansmandan önce)
 1. Supabase'de **ayrı, boş** bir proje aç (aynı bölge, Frankfurt). Canlı projeye dokunma.
