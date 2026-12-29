@@ -12,6 +12,16 @@ const h = vi.hoisted(() => ({
   recover: vi.fn(), buy: vi.fn(), restore: vi.fn(), ensure: vi.fn(), prices: vi.fn(), credit: vi.fn(), status: vi.fn(), refresh: vi.fn(),
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
+// jsdom lacks IndexedDB. Only the storage transport is simulated here.
+// The process-restart test covers strict writes and actual Chromium storage.
+const journal = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("@/lib/billing/store-journal", () => ({
+  journalTransaction: async (user: string, change: (stored: unknown) => { value: unknown; write?: unknown }) => {
+    const result = change(journal.get(user));
+    if (result.write !== undefined) journal.set(user, result.write);
+    return result.value;
+  },
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
 vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("@/lib/credits/wallet-store", () => ({ refreshCredits: h.credit }));
@@ -509,4 +519,51 @@ it.each(["refunded", "cancelled", "expired"])("iade, iptal ve süresi dolmuş d�
   expect(loadStoreIntent(student)).toBeNull();
   expect(mount().queryByText("Derse devam et")).toBeNull();
   expect(h.credit).toHaveBeenCalledTimes(outcome === "expired" ? 1 : 0);
+});
+
+it("satın alma öncesi kalıcı kaydı bekler, kapanışta bellekteki kopya olmasa da aynı ürünü denetler", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  const { claimAttempt } = await import("@/lib/billing/pending-store");
+  const item = { productId: "ek_kredi_200", kind: "consumable" as const, startedAt: Date.now(),
+    returnTo: "/deneme-sinavlari/ilk/dugum/konu?private=gizli" };
+  const first = await claimAttempt(student, item);
+  expect(first.created).toBe(true);
+  expect(JSON.stringify(journal.get(student))).not.toContain("gizli");
+  expect(loadStoreIntent(student)).toBeNull();
+  const view = await start("buy");
+  expect(h.buy).not.toHaveBeenCalled();
+  expect(h.recover).not.toHaveBeenCalled();
+  expect(loadStoreIntent(student)?.productId).toBe(item.productId);
+  h.recover.mockResolvedValueOnce(transactionId);
+  h.status.mockResolvedValueOnce(Response.json({ state: "credits" }));
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Tekrar kontrol et" })); });
+  expect(h.buy).not.toHaveBeenCalled();
+  expect(h.recover).toHaveBeenCalledWith(student, item.productId, item.kind, item.startedAt);
+  expect(h.credit).toHaveBeenCalledOnce();
+  expect(loadStoreReturn(student)).toBe("/deneme-sinavlari/ilk/dugum/konu");
+});
+
+it("aynı ürün için eski kapatma yeni girişimi silmez, başka hesap ve iki saat sınırı kilidi aşmaz", async () => {
+  const { claimAttempt, closeAttempt, pendingAttempt } = await import("@/lib/billing/pending-store");
+  const item = { productId: "ek_kredi_200", kind: "consumable" as const, startedAt: Date.now(), returnTo: null };
+  const first = await claimAttempt(student, item);
+  expect(first.created).toBe(true);
+  expect(await pendingAttempt("other")).toBeNull();
+  vi.advanceTimersByTime(7_200_001);
+  expect(await claimAttempt(student, item)).toEqual({ created: false, intent: first.intent });
+  expect(await closeAttempt(student, first.intent.attemptId)).toBe(true);
+  const second = await claimAttempt(student, { ...item, startedAt: Date.now() });
+  expect(second.created).toBe(true);
+  expect(second.intent.attemptId).not.toEqual(first.intent.attemptId);
+  expect(await closeAttempt(student, first.intent.attemptId)).toBe(false);
+  expect(await pendingAttempt(student)).toEqual(second.intent);
+});
+
+it("okunamayan mevcut girişimi ezmez veya ödeme başlatmaz", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  journal.set(student, { incomplete: true });
+  await start("topup");
+  expect(h.buy).not.toHaveBeenCalled();
+  expect(journal.get(student)).toEqual({ incomplete: true });
+  expect(h.toast.error).toHaveBeenCalledWith(expect.stringContaining("Ödeme başlatılmadı"));
 });
