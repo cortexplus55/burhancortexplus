@@ -9,7 +9,7 @@ export type LibraryEntry = {
   ready?: boolean;
   repeated?: boolean;
   resumeKey?: string;
-  quote?: { id: string; doc: string; file: string; page: number; target: number };
+  quote?: { id: string; doc: string; file: string; page: number; target: number; start?: number; end?: number };
 };
 
 // Search across folders without merging different course journeys or changing

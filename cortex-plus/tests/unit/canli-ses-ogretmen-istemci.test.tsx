@@ -245,6 +245,27 @@ describe("ses çubuğu", () => {
     expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ reason: "credits" }));
   });
 
+  it("K083 · mikrofonu reddedip yazıya dönünce yeniden açılış tekrar izin istemez", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ character: "bilge" })));
+    const view = makeVoiceClient({ micError: "NotAllowedError" });
+    const write = vi.fn();
+    const open = () => render(<RealtimeVoiceBar confirmStart conversationId="ders"
+      onContinueWriting={write} onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);
+    const first = open();
+    await flush(50);
+    expect(view.deps.getUserMedia).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Konuşmaya başla" }));
+    await screen.findByText(MIC_DENIED_MESSAGE);
+    fireEvent.click(screen.getByRole("button", { name: "Yazıyla devam et" }));
+    expect(write).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ conversationId: "ders", seconds: 0 }));
+    first.unmount();
+    open();
+    await flush(300);
+    expect(screen.getByRole("button", { name: "Konuşmaya başla" })).toBeTruthy();
+    expect(view.deps.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(view.calls).toHaveLength(0);
+  });
+
   it("mikrofon izni reddedilirse dostça yol gösterir; oturum açılmaz; yeniden denenebilir", async () => {
     const view = makeVoiceClient({ micError: "NotAllowedError" });
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);

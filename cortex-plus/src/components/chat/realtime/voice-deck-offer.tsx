@@ -21,8 +21,9 @@ export function VoiceDeckOffer({ request, onDecision, balance }: {
   const topic = pdf ? "Seçili PDF" : resolveDeckTopic(command, request.history);
   if (!topic) return null;
   const approvedCredits = CREDIT_COSTS[command.kind];
+  const insufficient = balance !== undefined && balance < approvedCredits;
   const decide = (accept: boolean) => {
-    if (answered.current) return;
+    if (answered.current || (accept && insufficient)) return;
     answered.current = true;
     onDecision(accept ? { ...request, message, approvedCredits } : null);
   };
@@ -30,11 +31,11 @@ export function VoiceDeckOffer({ request, onDecision, balance }: {
     <div className="min-w-0 shrink-0" role="group" aria-label="Kart üretimi onayı">
       <p className="truncate text-sm" title={topic}>{topic}</p>
       {balance !== undefined ? <p className="text-sm">
-        Bakiye {balance} Kredi · {balance < approvedCredits ? "Kredi yetersiz" :
+        Bakiye {balance} Kredi · {insufficient ? "Kredi yetersiz" :
           "İşlem sonrası " + (balance - approvedCredits) + " Kredi"}
       </p> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-        <button type="button" className="cx-deck-retry text-sm" onClick={() => decide(true)}>
+        <button type="button" className="cx-deck-retry text-sm disabled:opacity-50" disabled={insufficient} onClick={() => decide(true)}>
           {command.count} {command.kind === "true_false" ? "doğru yanlış sorusu" : "kart"} hazırla · {approvedCredits} Kredi
         </button>
         <button type="button" className="min-h-11 px-2 text-sm" onClick={() => decide(false)}>Vazgeç</button>

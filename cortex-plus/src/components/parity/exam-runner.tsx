@@ -1,6 +1,7 @@
 "use client";
 
 import { MAX_SKETCHES, readSketches, type Sketches } from "@/lib/learning/mock-exam/sketch";
+import { ExamPhotoAnswer } from "./exam-photo-answer";
 import { LessonDictation } from "./lesson-dictation";
 import { useExamDevice } from "./exam-device";
 import { studioScreen } from "@/lib/studio-screen";
@@ -100,6 +101,8 @@ export function ParityExamRunner({
   const [waitingForNetwork, setWaitingForNetwork] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const [untimed, setUntimed] = useState(false);
+  const [feedback, setFeedback] = useState<{ id: string; value: string; message: string } | null>(null);
+  const checkNumber = useRef(0);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
@@ -472,6 +475,27 @@ export function ParityExamRunner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitingForNetwork, finished, device.prompt]);
 
+  async function practiceFeedback(id: string, value: string) {
+    const round = ++checkNumber.current;
+    setFeedback(null);
+    const credentials = device.next(examId);
+    if (!credentials) return;
+    let message = "Şu anda kontrol edilemedi. Yanıtını değiştirebilirsin.";
+    try {
+      const response = await fetch("/api/learning/exam/practice-check", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ examId, ...credentials, questionId: id, choice: value }),
+      });
+      const body = await response.json();
+      if (response.ok && typeof body.correct === "boolean") {
+        message = body.correct ? "Doğru yanıt." : "Bu seçim doğru değil. İpucuna bakıp tekrar deneyebilirsin.";
+      }
+    } catch { /* Bağlantı olmasa da seçim taslakta kalır. */ }
+    if (round === checkNumber.current && !device.blocked.current && !submitting.current) {
+      setFeedback({ id, value, message });
+    }
+  }
+
   function setAnswer(value: string) {
     if (!current) return;
     const previousValue = answersRef.current[current.id];
@@ -485,6 +509,9 @@ export function ParityExamRunner({
     answersRef.current = next;
     setAnswers(next);
     remember();
+    if (untimed && (type === "mcq" || type === "true_false") && value !== previousValue) {
+      void practiceFeedback(current.id, value);
+    }
   }
 
   function setFlag(reason: "again" | "uncertain" | null) {
@@ -830,6 +857,9 @@ export function ParityExamRunner({
               );
             })}
 
+          {untimed && feedback?.id === current.id && feedback.value === selected && (
+            <p role="status" className="text-sm font-medium">{feedback.message}</p>
+          )}
           {type === "numeric" && (
             <input
               type="text"
@@ -854,7 +884,15 @@ export function ParityExamRunner({
                 aria-label={`Soru ${index + 1} için cevabın`}
               />
               {untimed && !showFinish && !showExit && !showMap && !timeUp && (
-                <LessonDictation key={current.id} draft={typeof selected === "string" ? selected : ""} edit={setAnswer} />
+                <div className="flex flex-wrap items-center gap-2" key={current.id}>
+                  <LessonDictation draft={typeof selected === "string" ? selected : ""} edit={setAnswer} />
+                  <ExamPhotoAnswer examId={examId} questionId={current.id} questionIds={questions.map(item => item.id)}
+                    credentials={() => device.next(examId)}
+                    append={text => {
+                      const draft = answersRef.current[current.id];
+                      setAnswer(typeof draft === "string" && draft ? draft + "\n" + text : text);
+                    }} />
+                </div>
               )}
               <div className="mt-1 flex justify-between text-xs text-[color:var(--cp-muted)]">
                 <span>

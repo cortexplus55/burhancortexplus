@@ -115,6 +115,34 @@ describe("9.4 gerçek SQL ile cihaz seçimi, son tarih ve tek değerlendirme", (
     expect((await db.query("SELECT id FROM practice_exam_attempts")).rows).toHaveLength(1);
   });
 
+  it("K081 · iki cihazda ağ dönüşleri tek teslimi, son yanıtı ve bitiş anını korur", async () => {
+    const phone = await step("start");
+    const offline = { lease: phone.lease, runnerId: first, answers: late, sequence: 100 };
+    expect((await step("save", { lease: phone.lease, sequence: 1, answers: late })).code).toBe("ok");
+    const prompt = await step("start", { runnerId: second });
+    const tablet = await step("start", { runnerId: second, challenge: prompt.challenge });
+    expect(tablet).toMatchObject({ code: "ok", deadlineAt: phone.deadlineAt, answers: late });
+    const active = { runnerId: second, lease: tablet.lease, answers: original, flaggedIds: [question] };
+    expect((await step("save", { ...active, sequence: 1 })).code).toBe("ok");
+    for (const action of ["save", "claim", "save"]) {
+      const old = await step(action, offline);
+      expect(old).toMatchObject({ code: "conflict", deadlineAt: phone.deadlineAt });
+      expect(old).not.toHaveProperty("token");
+    }
+    const locked = await step("claim", { ...active, sequence: 2 });
+    expect(locked).toMatchObject({ code: "ok", startedAt: phone.startedAt, deadlineAt: phone.deadlineAt,
+      answers: original, flaggedIds: [question] });
+    expect((await step("claim", offline)).code).toBe("locked");
+    const written = await commit(locked.token);
+    expect(written).toBeTruthy();
+    expect(await commit(locked.token)).toBeNull();
+    expect((await step("save", offline)).code).toBe("completed");
+    expect((await step("claim", offline)).code).toBe("completed");
+    expect((await db.query("SELECT id, answers FROM practice_exam_attempts WHERE completed_at IS NOT NULL")).rows)
+      .toEqual([{ id: written, answers: { [question]: "B" } }]);
+    expect((await db.query("SELECT user_answer FROM practice_exam_item_reviews")).rows).toEqual([{ user_answer: "B" }]);
+  });
+
   it("geç cevabı yok sayar, tek kilit verir ve yarım kalmış notu aynı yanıtlarla kurtarır", async () => {
     const { lease } = await step("start");
     await step("save", { lease, sequence: 1, answers: original });

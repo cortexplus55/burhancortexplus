@@ -54,7 +54,9 @@ export function SourcePdfViewer({
   documentId,
   page,
   onPageChange,
+  citation,
 }: {
+  citation?: React.ReactNode;
   signedUrl: string;
   documentId?: string;
   /** Gösterilecek sayfa (1'den). Başlık ve sayaç da bunu okur. */
@@ -181,6 +183,7 @@ export function SourcePdfViewer({
           </button>
         </div>
       ) : null}
+      {!busy && !error ? citation : null}
       {documentId && !busy && !error ? <PdfQuote key={`${documentId}:${page}`} doc={documentId} page={page} /> : null}
       {error ? (
         <p className="cx-pdf-error" role="alert">
@@ -191,6 +194,7 @@ export function SourcePdfViewer({
         <div
           ref={hostRef}
           className={cn("cx-pdf-canvas-host", busy && "is-busy")}
+          hidden={busy || Boolean(error)}
           data-testid="pdf-page"
           data-page={shownPage || undefined}
         />

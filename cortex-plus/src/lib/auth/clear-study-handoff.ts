@@ -5,4 +5,17 @@ export function clearStudyHandoff() {
   for (const key of ["cp:tahta:cozum", "cortex-entry-prompt"]) {
     try { window.sessionStorage.removeItem(key); } catch { /* Depolama kapalı olsa da çıkışı tamamla. */ }
   }
+  try { window.localStorage.removeItem("cp:lesson:interrupted:v1"); } catch { /* Çıkışı engelleme. */ }
+  // Taslak içeriğini okumadan temizle. Bir anahtar silinemese de diğerlerini dene.
+  for (const [store, prefix] of [["localStorage", "cp:exam-draft:"], ["sessionStorage", "cp:exam-tab:"]] as const) {
+    try {
+      const storage = window[store];
+      for (let i = storage.length - 1; i >= 0; i--) {
+        try {
+          const key = storage.key(i);
+          if (key?.startsWith(prefix)) storage.removeItem(key);
+        } catch { /* Diğer kayıtları temizlemeye devam et. */ }
+      }
+    } catch { /* Engelli depolama çıkışı durduramaz. */ }
+  }
 }

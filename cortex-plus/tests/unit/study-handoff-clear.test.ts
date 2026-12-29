@@ -39,3 +39,16 @@ it("web ve mobil çıkışta ve kabul edilmiş silmede tüm geçiş verileri tem
     for (const method of ["clearStudyHandoff", "clearNotebookDrafts", "clearRunningJobs"]) expect(source).toContain(method + "()");
   }
 });
+
+it("ortak tarayıcıda önceki hesaba ait yazılı deneme yanıtlarını ve sekme kimliklerini bırakmaz", () => {
+  for (const id of ["1", "2", "3"]) {
+    localStorage.setItem("cp:exam-draft:" + id, "Yazılı yanıt " + id);
+    sessionStorage.setItem("cp:exam-tab:" + id, "sekme " + id);
+  }
+  localStorage.setItem("cp:lesson:interrupted:v1", "Son seçim");
+  localStorage.setItem("cp:theme", "system");
+  localStorage.setItem("cp:exam-draft-setting", "true");
+  clearStudyHandoff();
+  expect(Object.keys(localStorage).sort()).toEqual(["cp:exam-draft-setting", "cp:theme"]);
+  expect(sessionStorage.length).toBe(0);
+});

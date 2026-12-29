@@ -192,7 +192,7 @@ export function PodcastStudio({
   }
 
   /** İlk satırın sesi gelince (ya da ses hiç gelmezse) döner; geri kalanı arkada akar. */
-  async function fetchAudio(normalized: PodcastChapter[]): Promise<void> {
+  async function fetchAudio(normalized: PodcastChapter[], savedPodcastId?: string): Promise<void> {
     const expected = flattenLines(normalized);
     linesRef.current = [];
     completeRef.current = false;
@@ -235,7 +235,7 @@ export function PodcastStudio({
         const res = await fetch("/api/learning/podcast/audio", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ chapters: normalized, stream: true }),
+          body: JSON.stringify(savedPodcastId ? { savedPodcastId, stream: true } : { chapters: normalized, stream: true }),
         });
         if (res.status === 402) {
           openPaywall();
@@ -323,7 +323,7 @@ export function PodcastStudio({
     setIndex(0);
     setElapsedMs(0);
     setPlaying(false);
-    await fetchAudio(episode.chapters);
+    await fetchAudio(episode.chapters, episode.id);
     setPhase("play");
   }
 
@@ -396,14 +396,8 @@ export function PodcastStudio({
     setIndex(0);
     setPlaying(false);
 
-    /*
-      Ses ayrı bir istek ve ayrı bir bedel (900 karakter = 15 kredi; önbellekten
-      gelen cümle bedava). Senaryo kredisi bu noktada zaten harcandı, bu yüzden
-      ses gelmese bile senaryo ekranda kalıyor — öğrenci ödediği şeyi görüyor.
-      Ses üretimi başarısızsa ses kredisi sunucuda iade ediliyor
-      (synthesizeCharged). Kalkan tek şey robot ses.
-    */
-    await fetchAudio(normalized);
+    // Podcast bedeli sesi de içerir. Açılış ve ilk dinleme aynı kaydı kullanır.
+    await fetchAudio(normalized, script.data.podcastId ?? undefined);
     setPhase("play");
   }
 

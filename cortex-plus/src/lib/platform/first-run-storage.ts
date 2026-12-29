@@ -81,6 +81,19 @@ export function readFirstRunStart(now: number = Date.now()): FirstRunStart | nul
   }
 }
 
+/** Seçim başına tek otomatik açılış. İzin ekranı uygulamayı sonlandırabileceği için önce işaretle. */
+export function claimFirstRunCamera(start: FirstRunStart): boolean {
+  const current = readFirstRunStart();
+  if (start.source !== "foto" || current?.source !== "foto" || current.savedAt !== start.savedAt || current.cameraRequested) return false;
+  try {
+    window.localStorage.setItem(FIRST_RUN_START_KEY, JSON.stringify({ ...current, cameraRequested: true }));
+    return true;
+  } catch {
+    // İşaret yazılamıyorsa kamera yalnız öğrencinin dokunuşuyla açılır.
+    return false;
+  }
+}
+
 export function clearFirstRunStart(): void {
   try {
     window.localStorage.removeItem(FIRST_RUN_START_KEY);

@@ -37,6 +37,14 @@ describe("Konu defteri yetkisi", () => {
     expect(fake.db.tables.topic_quotes).toHaveLength(2);
   });
 
+  it("kayıtlı alıntının dosya, sayfa ve metin konumunu birlikte döndürür", async () => {
+    Object.assign(fake.db.tables.topic_quotes[0], { topic_id: topic, quote: "Basınç", start_char: 0, end_char: 6 });
+    const data = await (await GET(new Request(url + "?saved=1"))).json();
+    expect(data.groups[0].items).toContainEqual(expect.objectContaining({
+      title: "Basınç", quote: { id: note, doc, file: "Kitap.pdf", page: 12, target: 1, start: 0, end: 6 },
+    }));
+  });
+
   it("başkasının belgesini, defterini ve hazırlığını korur", async () => {
     owner.mockResolvedValue({ ok: true, ctx: { userId: id(6), service: fake.client } });
     expect((await POST(request(input))).status).toBe(404);

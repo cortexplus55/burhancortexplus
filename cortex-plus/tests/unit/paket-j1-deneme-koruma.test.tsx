@@ -24,6 +24,10 @@ const mocks = vi.hoisted(() => ({
   grade: vi.fn(),
 }));
 
+vi.mock("@/lib/upload/compress-image", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/upload/compress-image")>(),
+  localImageCanvas: async () => ({}), jpegPayload: () => "QQ==",
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: mocks.refresh }),
 }));
@@ -548,8 +552,53 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
     await tick();
     expect(Boolean(screen.queryByText("Sesle yaz · cihazda"))).toBe(untimed);
+    expect(Boolean(screen.queryByText("Fotoğraftan yaz"))).toBe(untimed);
     fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
     expect(screen.queryByText("Sesle yaz · cihazda")).toBeNull();
+  });
+
+  it("K024 · çevrimdışı seçilen fotoğrafın yalnız onaylı metni doğru sorunun taslağına eklenir", async () => {
+    useFakeClock();
+    const online = vi.spyOn(window.navigator, "onLine", "get");
+    const net = fakeFetch(url => url.includes("action=start")
+      ? startReply({ cursorIndex: 2, lease: Q[0], timeLeftSec: null, deadlineAt: null, untimed: true })
+      : { data: { questionId: Q[2], text: "Harekete zıttır." } });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    online.mockReturnValue(false);
+    const answer = screen.getByPlaceholderText("Cevabını yaz") as HTMLTextAreaElement;
+    fireEvent.change(answer, { target: { value: "Önceki satır" } });
+    fireEvent.change(screen.getByLabelText("Yanıt fotoğrafı"), { target: { files: [new File(["a"], "yanit.jpg")] } });
+    const reads = () => net.calls.filter(call => call.url.includes("/paper-read"));
+    expect(reads()).toHaveLength(0);
+    online.mockReturnValue(true);
+    fireEvent.click(screen.getByText("Fotoğrafı okut"));
+    await tick();
+    expect(reads()).toMatchObject([{ body: { singleOpenId: Q[2], questionIds: [Q[0], Q[2], Q[3]] } }]);
+    expect(answer.value).toBe("Önceki satır");
+    fireEvent.change(answer, { target: { value: "Güncel satır" } });
+    fireEvent.click(screen.getByText("Yanıta ekle"));
+    expect(answer.value).toBe("Güncel satır\nHarekete zıttır.");
+    expect(readExamDraft(window.localStorage, EXAM)?.answers).toEqual({ [Q[2]]: answer.value });
+    expect(JSON.stringify(readExamDraft(window.localStorage, EXAM))).not.toContain("data:image");
+    expect(net.grades()).toHaveLength(0);
+  });
+
+  it.each([true, false])("K023 · seçim dönütü yalnız öğretici çalışmada gelir · %s", async untimed => {
+    useFakeClock();
+    const net = fakeFetch((url, body) => url.includes("action=start")
+      ? startReply({ untimed, lease: Q[0] }) : { data: { correct: body.choice === "Pascal" } });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS} />);
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: /Newton/ }));
+    await tick();
+    expect(Boolean(screen.queryByText(/Bu seçim doğru değil/))).toBe(untimed);
+    fireEvent.click(screen.getByRole("button", { name: /Pascal/ }));
+    await tick();
+    expect(screen.queryByText(/Bu seçim doğru değil/)).toBeNull();
+    expect(Boolean(screen.queryByText("Doğru yanıt."))).toBe(untimed);
+    expect(net.calls.filter(call => call.url.endsWith("/practice-check"))).toHaveLength(untimed ? 2 : 0);
+    expect(net.grades()).toHaveLength(0);
   });
 
   it("öğretici çalışmada yalnız görünen sorunun yöntem ipucunu açar", async () => {

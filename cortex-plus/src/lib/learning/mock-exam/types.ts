@@ -53,7 +53,11 @@ export type MockExamBlueprint = {
    * "🎯 Çıkmış Sorulara Göre İkiz Sınav" (31 Ekim 2026, Paket J3 #11): belgedeki çıkmış sorular. Varsa yazar her konuda
    * bunların kök kalıbını ve zorluğunu örnek alır (`past-questions.ts`).
    */
-  pastStyle?: { count: number; questions: Array<{ text: string; kind: "mcq" | "open"; optionCount: number }> };
+  pastStyle?: {
+    count: number;
+    questions: Array<{ text: string; kind: "mcq" | "open"; optionCount: number }>;
+    stemKeys?: string[];
+  };
 };
 
 export type MockSourceRef = {

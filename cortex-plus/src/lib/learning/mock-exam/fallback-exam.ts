@@ -6,6 +6,7 @@
  */
 import "server-only";
 import { examReviewDigest } from "./independent-review";
+import { originalForPlan } from "./source-originality";
 import { mockDraftHasAnswerKey } from "./publication-key";
 import { singleChoiceSlots } from "./blueprint";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -118,7 +119,7 @@ function readBuild(blueprint: unknown): StoredBuild | null {
     v: raw.v,
     prepKey: raw.prepKey,
     specKey: typeof raw.specKey === "string" ? raw.specKey : "",
-    items: Array.isArray(raw.items) ? (raw.items as MockExamQuestionDraft[]).filter(mockDraftHasAnswerKey) : [],
+    items: Array.isArray(raw.items) ? (raw.items as MockExamQuestionDraft[]).filter(mockDraftHasAnswerKey).filter(originalForPlan(plan)) : [],
     topicsAttempted: Array.isArray(raw.topicsAttempted) ? raw.topicsAttempted.filter((item) => typeof item === "string") : [],
     topicTotal: typeof raw.topicTotal === "number" ? raw.topicTotal : 0,
     promised: typeof raw.promised === "number" ? raw.promised : 0,
@@ -534,7 +535,8 @@ async function publishExam(
   if (stored.failed && (!options?.allowFailed || stored.reservationId || stored.refunded)) return { ok: false };
   if (record.leaseToken !== stored.leaseToken || record.reservationId !== stored.reservationId) return { ok: false };
   if (stored.examId) return { ok: true, examId: stored.examId };
-  const bag = (record.items.length ? record.items : stored.items).filter(mockDraftHasAnswerKey);
+  const bag = (record.items.length ? record.items : stored.items)
+    .filter(mockDraftHasAnswerKey).filter(originalForPlan(stored.plan));
   const paper = publishReady(slotsForBuild({ ...stored, promised: record.promised || stored.promised }), bag, draftView);
   if (!paper.ok) return { ok: false };
   const questions = paper.items.map((item, index) => ({

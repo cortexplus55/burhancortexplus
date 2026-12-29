@@ -290,6 +290,8 @@ describe("sesli kart isteği", () => {
   const deckOperationId = "00000000-0000-4000-8000-000000000003";
   const message = "Fotosentez için 5 kart hazırla.";
   it.each(["Anlamadım, bir de beş kart hazırla.", "Bunu anlamadım, bir de beş kart hazırla",
+    "Son adımı anlamadım. Bir de beş kart hazırla.",
+    "Bilge, bu adımı tam anlamadım, bir de, beş tane kart hazırlar mısın?",
     "Hocam, burayı anlamadım. Ardından bu konudan 5 kart yap."])(
     "K015 · önce açıklar, sonra beş kartı tek onaya bırakır · %s", async text => {
     const history = [{ role: "user" as const, text: "Fotosentez nedir?" }];
@@ -324,10 +326,13 @@ describe("sesli kart isteği", () => {
   });
   const audio = (text: string) => [new File([text], "komut.wav", { type: "audio/wav" })];
 
-  it("PDF kartlarına önceki dersin metnini katmadan tek doğrulanmış dosyayı iletir", async () => {
+  it.each([
+    "Bu PDF’den 5 kart hazırla.",
+    "Hocam, bu PDF’den, bana beş tane bilgi kartı hazırlar mısın?",
+    "Seçtiğim PDF’yi kullanarak, beş kart hazırla.",
+  ])("K078 · PDF kartlarına önceki dersin metnini katmadan tek doğrulanmış dosyayı iletir · %s", async text => {
     const documentId = "00000000-0000-4000-8000-000000000005";
     const prepId = "00000000-0000-4000-8000-000000000006";
-    const text = "Bu PDF’den 5 kart hazırla.";
     const h = turnHarness();
     const events = await run(h, baseInput({
       deckOperationId, audioParts: audio(text), prepId,
@@ -340,6 +345,22 @@ describe("sesli kart isteği", () => {
     expect(h.llmCalls).toHaveLength(0);
     expect(h.searchDocuments).not.toHaveBeenCalled();
     expect(h.searchWeb).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "Son adımı anlamadım. Bir de beş kart hazırla demedim.",
+    "Son adımı anlamadım. Bir de, on, beş kart hazırla.",
+    "Bu adımı tam anlamadım, bir de beş kart hazırla ve podcast oluştur.",
+    "Bu PDF’den, beş kart hazırlama.",
+    "Bu PDF’den, değil diğerinden beş kart hazırla.",
+    "Bu PDF’den, on, beş kart hazırla.",
+  ])("K015 ve K078 · duraksamalı sözlerde iptali, alıntıyı veya belirsizliği teklife çevirmez · %s", async text => {
+    const h = turnHarness({ llm: [{ text: ["Nereden devam edelim?"] }] });
+    const events = await run(h, baseInput({
+      deckOperationId, audioParts: audio(text), history: [{ role: "user", text: "Fotosentez nedir?" }],
+      source: { mode: "mixed", documentIds: ["a"], documentNames: { a: "Ders.pdf" } },
+    }));
+    expect(events.some(e => e.t === "deck_request")).toBe(false);
   });
 
   it("sesli PDF komutunda belirsiz ses, dosya veya adet sohbet ya da deste başlatmaz", async () => {

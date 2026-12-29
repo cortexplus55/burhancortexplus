@@ -1,3 +1,4 @@
+import { shortExamScope } from "@/lib/learning/mock-exam/short-scope";
 import { TWIN_EXAM_QUESTION_COUNT } from "@/lib/learning/mock-exam/past-questions";
 import { after, NextResponse } from "next/server";
 import { createTimer } from "@/lib/learning/mock-exam/timing";
@@ -104,6 +105,20 @@ export async function POST(request: Request) {
   if (!parsed.success) return errorResponse(400, "invalid_input");
   // Faz 5 §3.2: "Hocanın İkiz Sınavı" her zaman tam 20 soru; istemcinin uzunluk seçimi yok sayılır.
   const body = parsed.data.twin === true ? { ...parsed.data, preset: undefined, questionCount: TWIN_EXAM_QUESTION_COUNT } : parsed.data;
+  if (body.scope === "topics" && !body.topicIds?.length) return errorResponse(400, "invalid_input");
+  if (body.preset === "short" && body.questionCount == null && !body.twin) {
+    let allowed: string[] | null;
+    try {
+      allowed = await shortExamScope(service, userId, body);
+    } catch {
+      return errorResponse(503, "generation_failed");
+    }
+    if (allowed !== null) {
+      if (!allowed.length) return errorResponse(400, "no_topics");
+      body.scope = "topics";
+      body.topicIds = allowed;
+    }
+  }
   timer.mark("guard");
 
   // Plus, yönetici rolü, eski kâğıt kurtarma ve süren kurulum denetimi tek round-trip'te (paralel). Kurtarma yalnız

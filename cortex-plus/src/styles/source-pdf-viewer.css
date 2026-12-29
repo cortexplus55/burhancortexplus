@@ -102,3 +102,21 @@
     transition: none;
   }
 }
+
+.cx-pdf-citation {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 30svh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border-inline-start: 3px solid currentColor;
+  color: var(--cx-text-primary);
+  background: var(--cx-bg-2);
+  font: var(--cx-t-body-14);
+}
+.cx-pdf-citation mark {
+  background: #ffe994;
+  color: #292218;
+  font-weight: 700;
+}

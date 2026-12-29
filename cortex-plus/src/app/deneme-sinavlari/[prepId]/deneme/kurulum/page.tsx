@@ -1,3 +1,4 @@
+import { studiedShortTopics } from "@/lib/learning/mock-exam/short-scope";
 import { notFound } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { MockExamSetup } from "@/components/parity/mock-exam-setup";
@@ -27,7 +28,7 @@ export default async function MockExamSetupPage({
 
   const { data: prep } = await supabase
     .from("exam_preps")
-    .select("id")
+    .select("id, intro_deferred_at, intro_completed_at")
     .eq("id", prepId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -35,10 +36,11 @@ export default async function MockExamSetupPage({
 
   const { data: topics } = await supabase
     .from("exam_prep_topics")
-    .select("id, label, source_refs")
+    .select("id, label, document_topic_node_id, source_refs")
     .eq("exam_prep_id", prepId)
     .order("sort_order");
 
+  const shortTopicIds = await studiedShortTopics(supabase, prepId, prep, topics ?? []).catch(() => []);
   const rows = (topics ?? []).map((t) => ({
     id: t.id as string,
     label: t.label as string,
@@ -57,6 +59,7 @@ export default async function MockExamSetupPage({
     <ParitySorShell {...shell}>
       <MockExamSetup
         prepId={prepId}
+        shortTopicIds={shortTopicIds}
         topics={rows.map((row, index) => ({
           id: row.id,
           label: row.label,

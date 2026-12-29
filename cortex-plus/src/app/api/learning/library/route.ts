@@ -83,7 +83,7 @@ export async function GET(request: Request) {
       .eq("user_id", userId).in("exam_prep_id", ids).limit(1, { referencedTable: "practice_exam_questions" }).limit(500),
     service.from("prep_videos").select("id,exam_prep_id,topic_label,title")
       .eq("user_id", userId).in("exam_prep_id", ids).order("created_at", { ascending: false }).limit(500),
-    service.from("topic_quotes").select("id,exam_prep_id,topic_id,document_id,source_page,notebook_page,quote")
+    service.from("topic_quotes").select("id,exam_prep_id,topic_id,document_id,source_page,notebook_page,start_char,end_char,quote")
       .eq("user_id", userId).in("exam_prep_id", ids).order("created_at", { ascending: false }).limit(500),
     service.from("adaptive_learning_events").select("exam_prep_id,created_at,payload")
       .eq("user_id", userId).eq("event_type", "offline_repeat").in("exam_prep_id", ids)
@@ -114,7 +114,7 @@ export async function GET(request: Request) {
       const topic = courseTopics.find(item => item.id === row.topic_id);
       items.push({ courseId, key: row.id, title: row.quote, type: topic?.label ?? "Alıntı",
         source: `${file} · s. ${row.source_page}`, quote: { id: row.id, doc: row.document_id, file,
-          page: row.source_page, target: row.notebook_page } });
+          page: row.source_page, target: row.notebook_page, start: row.start_char, end: row.end_char } });
     }
     for (const row of courseTopics) {
       items.push({ courseId, key: row.id, title: row.label, type: row.lesson_id ? "Ders" : "Konu", ready: Boolean(row.lesson_id),

@@ -59,7 +59,8 @@ function NotebookItem({ item }: { item: LibraryEntry }) {
     <details className="cx-quote-row">
       <summary>{item.type} · Defter s. {page}<small>{item.source}</small></summary>
       <blockquote>{item.title}</blockquote>
-      <SourcePageButton documentId={note.doc} page={note.page} fileName={note.file} />
+      <SourcePageButton documentId={note.doc} page={note.page} fileName={note.file}
+        citation={note.start != null && note.end != null ? { start: note.start, end: note.end, text: item.title } : undefined} />
       <div className="cx-quote">
         <label>Hedef sayfa
           <input type="number" inputMode="numeric" min={1} max={999} value={destination}

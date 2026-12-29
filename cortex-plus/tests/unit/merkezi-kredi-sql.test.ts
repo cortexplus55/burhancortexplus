@@ -251,6 +251,25 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect(preview).toMatchObject({ ok: false, error: "INSUFFICIENT_CREDITS" });
   });
 
+  it("K079 · birlikte açılan kart ve önerme için kopma ve tekrar sonrasında iki benzersiz kesinti", async () => {
+    const student = "11110000-0000-4000-8000-000000000099";
+    await db.query("INSERT INTO credit_wallets(user_id,bonus_topup_credits) VALUES ($1,20)", [student]);
+    const reserve = async (action: string, key: string) => (await db.query<{id:string}>(
+      "SELECT credit_reserve_amount($1,$2,3,$3) AS id", [student,action,key])).rows[0].id;
+    const deck = () => reserve("FLASHCARD_GENERATE","simultaneous-cards");
+    const [first,second] = await Promise.all([deck(), reserve("TRUE_FALSE_GENERATE","simultaneous-quiz")]);
+    await db.query("SELECT credit_commit($1)",[second]);
+    expect(await deck()).toBe(first);
+    await db.query("SELECT credit_commit($1)",[first]);
+    await db.query("SELECT credit_refund($1)",[first]);
+    expect(await deck()).toBe(first);
+    expect((await wallet(student)).bonus_topup_credits).toBe(14);
+    expect(await ledgerCount(student)).toBe(2);
+    expect((await db.query(
+      "SELECT action_code, amount, status FROM credit_reservations WHERE user_id=$1 ORDER BY action_code", [student]
+    )).rows).toEqual(["FLASHCARD_GENERATE","TRUE_FALSE_GENERATE"].map(action_code => ({ action_code, amount:3, status:"committed" })));
+  });
+
   it("ortak işlem adı iki hesabı birbirine bağlamaz, eski rezervasyon iade edilebilir", async () => {
     const one = "11110000-0000-4000-8000-000000000011";
     const two = "11110000-0000-4000-8000-000000000012";

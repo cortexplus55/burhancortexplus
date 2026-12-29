@@ -111,7 +111,8 @@ export const SIMPLIFY_LAST_STEP = "Anlamadım. Son anlattığın adımı daha ba
 export function explanationDeckMessage(message: string): string | null {
   if (typeof message !== "string" || message.length > 480) return null;
   const text = message.normalize("NFC").trim().replace(/\s+/gu, " ");
-  const m = /^(?:(?:bilge|hocam)[, ]+)?(?:(?:(?:bunu|burayi|bu adimi) )?anlamadim|(?:bunu |bir daha |tekrar )?(?:daha basit |ornekle |bir ornekle |tekrar )?(?:anlat|acikla|anlatir misin|aciklar misin))[,.!?]? (?:bir de|ve|sonra|ardindan|ve sonra|ayrica) (.+)$/u.exec(fold(text));
+  // Ses dökümünde bağlaçtan sonra duraklama olabilir. Adetteki virgülü koru.
+  const m = /^(?:(?:bilge|hocam)[, ]+)?(?:(?:(?:bunu|burayi|bu adimi|son adimi) )?(?:tam )?anlamadim|(?:bunu |bir daha |tekrar )?(?:daha basit |ornekle |bir ornekle |tekrar )?(?:anlat|acikla|anlatir misin|aciklar misin))[,.!?]? (?:bir de|ve|sonra|ardindan|ve sonra|ayrica),? (.+)$/u.exec(fold(text));
   if (!m) return null;
   const part = text.slice(-m[1].length);
   const command = readDeckCommand(part) ?? readPodcastCommand(part);
@@ -227,7 +228,7 @@ export function readDeckCommand(message: string): DeckCommand | null {
 export function readPdfDeckCommand(message: string): DeckCommand | null {
   if (typeof message !== "string" || message.length > 480) return null;
   const line = fold(message.normalize("NFC").trim());
-  const match = /^(?:(?:bana|lutfen|bilge|hocam|simdi|peki)[ ,]+)*(?:su an +)?(?:bu|sectigim|secili(?: +olan)?) +pdf['’ ]?(?:den|ten|yi +kullan(?:arak|ip)) +(.+)$/u.exec(line);
+  const match = /^(?:(?:bana|lutfen|bilge|hocam|simdi|peki)[ ,]+)*(?:su an +)?(?:bu|sectigim|secili(?: +olan)?) +pdf['’ ]?(?:den|ten|yi +kullan(?:arak|ip)),? +(.+)$/u.exec(line);
   if (!match) return null;
   const command = readDeckCommand("Bu konudan " + match[1]);
   return command?.topic === null ? command : null;

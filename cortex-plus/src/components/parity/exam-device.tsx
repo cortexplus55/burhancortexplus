@@ -41,7 +41,7 @@ export function useExamDevice() {
       setPrompt({
         challenge: payload.challenge,
         title: "Deneme başka bir cihazda açık",
-        reason: "Burada devam edersen son kaydedilen yanıtların açılır. Diğer cihazdan yanıt gönderilemez. Sınavın bitiş saati değişmez.",
+        reason: "Yalnızca kaydedilen yanıtların aktarılır. Diğer cihazda bekleyen yanıtların varsa önce orada kaydet. Burada devam edince diğer cihazdan yanıt gönderilemez. Sınavın bitiş saati değişmez.",
       });
     } else if (payload.code === "recheck") {
       setPrompt({

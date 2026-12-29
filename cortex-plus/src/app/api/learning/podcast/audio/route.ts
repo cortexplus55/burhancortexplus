@@ -25,10 +25,11 @@ export const maxDuration = 300;
  */
 
 const bodySchema = z.object({
-  chapters: z.array(z.unknown()).min(1).max(10),
+  savedPodcastId: z.string().uuid().optional(),
+  chapters: z.array(z.unknown()).min(1).max(10).optional(),
   stream: z.boolean().optional(),
   length: z.enum(PODCAST_LENGTHS).optional(),
-});
+}).refine(body => Boolean(body.savedPodcastId) !== Boolean(body.chapters));
 
 function logMeasuredDuration(
   chapters: ReturnType<typeof normalizeChapters>,
@@ -57,7 +58,24 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
 
-  const chapters = normalizeChapters(parsed.data.chapters);
+  // Kütüphane kaydı açılırken ses her zaman ilk ücretin içindedir. Eski
+  // kayıtlarda yalnız "script" vardır, ilk cümle araması eşleşmeyebilir.
+  // İstemciden metin alma, öğrencinin tam kaydını yeniden oku. Okuma
+  // hatasını hiçbir zaman bağımsız, ücretli seslendirmeye dönüştürme.
+  const { savedPodcastId } = parsed.data;
+  let source: unknown = parsed.data.chapters;
+  if (savedPodcastId) {
+    try {
+      const { data, error } = await guard.ctx.service.from("podcasts")
+        .select("chapters").eq("user_id", guard.ctx.userId).eq("id", savedPodcastId).maybeSingle();
+      if (error) return errorResponse(503, "audio_unavailable");
+      if (!data) return errorResponse(404, "not_found");
+      source = data.chapters;
+    } catch {
+      return errorResponse(503, "audio_unavailable");
+    }
+  }
+  const chapters = normalizeChapters(source);
   if (!chapters.length) return errorResponse(400, "invalid_input");
 
   const lines = flattenLines(chapters);
@@ -74,10 +92,11 @@ export async function POST(request: Request) {
   }
 
   // Paylaşımlı ünite podcast'i: kredi yok, maliyet SHARED_CONTENT_MEDIA; tavan doluysa öğrencinin podcast'i gibi.
-  const shared =
+  const shared = !savedPodcastId &&
     (await isSharedPodcastScript(guard.ctx.service, lines).catch(() => false)) &&
     (await sharedBudgetAllows(guard.ctx.service, "podcast").catch(() => false));
-  const owned = shared ? false : await isOwnedPodcastScript(guard.ctx.service, guard.ctx.userId, lines).catch(() => false);
+  const owned = Boolean(savedPodcastId) ||
+    (!shared && await isOwnedPodcastScript(guard.ctx.service, guard.ctx.userId, lines).catch(() => false));
   const synthesize: typeof synthesizeCharged = (...args) =>
     shared ? synthesizeShared(...args) : owned ? synthesizeIncluded(...args) : synthesizeCharged(...args);
 

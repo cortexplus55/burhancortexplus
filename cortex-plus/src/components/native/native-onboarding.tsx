@@ -11,7 +11,7 @@ import {
   takeNativePhoto,
 } from "@/lib/platform/native-camera";
 import { syncFirstRunAfterLogin } from "@/lib/platform/first-run-sync";
-import { clearFirstRunStart, markFirstRunSeen, readFirstRunAnswers, readFirstRunStart } from "@/lib/platform/first-run-storage";
+import { claimFirstRunCamera, clearFirstRunStart, markFirstRunSeen, readFirstRunAnswers, readFirstRunStart } from "@/lib/platform/first-run-storage";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { afterPaint, holdSplash, releaseSplash } from "@/lib/platform/native-splash";
 import {
@@ -259,6 +259,7 @@ export function NativeOnboarding({
   const fileRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const autoStarted = useRef(false);
+  const cameraPending = useRef(false);
   const wasVerified = useRef<boolean | null>(initialProfile ? initialProfile.verified === true : null);
   // Katman bir kez kapanır: "Şimdi değil" izin beklenirken de çalışır, iki kapanış yarışmaz.
   const closed = useRef(false);
@@ -395,10 +396,17 @@ export function NativeOnboarding({
 
   /** `quiet`: kendiliğinden açılan kamera; açılamazsa uyarı yok, düğme yerinde kalır. */
   async function shoot(quiet = false) {
-    const result = await takeNativePhoto();
-    if ("file" in result) addPhotos([result.file]);
-    else if ("error" in result && !(quiet && result.error === "unavailable")) {
-      toast.error(result.error === "permission" ? CAMERA_PERMISSION_MESSAGE : CAMERA_UNAVAILABLE_MESSAGE);
+    if (cameraPending.current) return;
+    cameraPending.current = true;
+    try {
+      const result = await takeNativePhoto();
+      if (closed.current) return;
+      if ("file" in result) addPhotos([result.file]);
+      else if ("error" in result && !(quiet && result.error === "unavailable")) {
+        toast.error(result.error === "permission" ? CAMERA_PERMISSION_MESSAGE : CAMERA_UNAVAILABLE_MESSAGE);
+      }
+    } finally {
+      cameraPending.current = false;
     }
   }
 
@@ -507,7 +515,7 @@ export function NativeOnboarding({
     if (step !== 3 || !start || !verified || autoStarted.current) return;
     if (!startBelongsToAccount(start, profile?.createdAt)) return;
     autoStarted.current = true;
-    if (start.source === "foto") void shoot(true);
+    if (start.source === "foto" && claimFirstRunCamera(start)) void shoot(true);
     else if (start.source === "hazir") proceed("curriculum");
     // shoot ve proceed her çizimde yeniden kurulur; tetik yalnız doğrulama anı.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -721,6 +729,22 @@ export function NativeOnboarding({
               {startCopy.title}
             </h2>
             <p className="cx-nob-lead">{startCopy.lead}</p>
+            {verified && (start.source === "foto" || start.source === "dosya") ? (
+              <input
+                ref={fileRef}
+                type="file"
+                accept={DOCUMENT_UPLOAD_ACCEPT}
+                multiple
+                className="hidden"
+                data-first-run-file
+                onChange={(event) => {
+                  const files = event.target.files ? [...event.target.files] : [];
+                  event.target.value = "";
+                  const accepted = files.length ? addPhotos(files, "dosya") : [];
+                  if (accepted.length) proceed("photos", [...photos, ...accepted]);
+                }}
+              />
+            ) : null}
 
             {profile === null ? (
               <p className="cx-nob-lead" role="status">
@@ -788,6 +812,11 @@ export function NativeOnboarding({
                   <button type="button" className="cx-nob-primary" disabled={!photos.length || finishing} onClick={() => proceed("photos")}>
                     Çalışma yolumu kur
                   </button>
+                  {!photos.length ? (
+                    <button type="button" className="cx-nob-secondary" onClick={() => fileRef.current?.click()}>
+                      Dosya seç
+                    </button>
+                  ) : null}
                   <button type="button" className="cx-nob-secondary" onClick={() => void later()}>
                     {VERIFY_ACTIONS.later}
                   </button>
@@ -803,20 +832,6 @@ export function NativeOnboarding({
                       <span className="cx-nob-card-hint">PDF, PPTX, DOCX ya da fotoğraf · en çok {GUEST_HANDOFF_MAX_FILES} dosya</span>
                     </span>
                   </button>
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept={DOCUMENT_UPLOAD_ACCEPT}
-                    multiple
-                    className="hidden"
-                    data-first-run-file
-                    onChange={(event) => {
-                      const files = event.target.files ? [...event.target.files] : [];
-                      event.target.value = "";
-                      const accepted = files.length ? addPhotos(files, "dosya") : [];
-                      if (accepted.length) proceed("photos", [...photos, ...accepted]);
-                    }}
-                  />
                 </div>
                 <div className="cx-nob-actions">
                   <button type="button" className="cx-nob-secondary" onClick={() => void later()}>

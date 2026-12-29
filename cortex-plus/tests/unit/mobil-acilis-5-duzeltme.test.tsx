@@ -35,7 +35,7 @@ vi.mock("@capacitor/preferences", () => ({
 }));
 
 const photo = new File([new Uint8Array([1, 2, 3])], "defter-1.jpg", { type: "image/jpeg" });
-const takeNativePhoto = vi.fn(async () => ({ file: photo }) as { file: File } | { error: "unavailable" });
+const takeNativePhoto = vi.fn(async () => ({ file: photo }) as { file: File } | { error: "unavailable" | "permission" });
 vi.mock("@/lib/platform/native-camera", () => ({
   takeNativePhoto: () => takeNativePhoto(),
   CAMERA_PERMISSION_MESSAGE: "izin",
@@ -225,6 +225,51 @@ describe("2. ilk adım yalnız saklanır; doğrulanmış hesapta başlar", () =>
     expect(readFirstRunStart()).toBeNull();
     // Kamera yalnız bir kez kendiliğinden açılır.
     expect(takeNativePhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it("K083 · kamera reddinden sonra yeniden açılış izin istemez, aynı adımdan PDF seçilir", async () => {
+    permission.state = "granted";
+    const savedAt = Date.now() - 60_000;
+    saveFirstRunStart("foto", savedAt);
+    reply.last = { verified: true, createdAt: new Date().toISOString() };
+    takeNativePhoto.mockResolvedValue({ error: "permission" });
+    const first = render(<NativeOnboarding steps={[3]} onClose={() => undefined} />);
+    await waitFor(() => expect(takeNativePhoto).toHaveBeenCalledTimes(1));
+    first.unmount();
+    const second = render(<NativeOnboarding steps={[3]} onClose={() => undefined} />);
+    await screen.findByRole("button", { name: /Galeriden ekle/ });
+    expect(takeNativePhoto).toHaveBeenCalledTimes(1);
+    expect(readFirstRunStart()).toMatchObject({ source: "foto", savedAt });
+    expect(holdGuestDocuments).not.toHaveBeenCalled();
+    const input = second.container.querySelector<HTMLInputElement>("input[data-first-run-file]")!;
+    const open = vi.spyOn(input, "click");
+    expect(input.accept).toContain(".pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Dosya seç" }));
+    expect(open).toHaveBeenCalledOnce();
+    const pdf = new File(["%PDF"], "notlar.pdf", { type: "application/pdf" });
+    fireEvent.change(input, { target: { files: [pdf] } });
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/deneme-sinavlari/olustur"));
+    expect(holdGuestDocuments).toHaveBeenCalledExactlyOnceWith([pdf]);
+    expect(takeNativePhoto).toHaveBeenCalledTimes(1);
+    expect(readFirstRunStart()).toBeNull();
+  });
+
+  it("K083 · açık kamera isteğini çoğaltmaz, izin reddinden sonra elle yeniden açılır", async () => {
+    permission.state = "granted";
+    saveFirstRunStart("foto");
+    reply.last = { verified: true, createdAt: new Date().toISOString() };
+    let deny!: () => void;
+    takeNativePhoto.mockImplementationOnce(() => new Promise(resolve => {
+      deny = () => resolve({ error: "permission" });
+    }));
+    render(<NativeOnboarding steps={[3]} onClose={() => undefined} />);
+    const camera = await screen.findByRole("button", { name: /Fotoğraf çek/ });
+    fireEvent.click(camera);
+    expect(takeNativePhoto).toHaveBeenCalledOnce();
+    await act(async () => deny());
+    fireEvent.click(camera);
+    expect(await screen.findByText(/1 sayfa hazır/)).toBeTruthy();
+    expect(takeNativePhoto).toHaveBeenCalledTimes(2);
   });
 
   it("dosya: seçici dokunuşsuz açılmaz; seçilen dosya kuruluma taşınır", async () => {

@@ -61,6 +61,7 @@ type Topic = {
 export function MockExamSetup({
   prepId,
   topics,
+  shortTopicIds = null,
   formatSummary,
   realMinutes = null,
   realQuestionCount = null,
@@ -71,6 +72,7 @@ export function MockExamSetup({
 }: {
   prepId: string;
   topics: Topic[];
+  shortTopicIds?: string[] | null;
   formatSummary: string | null;
   /** Belgedeki sınav biçiminin süresi ("Gerçek sınav biçimi"). */
   realMinutes?: number | null;
@@ -140,8 +142,14 @@ export function MockExamSetup({
     : "Değerlendirme dahildir.";
 
   // Önizleme üretimin okuduğu fonksiyondan, seçilen uzunluk ve kapsamla (Paket A): gösterilen dağılım teslim edilir.
+  const shortSet = shortTopicIds === null ? null : new Set(shortTopicIds);
+  const limited = (value: LengthChoice) => !twin && value === "short" && shortSet !== null;
+  const eligible = (topic: Topic, value: LengthChoice) =>
+    !topic.outOfScope && (!limited(value) || shortSet!.has(topic.id));
+  const poolFor = (value: LengthChoice) => topics.filter(t =>
+    eligible(t, value) && (scope === "all" || selected.has(t.id)));
   const promisedFor = (value: LengthChoice) => {
-    const pool = scope === "all" ? topics : topics.filter((t) => selected.has(t.id));
+    const pool = poolFor(value);
     return promisedAllocation(
       pool.map((t) => ({
         topicId: t.id,
@@ -349,6 +357,8 @@ export function MockExamSetup({
   }
 
   function requestBody(extra?: { resumeId?: string; retry?: boolean }) {
+    const ids = poolFor(preset).map(t => t.id);
+    const byTopic = scope === "topics" || (limited(preset) && ids.length <= 40);
     return {
       prepId,
       ...(twin && pastQuestions
@@ -356,8 +366,8 @@ export function MockExamSetup({
         : preset === "custom"
           ? { questionCount: customCount }
           : { preset }),
-      scope,
-      topicIds: scope === "topics" ? [...selected] : undefined,
+      scope: byTopic ? "topics" : "all",
+      topicIds: byTopic ? ids : undefined,
       durationMinutes: untimed ? UNTIMED_MINUTES : minutes,
       ...(twin && pastQuestions ? { twin: true } : {}),
       ...extra,
@@ -427,6 +437,7 @@ export function MockExamSetup({
   }
 
   async function start() {
+    if (!preview.length) return;
     const clickAt = Date.now();
     setLoading(true);
     setRefundPending(false);
@@ -560,7 +571,7 @@ export function MockExamSetup({
         <div className="mt-2 flex rounded-xl border border-[color:var(--cp-border)] p-1">
           {(
             [
-              ["all", "Tüm sınav"],
+              ["all", limited(preset) ? "Çalıştığım konular" : "Tüm sınav"],
               ["topics", "Konuları seç"],
             ] as const
           ).map(([value, label]) => (
@@ -586,13 +597,13 @@ export function MockExamSetup({
                 <label
                   className={cn(
                     "flex items-center gap-3 rounded-xl border border-[color:var(--cp-border)] px-3 py-2.5 text-sm",
-                    topic.outOfScope && "opacity-50",
+                    !eligible(topic, preset) && "opacity-50",
                   )}
                 >
                   <input
                     type="checkbox"
-                    disabled={topic.outOfScope}
-                    checked={selected.has(topic.id)}
+                    disabled={!eligible(topic, preset)}
+                    checked={eligible(topic, preset) && selected.has(topic.id)}
                     onChange={(e) => {
                       setSelected((prev) => {
                         const next = new Set(prev);
@@ -603,9 +614,9 @@ export function MockExamSetup({
                     }}
                   />
                   <span className="flex-1">{topic.label}</span>
-                  {topic.outOfScope ? (
+                  {!eligible(topic, preset) ? (
                     <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-[color:var(--cp-muted)]">
-                      Kapsam dışı
+                      {topic.outOfScope ? "Kapsam dışı" : "Ders tamamlanmadı"}
                     </span>
                   ) : null}
                 </label>
@@ -752,6 +763,16 @@ export function MockExamSetup({
         )}
       </section>
 
+      {limited(preset) && preview.length > 0 && (
+        <p className="mt-4 text-sm">Kısa deneme yalnızca dersini tamamladığın konulardan hazırlanır.</p>
+      )}
+      {!preview.length && (
+        <p className="mt-4 text-sm" role="status">
+          {limited(preset) && !shortSet?.size
+            ? "Kısa deneme için tamamlanmış bir ders bulunamadı. Bir dersi bitirip yeniden dene."
+            : "Denemeye başlamak için en az bir uygun konu seç."}
+        </p>
+      )}
       {preview.length ? (
         <section className="mt-8">
           <h2 className="text-sm font-semibold">Soru dağılımı · toplam {promised.total} soru</h2>
@@ -802,6 +823,7 @@ export function MockExamSetup({
       <button
         type="button"
         className="cp-exam-continue cp-exam-continue--primary mt-6 flex h-[52px] w-full items-center justify-center rounded-full text-[15px] font-semibold"
+        disabled={!preview.length}
         onClick={() => void start()}
       >
         Sınavı başlat

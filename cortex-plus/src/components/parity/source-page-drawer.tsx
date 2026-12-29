@@ -7,108 +7,152 @@ import { SourcePdfViewer } from "@/components/parity/source-pdf-viewer";
 import type { SourceNoteTarget, SourcePreviewKind } from "@/lib/learning/source-preview";
 
 type Preview = {
+  kind?: SourcePreviewKind;
   page: number;
   fileName: string;
   signedUrl: string | null;
   text: string | null;
 };
 
-/** Kaynak sayfa dersin içinde açılır. Yeni sekme yok. */
-export function SourcePageButton({
-  documentId,
-  page,
-  fileName,
-  compact = false,
-}: {
+type Citation = { start: number; end: number; text: string };
+type SourcePageProps = {
   documentId: string;
   page: number;
   fileName: string;
-  /** Ders üst satırında kısa hap ("Sayfa 3"); 8 Kasım 2026'dan önce her adımda tam genişlik ikinci bir satırdı. */
   compact?: boolean;
-}) {
+  citation?: Citation;
+};
+
+/** Aynı alıntı metni birden çok kez geçebilir. Yalnız özgün konumu işaretle. */
+function SourceExcerpt({ citation, source }: { citation: Citation; source: string | null }) {
+  const { start, end, text } = citation;
+  const pageText = (source ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start ||
+      end > pageText.length || end - start > 2000 || !text || pageText.slice(start, end).trim() !== text) {
+    return <p role="status">Alıntı bu konumda doğrulanamadı. Güncel sayfayı inceleyebilirsin.</p>;
+  }
+  const left = Math.max(pageText.lastIndexOf("\n", start - 1) + 1, start - 120);
+  const lineEnd = pageText.indexOf("\n", end);
+  const right = Math.min(lineEnd < 0 ? pageText.length : lineEnd, end + 120);
+  return <blockquote className="cx-pdf-citation" aria-label="Kaynakta seçilen bölüm">
+    {left > 0 && pageText[left - 1] !== "\n" ? "…" : null}{pageText.slice(left, start)}
+    <mark>{pageText.slice(start, end)}</mark>
+    {pageText.slice(end, right)}{right < pageText.length && pageText[right] !== "\n" ? "…" : null}
+  </blockquote>;
+}
+
+export function SourcePageButton(props: SourcePageProps) {
+  return <SourcePageSession key={JSON.stringify([props.documentId, props.page, props.citation?.start, props.citation?.end])} {...props} />;
+}
+
+function SourcePageSession({ documentId, page, fileName, compact = false, citation }: SourcePageProps) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
-  /** PDF'te gezilen sayfa: başlık, sayaç ve çizim aynı sayıyı okur (30 Kasım 2026). */
   const [pdfPage, setPdfPage] = useState<number | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
 
+  function close() {
+    setOpen(false);
+    buttonRef.current?.focus();
+  }
+  function show() {
+    setPreview(null);
+    setPdfPage(null);
+    setError(null);
+    setLoading(true);
+    setOpen(true);
+  }
+  const quoteEnd = citation?.end;
   useEffect(() => {
     if (!open) return;
+    closeRef.current?.focus();
+    const cancel = new AbortController();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") close();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
-
-  async function show() {
-    setOpen(true);
-    setPdfPage(null);
-    if (preview?.page === page && preview.fileName) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/documents/${documentId}/page-preview?page=${page}`);
-      const data = (await res.json().catch(() => ({}))) as Preview & { error?: string };
-      if (!res.ok) {
-        setError(data.error ?? "Kaynak sayfa açılamadı.");
-        return;
+    const options = { signal: cancel.signal, cache: "no-store" as const };
+    void (async () => {
+      try {
+        const res = await fetch(`/api/documents/${documentId}/page-preview?page=${page}`, options);
+        const data = (await res.json()) as Preview;
+        if (!res.ok || (data.page != null && data.page !== page)) throw new Error("source_page");
+        if (cancel.signal.aborted) return;
+        // Önizleme metni 8 bin karakterde kesiliyor. Uzun sayfalarda alıntının
+        // kaydedildiği metni aynı sahiplik kontrolünden geçen uçtan oku.
+        let text = data.text ?? null;
+        if (quoteEnd != null && quoteEnd > (text ?? "").replace(/\r\n?/g,"\n").trim().length) {
+          try {
+            const source = await fetch("/api/learning/library?" + new URLSearchParams({ doc: documentId, page: String(page) }), options);
+            const full = source.ok ? await source.json() : null;
+            if (typeof full?.text === "string") text = full.text;
+          } catch { /* Metin doğrulanamadığında PDF yine açılabilir. */ }
+        }
+        if (!cancel.signal.aborted) setPreview({ page, kind: data.kind, fileName: data.fileName ?? fileName, signedUrl: data.signedUrl ?? null, text });
+      } catch {
+        if (!cancel.signal.aborted) setError("Kaynak sayfa açılamadı.");
+      } finally {
+        if (!cancel.signal.aborted) setLoading(false);
       }
-      setPreview({
-        page: data.page ?? page,
-        fileName: data.fileName ?? fileName,
-        signedUrl: data.signedUrl ?? null,
-        text: data.text ?? null,
-      });
-    } catch {
-      setError("Kaynak sayfa açılamadı.");
-    } finally {
-      setLoading(false);
-    }
-  }
+    })();
+    return () => {
+      cancel.abort();
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, documentId, page, fileName, quoteEnd]);
 
+  const excerpt = citation && preview && (pdfPage ?? page) === page
+    ? <SourceExcerpt citation={citation} source={preview.text} /> : null;
   return (
     <>
       {compact ? (
         <button
+          ref={buttonRef}
           type="button"
           className="als-source-page als-source-page--compact"
           aria-label={`Kaynak sayfayı gör: sayfa ${page}`}
-          onClick={() => void show()}
+          onClick={show}
         >
           <FileText className="h-3.5 w-3.5" aria-hidden />
           Sayfa {page}
         </button>
       ) : (
-        <button type="button" className="als-source-page" onClick={() => void show()}>
+        <button ref={buttonRef} type="button" className="als-source-page" onClick={show}>
           Kaynak Sayfayı Gör (Sayfa {page})
         </button>
       )}
       {open ? (
-        <div className="als-source-drawer-back" role="presentation" onClick={() => setOpen(false)}>
+        <div className="als-source-drawer-back" role="presentation" onClick={close}>
           <div
             className="als-source-drawer"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="als-source-drawer-title"
+            aria-labelledby={titleId}
             onClick={(event) => event.stopPropagation()}
           >
             <header>
-              <h2 id="als-source-drawer-title">
+              <h2 id={titleId}>
                 {fileName} · Sayfa {preview?.signedUrl ? (pdfPage ?? preview.page) : page}
               </h2>
-              <button type="button" className="als-source-drawer-close" aria-label="Kapat" onClick={() => setOpen(false)}>
+              <button ref={closeRef} type="button" className="als-source-drawer-close" aria-label="Kapat" onClick={close}>
                 <X className="h-4 w-4" />
               </button>
             </header>
             {loading ? <p>Sayfa açılıyor…</p> : null}
             {error ? <p role="alert">{error}</p> : null}
-            {preview?.signedUrl ? (
-              <SourcePdfViewer documentId={documentId} signedUrl={preview.signedUrl} page={pdfPage ?? preview.page} onPageChange={setPdfPage} />
+            {preview?.signedUrl && preview.kind === "image" ? <>
+              {excerpt}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="als-source-notes-image" src={preview.signedUrl} alt={fileName} />
+            </> : preview?.signedUrl ? (
+              <SourcePdfViewer citation={excerpt} documentId={documentId} signedUrl={preview.signedUrl} page={pdfPage ?? preview.page} onPageChange={setPdfPage} />
             ) : null}
             {preview && !preview.signedUrl ? (
-              <pre className="als-source-drawer-text">{preview.text ?? "Bu sayfanın metni yok."}</pre>
+              <>{excerpt}<pre className="als-source-drawer-text">{preview.text ?? "Bu sayfanın metni yok."}</pre></>
             ) : null}
           </div>
         </div>

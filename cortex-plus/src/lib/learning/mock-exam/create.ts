@@ -59,6 +59,7 @@ import { topicWeightsFromText } from "@/lib/learning/mock-exam/weights-from-text
 import { exclusionPhrases } from "@/lib/learning/cross-material-topics";
 import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { keepAnswerKeyed } from "@/lib/learning/answer-key";
+import { originalForPlan, pastStemKey } from "./source-originality";
 import { mockDraftHasAnswerKey } from "./publication-key";
 import { singleChoiceSlots } from "./blueprint";
 import { narrowPagesToTopic, otherTopics } from "@/lib/learning/topic-section";
@@ -230,6 +231,7 @@ export async function planMockExam(
   const { slots, syllabus, syllabusText, official } = await loadMockExamSetup(service, userId, prepId, topics);
   // İkiz sınav: çıkmış soruların konu payı kayıtta ağırlığı olmayan konulara (kurulum ekranıyla aynı işlev).
   const past = input.twin ? await loadPastQuestions(service, prepId) : [];
+  if (input.twin && past.length < PAST_MIN_QUESTIONS) return { ok: false, status: 400, error: "past_questions_unavailable" };
   if (past.length >= PAST_MIN_QUESTIONS) applyPastWeights(slots, past);
 
   // Konu metinleri (konular birbirini beklemez). Aynı okuma kapsam noktalarını da kurar. Dağılıma girmez:
@@ -271,6 +273,7 @@ export async function planMockExam(
   if (past.length >= PAST_MIN_QUESTIONS) {
     blueprint.pastStyle = {
       count: past.length,
+      stemKeys: past.map(item => pastStemKey(item.text)),
       questions: past.slice(0, 24).map((question) => ({ ...question, text: question.text.slice(0, 240) })),
     };
   }
@@ -562,7 +565,8 @@ export async function assembleMockExamQuestions(input: {
   };
   // Geçersiz eski taslaklar konunun kotasını doldurmasın. Eksik yerler
   // aynı rezervasyonla normal tamamlama döngüsünden yeniden istenir.
-  const prior = (input.prior ?? []).filter(mockDraftHasAnswerKey);
+  const original = originalForPlan(input.blueprint);
+  const prior = (input.prior ?? []).filter(mockDraftHasAnswerKey).filter(original);
   const bag = [...prior];
   let liveWave = input.wave ?? 0;
   let chain = Promise.resolve();
@@ -618,6 +622,7 @@ export async function assembleMockExamQuestions(input: {
           ? pastStyleBrief(pastSamplesFor(input.blueprint.pastStyle.questions, row.topicLabel))
           : undefined,
       })
+        .then(items => items.filter(original))
         .then((produced) =>
           exclusive(async () => {
             bag.push(...produced);
@@ -669,7 +674,7 @@ export async function assembleMockExamQuestions(input: {
           ),
         )
       ).flat();
-      bag.push(...extra);
+      bag.push(...extra.filter(original));
     }
     const recovered = publishReady(slots, bag, readDraft);
     if (recovered.ok) {
@@ -720,7 +725,7 @@ export async function persistMockExam(input: {
   const gate = assertDeliverable(input.slots, input.questions, readDraft);
   if (!gate.canPublish || gate.publishable.length !== input.blueprint.questionCount) return { ok: false };
   const questions = gate.publishable;
-  if (!questions.every(mockDraftHasAnswerKey)) return { ok: false };
+  if (!questions.every(mockDraftHasAnswerKey) || !questions.every(originalForPlan(input.blueprint))) return { ok: false };
   // Kurulumun söylediği konu başı sayı (Paket A): toplam tutsa da konular kaydıysa kâğıt yazılmaz.
   if (!topicCountsMatch(input.blueprint.allocation, questions)) return { ok: false };
   const { data: exam, error: examError } = await input.service
