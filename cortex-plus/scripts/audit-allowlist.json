@@ -1,7 +1,18 @@
 [
   {
     "package": "postcss",
-    "reason": "Next 16'nın kendi bağımlılığı; düzeltme Next'in major sürümünü istiyor (4 Aralık 2026 güvenlik denetimi). Next güncellemesiyle kalkar.",
+    "node": "node_modules/next/node_modules/postcss",
+    "id": "https://github.com/advisories/GHSA-6g55-p6wh-862q",
+    "severity": "high",
+    "reason": "Next 15.5.29 ve 15.5.31 derleme için PostCSS 8.4.31 sürümünü sabitliyor. Öğrenci CSS’i işleyen bir yol tespit edilmedi. npm çözümü Next ana sürüm geçişi gerektiriyor.",
+    "until": "2027-03-31"
+  },
+  {
+    "package": "postcss",
+    "node": "node_modules/next/node_modules/postcss",
+    "id": "https://github.com/advisories/GHSA-r28c-9q8g-f849",
+    "severity": "high",
+    "reason": "Next 15.5.29 ve 15.5.31 derleme için PostCSS 8.4.31 sürümünü sabitliyor. Öğrenci CSS’i işleyen bir yol tespit edilmedi. npm çözümü Next ana sürüm geçişi gerektiriyor.",
     "until": "2027-03-31"
   }
 ]
