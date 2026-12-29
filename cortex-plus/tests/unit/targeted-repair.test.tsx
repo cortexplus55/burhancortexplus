@@ -140,3 +140,30 @@ it("4.8 · doğru ama emin değilim kaydı beklerken açılmaz, İstanbul'da ert
   expect(db.tables.exam_prep_node_attempts[0].score).toBe(1);
   expect(reservations()).toHaveLength(0);
 });
+
+it("4.8 · kararsız doğru için ertesi gün yeni soru gelir, gerekçe yanıt verildikten sonra açılır", async () => {
+  const { client, db, reservations } = await setup(true);
+  const day = { ...context, now: tomorrow };
+  const round = await loadDueReviewItems(client, day);
+  expect(round.total).toBe(1);
+  render(<PrepReviewSession prepId={prepId} prepTitle={topicLabel} {...round} />);
+  expect(screen.getByText("Doğru, tekrar gerekli")).toBeTruthy();
+  expect(screen.getByText(first.review.prompt)).toBeTruthy();
+  expect(screen.queryByText(first.prompt)).toBeNull();
+  expect(screen.queryByText(first.review.explanation)).toBeNull();
+  const answer = vi.fn(async (url: string, init: RequestInit) => {
+    expect(url).toBe("/api/learning/exam-prep/review");
+    const body = JSON.parse(String(init.body));
+    return Response.json(await answerReviewItem(client, { ...day, itemId: body.itemId, answer: { pick: body.pick } }));
+  });
+  vi.stubGlobal("fetch", answer);
+  fireEvent.click(screen.getByRole("radio", { name: "3" }));
+  fireEvent.click(screen.getByRole("button", { name: "Kontrol et" }));
+  await screen.findByText(first.review.explanation);
+  fireEvent.click(screen.getByRole("button", { name: /Bitir/ }));
+  expect(screen.getByText(/1 sorudan 1 doğru/)).toBeTruthy();
+  expect((await loadDueReviewItems(client, day)).total).toBe(0);
+  expect(answer).toHaveBeenCalledTimes(1);
+  expect(db.tables.exam_prep_node_attempts[0].score).toBe(1);
+  expect(reservations()).toHaveLength(0);
+});

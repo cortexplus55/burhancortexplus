@@ -1,4 +1,4 @@
-import { splitTurkishSentences } from "@/lib/text/turkish-sentences";
+import { notebookLines } from "./notebook-pages";
 import type { LessonBoard } from "./live-board";
 
 export const REPHRASE_LINE = "Bu satırı farklı anlat.";
@@ -28,7 +28,7 @@ export function uniqueSignLine(sign: RegExp, rows: string[]) {
 
 export function spokenSignLine(text: string, spoken: string) {
   const sign = signQuestion(text);
-  return sign && uniqueSignLine(sign, splitTurkishSentences(spoken));
+  return sign && uniqueSignLine(sign, notebookLines(spoken));
 }
 
 export function boardSignLine(text: string, lesson: LessonBoard, items: string[]) {

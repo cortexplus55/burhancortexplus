@@ -1985,8 +1985,13 @@
 }
 
 .apw-seg-wrap--even {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+.apw-seg-wrap--even .apw-seg {
+  flex: 1 1 3rem;
+  min-width: 44px;
+  padding-inline: 0.15rem;
 }
 
 .apw-seg {
@@ -2038,9 +2043,6 @@
     padding: 0.7rem;
   }
 
-  .apw-seg-wrap--even {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 /* Kurulumun ilk ekranı (8 Kasım 2026): sınav türü küçük haplar, ders kutusu aynı ekranda. */

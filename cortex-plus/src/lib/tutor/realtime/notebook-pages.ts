@@ -1,3 +1,16 @@
+import { splitTurkishSentences } from "@/lib/text/turkish-sentences";
+
+// Türkçede “2. adım” bölünmez. Defterde “1+1=2. 2+1=3.” ise iki işlemdir.
+// Yalnız her parçası bağımsız, basit bir eşitlik olan diziyi ayrıca ayır.
+const equation = /^(?:\p{L}[\p{L}\d ]{0,40}: *)?(?:\d+|[a-zA-Z])(?: *[+−×÷*/-] *(?:\d+|[a-zA-Z]))? *= *[−+-]?\d+\.?$/u;
+
+export function notebookLines(spoken: string): string[] {
+  return splitTurkishSentences(spoken).flatMap(line => {
+    const steps = line.split(/(?<=\d\.) /u);
+    return steps.length > 1 && steps.every(step => equation.test(step)) ? steps : [line];
+  });
+}
+
 // One row is one complete operation, including any wrapped text. An unusually
 // tall operation occupies its own page and remains scrollable at large font sizes.
 export function notebookPages(heights: number[], available: number, gap: number, controls = 50) {

@@ -518,7 +518,9 @@ export function NetCard({ net }: { net: NetEstimate }) {
             <span className="mm-note">(≈ {fmt(net.net)} net; {fmt(net.low)}–{fmt(net.high)} aralığı, {net.maxNet} soru üzerinden)</span>
           </p>
           <p className="mm-note">
-            Tahminidir: bu hazırlıktaki {net.responses} yanıta ve resmî yanlış kuralına (4 yanlış 1 doğruyu götürür; YDS&apos;de götürmez) dayanır.
+            Bu tahmin bu hazırlıktaki {net.responses} yanıta dayanır.
+            {net.wrongRule === 0 ? " Yanlış yanıtlar doğru sayısını azaltmaz." : null}
+            {net.wrongRule === 3 || net.wrongRule === 4 ? ` Her ${net.wrongRule} yanlış 1 doğruyu götürür.` : null}
             {net.carried ? ` Haritadaki yanıt sayıları diğer hazırlıklarındaki ${net.carried} yanıtı da içerir; bu tahmin yalnız bu hazırlıktaki ${net.responses} yanıta dayanır.` : ""}
             {net.estimated ? " Ders soru sayıları tahminidir: ÖSYM yalnız Genel Yetenek 60 + Genel Kültür 60 yayımlar." : ""}
           </p>

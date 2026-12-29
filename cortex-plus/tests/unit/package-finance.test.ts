@@ -80,6 +80,22 @@ describe("Paket marjında gelir ve gider kaynakları", () => {
     expect(db.log.every(entry => entry.op === "select")).toBe(true);
   });
 
+  it.each([
+    [74000, "%26", false], [75000, "%25", false], [75001, "%24,999", true], [76000, "%24", true],
+  ] as const)("8.10 · gider %i kuruş, görünür oran ve uyarı aynı eşiği kullanır", async (cost, label, low) => {
+    vi.useFakeTimers().setSystemTime(now);
+    const { client, db } = makeFakeDb({
+      plans, payments: [{ ...payment, amount_try: 100000, merchant_oid: "cp123" }],
+      audit_logs: [{ ...entry, metadata: { ...entry.metadata, net:100000,
+        costs:[cost - 35000, 10000, 5000, 10000, 9000, 1000], estimated:true } }],
+    });
+    const html = renderToStaticMarkup(await PackageReport({ service:client, selected:"today" }));
+    expect(html).toContain("Net marj " + label);
+    expect(html).toContain("Tahmin · eksik fatura");
+    expect(html.includes("Marj %25 altında. En büyük gider kalemi API")).toBe(low);
+    expect(db.log.every(row => row.op === "select")).toBe(true);
+  });
+
   it("web tahsilatında fatura eksiğini ayrıca belirtir", async () => {
     vi.useFakeTimers().setSystemTime(now);
     const { client } = makeFakeDb({

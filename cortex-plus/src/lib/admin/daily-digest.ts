@@ -1,3 +1,4 @@
+import { marginLabel } from "@/lib/admin/margin-label";
 import "server-only";
 import { readDailyBalance, type DailyBalance } from "@/lib/admin/daily-operations";
 import { SUPPORT_SLA } from "@/lib/support/sla";
@@ -196,7 +197,7 @@ export function renderDailyDigest(
       value: digest.balance.profit == null || digest.balance.cost == null
         ? "Tahsilat veya onaylı toplam gider eksik. Net marj hesaplanmadı."
         : `Gider ${formatTry(digest.balance.cost)} · Net kâr ${formatTry(digest.balance.profit)}` +
-          (digest.balance.margin == null ? "" : ` · Net marj %${digest.balance.margin.toFixed(2)}`) +
+          (digest.balance.margin == null ? "" : ` · Net marj ${marginLabel(digest.balance.margin)}`) +
           (digest.balance.low ? " · %25 altında. Gider dağılımını /admin/maliyetler üzerinden incele." : ""),
     }] : []),
     { label: "Yeni kayıt", value: String(digest.signups) },

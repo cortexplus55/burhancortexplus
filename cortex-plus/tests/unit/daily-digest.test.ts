@@ -1,3 +1,5 @@
+import { marginLabel } from "@/lib/admin/margin-label";
+import { dailyBalance } from "@/lib/admin/daily-operations";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -154,6 +156,16 @@ describe("günlük özet: metin", () => {
     expect(mail.text).toContain("1 yavaş/yeniden yazım");
     expect(mail.html).toContain("/admin/ders-hatalari");
     expect(mail.text).not.toMatch(/@(?!cortexplus\.app)/);
+  });
+
+  it("K093 · %24,999 günlük özette eşik uyarısıyla birlikte doğru görünür", async () => {
+    const digest = await collectDailyDigest(client(state()), { now:NOW });
+    const balance = dailyBalance(100000,75001);
+    const mail = renderDailyDigest({ ...digest, balance }, "https://cortexplus.app");
+    expect(mail.text).toContain("Net marj %24,999");
+    expect(mail.text).toContain("%25 altında");
+    expect(marginLabel(24.99999999)).toBe("%25’in hemen altında");
+    expect(marginLabel(-0.00000001)).toBe("%0’ın hemen altında");
   });
 
   it("sakin günde konu Dikkat ile başlamaz", () => {

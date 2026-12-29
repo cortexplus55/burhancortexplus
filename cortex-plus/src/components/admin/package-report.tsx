@@ -1,3 +1,4 @@
+import { marginLabel } from "@/lib/admin/margin-label";
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AdminCard, AdminNote } from "./admin-ui";
@@ -32,7 +33,7 @@ export async function PackageReport({ service, selected }: { service: SupabaseCl
                 {plan.estimatedRevenue && <p>Mağaza işlemlerinde katalog fiyatı kullanıldı.{plan.cost !== null && " Kâr ve marj da tahminidir."}</p>}
                 {plan.cost === null || plan.profit === null ? <p>Giderler eksik. Net marj hesaplanmadı.</p> :
                   <p>{plan.estimated ? "Tahmin · eksik fatura" : "Doğrulanmış giderler"} · {formatTry(plan.cost)} gider · {formatTry(plan.profit)} net kâr
-                    {plan.margin == null ? " · Oran hesaplanamadı" : " · Net marj %" + plan.margin.toLocaleString("tr-TR",{maximumFractionDigits:2})}</p>}
+                    {plan.margin == null ? " · Oran hesaplanamadı" : " · Net marj " + marginLabel(plan.margin)}</p>}
                 {plan.low && <AdminNote tone="warn">Marj %25 altında. En büyük gider kalemi {plan.main}. Bu kalemin faturasını ve pakete ayrılan payı kontrol et.</AdminNote>}
                 {plan.known && <PackageCostForm day={istanbulDay(now)} period={period} id={plan.id} net={plan.net} />}
               </div>

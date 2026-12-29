@@ -6,7 +6,7 @@ import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { describeWork, labScope, needsReview, readLab, writeLab, type LabKind, type LabWork } from "@/lib/lab/review";
 import { type StudioCache } from "./studio-view";
 import { LabCheck, LabComparison } from "./lab-review";
-import { notebookPages } from "@/lib/tutor/realtime/notebook-pages";
+import { notebookLines, notebookPages } from "@/lib/tutor/realtime/notebook-pages";
 import { lazy, Suspense } from "react";
 import { codeFor, type Project } from "@/lib/lab/code-lab";
 import { asksPendulum } from "@/lib/lab/pendulum";
@@ -22,7 +22,6 @@ import { hasLessonVisual, LessonVisual } from "./lesson-visual";
 import { BoardFigure } from "@/components/chat/realtime/board-figure";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { UnicodeFormulaText } from "@/components/parity/unicode-formula";
-import { splitTurkishSentences } from "@/lib/text/turkish-sentences";
 import { boardItems, boardKicker } from "@/lib/tutor/realtime/call-screen";
 import type { LessonBoard } from "@/lib/tutor/realtime/live-board";
 
@@ -170,7 +169,7 @@ function ScopedBoard({ scope, prepId, board, onPoint, onLeaveStudio, selected, o
   const panel = useRef<HTMLElement>(null);
   const follow = useRef(true);
   const scroll = useRef(0);
-  const lines = card ? (card.kind === "summary" ? boardItems(card) : []) : splitTurkishSentences(spoken);
+  const lines = card ? (card.kind === "summary" ? boardItems(card) : []) : notebookLines(spoken);
 
   const markedRow = selection ? lines.findIndex(line => line.trim().slice(0, 160) === selection.trim().slice(0, 160)) : -1;
   const page = pinnedRow === null ? starts.length - 1 : Math.max(0, starts.findLastIndex(start => start <= pinnedRow));

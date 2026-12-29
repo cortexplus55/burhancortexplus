@@ -1,3 +1,4 @@
+import { marginLabel } from "@/lib/admin/margin-label";
 import Link from "next/link";
 import { AdminCard, AdminNote } from "@/components/admin/admin-ui";
 import { DailyCostForm } from "@/components/admin/daily-cost-form";
@@ -41,7 +42,7 @@ export function DailyOverview({ events, balance, snapshot, day, calls }: {
             <p>Net tahsilat {balance.revenue == null ? "—" : formatTry(balance.revenue)}
               {" · "}Gider {balance.cost == null ? "—" : formatTry(balance.cost)}
               {" · "}Net kâr {balance.profit == null ? "—" : formatTry(balance.profit)}
-              {" · "}Marj {balance.margin == null ? "—" : "%" + balance.margin.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}</p>
+              {" · "}Marj {balance.margin == null ? "—" : marginLabel(balance.margin)}</p>
             {balance.cost == null && <p>Güncel gider toplamı doğrulanmadı. Kâr ve net marj hesaplanmadı.</p>}
             {balance.revenue != null && <DailyCostForm day={day} revenue={balance.revenue} />}
           </>}

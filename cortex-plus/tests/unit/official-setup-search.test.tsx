@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { buildSetupTree } from "@/lib/curriculum/official-setup";
 import { OfficialSetupFlow, type OfficialSetupBody } from "@/components/parity/official-setup-flow";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -23,8 +24,10 @@ it.each([["8. sınıf", "LGS"], ["Ortaokul", "LGS"], ["12. sınıf", "YKS"], [nu
     expect(fetchTree).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/curriculum\/setup\?sinav=lgs/));
   });
 
-it("K037 · cihaz içi dikte sınavı bulur, kendiliğinden seçmez ve aramayı sunucuya göndermez", async () => {
-  const net = vi.fn();
+it.each(["8. sınıf", "12. sınıf", null])("K037 · %s için yanlış dikteyi düzeltip tek seçimle altı LGS dersine ulaşır", async grade => {
+  const tree = buildSetupTree("lgs");
+  expect(tree.subjects).toHaveLength(6);
+  const net = vi.fn<(url: string) => Promise<Response>>(async () => Response.json(tree));
   vi.stubGlobal("fetch", net);
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
   class Speech {
@@ -35,16 +38,22 @@ it("K037 · cihaz içi dikte sınavı bulur, kendiliğinden seçmez ve aramayı 
     onresult?: (event: unknown) => void;
     start() {
       expect(this.processLocally).toBe(true);
-      this.onresult?.({ results: [[{ transcript: "L G S" }]] });
+      this.onresult?.({ results: [[{ transcript: "Y K S" }]] });
     }
     abort = vi.fn();
   }
   vi.stubGlobal("SpeechRecognition", Speech);
-  const { container } = render(<OfficialSetupFlow initialExam={null} />);
+  const { container } = render(<OfficialSetupFlow initialExam={null} gradeLevel={grade} />);
   await act(async () => fireEvent.click(screen.getByText("Sesle ara · cihazda")));
   expect(container.querySelectorAll(".osf-card")).toHaveLength(1);
-  expect(screen.getByRole("button", { name: /^LGS/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^YKS/ })).toBeTruthy();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "L G S" } });
+  expect(screen.queryByRole("button", { name: /^YKS/ })).toBeNull();
   expect(net).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /^LGS/ }));
+  await screen.findByText("LGS dersleri hazır");
+  expect(net).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/api\/curriculum\/setup\?sinav=lgs/));
+  expect(Array.from(container.querySelectorAll(".osf-subject strong"), x => x.textContent)).toEqual(tree.subjects.map(s => s.label));
 });
 
 it("mikrofon yoksa konuşma hizmetini çağırmaz, yazılı arama çalışır", async () => {

@@ -1,13 +1,20 @@
-import { expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { createElement } from "react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { PrepReviewSession } from "@/components/parity/prep-review-session";
+import { makeFakeDb } from "./helpers/fake-supabase";
+import { afterEach, expect, it, vi } from "vitest";
 import { fakeSupabase, has } from "./helpers/query-recorder";
-import { scheduleReviewsAfterComplete } from "@/lib/learning/review-items-store";
+import { answerReviewItem, loadDueReviewItems, scheduleReviewsAfterComplete } from "@/lib/learning/review-items-store";
 import { gradeLessonSectionCheck, scoreLessonFromAnswers } from "@/lib/learning/lesson-play";
 import { lessonV3Schema, v3ToV2 } from "@/lib/learning/lesson-v3";
 import { repairExamples } from "@/lib/learning/lesson-repair";
 import { sealReviewItem, type ReviewItemRow } from "@/lib/learning/review-items";
 
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/admin/feature-flags", () => ({ SPACED_REVIEW_FLAG:"review", isFeatureEnabled: () => true }));
+vi.mock("@/lib/admin/feature-flags", () => ({ ADAPTIVE_LEARNING_FLAG:"adaptive", SPACED_REVIEW_FLAG:"review", isFeatureEnabled: () => true }));
 vi.mock("@/lib/content-pool/serve", () => ({
   poolSliceForTopic: (_: unknown, title: string) => title === "Asal sayılar" ? {units:[{unitId:"math"}]} : null,
   sliceOutcomeIds: () => new Set(["prime"]),
@@ -89,4 +96,45 @@ it("K014 • havuz yoksa iki denemeden ve gösterilen açıklamadan farklı kayn
   await submit(db, 0, first.retryCheck!.options!.indexOf("1"));
   const [item] = db.calls.find(call => call.op === "upsert")!.payload as ReviewItemRow[];
   expect(item.item).toMatchObject({ mode:"recall", front:worked[0].prompt, back:worked[0].solution });
+});
+
+it("K014 · iki yanlıştan sonra gece yarısında farklı soru açılır, tekrar ilk puanı değiştirmez", async () => {
+  const first = gradeLessonSectionCheck(graded, 2, { pick: 0 }, "primary", "tr")!;
+  const retry = first.retryCheck!.options!.indexOf("1");
+  const scores = scoreLessonFromAnswers(graded, { lessonAnswers: { 2: { pick: 0 } }, retryAnswers: { 2: { pick: retry } } });
+  expect(scores.score).toBe(0);
+  const recorder = dbForReview();
+  expect(await submit(recorder, 0, retry)).toBe(1);
+  const [item] = recorder.calls.find(call => call.op === "upsert")!.payload as ReviewItemRow[];
+  // Sorgu kaydedicinin ürettiği satırı veritabanı varsayılanlarıyla oyuncuya aktar.
+  const { client, db, reservations } = makeFakeDb({
+    exam_prep_review_items: [{ ...item, id: "review", status: "active", ask_count: 0, lapse_count: 0, correct_count: 0 }],
+    exam_prep_node_attempts: [{ id: "attempt", user_id: "student", score: scores.score }],
+  });
+  const yesterday = { prepId: "prep", userId: "student", examDate: null, now: new Date("2026-12-28T23:59:59+03:00") };
+  const today = { ...yesterday, now: new Date("2026-12-29T00:00:01+03:00") };
+  expect((await loadDueReviewItems(client, yesterday)).total).toBe(0);
+  const round = await loadDueReviewItems(client, today);
+  expect(round.total).toBe(1);
+  expect(round.items[0]).toMatchObject({ prompt: newQuestion });
+  expect(newQuestion).not.toBe(prompt);
+  expect(newQuestion).not.toBe(first.retryCheck!.prompt);
+  render(createElement(PrepReviewSession, { prepId: "prep", prepTitle: "Asal sayılar", ...round }));
+  expect(screen.getByText(newQuestion)).toBeTruthy();
+  expect(screen.queryByText(verified.explanation)).toBeNull();
+  const answer = vi.fn(async (url: string, init: RequestInit) => {
+    expect(url).toBe("/api/learning/exam-prep/review");
+    const body = JSON.parse(String(init.body));
+    return Response.json(await answerReviewItem(client, { ...today, itemId: body.itemId, answer: { pick: body.pick } }));
+  });
+  vi.stubGlobal("fetch", answer);
+  fireEvent.click(screen.getByRole("radio", { name: "2" }));
+  fireEvent.click(screen.getByRole("button", { name: "Kontrol et" }));
+  await screen.findByText(verified.explanation);
+  fireEvent.click(screen.getByRole("button", { name: /Bitir/ }));
+  expect(screen.getByText(/1 sorudan 1 doğru/)).toBeTruthy();
+  expect(db.tables.exam_prep_node_attempts[0].score).toBe(0);
+  expect(reservations()).toHaveLength(0);
+  expect(answer).toHaveBeenCalledTimes(1);
+  expect((await loadDueReviewItems(client, today)).total).toBe(0);
 });

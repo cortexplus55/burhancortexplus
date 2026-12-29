@@ -193,3 +193,43 @@ it("K010 · ilk kurulumda tarih, süre ve hedefe dokunmadan oluşturulan plan va
   expect(body).toMatchObject({ dailyMinutes: 45, targetScore: 75 });
   expect(Date.parse(body.examDate + "T12:00:00")).toBeGreaterThan(Date.now());
 });
+
+it("3.10 · analiz biterken süreyi 30 dakikaya indirip kalan soruları atlayınca aynı belge ve süreyle plan açılır", async () => {
+  const examDate = new Date(Date.now()+14*86400000).toISOString().slice(0,10);
+  const saved = parseExamWizardDraft({
+    v:1, step:"language", updatedAt:new Date().toISOString(), subject:"Fizik", examDate, dailyMinutes:45,
+    materials:[{id:"document",fileName:"Fizik.pdf",pageCount:12}],
+  });
+  writeExamWizardDraft(saved!);
+  let ready!: (response:Response)=>void;
+  const pending = new Promise<Response>(resolve=>{ready=resolve;});
+  const intake = "/api/learning/exam-prep/intake";
+  const net = vi.fn(async (input:RequestInfo|URL, init?:RequestInit)=>{
+    const url=String(input);
+    if (url===intake) return pending;
+    if (url==="/api/documents/process") return Response.json({ok:true,status:"completed"});
+    if (url.endsWith("/exam-prep/create") && init?.method==="POST") return Response.json({id:"plan"});
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch",net);
+  render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={vi.fn()} />);
+  await waitFor(()=>expect(net.mock.calls.some(([url])=>url===intake)).toBe(true));
+  fireEvent.click(screen.getByRole("button",{name:/Her gün: 45 dk/}));
+  expect(screen.queryByTestId("intake-ready")).toBeNull();
+  const option = within(screen.getByRole("group",{name:"Günlük çalışma süresi"})).getByRole("button",{name:/^30 dk$/});
+  await act(async()=>{
+    fireEvent.click(option);
+    ready(Response.json({draft:{title:"Fizik",topics:["Basınç","Kaldırma kuvveti"]}}));
+  });
+  const shortcut = await screen.findByTestId("intake-ready");
+  expect(shortcut.textContent).toContain("Günde 30 dk");
+  fireEvent.click(within(shortcut).getByRole("button",{name:"Planı gör"}));
+  const plan = await screen.findByTestId("plan-summary");
+  expect(plan.textContent).toContain("2 konu");
+  expect(screen.getByRole("button",{name:/Her gün: 30 dk/})).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button",{name:"Hadi öğrenmeye başlayalım"}));
+  const creates = ()=>net.mock.calls.filter(([url])=>String(url).endsWith("/exam-prep/create"));
+  await waitFor(()=>expect(creates()).toHaveLength(1));
+  const body = JSON.parse(String(creates()[0]![1]?.body));
+  expect(body).toMatchObject({dailyMinutes:30,documentIds:["document"],examDate,topics:["Basınç","Kaldırma kuvveti"]});
+});
