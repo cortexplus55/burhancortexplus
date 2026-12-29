@@ -28,6 +28,9 @@ export async function POST(request: Request) {
       answers: draft.answers, flaggedIds: frozen.flaggedIds ?? [], uncertainIds: draft.uncertainIds, choiceHistory: draft.choiceHistory,
       submission: frozen.code === "completed" ? undefined : { token: frozen.token, submittedAt: Date.parse(frozen.submittedAt) },
     });
+    if (!result.ok && result.error === "exam_voided") {
+      return NextResponse.json({ code: result.error, error: "Bu denemede geçerli soru kalmadı." }, { status: 409 });
+    }
     if (!result.ok) return errorResponse(result.status, result.error);
     committed = true;
     // Önceden tamamlanmış denemede kilitli taslak dönmez. Boş sanıp kayıp bildirme.

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { fetchWithRetry, SAVE_RETRY_DELAYS_MS, SAVE_TIMEOUT_MS } from "@/lib/learning/retry-fetch";
 
 type Payload = Record<string, unknown>;
-type Prompt = { title: string; reason: string; challenge?: string };
+type Prompt = { title: string; reason: string; cancelled?: boolean; challenge?: string };
 type Ticket = { examId: string; runnerId: string; lease: string; sequence: number };
 
 function tabId(examId: string) {
@@ -29,10 +29,13 @@ export function useExamDevice() {
   const [opening, setOpening] = useState(false);
 
   function interrupt(payload: Payload, examId: string, prepId: string | null) {
-    if (!["conflict", "completed", "locked", "restart", "recheck"].includes(String(payload.code))) return false;
+    if (!["conflict", "completed", "locked", "restart", "recheck", "exam_voided"].includes(String(payload.code))) return false;
     blocked.current = true;
     ticket.current = null;
-    if (payload.code === "completed" && prepId) {
+    if (payload.code === "exam_voided") {
+      setPrompt({ title: "Bu denemede geçerli soru kalmadı", cancelled: true,
+        reason: "Geçersiz sorular çıkarıldı. Yeni bir puan hesaplanmadı." });
+    } else if (payload.code === "completed" && prepId) {
       router.push(`/deneme-sinavlari/${prepId}/sonuc?examId=${examId}`);
     } else if (payload.code === "conflict" && typeof payload.challenge === "string") {
       setPrompt({
@@ -92,11 +95,11 @@ export function useExamDevice() {
       <section className="mock-exam-root mx-auto flex min-h-[65dvh] max-w-md flex-col justify-center p-5" role="alert" aria-live="polite">
         <h2 className="text-xl font-semibold">{prompt.title}</h2>
         <p className="mb-6 mt-3 text-sm leading-relaxed text-[color:var(--cp-muted)]">{prompt.reason}</p>
-        <button className="cp-exam-continue cp-exam-continue--primary min-h-12" type="button" disabled={opening}
+        {!prompt.cancelled && <button className="cp-exam-continue cp-exam-continue--primary min-h-12" type="button" disabled={opening}
           onClick={() => void resume(prompt.challenge)}>
           {opening ? "Kontrol ediliyor…" : prompt.challenge ? "Bu cihazda devam et" : "Tekrar kontrol et"}
-        </button>
-        <button className="mt-2 min-h-12 text-sm" type="button" disabled={opening}
+        </button>}
+        <button className={prompt.cancelled ? "cp-exam-continue cp-exam-continue--primary min-h-12" : "mt-2 min-h-12 text-sm"} type="button" disabled={opening}
           onClick={() => router.push(prepId ? `/deneme-sinavlari/${prepId}` : "/deneme-sinavlari")}>
           {prompt.challenge ? "Diğer cihazda kal" : "Denemelerime dön"}
         </button>

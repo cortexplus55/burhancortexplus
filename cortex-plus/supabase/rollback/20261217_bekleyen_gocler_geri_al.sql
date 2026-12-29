@@ -5,6 +5,10 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261229032000_question_void
+-- Önce uygulamayı geri döndürün. 20261229032000_question_void.sql yeni yetkiyi ve
+-- tahsis tetikleyicisini kaldırır. İadeler, iptaller ve eski kanıtı engelleyen kontroller korunur.
+
 -- ── 20261228235000_question_report_reward
 -- Sunucuyu önceki sürüme döndürdükten sonra 20261228235000_question_report_reward.sql
 -- yalnız yeni ödeme işlevini kaldırır. Ödenmiş ödüller ve önceki işlev korunur.

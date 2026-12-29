@@ -27,7 +27,10 @@ function parents() {
     cut(init,"CREATE TABLE public.practice_exams","CREATE TABLE public.weak_topics"),
     cut(source("20260830160000_exam_item_reviews"),"CREATE TABLE IF NOT EXISTS public.practice_exam_item_reviews","CREATE INDEX"),
     source("20261031191000_question_reports"),
-    "ALTER TABLE practice_exams ADD COLUMN blueprint jsonb;",
+    "ALTER TABLE practice_exams ADD COLUMN blueprint jsonb, ADD COLUMN started_at timestamptz, ADD COLUMN deadline_at timestamptz;",
+    "ALTER TABLE practice_exam_attempts ADD COLUMN answers jsonb, ADD COLUMN flagged_ids uuid[], ADD COLUMN topic_report jsonb, ADD COLUMN duration_seconds integer;",
+    source("20261228183000_exam_handoff"),
+    "CREATE TABLE item_responses(item_id uuid, user_id uuid);",
     "ALTER TABLE practice_exam_questions ADD COLUMN correct_answers jsonb, ADD COLUMN explanation text;",
     "ALTER TABLE practice_exam_item_reviews ADD COLUMN points_earned numeric, ADD COLUMN points_max numeric, ADD COLUMN verdict text, ADD COLUMN feedback jsonb;",
     "ALTER TABLE exam_prep_node_attempts ADD COLUMN answers jsonb, ADD COLUMN updated_at timestamptz DEFAULT now();",
@@ -42,7 +45,7 @@ function parents() {
   ].join("\n");
 }
 const db=startPracticeDb(), {sql}=db;
-function exam(n,u,mode,item=pool,count=3) {
+function exam(n,u,mode,item=pool,count=3,open=false) {
   const e=id(n), key="'test-exam-"+n+"'";
   const charge=mode==="paid" ? sql("SELECT credit_reserve_amount("+u+",'PRACTICE_EXAM_GENERATE',12,"+key+");") : null;
   const meta = {questionCount:count,...(charge ? {cpQuestionCharge:{reservationId:charge,policy:"equal-v1"}} :
@@ -58,6 +61,7 @@ function exam(n,u,mode,item=pool,count=3) {
     sql("SELECT credit_commit('"+charge+"');");
     assert.equal(sql("SELECT count(*) FROM exam_question_charges WHERE exam_id="+e+";"),String(count));
   }
+  if(open)return;
   for(const [idx,score] of [[7,33],[8,100]]){
     sql("INSERT INTO practice_exam_attempts(id,exam_id,user_id,score,completed_at) VALUES("+id(n+idx)+","+e+","+u+","+score+",now());"+
       "INSERT INTO practice_exam_item_reviews(attempt_id,question_id,points_earned,points_max,is_correct) SELECT "+
@@ -126,6 +130,62 @@ try{
   sql(source(migration));
   assert.equal(sql(review(10)),'"already"');
   assert.equal(state(),"rejected\n2\n67\n67");
+  // İki açık kâğıt. Anahtar önce okundu, inceleme bundan sonra kesinleşiyor.
+  function openPaper(n,u,count,item=similar) {
+    exam(n,u,"paid",item,count,true);
+    const runnerId=id(n+6).slice(1,-1);
+    const transition=(action,values={})=>JSON.parse(sql("SELECT exam_session_transition("+u+","+id(n)+",'"+action+"','"+
+      JSON.stringify({runnerId,...values})+"');"));
+    const {lease}=transition("start");
+    const draft=transition("claim",{lease,sequence:1,answers:{[id(n+1).slice(1,-1)]:"4"}});
+    assert.equal(draft.code,"ok");
+    const reviews=JSON.parse(sql("SELECT json_agg(json_build_object('question_id',id,'user_answer','4','points_earned',0,"+
+      "'points_max',1,'is_correct',false,'verdict','yanlis') ORDER BY sort_order) FROM practice_exam_questions WHERE exam_id="+
+      id(n)+" AND correct_answer='2';"));
+    assert.equal(reviews.length,count);
+    const commit=rows=>"commit_exam_submission("+u+","+id(n)+",'"+draft.token+"','"+
+      JSON.stringify({score:0,answers:draft.answers,topic_report:[]})+"','"+JSON.stringify(rows)+"')";
+    return {commit,reviews,transition,draft};
+  }
+  const mixed=openPaper(110,a,2), single=openPaper(120,b,1);
+  sql("CREATE FUNCTION stale_paper() RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(441); "+
+    "RETURN "+mixed.commit(mixed.reviews)+"::text; EXCEPTION WHEN SQLSTATE 'P0440' THEN RETURN 'void_conflict'; END; $$;");
+  const stale=await db.competing("SELECT pg_advisory_xact_lock(441);"+review(50),"SELECT to_json(stale_paper());");
+  console.log("K044 stale commit",stale,"reviews",sql("SELECT count(*) FROM practice_exam_item_reviews WHERE question_id="+id(111)+";"));
+  assert.equal(stale,"void_conflict");
+  assert.equal(sql("SELECT count(*) FROM practice_exam_attempts WHERE exam_id="+id(110)+" AND completed_at IS NOT NULL;"),"0");
+  assert.equal(sql("SELECT count(*) FROM practice_exam_item_reviews WHERE question_id="+id(111)+";"),"0");
+  const valid=mixed.reviews.slice(1);
+  const attempt=sql("SELECT "+mixed.commit(valid)+";");
+  assert.ok(attempt);
+  assert.equal(sql("SELECT "+mixed.commit(valid)+" IS NULL;"),"t");
+  assert.equal(mixed.transition("start").code,"completed");
+  assert.equal(sql("SELECT count(*) FROM practice_exam_item_reviews WHERE attempt_id='"+attempt+"';"),"1");
+  denied("SELECT "+single.commit(single.reviews)+";",/question_void_conflict/);
+  assert.equal(single.transition("release",{token:single.draft.token}).code,"released");
+  assert.equal(sql("SELECT count(*) FROM exam_handoffs WHERE submission IS NOT NULL;"),"0");
+  assert.equal(sql("SELECT count(*) FROM practice_exam_attempts WHERE exam_id="+id(120)+" AND (completed_at IS NOT NULL OR score IS NOT NULL);"),"0");
+  // Geç gelen yan etkiler. Bağımsız soru hâlâ kaydedilebilir.
+  sql("INSERT INTO mistake_entries(user_id,source_question_id) VALUES("+a+","+id(111)+"),("+a+","+id(112)+");"+
+    "INSERT INTO item_responses(user_id,item_id) VALUES("+a+","+similar+");");
+  assert.equal(sql("SELECT source_question_id FROM mistake_entries WHERE mastered_at IS NULL;"),id(112).slice(1,-1));
+  assert.equal(sql("SELECT count(*) FROM item_responses;"),"0");
+  // Ters sıra. Teslim önce kilidi aldıysa bekleyen iptal yeni notu da bulur.
+  const fresh=id(200);
+  sql("INSERT INTO item_bank VALUES ("+fresh+",'verified','{}','Hangisi çift?', '[\"2\",\"4\",\"5\"]');");
+  exam(210,b,"legacy",fresh);
+  const first=openPaper(220,a,2,fresh);
+  const decision=await db.competing("SELECT "+first.commit(first.reviews)+";",review(210));
+  assert.equal(decision,"void");
+  assert.equal(sql("SELECT score FROM practice_exam_attempts WHERE exam_id="+id(220)+";"),"50");
+  assert.equal(sql("SELECT verdict,points_earned FROM practice_exam_item_reviews WHERE question_id="+id(221)+";"),"dogru|1");
+  assert.equal(sql("SELECT "+first.commit(first.reviews)+" IS NULL;"),"t");
+  sql("INSERT INTO mistake_entries(user_id,source_question_id) VALUES("+a+","+id(221)+");");
+  assert.equal(sql("SELECT count(*) FROM mistake_entries WHERE source_question_id="+id(221)+";"),"0");
+  db.restart();
+  assert.equal(sql("SELECT score FROM practice_exam_attempts WHERE exam_id="+id(220)+";"),"50");
+  console.log("K044 reverse lock order, concurrent commit then void, 0→50 survives replay and restart");
+  console.log("K044 open exam, last item, two connections, retry, no stale mistake or pool evidence");
   console.log("K044 verified · concurrent review, interrupted transaction, restart, exact allocation, no duplicate, rollback, replay");
 } catch(e) {
   console.error(e.stderr?.slice(0,800) || e.message, e.stack?.split("\n").filter(l=>l.includes("question-void-db")).slice(-3));

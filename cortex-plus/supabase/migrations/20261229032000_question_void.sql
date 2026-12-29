@@ -149,6 +149,43 @@ CREATE TRIGGER exclude_void_exam_item BEFORE INSERT OR UPDATE OF pool_item_id ON
  FOR EACH ROW WHEN (NEW.pool_item_id IS NOT NULL) EXECUTE FUNCTION public.guard_void_item();
 
 -- Aynı kimliğin sırası karıştırılmış seçenekleri eşleşir. Benzer soru kökü eşleme için yeterli değildir.
+-- İptal ve teslim aynı soru satırında sıralanır. RPC'nin taslak güncellemesi
+-- de P0440 ile geri döner. Böylece aynı teslim anahtarı geçerli kalır.
+CREATE OR REPLACE FUNCTION public.guard_void_evidence() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
+DECLARE q uuid; e uuid;
+BEGIN
+  IF TG_TABLE_NAME='item_responses' THEN
+    PERFORM 1 FROM public.item_bank WHERE id=NEW.item_id FOR SHARE;
+    IF EXISTS(SELECT FROM public.question_void_audits WHERE pool_item_id=NEW.item_id AND decision='void') THEN
+      RETURN NULL;
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF TG_TABLE_NAME='mistake_entries' THEN
+    q:=NEW.source_question_id;
+  ELSE
+    q:=NEW.question_id;
+  END IF;
+  SELECT exam_id INTO e FROM public.practice_exam_questions WHERE id=q FOR SHARE;
+  IF FOUND AND EXISTS(SELECT FROM public.question_void_settlements WHERE target_id=e AND question_ref=q::text) THEN
+    IF TG_TABLE_NAME='mistake_entries' THEN RETURN NULL; END IF;
+    RAISE EXCEPTION USING ERRCODE='P0440',MESSAGE='question_void_conflict';
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.guard_void_evidence() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS exam_review_void_guard ON public.practice_exam_item_reviews;
+CREATE TRIGGER exam_review_void_guard BEFORE INSERT ON public.practice_exam_item_reviews
+  FOR EACH ROW EXECUTE FUNCTION public.guard_void_evidence();
+DROP TRIGGER IF EXISTS exam_mistake_void_guard ON public.mistake_entries;
+CREATE TRIGGER exam_mistake_void_guard BEFORE INSERT OR UPDATE OF mastered_at,source_question_id ON public.mistake_entries
+  FOR EACH ROW WHEN (NEW.source_question_id IS NOT NULL AND NEW.mastered_at IS NULL)
+  EXECUTE FUNCTION public.guard_void_evidence();
+DROP TRIGGER IF EXISTS item_response_void_guard ON public.item_responses;
+CREATE TRIGGER item_response_void_guard BEFORE INSERT ON public.item_responses
+  FOR EACH ROW EXECUTE FUNCTION public.guard_void_evidence();
+
 CREATE OR REPLACE FUNCTION public.question_options_key(opts jsonb) RETURNS jsonb
 LANGUAGE sql IMMUTABLE STRICT SET search_path=public,pg_temp AS $$
   SELECT jsonb_agg(btrim(v) ORDER BY btrim(v) COLLATE "C")

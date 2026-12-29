@@ -219,7 +219,21 @@ satir(sira, goc, kontrol, tamam, deger) AS (
          AND p.prosecdef AND p.prorettype = 'text'::regtype
          AND has_function_privilege('service_role',p.oid,'EXECUTE')
          AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
-         AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')), NULL)
+         AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')), NULL),
+  (56, 'question_void', 'bağımsız iptal, kesin ücret payı ve geç teslim koruması',
+     EXISTS (SELECT 1 FROM pg_proc p
+       WHERE p.oid=to_regprocedure('public.review_question_void(uuid,uuid,text,text)')
+         AND p.prosecdef AND p.prorettype='text'::regtype
+         AND has_function_privilege('service_role',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE'))
+     AND (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O'
+       AND tgfoid=to_regprocedure('public.guard_void_evidence()')
+       AND tgname IN ('exam_review_void_guard','exam_mistake_void_guard','item_response_void_guard'))=3
+     AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='exam_question_charge'
+         AND tgrelid=to_regclass('public.credit_reservations') AND tgenabled='O')
+     AND (SELECT count(*) FROM pg_class WHERE relrowsecurity AND relnamespace='public'::regnamespace
+       AND relname IN ('exam_question_charges','question_void_settlements','question_void_audits'))=3, NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

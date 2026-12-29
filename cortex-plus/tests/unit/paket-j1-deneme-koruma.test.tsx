@@ -968,6 +968,30 @@ describe("K025 · süre sonunda sunucudaki kayıt ile cihazın farkı", () => {
     expect(toast.message).toHaveBeenCalledWith(expect.stringMatching(/^2 numaralı soruda /), expect.anything());
   });
 
+  it("K044 · son sorunun iptalinde API kilidi bırakır, öğrenci tekrar döngüsüne girmeden döner", async () => {
+    const rpc = vi.fn(async () => ({ data: {
+      code:"ok", answers:{ [Q[0]]:"Pascal" }, token:"t", submittedAt:new Date().toISOString(),
+    } }));
+    mocks.guard.mockResolvedValue({ ok:true, ctx:{ userId:"u1", service:{ rpc } } });
+    mocks.grade.mockResolvedValueOnce({ ok:false, status:409, error:"exam_voided" });
+    const result = await gradePOST(new Request("http://localhost/api/learning/exam/grade", {
+      method:"POST", body:JSON.stringify({examId:EXAM, runnerId:Q[2], lease:Q[3], sequence:1, answers:{} }),
+    }));
+    expect(result.status).toBe(409);
+    expect(rpc).toHaveBeenLastCalledWith("exam_session_transition", expect.objectContaining({p_action:"release", p_data:expect.objectContaining({token:"t"})}));
+    const payload = await result.json();
+    expect(payload).toMatchObject({code:"exam_voided"});
+    const net = fakeFetch(path => path.includes("action=start") ? startReply({lease:Q[3],timeLeftSec:0,answers:{[Q[0]]:"Pascal"}})
+      : { status: result.status, data: payload });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={PHYSICS.slice(0,1)} />);
+    await tick();
+    expect(screen.getByRole("alert").textContent).toContain("Yeni bir puan hesaplanmadı");
+    expect(screen.queryByText("Tekrar kontrol et")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Denemelerime dön"}));
+    expect(mocks.push).toHaveBeenCalledWith("/deneme-sinavlari/prep");
+    expect(net.grades()).toHaveLength(1);
+  });
+
   it("değerlendirme başarısızsa farkı saklar, yalnız başarıdan sonra tek kez bildirir", async () => {
     window.localStorage.setItem(examDraftKey(EXAM), JSON.stringify(localDraft({ answers: { [Q[0]]: "Newton" } })));
     let attempts = 0;

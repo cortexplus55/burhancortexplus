@@ -552,6 +552,41 @@ describe("etkin denemede tek doğru şık", () => {
     expect(service.inserted.practice_exam_item_reviews[0]).toEqual([expect.objectContaining({ verdict: "yanlis" })]);
   });
 
+  it("K044 · teslim sırasında iptal edilen sorunun puanı, yanıtı, tereddüdü ve yan etkileri geri gelemez", async () => {
+    const service = fakeService({
+      practice_exams: exam, practice_exam_questions: [valid, { ...valid, id: "gone", topic_label: "İptal" }],
+      question_void_settlements: [{ question_ref: "gone" }],
+    });
+    const rpc = vi.fn(service.rpc).mockImplementationOnce(async () =>
+      ({ data: null, error: { code: "P0440" } }) as never);
+    const result = await gradeMockExam({ submission: { token: "same", submittedAt: Date.now() },
+      service: { ...service, rpc } as never, userId: "u1", examId: "e1",
+      answers: { gone: "x", ok: "|x|" }, flaggedIds: ["gone"], uncertainIds: ["gone"], choiceHistory: { gone: [1] },
+    });
+    expect(result).toMatchObject({ ok: true, score: 100, correct: 1, wrong: 0, blank: 0 });
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls.map(c => c[1])).toMatchObject([{ p_token: "same" }, { p_token: "same" }]);
+    expect(service.inserted.practice_exam_attempts).toMatchObject([{ score: 100, answers: { ok: "|x|" }, flagged_ids: [] }]);
+    expect(service.inserted.practice_exam_item_reviews).toEqual([[expect.objectContaining({ question_id:"ok" })]]);
+    expect(JSON.stringify(service.inserted)).not.toContain("gone");
+    expect(service.inserted.weak_topics).toBeUndefined();
+    expect(ai.calls).toBe(0);
+  });
+
+  it.each([true,false])("K044 · son geçerli soru teslimden önce veya teslimde iptal edilir, sıfır puan üretilmez · %s", async before => {
+    const service = fakeService({
+      practice_exams: exam, practice_exam_questions: [before ? { ...valid, correct_answer: null } : valid],
+      question_void_settlements: [{ question_ref: "ok" }],
+    });
+    const rpc = vi.fn(async () => ({ data: null, error: { code: "P0440" } }));
+    const result = await gradeMockExam({ submission: { token:"same", submittedAt: Date.now() },
+      service: { ...service, rpc } as never, userId:"u1", examId:"e1", answers:{ ok:"x" } });
+    expect(result).toEqual({ ok:false, status:409, error:"exam_voided" });
+    expect(rpc).toHaveBeenCalledTimes(before ? 0 : 1);
+    expect(service.inserted).toEqual({});
+    expect(ai.calls).toBe(0);
+  });
+
   it("çıkarılan soruları puandan, kaydedilen cevaplardan, işaretlerden ve incelemeden ayırır", async () => {
     const service = fakeService({
       practice_exams: exam,

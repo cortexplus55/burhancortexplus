@@ -152,15 +152,25 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   if (loadError) return { ok: false, status: 503, error: "Sorular doğrulanamadı. Yeniden dene." };
   // Etkin denemede gösterilmeyen bir soru puana, konu raporuna, yanlışlar
   // defterine ya da öğrenme kanıtına giremez. Arşivdeki puana dokunulmaz.
-  const list: Array<Record<string, unknown>> = (rows ?? [])
+  let list: Array<Record<string, unknown>> = (rows ?? [])
     .filter((row) => isUsableExamQuestion({ ...row, question_type: row.question_type ?? "mcq" }))
     .map((row) => {
       const key = singleExamKey(row);
       // "|" metni bir matematik şıkkının parçası olabilir. Anahtarı tekrar bölme.
       return key ? { ...row, correct_answer: key, correct_answers: [key] } : row;
     });
-  if (!list.length) return { ok: false, status: 422, error: "Bu denemede puanlanabilecek soru kalmadı." };
-  const validIds = new Set(list.map((row) => String(row.id)));
+  // Bozuk eski kaydı yanıtı iptal edilmiş bir denemeyle karıştırma.
+  async function confirmedVoids() {
+    const { data, error } = await service.from("question_void_settlements").select("question_ref")
+      .eq("target_id", examId).eq("user_id", userId);
+    return new Set<string>(error || !Array.isArray(data) ? [] : data.map(r => String(r.question_ref)));
+  }
+  const cancelled = { ok: false, status: 409, error: "exam_voided" } as const;
+  if (!list.length) {
+    const voids = await confirmedVoids();
+    if (rows?.some(row => voids.has(row.id))) return cancelled;
+    return { ok: false, status: 422, error: "Bu denemede puanlanabilecek soru kalmadı." };
+  }
   const gradeables: GradeableQuestion[] = list.map((row) => {
     const type = (row.question_type as MockQuestionType) || "mcq";
     const correctAnswers = Array.isArray(row.correct_answers)
@@ -186,7 +196,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   });
 
   // Store exactly the answers being graded, including blank for an invalid multi-selection.
-  const answers = Object.fromEntries(
+  let answers = Object.fromEntries(
     gradeables
       .filter((q) => Object.hasOwn(input.answers, q.id))
       .map((q) => [q.id, normalizeSubmittedAnswer(input.answers[q.id], q.type)] as const),
@@ -216,7 +226,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   }
   const judgementFor = new Map(openQuestions.map((q, index) => [q.id, judged.get(index)]));
 
-  const items: MockGradeItem[] = gradeables.map((q) => {
+  let items: MockGradeItem[] = gradeables.map((q) => {
     const raw = answers[q.id] ?? "";
     if (q.type === "short_answer" || q.type === "open") {
       const answerText = Array.isArray(raw) ? raw.join(" ") : String(raw ?? "");
@@ -309,67 +319,86 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     return gradeDeterministicItem(q, raw);
   });
 
-  const scored = scoreFromItems(items);
   const heavy = new Set<string>();
   const bp = exam.blueprint as { allocation?: Array<{ topicLabel: string; examHeavy?: boolean }> } | null;
   for (const row of bp?.allocation ?? []) {
     if (row.examHeavy) heavy.add(row.topicLabel);
   }
-  const topicReport = buildTopicReport(items, heavy);
 
   // Öğretici çalışma kendi notunu ve inceleme kaydını alır. Yalnız sunucunun
   // sakladığı süre belirleyicidir, istemcinin gönderdiği bir kip kullanılmaz.
   const practiceOnly = isUntimed(exam.duration_minutes);
-  // Yalnız gerçek şıklardan oluşan ve teslimdeki seçime ulaşan yollar tutulur.
-  // Puanlama ve tereddüt işareti bu bilgiden bağımsızdır.
-  const choiceHistory = Object.fromEntries(list.flatMap(q => {
-    if (typeof q.id !== "string") return [];
-    const path = input.choiceHistory?.[q.id];
-    const options = Array.isArray(q.options) ? q.options : q.question_type === "true_false" ? ["Doğru", "Yanlış"] : [];
-    return path?.length && path.every(n => Number.isInteger(n) && n >= 0 && n < options.length) &&
-      options[path[path.length - 1]] === answers[q.id] ? [[q.id, path]] : [];
-  }));
-  const analysis = JSON.stringify({
-    ...(Object.keys(choiceHistory).length ? { choiceHistory } : {}),
-    ...(practiceOnly ? { practiceOnly: true } : {}),
-    summary: polishSummary(scored.scorePct),
-    uncertainIds: input.uncertainIds?.filter(id => validIds.has(id) && input.flaggedIds?.includes(id)),
-    weakTopics: topicReport.filter((r) => r.percent < 70).map((r) => r.topicLabel).slice(0, 8),
-    nextSteps: [],
-    topicReport,
-  });
+  const token = input.submission.token;
+  const commit = async () => {
+    const validIds = new Set(list.map((row) => String(row.id)));
+    const scored = scoreFromItems(items);
+    const topicReport = buildTopicReport(items, heavy);
+    // Yalnız gerçek şıklardan oluşan ve teslimdeki seçime ulaşan yollar tutulur.
+    // Puanlama ve tereddüt işareti bu bilgiden bağımsızdır.
+    const choiceHistory = Object.fromEntries(list.flatMap(q => {
+      if (typeof q.id !== "string") return [];
+      const path = input.choiceHistory?.[q.id];
+      const options = Array.isArray(q.options) ? q.options : q.question_type === "true_false" ? ["Doğru", "Yanlış"] : [];
+      return path?.length && path.every(n => Number.isInteger(n) && n >= 0 && n < options.length) &&
+        options[path[path.length - 1]] === answers[q.id] ? [[q.id, path]] : [];
+    }));
+    const analysis = JSON.stringify({
+      ...(Object.keys(choiceHistory).length ? { choiceHistory } : {}),
+      ...(practiceOnly ? { practiceOnly: true } : {}),
+      summary: polishSummary(scored.scorePct),
+      uncertainIds: input.uncertainIds?.filter(id => validIds.has(id) && input.flaggedIds?.includes(id)),
+      weakTopics: topicReport.filter((r) => r.percent < 70).map((r) => r.topicLabel).slice(0, 8),
+      nextSteps: [],
+      topicReport,
+    });
 
-  const { data: attemptId, error: attemptError } = await service.rpc("commit_exam_submission", {
-    p_user: userId, p_exam: examId, p_token: input.submission.token,
-    p_attempt: {
-      exam_id: examId,
-      user_id: userId,
-      score: scored.scorePct,
-      analysis,
-      completed_at: new Date(submittedAt).toISOString(),
-      // Gerçek çözüm süresi (28 Ekim 2026): sonuç ekranı dakikaya yuvarlanmış farkı gösteriyordu.
-      duration_seconds: recordedElapsedSeconds({
-        startedAt: exam.started_at as string | null,
-        submittedAt,
-        clientSeconds: input.elapsedSeconds ?? null,
-      }),
-      answers,
-      topic_report: topicReport,
-      flagged_ids: input.flaggedIds?.filter((id) => validIds.has(id)) ?? null,
-    },
-    p_reviews: items.map((item) => ({
-      question_id: item.questionId,
-      user_answer: Array.isArray(item.userAnswer)
-        ? item.userAnswer.join("|")
-        : String(item.userAnswer ?? ""),
-      is_correct: item.isCorrect,
-      explanation: item.explanation,
-      points_earned: item.pointsEarned,
-      points_max: item.pointsMax,
-      verdict: item.verdict,
-      feedback: item.feedback,
-    })),
-  });
+    const { data: attemptId, error: attemptError } = await service.rpc("commit_exam_submission", {
+      p_user: userId, p_exam: examId, p_token: token,
+      p_attempt: {
+        exam_id: examId,
+        user_id: userId,
+        score: scored.scorePct,
+        analysis,
+        completed_at: new Date(submittedAt).toISOString(),
+        // Gerçek çözüm süresi (28 Ekim 2026): sonuç ekranı dakikaya yuvarlanmış farkı gösteriyordu.
+        duration_seconds: recordedElapsedSeconds({
+          startedAt: exam.started_at as string | null,
+          submittedAt,
+          clientSeconds: input.elapsedSeconds ?? null,
+        }),
+        answers,
+        topic_report: topicReport,
+        flagged_ids: input.flaggedIds?.filter((id) => validIds.has(id)) ?? null,
+      },
+      p_reviews: items.map((item) => ({
+        question_id: item.questionId,
+        user_answer: Array.isArray(item.userAnswer)
+          ? item.userAnswer.join("|")
+          : String(item.userAnswer ?? ""),
+        is_correct: item.isCorrect,
+        explanation: item.explanation,
+        points_earned: item.pointsEarned,
+        points_max: item.pointsMax,
+        verdict: item.verdict,
+        feedback: item.feedback,
+      })),
+    });
+    return { attemptId, attemptError, scored, topicReport };
+  };
+  let receipt = await commit();
+  // P0440 tüm yazımı geri alır. Yalnız kesin iptalleri çıkar. Her turda
+  // en az bir soru eksilir, yanıtlar tekrar değerlendirilmez, aynı kilit kullanılır.
+  while (receipt.attemptError?.code === "P0440") {
+    const voids = await confirmedVoids();
+    const current = list.filter(row => !voids.has(String(row.id)));
+    if (current.length === list.length) break;
+    if (!current.length) return cancelled;
+    list = current;
+    items = items.filter(item => !voids.has(item.questionId));
+    answers = Object.fromEntries(Object.entries(answers).filter(([id]) => !voids.has(id)));
+    receipt = await commit();
+  }
+  const { attemptId, attemptError, scored, topicReport } = receipt;
   if (attemptError || !attemptId) {
     return { ok: false, status: 503, error: "grade_failed" };
   }
