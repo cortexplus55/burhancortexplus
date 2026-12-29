@@ -1,5 +1,6 @@
 "use client";
 
+import { forgetInterruptedLesson, interruptedLesson, watchLessonCredits } from "@/lib/learning/interrupted-lesson";
 import { studioScreen } from "@/lib/studio-screen";
 import { splitTargetTime, stripOptionLetters } from "@/lib/learning/option-text";
 import { feedback } from "@/lib/feedback/feedback";
@@ -1231,7 +1232,7 @@ export function ExamLessonSteps({
   const view = useMemo(() => v3ToV2(play as LessonV3), [play]);
   // Konu başı ve sonu (28 Kasım 2026): dersin kendi verisinden; yazım sürerken gelecek kavramların adı hedef olur.
   const briefOn = Boolean(brief);
-  const [position] = useState(() => building ? null : readPosition(positionKey));
+  const [position] = useState<LessonPosition | null>(() => building || !positionKey ? null : readPosition(positionKey) ?? interruptedLesson(positionKey));
   const briefAuto = position?.preface ?? brief?.autoOpen ?? false;
   const briefData = useMemo((): LessonBrief | null => {
     if (!briefOn) return null;
@@ -1439,7 +1440,7 @@ export function ExamLessonSteps({
   }, [base, missed, view, language, serverRetries, waitingStep, upcoming]);
 
   useEffect(() => {
-    if (!positionKey || grading || !steps.length) return;
+    if (!positionKey || !steps.length) return;
     if (building) {
       // Önizlemenin sıra numarası son sürümde değişebilir. Yanıt veya not taşıma.
       try {
@@ -1454,13 +1455,16 @@ export function ExamLessonSteps({
     }
     const snapshot: LessonPosition = {
       index, readingOpener, preface: briefAuto, revisit, missed, lessonAnswers, retryAnswers, serverRetries, picked, written, solutionShown,
-      gradeResult: revealed && !ungradable ? gradeResult : null,
+      gradeResult: revealed && !grading && !ungradable ? gradeResult : null,
     };
     try {
       sessionStorage.setItem(positionKey, JSON.stringify(snapshot));
       sessionStorage.removeItem(positionKey + ":opener");
     } catch { /* Gizli sekmede depolama kapalı olabilir. */ }
-  }, [positionKey, building, grading, steps.length, index, readingOpener, briefAuto, revisit, missed, lessonAnswers, retryAnswers,
+    // Üretilen tekrar sorusunun şıkları ana sorunun şıklarıyla aynı sırada olmayabilir.
+    if (index >= base.length) return forgetInterruptedLesson(positionKey);
+    return watchLessonCredits(positionKey, snapshot);
+  }, [positionKey, building, grading, steps.length, base.length, index, readingOpener, briefAuto, revisit, missed, lessonAnswers, retryAnswers,
       serverRetries, picked, written, solutionShown, revealed, ungradable, gradeResult]);
 
   const counter = lessonStepCounter({ index, writtenSteps: base.length, building, lockedTotal: lockedTotalRef.current });
@@ -1601,6 +1605,7 @@ export function ExamLessonSteps({
   }
 
   function go(nextIndex: number) {
+    if (positionKey) forgetInterruptedLesson(positionKey);
     setReadingOpener(false);
     setIndex(nextIndex);
     resetAnswer();
@@ -1748,6 +1753,9 @@ export function ExamLessonSteps({
     if (gradeCheck && sectionIndex >= 0) {
       const request = Symbol();
       pendingGrade.current = request;
+      // Yanıt gelmeden kredi penceresine geçilebilir. Seçim yalnız bu oturumun taslağıdır.
+      // Not, yanlış ve bitirme kaydı ancak sunucu değerlendirdikten sonra yazılır.
+      if (typeof answer.pick === "number") setPicked(answer.pick);
       setGrading(true);
       setUngradable(false);
       setGradeResult(null);
@@ -1765,7 +1773,6 @@ export function ExamLessonSteps({
         if (result.correct) feedback("correct");
         else if (!result.half) feedback("wrong");
         setRevealed(true);
-        if (typeof answer.pick === "number") setPicked(answer.pick);
         if (result.retryCheck && step.kind === "section") {
           setServerRetries((prev) => ({ ...prev, [String(sectionIndex)]: result.retryCheck! }));
         }
@@ -2414,10 +2421,12 @@ export function ExamLessonSteps({
             <div className="als-tf">
               {tf ? (
                 <>
-                  <button type="button" className="als-tf-btn" onClick={() => pick(tf.wrong)} disabled={grading}>
+                  <button type="button" className="als-tf-btn aria-pressed:ring-2" aria-pressed={picked === tf.wrong}
+                    onClick={() => pick(tf.wrong)} disabled={grading}>
                     👈 Yanlış
                   </button>
-                  <button type="button" className="als-tf-btn" onClick={() => pick(tf.right)} disabled={grading}>
+                  <button type="button" className="als-tf-btn aria-pressed:ring-2" aria-pressed={picked === tf.right}
+                    onClick={() => pick(tf.right)} disabled={grading}>
                     Doğru 👉
                   </button>
                 </>
@@ -2426,7 +2435,8 @@ export function ExamLessonSteps({
                   <button
                     key={option}
                     type="button"
-                    className="als-tf-btn"
+                    className="als-tf-btn aria-pressed:ring-2"
+                    aria-pressed={picked === optionIndex}
                     disabled={grading}
                     onClick={() => pick(optionIndex)}
                   >

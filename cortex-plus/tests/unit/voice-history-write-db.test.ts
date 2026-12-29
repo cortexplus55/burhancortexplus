@@ -2,6 +2,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { effectiveRetention, readConsent } from "@/lib/tutor/realtime/retention";
+import { composeSavedTurns } from "@/lib/tutor/realtime/transcript";
+import { lessonNotebook } from "@/lib/tutor/realtime/lesson-notebook";
 
 const db = new PGlite();
 const a = crypto.randomUUID();
@@ -40,6 +42,33 @@ async function save(record = consent, conversationId: string | null = null, rows
 }
 
 describe("Sesli ders izinleri ve veri sahipliği", () => {
+  it("9.6 / K084 · izinli sentetik ders silindiğinde tahta, not ve eşleme geri dönmez", async () => {
+    const allowed = { ...consent, board: true };
+    const rows = composeSavedTurns([
+      { role: "user", text: "Yoğunluk nedir?", audio: "yapay-ses" },
+      { role: "assistant", text: "Birim hacimdeki kütle." },
+    ], [{ kind: "concept", title: "Yoğunluk", body: "Kütleyi hacme böl." }])
+      .map(turn => ({ ...turn, citations: [] }));
+    const read = async () => (await db.query<{ role: "user" | "assistant"; content: string }>(
+      "SELECT role,content FROM messages WHERE user_id=$1 ORDER BY role DESC", [a])).rows;
+    await permit(null);
+    expect(await save(allowed, null, rows)).toBeNull();
+    expect(await read()).toEqual([]);
+    await permit(allowed);
+    expect(await save(allowed, null, rows)).toBeTruthy();
+    const stored = await read();
+    expect(stored).toHaveLength(2);
+    expect(JSON.stringify(stored)).not.toContain("yapay-ses");
+    expect(lessonNotebook(stored)[0].steps).toEqual(["**Yoğunluk** · Kütleyi hacme böl."]);
+    await permit({ revision: crypto.randomUUID(), transcript: false, board: false });
+    await db.query("DELETE FROM messages WHERE user_id=$1 AND citations @> $2", [a, JSON.stringify([{ kind: "voice_history_v1" }])]);
+    await permit({ ...allowed, revision: crypto.randomUUID() });
+    expect(await save(allowed, null, rows)).toBeNull();
+    expect(await read()).toEqual([]);
+    expect(lessonNotebook(await read())).toEqual([]);
+    expect((await db.query("SELECT * FROM voice_history_writes")).rows).toEqual([]);
+  });
+
   it("başta ve sonda aynı açık izin yoksa veri tutmaz", async () => {
     expect(effectiveRetention(readConsent(), consent)).toEqual({ transcript: false, board: false });
     expect(effectiveRetention(consent, { ...consent, revision: crypto.randomUUID() })).toEqual({ transcript: false, board: false });

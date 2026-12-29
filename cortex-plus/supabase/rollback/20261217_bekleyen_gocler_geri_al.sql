@@ -5,6 +5,18 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261230021500_board_retry_guard
+-- Önce yeni tahta üretimini durdurun. Bu bölüm yalnız yeni ayırma işlevini kapatır.
+-- Eski sürümlerin ikinci kesinti yapmasını önleyen denetimi ve geçmiş kayıtları koruyun.
+-- Yeniden açmak için uyumlu sürümü yükleyip bu göçün yetki adımını ve doğrulamayı çalıştırın.
+-- Hesap kapsamı geri alınmışsa o bölüm işlevi zaten kapatır. #945'e dönmek için
+-- 20261230021500_board_retry_guard göçünü tekrar uygulayın ve 60. kontrolü sınayın.
+DO $ BEGIN
+  IF to_regprocedure('public.credit_reserve_board_v2(uuid,integer,text)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.credit_reserve_board_v2(uuid, integer, text) FROM service_role;
+  END IF;
+END $;
+
 -- ── 20261229103500_realtime_fallback_prices
 -- Önceki uygulama da bu satırları okuyabilir. Gider geçmişi eksilmesin diye
 -- fiyatları koru. Prova yalnız kendi eklediği ve bedeli değişmeyen satırları kaldırır.

@@ -346,8 +346,9 @@ export function SubscriptionCards({
     if (ownedKey === key) return "Aktif paketin";
     if (ownedCredits !== null && grant.credits <= ownedCredits) return "Paketin bitince seçebilirsin";
     if (plan && loadingId === plan.id) return "Hazırlanıyor…";
-    if (isParent) return `Çocuğum için ${grant.name} al`;
-    return `${grant.name} paketini al`;
+    const name = forecast ? planDisplayName(grant.slug) : grant.name;
+    if (isParent) return `Çocuğum için ${name} al`;
+    return `${name} paketini al`;
   }
 
   function packageDisabled(key: PackageKey, plan: Plan | undefined): boolean {

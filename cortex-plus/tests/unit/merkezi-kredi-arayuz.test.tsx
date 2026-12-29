@@ -252,6 +252,39 @@ describe("/pay: paketler ve Ek Kredi", () => {
     }
   });
 
+  it("8.3 · süre ve kullanım değişince kart, gerekçe ve satın alma adı birlikte değişir, fiyat ve kredi sabit kalır", () => {
+    const now = Date.parse("2026-12-29T12:00:00+03:00");
+    const offers = (daily: number) => <SubscriptionCards embedded checkoutEnabled plans={PLANS}
+      forecast={usageForecast(Array.from({ length: 7 }, (_, day) => ({
+        amount: daily, created_at: new Date(now - (day + 1) * 86_400_000).toISOString(),
+      })), "v2", now)} />;
+    const page = render(offers(50));
+    const check = (need: number, name?: string, id?: string) => {
+      const reason = screen.getByText(/Son 7 günlük kullanımına göre/).textContent;
+      expect(reason).toContain(need + " kredi gerekir");
+      expect(screen.getByTestId("plan-work-week").textContent).toBe("₺349 / 7 gün · 350 Kredi");
+      expect(screen.getByTestId("plan-work-plus").textContent).toBe("₺599 / ay · 600 Kredi");
+      expect(screen.getByTestId("plan-work-sigma").textContent).toBe("₺1.999 / ay · 2.200 Kredi");
+      if (!name) {
+        expect(screen.queryByText("Önerilen")).toBeNull();
+        expect(reason).toContain("tek bir paket yok");
+        return;
+      }
+      expect(reason).toContain("en uygun paket " + name);
+      const card = screen.getByTestId("plan-" + id);
+      expect(card.contains(screen.getByText("Önerilen"))).toBe(true);
+      expect(within(card).getByRole("button", { name: name + " paketini al" })).toBeTruthy();
+    };
+    check(350, "Go", "week");
+    page.rerender(offers(51));
+    check(357, "Pro", "plus");
+    fireEvent.change(screen.getByRole("combobox", { name: "Çalışma süren" }), { target: { value: "30" } });
+    check(1530, "Elite", "sigma");
+    page.rerender(offers(74));
+    check(2220);
+    expect(requests.some(url => url.includes("/payments/"))).toBe(false);
+  });
+
   it("hesabın tarifesi paket kapasitesine ve ücret tablosuna aynı anda yansır", () => {
     render(<SubscriptionCards plans={PLANS} forecast={usageForecast([], "v2")} />);
     expect(screen.getByTestId("plan-plus").textContent).toContain("100 ders, 20 podcast veya 50 deneme");

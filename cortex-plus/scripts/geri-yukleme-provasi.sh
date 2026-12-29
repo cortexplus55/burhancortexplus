@@ -220,10 +220,21 @@ ziyaretci_once="$(say "BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.p
 echo "Ziyaretçinin gördüğü etkin plan (göçten önce): $ziyaretci_once"
 
 adim "5/7 Bekleyen göçleri sırayla uygula"
+# Ayrı tahta düzeltmesi, daha eski tarihli aday göçlerden önce yayımlandı.
+# Yalnız tam olarak tanınan bu başlangıçta 17 ara göçü gözden kaçırma.
+esik="$PROVA_SON_GOC"
+tahta_korumasi="$(say "SELECT count(*) FROM supabase_migrations.schema_migrations m WHERE to_jsonb(m)->>'name' = 'board_retry_guard'")"
+if [ "$tahta_korumasi" = "1" ]; then
+  # Farklı başlangıçlarda veya kısmi yayınlarda dosyaları körlemesine tekrar uygulama.
+  onceki="$(say "SELECT max(version) FROM supabase_migrations.schema_migrations m WHERE coalesce(to_jsonb(m)->>'name','') <> 'board_retry_guard'")"
+  [ "$onceki" = "20261221150421" ] || { echo "::error::Tahta koruması öncesi sürüm farklı. Ara göçleri doğrulayın."; exit 1; }
+  esik="$onceki"
+fi
 uygulanan=0
 for dosya in $(ls supabase/migrations/*.sql | sort); do
   surum="$(basename "$dosya" | cut -d_ -f1)"
-  [ "$surum" \> "$PROVA_SON_GOC" ] || continue
+  [ "$surum" \> "$esik" ] || continue
+  if [ "$tahta_korumasi" = "1" ] && [ "$surum" = "20261230021500" ]; then continue; fi
   if [ "$surum" = "20261221143000" ] && [ "${PROVA_GERI_AL:-0}" = "1" ]; then
     # Günlük kredi işlevi 5. göçte oluştu. İki işlevi de değişmeden hemen önce kaydet.
     sql <<'SQL'

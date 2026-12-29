@@ -52,6 +52,17 @@ describe("prova betiği", () => {
     expect(script).toContain('[ "$uygulanan" -ge 17 ]');
   });
 
+  it("ayrı tahta korumasından önceki 17 aday göç tarih sırasıyla provaya girer", () => {
+    expect(script).toContain("to_jsonb(m)->>'name' = 'board_retry_guard'");
+    expect(script).toContain('[ "$onceki" = "20261221150421" ]');
+    expect(script).toContain('esik="$onceki"');
+    expect(script).toContain('[ "$surum" \\> "$esik" ] || continue');
+    const middle = readdirSync("supabase/migrations").filter(file =>
+      file.slice(0, 14) > "20261221150421" && file.slice(0, 14) < "20261230021500");
+    expect(middle).toHaveLength(17);
+    expect(middle.some(file => file.endsWith("_credit_reservation_scope.sql"))).toBe(true);
+  });
+
   it("sayı eşitliğiyle yetinmez: tutarlılık, erişim önce/sonra, vektör, arama, yol ekleme, sayaç, ziyaretçi fiyatı", () => {
     for (const probe of [
       "hesabı olmayan % profil",

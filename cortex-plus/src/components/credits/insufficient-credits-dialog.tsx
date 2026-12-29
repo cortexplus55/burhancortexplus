@@ -121,9 +121,11 @@ export function InsufficientCreditsDialog({
       <details name={titleId} className="cx-credit-methods">
         <summary className="cx-credit-btn cx-glass">Ücretsiz çalışmaya devam et</summary>
         <nav className="cx-credit-actions" aria-label="Kayıtlı çalışmalar">
-          <Link href="/yanlislarim" className="cx-credit-btn cx-glass" onClick={onClose}>Kayıtlı sorular</Link>
+          <Link href="/yanlislarim" className="cx-credit-btn cx-glass" onClick={onClose}>Yanlış defterim</Link>
+          <Link href="/dokumanlar" className="cx-credit-btn cx-glass" onClick={onClose}>Ders notlarım</Link>
           <Link href="/flashcardlar" className="cx-credit-btn cx-glass" onClick={onClose}>Bilgi kartlarım</Link>
           <Link href="/sinav-radyosu" className="cx-credit-btn cx-glass" onClick={onClose}>Hazır podcast’ler</Link>
+          <Link href="/studio/podcast#pod-library-heading" className="cx-credit-btn cx-glass" onClick={onClose}>Stüdyo yayınlarım</Link>
           <Link href="/deneme-sinavlari/hazirliklarim" className="cx-credit-btn cx-glass" onClick={onClose}>Hazırlıklarım ve özetlerim</Link>
         </nav>
       </details>

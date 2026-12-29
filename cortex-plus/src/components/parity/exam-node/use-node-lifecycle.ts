@@ -3,6 +3,7 @@
  * cevap kaydı, parça parça yoklama, bitirme, sonuç bekleme ve yoklama. Ekran bileşenleri yalnız çizer; aşama ve
  * istekler burada. `router.refresh()` sunucu özelliklerini yenilese de açılış yeniden koşmaz (`openedForRef`).
  */
+import { forgetInterruptedLesson } from "@/lib/learning/interrupted-lesson";
 import { peekInstantLesson, type LessonPreview } from "@/lib/learning/instant-lesson";
 import { ANSWER_LOCK_KEY, lockedKeys } from "@/lib/learning/answer-lock";
 import { mapToOptions, placeKeyOnShown, sameChoice } from "@/lib/learning/option-match";
@@ -1643,6 +1644,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   function applyComplete(data: Record<string, unknown>, moveStage: boolean) {
     // İlerleme önbelleği (1 Aralık 2026): bitişin her yolu (yanıt, yoklama, yeniden dene) buradan geçer; hazırlık
     // sayfası ve /ilerleme açılırken bayat çizimi sunucudan yeniler. Ardındaki `router.refresh()` önbelleği boşaltır.
+    if (attemptIdRef.current && generationIdRef.current) {
+      forgetInterruptedLesson("cp:lesson:v1:" + attemptIdRef.current + ":" + generationIdRef.current);
+    }
     try {
       if (sessionStorage.getItem(visitKey) === attemptIdRef.current) sessionStorage.removeItem(visitKey);
       if (attemptIdRef.current && generationIdRef.current) {

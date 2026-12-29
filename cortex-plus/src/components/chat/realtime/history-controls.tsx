@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { HISTORY_ENDPOINT } from "@/lib/tutor/realtime/retention";
 
 type Entry = {role:string; content:string; created_at:string};
@@ -13,17 +13,46 @@ export function HistoryControls({ onReset }: { onReset:() => void }) {
   const [error,setError] = useState(false);
   const [confirm,setConfirm] = useState(false);
   const [pending,start] = useTransition();
+  const reading = useRef<AbortController | null>(null);
+  // Başka bir oturumda silinmiş olabilecek kopyayı yeniden açıldığında gösterme.
+  const clearView = useCallback(() => {
+    reading.current?.abort();
+    setItems(null);
+    setMore(false);
+    setConfirm(false);
+    setError(false);
+  }, []);
+  useEffect(() => {
+    const hide = () => { if (document.hidden) clearView(); };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", clearView);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", clearView);
+      reading.current?.abort();
+    };
+  }, [clearView]);
   function read() {
+    const controller = new AbortController();
+    reading.current?.abort();
+    reading.current = controller;
     start(async () => {
       setError(false);
       try {
-        const res = await fetch(HISTORY_ENDPOINT + "?page=" + (items?.length ?? 0) / 50, { cache:"no-store" });
+        const res = await fetch(HISTORY_ENDPOINT + "?page=" + (items?.length ?? 0) / 50, {
+          cache:"no-store", signal:controller.signal,
+        });
         if (!res.ok) throw Error();
         const result = await res.json();
+        if (controller.signal.aborted) return;
         if (!Array.isArray(result.rows)) throw Error();
         setItems([...(items ?? []), ...result.rows]);
         setMore(result.more === true);
-      } catch { setError(true); }
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      } finally {
+        if (reading.current === controller) reading.current = null;
+      }
     });
   }
   function download() {
@@ -47,7 +76,7 @@ export function HistoryControls({ onReset }: { onReset:() => void }) {
       } catch { setError(true); }
     });
   }
-  return <details>
+  return <details onToggle={event => { if (!event.currentTarget.open) clearView(); }}>
     <summary className="min-h-11 cursor-pointer py-3">Sesli ders geçmişim</summary>
     <p className="cx-rv-settings-note">Burada bu sürümden itibaren izin verdiğin kayıtlar görünür. Eski görüşmelerini sohbet geçmişinden yönetebilirsin.</p>
     {items && (items.length ? <div className="max-h-[28dvh] overflow-y-auto overscroll-contain">
