@@ -431,7 +431,7 @@ export async function pumpMockExamJob(service: SupabaseClient, jobId: string, si
         return { items: assembled.questions, done: false, promised: blueprint.questionCount };
       }
       const saved = await persistMockExam({
-        service,
+        service, reservationId,
         userId: claimed.row.user_id,
         prepId: spec.prepId,
         prepTitle,

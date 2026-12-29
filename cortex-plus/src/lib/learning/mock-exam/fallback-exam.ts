@@ -169,7 +169,8 @@ function pack(build: StoredBuild): Record<string, unknown> {
     allocation: [],
     allowNumeric: false,
   };
-  return { ...plan, cpBuild: build };
+  return { ...plan, cpBuild: build, ...(!build.building && !build.failed && !build.refunded && build.reservationId
+    ? { cpQuestionCharge: { policy: "equal-v1", reservationId: build.reservationId } } : {}) };
 }
 
 function toRecord(id: string, build: StoredBuild): FallbackRecord<MockExamQuestionDraft> {

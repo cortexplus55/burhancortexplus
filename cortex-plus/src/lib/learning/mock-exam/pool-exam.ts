@@ -134,7 +134,7 @@ export async function tryPoolMockExam(input: {
       title: `${String(prep.title)} · yazılı deneme`,
       duration_minutes: blueprint.durationMinutes,
       exam_prep_id: prepId,
-      blueprint: { ...blueprint, pool: true },
+      blueprint: { ...blueprint, pool: true, cpQuestionCharge: { policy: "pool-free-v1" } },
       scope: input.scope ?? "all",
       topic_ids: input.topicIds ?? null,
     })

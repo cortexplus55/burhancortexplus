@@ -5,6 +5,7 @@ import { istanbulDay } from "@/lib/istanbul-day";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2 } from "lucide-react";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { QuestionVoidReview } from "@/components/admin/question-void-review";
 import { CockpitQuarantine } from "@/components/admin/cockpit-quarantine";
 import { CockpitSuperseded } from "@/components/admin/cockpit-superseded";
 import { FreePreviewToggle } from "@/components/admin/free-preview-toggle";
@@ -201,11 +202,11 @@ export default async function AdminPage() {
                 <td>{row.source === "mock" ? "Yazılı deneme" : row.source === "demo" ? "Tanıtım turu" : "Yol testi"}</td>
                 <td>
                   {reportReasonLabel(row.reason as ReportReason)}
-                  {row.note ? <span className="block text-xs text-[var(--adm-muted)]">{row.note}</span> : null}
+                  {!row.independentReview && row.note ? <span className="block text-xs text-[var(--adm-muted)]">{row.note}</span> : null}
                 </td>
                 <td>
-                  <AdminBadge tone={row.verdict === "valid" ? "warn" : row.verdict === "invalid" ? "ok" : row.verdict === "error" ? "bad" : "mute"}>{row.verdictLabel}</AdminBadge>
-                  {row.explanation ? <span className="block text-xs text-[var(--adm-muted)]">{row.explanation}</span> : null}
+                  <AdminBadge tone={row.verdict === "valid" ? "warn" : row.verdict === "invalid" ? "ok" : row.verdict === "error" ? "bad" : "mute"}>{row.independentReview ? "Bağımsız inceleme" : row.verdictLabel}</AdminBadge>
+                  {!row.independentReview && row.explanation ? <span className="block text-xs text-[var(--adm-muted)]">{row.explanation}</span> : null}
                 </td>
                 <td className="max-w-md">
                   {row.question ? (
@@ -220,6 +221,7 @@ export default async function AdminPage() {
                           </li>
                         ))}
                       </ul>
+                      {row.independentReview && <QuestionVoidReview reportId={row.id} />}
                     </details>
                   ) : (
                     <span className="text-xs text-[var(--adm-muted)]">Soru metni kayıtta yok</span>

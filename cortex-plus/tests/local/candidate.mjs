@@ -89,6 +89,7 @@ await run("learning", [
   "tests/unit/document-deletion-db.test.ts",
 ], { NODE_OPTIONS: "--import=" + pathToFileURL(local).href });
 await run("postgres", ["tests/local/practice-db.test.mjs"]);
+await run("question-void", ["tests/local/question-void-db.mjs"]);
 await run("wallet", ["--conditions=react-server", "--import", local, "tests/local/voice-wallet-db.mjs"]);
 for (const [name, ...flags] of [
   ["photo", "--upload", "--photo-board"],

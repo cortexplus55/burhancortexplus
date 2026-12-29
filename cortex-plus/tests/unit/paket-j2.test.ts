@@ -277,8 +277,12 @@ describe("#10 soruda hata bildir", () => {
     expect(route).toMatch(/withUser\(request, \{ scope: "question-report"/);
     expect(route).toContain("loadReportTarget(");
     expect(route).not.toMatch(/parsed\.data\.(text|options|correct)/);
-    expect(route).toContain('rpc("settle_question_report_reward"');
-    expect(route).not.toMatch(/rpc\("(claim_question_report_reward|credit_gift|award_stars)"/);
+    const reward = read("src/lib/learning/question-report/reward.ts");
+    const expert = read("src/app/admin/question-review-actions.ts");
+    expect(route).toContain("await settleReward(service, userId, report.id)");
+    expect(expert).toContain("await settleReward(service, row.user_id, id)");
+    expect(reward).toContain('rpc("settle_question_report_reward"');
+    expect(route + reward + expert).not.toMatch(/rpc\("(claim_question_report_reward|credit_gift|award_stars)"/);
     const sql = read("supabase/migrations/20261228235000_question_report_reward.sql");
     expect(sql).toContain("'question-report:' || r.id::text");
     expect(sql).toContain("'prep', 'report:' || r.id::text");

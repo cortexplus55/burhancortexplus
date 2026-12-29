@@ -60,7 +60,7 @@ export type Cockpit = {
 
 const ROW_LIMIT = 5000;
 const QUEUE_LIMIT = 30;
-const REPORT_COLUMNS = "id, source, target_id, question_ref, prep_id, reason, note, question_snapshot, verdict, issue_kind, explanation, rewarded, created_at, resolved_at";
+const REPORT_COLUMNS = "id, source, target_id, question_ref, prep_id, reason, note, question_snapshot, verdict, issue_kind, corrected, explanation, rewarded, created_at, resolved_at";
 const SUPERSEDED_LIMIT = 300;
 
 type Row = Record<string, unknown>;
@@ -128,7 +128,7 @@ export async function loadCockpit(service: SupabaseClient, now: Date = new Date(
       "uzman incelemesi",
       failed,
       () => service.from("question_reports").select(REPORT_COLUMNS)
-        .eq("verdict", "pending").eq("issue_kind", "uncertain")
+        .or("and(verdict.eq.pending,issue_kind.eq.uncertain),corrected->>expertPending.eq.true")
         .order("created_at", { ascending: true }).limit(QUEUE_LIMIT),
       [],
     ),

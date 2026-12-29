@@ -1,5 +1,4 @@
-import { invalidateSessionUserContext } from "@/lib/auth/session-context";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { settleReward } from "@/lib/learning/question-report/reward";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/api/guards";
@@ -11,12 +10,9 @@ import {
   REPORT_ALREADY,
   REPORT_BEFORE_ANSWER,
   REPORT_CHECKING,
-  REPORT_DAILY_REWARD_CAP,
-  REPORT_GIFT_CREDITS,
   REPORT_REASON_IDS,
   REPORT_REJECTED,
   REPORT_REWARD_UNCONFIRMED,
-  REPORT_STARS,
   REPORT_THANKS,
   REPORT_THANKS_CAPPED,
   REPORT_UNAVAILABLE,
@@ -32,28 +28,6 @@ const bodySchema = z.object({
   reason: z.enum(REPORT_REASON_IDS),
   note: z.string().max(400).optional().nullable(),
 });
-
-/** Karar ve düzeltme korunur. Kredi ile yıldız ancak aynı işlemde yazıldıysa ödül sözü verilir. */
-async function settleReward(service: SupabaseClient, userId: string, reportId: string) {
-  try {
-    const { data, error } = await service.rpc("settle_question_report_reward", {
-      p_user_id: userId,
-      p_report: reportId,
-      p_credits: REPORT_GIFT_CREDITS,
-      p_stars: REPORT_STARS,
-      p_cap: REPORT_DAILY_REWARD_CAP,
-    });
-    if (!error && data === "awarded") {
-      await invalidateSessionUserContext(userId);
-      return "awarded";
-    }
-    if (!error && (data === "capped" || data === "already")) return data;
-    console.warn("question_report_reward_unconfirmed", error?.code);
-  } catch {
-    console.warn("question_report_reward_unconfirmed");
-  }
-  return "unconfirmed";
-}
 
 /**
  * "🚩 Soruda hata bildir" (31 Ekim 2026, Paket J2 #10). Soru sunucudaki kayıttan okunur, tek model çağrısıyla
@@ -151,7 +125,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, verdict: "pending", message: REPORT_CHECKING, rewarded: false });
   };
 
-  if (decision.needsReview) return pendingReview();
+  // Deneme iptali tüm kopyaları ve tahsilatı etkileyebilir. Model bunu tek başına onaylayamaz.
+  if (decision.needsReview || (source === "mock" && target.question.type === "choice" &&
+      decision.valid && decision.action === "void")) return pendingReview();
 
   if (!decision.valid) {
     await service
@@ -184,7 +160,10 @@ export async function POST(request: Request) {
       verdict: "valid",
       issue_kind: decision.kind,
       explanation: decision.explanation,
-      corrected: decision.correctedKey ? { key: decision.correctedKey, action: decision.action } : { action: decision.action },
+      corrected: decision.correctedKey ? { key: decision.correctedKey, action: decision.action } : {
+        action: decision.action,
+        ...(poolId.success && decision.action === "void" ? { expertPending: true } : {}),
+      },
       resolved_at: resolvedAt.toISOString(),
       reward_day: istanbulDay(resolvedAt),
     })

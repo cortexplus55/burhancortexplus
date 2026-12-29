@@ -155,7 +155,7 @@ export async function createMockExam(input: CreateMockExamInput): Promise<Create
       return { ok: false, status: 500, error: "generation_failed" };
     }
     const saved = await persistMockExam({
-      service,
+      service, reservationId,
       userId,
       prepId,
       prepTitle: plan.prepTitle,
@@ -706,6 +706,7 @@ export async function assembleMockExamQuestions(input: {
 }
 
 export async function persistMockExam(input: {
+  reservationId?: string;
   service: SupabaseClient;
   userId: string;
   prepId: string;
@@ -729,7 +730,8 @@ export async function persistMockExam(input: {
       title: input.blueprint.pastStyle ? `${input.prepTitle} · ${TWIN_EXAM_SHORT_LABEL}` : `${input.prepTitle} · yazılı deneme`,
       duration_minutes: input.blueprint.durationMinutes,
       exam_prep_id: input.prepId,
-      blueprint: { ...input.blueprint, slots: singleChoiceSlots(input.blueprint.slots) },
+      blueprint: { ...input.blueprint, slots: singleChoiceSlots(input.blueprint.slots),
+        ...(input.reservationId ? { cpQuestionCharge: { policy: "equal-v1", reservationId: input.reservationId } } : {}) },
       scope: input.scope ?? "all",
       topic_ids: input.topicIds ?? null,
     })

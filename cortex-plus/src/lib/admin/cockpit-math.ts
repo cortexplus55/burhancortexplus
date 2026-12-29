@@ -327,6 +327,7 @@ export const REPORT_VERDICT_LABEL: Record<string, string> = {
 };
 
 export type ReportRow = {
+  independentReview?: boolean;
   id: string;
   /** "demo": tanıtım turundan (Faz 5 §3.1), çoğu misafir. */
   source: "node" | "mock" | "demo";
@@ -362,6 +363,9 @@ export function reportRow(raw: Record<string, unknown>): ReportRow | null {
   const snapshot = (raw.question_snapshot ?? null) as Record<string, unknown> | null;
   const text = snapshot ? str(snapshot.text) : "";
   const verdict = str(raw.verdict) || "pending";
+  const independentReview = (source === "mock" || (source === "node" && !!snapshot?.poolItemId)) &&
+    snapshot?.type === "choice" && ((verdict === "pending" && raw.issue_kind === "uncertain") ||
+      (verdict === "valid" && (raw.corrected as { expertPending?: boolean } | null)?.expertPending === true));
   return {
     id,
     source,
@@ -371,6 +375,7 @@ export function reportRow(raw: Record<string, unknown>): ReportRow | null {
     reason: str(raw.reason),
     note: typeof raw.note === "string" && raw.note.trim() ? raw.note : null,
     verdict,
+    ...(independentReview ? { independentReview } : {}),
     verdictLabel: verdict === "pending" && raw.issue_kind === "uncertain"
       ? "Uzman incelemesi" : REPORT_VERDICT_LABEL[verdict] ?? verdict,
     issueKind: typeof raw.issue_kind === "string" ? raw.issue_kind : null,
@@ -382,7 +387,7 @@ export function reportRow(raw: Record<string, unknown>): ReportRow | null {
       ? {
           text,
           options: Array.isArray(snapshot?.options) ? snapshot.options.map((option) => str(option)) : [],
-          correct: Array.isArray(snapshot?.correct) ? snapshot.correct.map((option) => str(option)) : [],
+          correct: !independentReview && Array.isArray(snapshot?.correct) ? snapshot.correct.map((option) => str(option)) : [],
         }
       : null,
   };
