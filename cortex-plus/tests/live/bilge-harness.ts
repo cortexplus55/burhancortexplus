@@ -1,4 +1,5 @@
 // Ortak ses turu. Canlı anahtar denetimi ve dosya çıktısı yalnız bilge.live.ts içindedir.
+import { limits } from "./bilge-budget";
 import { shortMultiplicationAnswer } from "./bilge-pedagogy";
 import { randomUUID } from "node:crypto";
 import { expect, vi } from "vitest";
@@ -176,7 +177,11 @@ export async function runBilgeTurn(trial?: LessonTrial) {
   expect(llmCalls).toBe(1);
   expect(ttsCalls).toBe(events.filter((e) => e.t === "sentence").length);
   expect(rows.some((r) => r.kind === "stt" && r.model === models.stt && r.tokensIn > 0)).toBe(true);
-  expect(rows.some((r) => r.kind === "llm" && r.model === models.llm && r.tokensOut > 0)).toBe(true);
+  const chat = rows.filter((r) => r.kind === "llm");
+  expect(chat).toHaveLength(1);
+  expect(chat[0].model).toBe(models.llm);
+  expect(Number.isSafeInteger(chat[0].tokensIn) && chat[0].tokensIn > 0 && chat[0].tokensIn <= limits.input).toBe(true);
+  expect(Number.isSafeInteger(chat[0].tokensOut) && chat[0].tokensOut > 0 && chat[0].tokensOut <= limits.output).toBe(true);
   expect(rows.some((r) => r.kind === "tts" && r.model === models.tts + "-audio" && r.tokensOut > 0)).toBe(true);
   const heard = await deps.stt(asFile(reply.wav), signal);
   expect(heard.fallback).toBe(false);
