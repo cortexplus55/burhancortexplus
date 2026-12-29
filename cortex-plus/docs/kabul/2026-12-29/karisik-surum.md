@@ -1,0 +1,17 @@
+# K066 ve K069 · İki sürümde kesinti
+
+**Yayın engeli açık.** #941 (`ec01b49d3ef32181836ab13213ee64fe0a4c5391`) ve #942 ayrı uygulama süreçlerinde tek sentetik PostgreSQL 17 veritabanını kullandı. Sunucu yönlendirmesini test koşucusu yaptı. Kimlik, model, depolama bağlantısı ve mağaza bildirimi taklit edildi. Gerçek ödeme, fiziksel cihaz ve Vercel yönlendirmesi ayrıca doğrulanmalı.
+
+## Neyi tekrarlamalı
+
+1. Aynı öğrencinin fotosentez PDF’sinin ilk sayfasını iki sunucuda karşılaştır. #941’in ikinci adımını adayda sürdür, üçüncü adımı kaydet. Geciken eski yazım 409 dönmeli. İleri şema korunurken #941 üçüncü adımı okuyup dördüncü adımı yazabilmeli. Diğer öğrenciye belge ve yanıt dönmemeli.
+2. Tahtada rezervasyon, kayıt ve kesinleştirme yanıtlarından hemen önce ayrı ayrı süreci durdur. Sonuçlanmamış ve en az 10 dakika hareketsiz işlemi yalnız aynı öğrenci, aynı deneme, aynı özgün kesinti ve iki havuzun toplamı birebir doğrulanınca iade et. Yalnız bekleyen işler taranır. Kesinleşmiş işin fişi eksikse otomatik iade yapılmaz. [Yerel PostgreSQL deneyi](../../../tests/local/board-wallet-db.mjs) yeni, başka hesaba ait, tutarı bozuk ve kesinleşmiş örnekleri de denetler.
+3. Ödeme ile özgün fişi tek işlemde yaz. Fişten sonra ve teslim yanıtından önce süreci durdur. Aynı bildirimi iki sürümde tekrarla. Tek dönem, tek kredi kaydı ve tek hak beklenir. Başka hesaba, başka ürüne, doğrulanamayan tutara veya eksik fişe hak yazılmaz. Veritabanındaki bedel doğrulaması gerçek mağaza ekstresini doğrulamaz.
+4. Eski sürümün yalnız ödeme satırı bıraktığı örnekte sipariş kodundan fiş üretme. Kod noktalama işaretlerini kaybettiğinden iki farklı işlemi temsil edebilir. Aday ilk 24 saat inceleme kaydıyla sağlayıcıya yeniden deneme yanıtı verir. Özgün kayıt ulaşmadıkça sipariş uzmana kalır. Uzman gerçek sağlayıcıdan tam işlem, ortam, satıcı, ürün, hak sahibi, bedel ve iade geçmişini eşleştirmeden hak veya iade vermemeli.
+
+## Geçiş ve geri dönüş koşulları
+
+- **İlk engel eski sunucu.** #941’in istemcisi istek kimliği gönderir ve aday bunu okur. #941 sunucusu yeni salt kurtarma isteğine 400 döner. Tahtayı tahsilattan sonra kaydeder ve mağaza siparişi ile fişi iki ayrı çağrıda oluşturur. İleri şema tek başına bu aralıkları kapatmaz. Eski istemci aynı dokunuşun kimliğini cihaz kapanışında korumayabilir.
+- Ayrı onaylardan sonra önce eklemeli şema ve uyumlu sunucular gerekir. Eski süreçlerin yeni tahta ve ödeme yazımı alamadığı, başlamış isteklerin bittiği ve bekleyenlerin uzlaştırıldığı kanıtlanmalı. Eski istemciden yeniden ödeme başlatma riski sürdüğü sürece o istemci satın almaya açılmamalı. Mağaza bildirimleri, tahta oluşturma ve kurtarma, ödeme durumu ve zamanlanmış mutabakat tek uyumlu sunucu sürümüne gitmeli. İstemci yüzdesi bu güvenceyi sağlamaz. Bu ayrım yapılamıyorsa geçiş durur.
+- İki cihaz, kesinti, eski istemci ve yeni sunucu, gecikmiş bildirim ve işçi tekrarları aynı adayda geçtikten ve ayrı yayın onayı alındıktan sonra 5 → 25 → 100 aşamaları değerlendirilebilir. Teslimi olmayan kesinti, çift kayıt, belirsiz fiş veya yeni kurtarma hatasında ilerleme durur.
+- **Geri dönüş** yalnız aynı korumaları taşıyan doğrulanmış bir sunucuya yapılabilir. İleri şema ve kayıtlar korunur. #941’e tüm trafiği döndürmek veya bekleyen işler varken işlevleri geri almak güvenli kabul edilmez. Mevcut sürümde kaydı eksik kesinleşmiş tahsilat için geçmiş kayıtlar saklanarak ayrı inceleme gerekir.

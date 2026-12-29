@@ -141,6 +141,33 @@ describe("Mağaza siparişi tekrar geldiğinde", () => {
     expect((await apply("RENEWAL")).detail).toBe("completed");
     expect(rpc).toHaveBeenCalledTimes(1);
   });
+
+  it("eski yazım arasına giren bildirim fiş üretmez, yalnız özgün kayıt gelirse ilerler", async () => {
+    const { apply, payment, rows, sale, hooks, rpc } = fixture();
+    Object.assign(payment, { status: "pending", created_at: new Date(Date.now() - 1000).toISOString() });
+    rows.payment_webhook_events = [];
+    expect(await apply("RENEWAL")).toMatchObject({ status: "retry", detail: "original_receipt_pending" });
+    expect(rows.payment_webhook_events).toEqual([]);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(rows.audit_logs).toMatchObject([{ metadata: { reason: "original_receipt_pending" } }]);
+    sale.processed_at = null;
+    rows.payment_webhook_events.push(sale);
+    hooks.result = { result: "completed", payment_id: payment.id, payer_id: user, beneficiary_id: user };
+    expect((await apply("RENEWAL")).detail).toBe("completed");
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([0, 1, 59901])("bekleyen siparişin tutarı doğrulanamıyorsa incelemeye ayırır · %i", async amount => {
+    const { apply, payment, sale, rows, rpc } = fixture();
+    payment.status = "pending";
+    payment.amount_try = amount;
+    sale.processed_at = null;
+    expect((await apply("RENEWAL")).detail).toBe("purchase_review");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(rows.audit_logs).toMatchObject([{ metadata: { reason: "pending_amount_mismatch" } }]);
+    expect(payment.status).toBe("pending");
+    expect(sale.processed_at).toBeNull();
+  });
   it("iki okuma arasında işlem biterse tekrar sorgular, yanlış inceleme açmaz", async () => {
     const { apply, payment, rows, rpc } = fixture();
     payment.status = "pending";

@@ -126,6 +126,7 @@ describe("merkezi kredi göçü (PGlite)", () => {
     await db.exec(migration(PARENT_MATCH));
     parentCallback = await callback();
     await db.exec(migration(DELIVERY));
+    await db.exec(migration("20261229094100_store_pending_amount"));
     await db.exec(migration("20261228200000_credit_reservation_scope"));
     await db.exec(`ALTER TABLE auth.users ADD COLUMN raw_app_meta_data jsonb;
       CREATE OR REPLACE FUNCTION normalize_email(text) RETURNS text LANGUAGE sql AS $$ SELECT lower($1) $$;
@@ -373,6 +374,22 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect((await wallet(uid)).bonus_topup_credits).toBe(200);
     expect(await ledgerCount(uid)).toBe(1);
     expect((await db.query("SELECT id FROM notifications WHERE user_id=$1", [uid])).rows).toHaveLength(1);
+  });
+
+  it("eski sunucunun tutarı eşleşmeyen mağaza kesinleştirmesi de hak, dönem ve fişle birlikte geri alınır", async () => {
+    const user = (await db.query<{ id: string }>("INSERT INTO profiles(id) VALUES (gen_random_uuid()) RETURNING id")).rows[0]!.id;
+    const hash = "c7".repeat(32);
+    const order = "RCamountcheck";
+    const raw = { event_id: "amount", provider: "revenuecat", type: "INITIAL_PURCHASE", product_id: "plus_monthly",
+      transaction_id: "amountcheck", store: "APP_STORE", environment: "SANDBOX" };
+    await json("reserve_store_purchase($1,$2,$3,$4,$5::jsonb)", [user, PLUS, order, hash, raw]);
+    await db.query("UPDATE payments SET amount_try=1 WHERE merchant_oid=$1", [order]);
+    await expect(json("finalize_paytr_payment($1,$2,'success',$3::jsonb)", [order, hash, raw]))
+      .rejects.toThrow("pending_store_amount_unverified");
+    expect(await ledgerCount(user)).toBe(0);
+    expect((await db.query("SELECT id FROM subscriptions WHERE user_id=$1", [user])).rows).toHaveLength(0);
+    expect((await db.query("SELECT p.status,e.processed_at FROM payments p JOIN payment_webhook_events e USING(merchant_oid) WHERE merchant_oid=$1", [order])).rows)
+      .toEqual([{ status: "pending", processed_at: null }]);
   });
 
   it.each(["PLAY_STORE", "APP_STORE"])("%s sipariş ve ilk fişi birlikte açar, kesintide tek dönem yazar", async store => {
