@@ -67,6 +67,8 @@ export async function buildPhotoSet(
   photos: readonly File[],
   options: {
     fastStart: boolean;
+    /** PDF onarımında bütün sayfalar dönüşmeden parça gönderme. */
+    requireAllPhotos?: boolean;
     onEncoded?: (done: number, total: number) => void;
     onPart: (part: PhotoSetPart) => void;
     encode?: (file: File) => Promise<PhotoPage | null>;
@@ -74,7 +76,7 @@ export async function buildPhotoSet(
 ): Promise<{ leftovers: File[]; pages: number }> {
   const encode = options.encode ?? encodePhotoPage;
   const results: (PhotoPage | null | undefined)[] = photos.map(() => undefined);
-  const cut = fastStartCut(photos.length, options.fastStart);
+  const cut = fastStartCut(photos.length, !options.requireAllPhotos && options.fastStart);
   let encoded = 0;
   let firstSent = false;
   /** Sırayla kaç sayfa parçaya verildi (sayfa numaraları setin içinde 1'den). */
@@ -128,6 +130,7 @@ export async function buildPhotoSet(
 
   const rest = results.slice(slotsSent);
   const total = results.filter(Boolean).length;
+  if (options.requireAllPhotos && total !== photos.length) return { leftovers: [...photos], pages: 0 };
   // Sete en az iki sayfa girmediyse set kurulmaz: hepsi tek tek yüklenir (tek fotoğraf PDF'e çevrilmez).
   if (!firstSent && total < 2) return { leftovers: [...photos], pages: 0 };
   if (rest.some(Boolean)) emit(rest, true);

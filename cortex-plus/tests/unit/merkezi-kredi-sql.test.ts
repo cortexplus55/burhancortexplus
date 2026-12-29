@@ -1,14 +1,17 @@
 import { PGlite } from "@electric-sql/pglite";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { readFileSync } from "fs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   CREDIT_COSTS,
   PLAN_CREDIT_GRANTS,
+  REFERRAL_V2,
   REWARD_CREDITS,
   TOPUP_PACKS,
   WELCOME_CREDITS,
   actionCreditCost,
 } from "@/lib/credits/config";
+import { awardReferralLesson, awardReferralPayment, resumeReferralOrder, revertReferralPayment } from "@/lib/credits/referral-v2";
 import type { ActionCode } from "@/lib/env";
 import { ACTION_CODE, actionCost } from "@/lib/entitlements/config";
 import { getGate } from "@/lib/entitlements/gate";
@@ -459,6 +462,144 @@ describe("merkezi kredi göçü (PGlite)", () => {
       expect((await db.query("SELECT id FROM credit_ledger WHERE idempotency_key=$1",["paytr:"+order])).rows).toHaveLength(1);
     },
   );
+
+  describe("K065 ve 8.7 · ilk ders ve ilk ödeme davet ödülleri", () => {
+    beforeEach(async () => { await db.exec("BEGIN"); });
+    afterEach(async () => { await db.exec("ROLLBACK"); });
+
+    // Sadece Supabase taşıma katmanını uyarlıyoruz. Bayrak, cihaz, ödeme ve ödül kayıtları aynı PGlite'ta.
+    const rpcParams = {
+      claim_device_reward: ["p_device_hash", "p_kind", "p_user_id"],
+      grant_referral_v2_lesson: ["p_invitee", "p_amount"],
+      grant_referral_v2_payment: ["p_invitee", "p_order", "p_amount", "p_monthly_cap"],
+      resume_referral_v2_payment: ["p_invitee", "p_amount", "p_monthly_cap"],
+      resume_referral_v2_order: ["p_order", "p_amount", "p_monthly_cap"],
+      revert_referral_v2_payment: ["p_order"],
+    } as const;
+    const service = {
+      auth: {
+        admin: {
+          async getUserById(id: string) {
+            const { rows } = await db.query("SELECT raw_app_meta_data AS app_metadata FROM auth.users WHERE id=$1", [id]);
+            return { data: { user: rows[0] } };
+          },
+        },
+      },
+      from(table: string) {
+        const filters: Record<string, string> = {};
+        return {
+          select() { return this; },
+          eq(key: string, value: string) { filters[key] = value; return this; },
+          async maybeSingle() {
+            if (table === "feature_flags") {
+              return { data: (await db.query("SELECT enabled, metadata FROM feature_flags WHERE key=$1", [filters.key])).rows[0] };
+            }
+            if (table !== "profiles") throw new Error(table);
+            return { data: (await db.query("SELECT referred_by FROM profiles WHERE id=$1", [filters.id])).rows[0] };
+          },
+          async limit() {
+            if (table !== "device_rewards") throw new Error(table);
+            const { rows } = await db.query("SELECT user_id FROM device_rewards WHERE device_hash=$1 AND user_id=$2 LIMIT 1",
+              [filters.device_hash, filters.user_id]);
+            return { data: rows };
+          },
+        };
+      },
+      async rpc(name: keyof typeof rpcParams, args: Record<string, unknown>) {
+        if (!Object.hasOwn(rpcParams, name)) throw new Error(name);
+        const values = rpcParams[name].map(key => args[key]);
+        const params = values.map((_, index) => "$" + (index + 1)).join(",");
+        const { rows } = await db.query<{ data: unknown }>(`SELECT ${name}(${params}) AS data`, values);
+        return rows[0]!;
+      },
+    } as unknown as SupabaseClient;
+
+    async function newUser(inviter: string | null = null, { held = false, verified = true } = {}) {
+      const { rows } = await db.query<{ id: string }>(
+        "INSERT INTO profiles(id, referred_by) VALUES(gen_random_uuid(), $1) RETURNING id", [inviter]);
+      const id = rows[0]!.id;
+      if (verified) await db.query("INSERT INTO verified_accounts(user_id) VALUES ($1)", [id]);
+      const metadata = held ? { reward_hold: "disposable_email" } : {};
+      await db.query("INSERT INTO auth.users(id, email, raw_app_meta_data) VALUES ($1, $2, $3::jsonb)",
+        [id, id + "@example.test", JSON.stringify(metadata)]);
+      await db.query("INSERT INTO credit_wallets(user_id, balance, free_allowance_remaining) VALUES ($1, 0, 0)", [id]);
+      return id;
+    }
+
+    const device = (id: string) => id.replaceAll("-", "").repeat(2);
+    async function purchase(invitee: string) {
+      const hash = device(invitee);
+      const order = "cp" + hash.slice(0, 28);
+      const raw = JSON.stringify({ merchant_oid: order, status: "success", test_mode: "0" });
+      await db.query("INSERT INTO payments(user_id, beneficiary_user_id, plan_id, merchant_oid, amount_try) VALUES ($1, $1, $2, $3, 59900)",
+        [invitee, PLUS, order]);
+      const finish = () => json("finalize_paytr_payment($1, $2, 'success', $3::jsonb)", [order, hash, raw]);
+      expect(await finish()).toMatchObject({ result: "completed" });
+      expect(await finish()).toEqual({ result: "already_processed" });
+      expect((await wallet(invitee)).period_credits).toBe(600);
+      return order;
+    }
+
+    const lesson = (inviteeId: string, deviceHash: string | null = device(inviteeId)) =>
+      awardReferralLesson(service, { inviteeId, deviceHash });
+    const payment = (inviteeId: string, orderId: string) =>
+      awardReferralPayment(service, { inviteeId, orderId, payerId: inviteeId, testPayment: false });
+    const rewards = async (id: string) =>
+      (await db.query("SELECT kind FROM referral_rewards_v2 WHERE invitee_id=$1 ORDER BY kind", [id])).rows;
+
+    it("11 davetlide ders ve ödeme iki sırada da tek ödül verir, aylık 10 ödeme sınırı ve tek iade korunur", async () => {
+      const inviter = await newUser();
+      const { lessonEach, firstPayment, monthlyPaidCap } = REFERRAL_V2;
+      const bonus = (count: number) => count * lessonEach + Math.min(count, monthlyPaidCap) * firstPayment;
+      let firstOrder = "";
+      for (let i = 0; i < 11; i++) {
+        const invitee = await newUser(inviter);
+        const earlyOrder = i % 2 === 0 ? await purchase(invitee) : null;
+        if (earlyOrder) {
+          expect((await payment(invitee, earlyOrder)).status).toBe("unverified_device");
+          await resumeReferralOrder(service, earlyOrder);
+          expect((await wallet(inviter)).bonus_topup_credits).toBe(bonus(i));
+          expect((await wallet(invitee)).bonus_topup_credits).toBe(0);
+        }
+        expect((await lesson(invitee)).status).toBe("granted");
+        expect((await lesson(invitee)).status).toBe("already");
+        const order = earlyOrder ?? await purchase(invitee);
+        if (i === 0) firstOrder = order;
+        const capped = i === 10;
+        const expected = earlyOrder ? "already" : "granted";
+        expect((await payment(invitee, order)).status).toBe(capped ? "monthly_cap" : expected);
+        await resumeReferralOrder(service, order);
+        expect((await payment(invitee, order)).status).toBe(capped ? "monthly_cap" : "already");
+        expect((await wallet(inviter)).bonus_topup_credits).toBe(bonus(i + 1));
+        expect(await wallet(invitee)).toMatchObject({ period_credits: 600, bonus_topup_credits: 15 });
+        expect(await rewards(invitee)).toEqual(capped ? [{ kind: "lesson" }] : [{ kind: "lesson" }, { kind: "payment" }]);
+      }
+      expect((await revertReferralPayment(service, firstOrder)).status).toBe("reverted");
+      expect((await revertReferralPayment(service, firstOrder)).status).toBe("none");
+      expect((await wallet(inviter)).bonus_topup_credits).toBe(2865);
+    }, 30_000);
+
+    it.each([
+      ["aynı cihaz", "same_device", "same_device"],
+      ["cihaz yok", "no_device", "unverified_device"],
+      ["ödül engeli", "held", "held"],
+      ["doğrulanmamış hesap", "not_eligible", "not_eligible"],
+    ])("%s durumunda tekrarda da iki tarafa ödül verilmez, satın alınan 600 kredi korunur", async (_, lessonStatus, paymentStatus) => {
+      const inviter = await newUser();
+      const invitee = await newUser(inviter, { held: lessonStatus === "held", verified: lessonStatus !== "not_eligible" });
+      const hash = lessonStatus === "no_device" ? null : device(invitee);
+      if (lessonStatus === "same_device") await db.query("SELECT claim_device_reward($1, 'welcome', $2)", [hash, inviter]);
+      const order = await purchase(invitee);
+      for (let i = 0; i < 2; i++) {
+        expect((await lesson(invitee, hash)).status).toBe(lessonStatus);
+        expect((await payment(invitee, order)).status).toBe(paymentStatus);
+        await resumeReferralOrder(service, order);
+      }
+      expect((await wallet(inviter)).bonus_topup_credits).toBe(0);
+      expect(await wallet(invitee)).toMatchObject({ period_credits: 600, bonus_topup_credits: 0 });
+      expect(await rewards(invitee)).toEqual([]);
+    });
+  });
 
   it("yalnız hizmet rolü fiş ayırabilir, kredi çakışması aboneliği ve fişi geri alır", async () => {
     const fn = "public.reserve_store_purchase(uuid,uuid,text,text,jsonb)";

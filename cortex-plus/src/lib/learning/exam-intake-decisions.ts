@@ -11,9 +11,17 @@ type Material = { id: string; issue?: PageIssue; pageCount: number | null };
 export function needsRepair(material: Material, materials: Material[]) {
   const issue = material.issue;
   if (!issue) return false;
-  const ids = new Set(issue.replacements);
-  const available = materials.filter(m => m.id !== material.id && ids.has(m.id) && !m.issue);
-  return !available.length || available.reduce((n, m) => n + (m.pageCount ?? 1), 0) !== issue.pages.length;
+  const ids = issue.replacements ?? [];
+  if (!ids.length || new Set(ids).size !== ids.length || ids.includes(material.id)) return true;
+  const available = materials.filter(m => ids.includes(m.id));
+  if (available.length !== ids.length) return true;
+  let total = 0;
+  for (const [index, m] of available.entries()) {
+    if (m.id !== ids[index] || m.issue || m.pageCount == null ||
+        !Number.isSafeInteger(m.pageCount) || m.pageCount < 1) return true;
+    total += m.pageCount;
+  }
+  return total !== issue.pages.length;
 }
 
 /** Onay yalnız bu belgenin ekranda gösterilmiş sayfaları için geçerli. */

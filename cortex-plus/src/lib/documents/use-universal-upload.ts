@@ -87,17 +87,20 @@ export function useUniversalDocumentUpload(
     resolve?.(choice);
   }, []);
 
-  const run = useCallback(async (files: File[]): Promise<PipelineResult> => {
+  const run = useCallback(async (files: File[], repair?: { onDocument: (id: string) => void }): Promise<PipelineResult> => {
     setRunning((count) => count + 1);
     try {
       return await runUploadPipeline(
         files,
-        configRef.current,
+        repair ? { ...configRef.current, requireAllPhotos: true, fastStart: false } : configRef.current,
         {
           validate: (file) => handlersRef.current.validate?.(file) ?? null,
           upload: handlersRef.current.upload ? (file) => handlersRef.current.upload!(file) : undefined,
           onUploadStart: (item) => handlersRef.current.onUploadStart?.(item) ?? (() => {}),
-          process: (input) => handlersRef.current.process(input),
+          process: (input) => {
+            repair?.onDocument(input.documentId);
+            return handlersRef.current.process(input);
+          },
           // Bulanık / karanlık fotoğraf sorusu (Paket J3 #13): yalnız soruyu çizen yüzeyde.
           reviewPhotos: qualityRef.current
             ? (flagged, all) =>

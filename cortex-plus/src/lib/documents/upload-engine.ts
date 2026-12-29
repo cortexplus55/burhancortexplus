@@ -59,6 +59,8 @@ export type PipelineConfig = {
   lanes: number;
   /** Fotoğraflar tek belgede birleşsin mi (ödev/sohbet görselinde hayır). */
   photoSet: boolean;
+  /** Sayfa onarımında eksik seçim, kalan fotoğrafların sırasını kaydırmamalı. */
+  requireAllPhotos?: boolean;
   /** Fotoğraf setinin ilk sayfaları ayrı parça olarak hemen gitsin mi (kurulumda ücretli hesap). */
   fastStart: boolean;
   /** Yüzey tek belge alıyor (stüdyo): fotoğraflar set olur, değilse yalnız ilk dosya. */
@@ -136,6 +138,9 @@ export async function runUploadPipeline(
   report: PipelineReport = {},
 ): Promise<PipelineResult> {
   const files = await screenPhotoQuality(selection, { assessPhoto: config.assessPhoto, reviewPhotos: handlers.reviewPhotos });
+  if (config.requireAllPhotos && files.length !== selection.length) {
+    return { order: [], failed: [], firstError: null, stopped: true, succeeded: 0 };
+  }
   const split = config.photoSet ? splitSelection(files) : { photos: [] as File[], others: files };
   const photos = split.photos;
   const picked = config.single ? (photos.length ? [] : split.others.slice(0, 1)) : split.others;
@@ -201,6 +206,7 @@ export async function runUploadPipeline(
     const parts: Promise<PoolOutcome>[] = [];
     const { leftovers } = await buildPhotoSet(photos, {
       fastStart: config.fastStart && !config.single,
+      requireAllPhotos: config.requireAllPhotos,
       encode: config.encode,
       onEncoded: (done) => {
         encoded = done;
@@ -223,6 +229,11 @@ export async function runUploadPipeline(
         );
       },
     });
+    if (config.requireAllPhotos && leftovers.length) {
+      failed.push(...leftovers.map(file => file.name));
+      firstError = "Fotoğrafların tamamı açılamadı. Sayfaları kontrol edip yeniden seç.";
+      return;
+    }
     // Tarayıcının çözemediği fotoğraf (HEIC'i çözemeyen tarayıcı) tek dosya olarak gider.
     const rest = config.single ? (parts.length ? [] : leftovers.slice(0, 1)) : leftovers;
     partNames.push(...rest.map((file) => file.name));

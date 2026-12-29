@@ -67,3 +67,17 @@ it("sayfa listesi değişirse eski onay yeni eksik sayfayı kapsamaz", () => {
   expect(saved.acceptedGaps).toEqual(accepted);
   expect(unconfirmedGaps(saved.materials,saved.acceptedGaps!)).toEqual([]);
 });
+
+it("3.7 · yalnız eksiksiz, sıralı, farklı ve okunmuş ekler eksik sayfaları kapatır", () => {
+  const issue = { ...pageIssue([7, 12, 39, 63], 80)!, replacements: ["a", "b"] };
+  const pdf = { id: "pdf", pageCount: 80, issue };
+  const first = { id: "a", pageCount: 3 };
+  const last = { id: "b", pageCount: 1 };
+  expect(needsRepair(pdf, [pdf, first, last])).toBe(false);
+  expect(needsRepair(pdf, [pdf, last, first])).toBe(true);
+  expect(needsRepair(pdf, [pdf, first, {...last, pageCount:null}])).toBe(true);
+  expect(needsRepair(pdf, [pdf, {...first, pageCount:4}])).toBe(true);
+  expect(needsRepair(pdf, [pdf, first, {...last, issue:pageIssue([1],1)}])).toBe(true);
+  issue.replacements = ["a","a"];
+  expect(needsRepair(pdf, [pdf, {...first, pageCount:4}])).toBe(true);
+});

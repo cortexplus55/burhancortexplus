@@ -115,6 +115,7 @@ import type { CurriculumRef } from "@/lib/curriculum/types";
 import { PhotoQualityPrompt } from "@/components/parity/photo-quality-prompt";
 import { CameraCaptureInput, PhotoPageTray } from "@/components/parity/photo-page-tray";
 import { TRAY_COPY, photoOnlySelection } from "@/lib/upload/photo-tray";
+import { RepairPhotoPicker } from "./repair-photo-picker";
 import { usePhotoTray } from "@/lib/upload/use-photo-tray";
 import { GuestDocumentOffer } from "@/components/parity/guest-document-offer";
 import { readTourProgress } from "@/lib/marketing/guest-tour-progress";
@@ -378,7 +379,6 @@ export function ExamCreateWizard({
   const [examDate, setExamDate] = useState(() => isoOf(addDays(DEFAULT_EXAM_LEAD_DAYS)));
   const [readyFor, setReadyFor] = useState<string | null>(null);
   const [acceptedGaps, setAcceptedGaps] = useState<string[]>([]);
-  const repairInput = useRef<HTMLInputElement>(null);
   const scannedDocs = useRef(new Set<string>());
   const pendingPdfs = useRef(new Set<File | string>());
   const [dailyMinutes, setDailyMinutes] = useState(45);
@@ -1639,18 +1639,29 @@ export function ExamCreateWizard({
     scan.play();
     setUploading(true);
     try {
-      const result = await upload.run(batch);
+      // Aynı adlı bir başka yükleme, eksik sayfaların yerini alamaz.
+      const repairIds = new Set<string>();
+      const result = await upload.run(batch, repair?.issue ? { onDocument: id => repairIds.add(id) } : undefined);
       // Seçim sırası: fotoğraf seti seçimdeki ilk fotoğrafın yerinde (kursun ilk belgesi sırayla belirlenir).
       setMaterials((current) => inSelectionOrder(current, existing, result.order));
-      if (repair?.issue && !result.stopped && !result.failed.length) {
-        const replacements = materialsRef.current.filter(m => !existing.has(m.id) && result.order.includes(m.fileName)).map(m => m.id);
+      if (repair?.issue) {
+        const current = materialsRef.current;
+        const source = current.find(m => m.id === repair.id);
+        const replacements = current.filter(m => !existing.has(m.id) && repairIds.has(m.id)).map(m => m.id);
         const updated = { ...repair, issue: { ...repair.issue, replacements } };
-        if (!needsRepair(updated, materialsRef.current)) {
+        if (source && gapKey(source) === gapKey(repair) && !result.stopped && !result.failed.length &&
+            replacements.length === result.succeeded && !needsRepair(updated, current)) {
           // Asıl PDF saklanır. Okunamayan satırlar içerik oluşturmaz, ek fotoğraflar ayrı kaynak olur.
-          setMaterials(current => current.flatMap(m => m.id !== repair.id ? [m] : updated.issue.readable ? [updated] : []));
+          setMaterials(current.flatMap(m => m.id !== repair.id ? [m] : updated.issue.readable ? [updated] : []));
           toast.success("Eksik sayfalar eklendi.");
         } else {
-          toast.error("Yeni sayfaların tamamı okunamadı. Eklediğin dosyaları kontrol et.");
+          // Başarısız ekler, sonradan "76 sayfayla başla" seçilirse plana karışmasın.
+          // Yalnız bu denemenin seçimini kaldır. Kütüphaneden belge silme.
+          setMaterials(current.filter(m => !replacements.includes(m.id)));
+          scan.end();
+          if (!result.stopped && !result.failed.length) {
+            toast.error("Yeni sayfaların tamamı okunamadı. Fotoğrafları kontrol edip yeniden seç.");
+          }
         }
       }
       // Tek bildirim: yüklenemeyen dosyalar (okunamayanlar "Tekrar dene" listesinde ayrıca durur).
@@ -2517,14 +2528,12 @@ export function ExamCreateWizard({
                       {repair.issue.readable} sayfayla {gaps.length > 1 ? "devam et" : "başla"}
                     </button>
                   ) : null}
-                  <input ref={repairInput} hidden type="file" accept="image/*" multiple onChange={event => {
-                    const files = Array.from(event.currentTarget.files ?? []);
-                    event.currentTarget.value = "";
-                    void takeFiles(files, repair);
-                  }} />
-                  <button type="button" className="apw-ghost" disabled={checkingMaterials || uploading} onClick={() => repairInput.current?.click()}>
-                    {repair.issue.pages.length} sayfayı yeniden yükle
-                  </button>
+                  <RepairPhotoPicker
+                    key={gapKey(repair)}
+                    pages={repair.issue.pages}
+                    busy={checkingMaterials || uploading}
+                    onUpload={files => void takeFiles(files, repair)}
+                  />
                 </div>
               ) : (
               <button

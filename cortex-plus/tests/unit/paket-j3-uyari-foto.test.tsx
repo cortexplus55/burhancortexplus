@@ -619,3 +619,20 @@ describe("seçimdeki kötü fotoğraflar", () => {
     }
   });
 });
+
+it.each(["retake", "conversion"] as const)("3.7 · eksik sayfa onarımında %s tüm seçimi yüklemeden durdurur", async problem => {
+  const uploaded = vi.fn(async () => ({documentId:"doc"}));
+  const process = vi.fn(async () => true as const);
+  const files = Array.from({length:16},(_,n)=>photo(n+".jpg"));
+  const result=await runUploadPipeline(files,{
+    lanes:2, photoSet:true, fastStart:true, requireAllPhotos:true,
+    assessPhoto:async file=>problem==="retake" && file===files[15] ? BAD : GOOD,
+    encode:async file=>file===files[15] ? null : {jpeg:new Uint8Array([255,216,255,217]),width:12,height:12},
+  },{
+    upload:uploaded,process,reviewPhotos:async ()=>"retake",
+  });
+  expect(uploaded).not.toHaveBeenCalled();
+  expect(process).not.toHaveBeenCalled();
+  expect(result.succeeded).toBe(0);
+  expect(result.stopped || result.failed.length>0).toBe(true);
+});
