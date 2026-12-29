@@ -233,7 +233,19 @@ satir(sira, goc, kontrol, tamam, deger) AS (
      AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='exam_question_charge'
          AND tgrelid=to_regclass('public.credit_reservations') AND tgenabled='O')
      AND (SELECT count(*) FROM pg_class WHERE relrowsecurity AND relnamespace='public'::regnamespace
-       AND relname IN ('exam_question_charges','question_void_settlements','question_void_audits'))=3, NULL)
+       AND relname IN ('exam_question_charges','question_void_settlements','question_void_audits'))=3, NULL),
+  (57, 'stale_board_refund', 'süresi dolan tahtanın iadesini yalnız hizmet rolü çağırabilir',
+     EXISTS (SELECT 1 FROM pg_proc p
+       WHERE p.oid=to_regprocedure('public.refund_stale_board_reservation(uuid,uuid)')
+         AND p.prosecdef AND p.prorettype='boolean'::regtype
+         AND has_function_privilege('service_role',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')), NULL),
+  (58, 'store_pending_amount', 'mağaza tutarı kesinleştirmeden önce satır bazında denetlenir',
+     EXISTS (SELECT 1 FROM pg_trigger t
+       WHERE t.tgrelid=to_regclass('public.payments') AND t.tgname='check_pending_store_amount'
+         AND t.tgfoid=to_regprocedure('public.check_pending_store_amount()')
+         AND t.tgtype=19 AND t.tgenabled IN ('O','A') AND NOT t.tgisinternal), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

@@ -5,6 +5,14 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261229094100_store_pending_amount
+-- Uygulama geri alınırken tutar denetimini koruyun. Yalnız eşdeğer denetim hazırsa
+-- 20261229094100_store_pending_amount.sql tetikleyici ve işlevi birlikte kaldırır.
+
+-- ── 20261229094000_stale_board_refund
+-- Açık ayırmaları uzlaştırmadan ve yeni çağıranları geri çekmeden kaldırmayın.
+-- 20261229094000_stale_board_refund.sql yalnız işlevi kaldırır. İade geçmişi kalır.
+
 -- ── 20261229032000_question_void
 -- Önce uygulamayı geri döndürün. 20261229032000_question_void.sql yeni yetkiyi ve
 -- tahsis tetikleyicisini kaldırır. İadeler, iptaller ve eski kanıtı engelleyen kontroller korunur.
