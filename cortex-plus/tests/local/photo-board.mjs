@@ -171,7 +171,8 @@ export async function photoBoard({ browser, base, api, ...args }, fresh) {
         assert.deepEqual(seen, ["g(2)=4-1=3", "f(3)=6+3=9"]);
         console.log("PASS visible photo equations 3 and 9", width);
         assert.equal(calls.length,3);
-        assert.equal(calls[2].question,question);
+        assert.equal(calls[2].boardQuestion,question);
+        assert.ok(!("question" in calls[2]));
         assert.equal(calls[2].approvedCredits, 5);
         assert.match(calls[2].solution,/f\(3\) = 6 \+ 3 = 9/);
         assert.ok(calls[2].requestId);

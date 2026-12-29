@@ -2,6 +2,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { Send, X } from "lucide-react";
 import { BoardPlayer } from "@/components/board/board-player";
 import { BoardNotebook } from "@/components/board/board-notebook";
@@ -31,11 +32,17 @@ type BoardResponse =
   | { boardId: string; mode: "board"; model: BoardModel; token: string | null; teacherName: string; saved: boolean }
   | { boardId: string; mode: "notebook"; title: string; text: string; teacherName: string; saved: boolean };
 
+function walletLine(balance: unknown) {
+  if (balance === null) return "Bakiye şu an doğrulanamıyor.";
+  return typeof balance === "number" && Number.isSafeInteger(balance) && balance >= 0
+    ? `Bakiyen ${creditLabel(balance)}.` : "";
+}
+
 type ViewState =
   | { kind: "compose"; shortfall: boolean; message?: string; missing?: boolean }
   | { kind: "waiting"; question: string; checking?: boolean }
-  | { kind: "error"; question: string; refunded: boolean; requestId: string }
-  | { kind: "ready"; data: BoardResponse; question: string };
+  | { kind: "error"; question: string; refunded: boolean; requestId: string; wallet?: string; incompatible?: boolean }
+  | { kind: "ready"; data: BoardResponse; question: string; receipt?: string };
 
 export type BoardLauncherProps = {
   initialQuestion: string;
@@ -120,6 +127,11 @@ function BoardSession({
   const [view, setView] = useState<ViewState>({ kind: "compose", shortfall: false });
   const usage = useEntitlementUi()?.usage ?? null;
   const price = usage ? creditCostsFor(usage.tariff).board_lesson : boardCredits();
+  useEffect(() => {
+    if (view.kind !== "ready" || !view.receipt) return;
+    const id = toast(view.receipt);
+    return () => { toast.dismiss(id); };
+  }, [view]);
   const [draft, setDraft] = useState(initialQuestion);
   const approvedPrice = useRef<number | undefined>(undefined);
   const startedRef = useRef(false);
@@ -166,7 +178,7 @@ function BoardSession({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...(recover ? { recoverOnly: true, tag: recover.tag } : {
-              question: text,
+              boardQuestion: text,
               ...(fromSolution ? { approvedCredits: approvedPrice.current } : {}),
               ...(solutionRef.current ? { solution: solutionRef.current } : {}),
             }),
@@ -180,11 +192,11 @@ function BoardSession({
           if (response.status === 409 && payload?.code === "board_refunded" && payload.refunded === true) {
             clearBoardIntent(intentKey, requestId);
             setLast(null);
-            setView({ kind: "compose", shortfall: false, message: BOARD_COPY.refunded });
+            setView({ kind: "compose", shortfall: false, message: [BOARD_COPY.refunded, walletLine(payload.balance)].filter(Boolean).join(" ") });
             return;
           }
           const missing = response.status === 404 && payload?.code === "board_not_found";
-          setView({ kind: "compose", shortfall: false, missing, message: missing ? BOARD_COPY.missing : BOARD_COPY.pending });
+          setView({ kind: "compose", shortfall: false, missing, message: [missing ? BOARD_COPY.missing : BOARD_COPY.pending, walletLine(payload?.balance)].filter(Boolean).join(" ") });
           return;
         }
         if (response.status === 402) {
@@ -207,10 +219,13 @@ function BoardSession({
               "Tahta ücreti değişti. Kredi düşmedi. Sayfayı yenileyip yeni tutarı kontrol et." });
             return;
           }
-          setView({ kind: "error", question: text, requestId, refunded: payload?.refunded === true });
+          setView({ kind: "error", question: text, requestId, refunded: payload?.refunded === true,
+            wallet: walletLine(payload?.balance),
+            incompatible: response.status === 400 || payload?.code === "board_update_required",
+          });
           return;
         }
-        const data = (await response.json()) as BoardResponse & { question?: string };
+        const data = (await response.json()) as BoardResponse & { question?: string; balance?: number | null; restored?: boolean };
         if (!data?.boardId || (data.mode === "board" ? !data.model : data.mode !== "notebook" || !data.text)) {
           throw new Error("incomplete_board");
         }
@@ -220,7 +235,11 @@ function BoardSession({
           writeBoardIntent(intentKey, { ...current, delivered: true });
         }
         solutionRef.current = null;
-        setView({ kind: "ready", data, question: data.question ?? text });
+        const wallet = walletLine(data.balance);
+        const message = data.restored ? "Kayıtlı tahta açıldı. Tekrar kredi düşmedi." : "Tahtan kaydedildi.";
+        setView({ kind: "ready", data, question: data.question ?? text,
+          receipt: data.saved && wallet ? message + " " + wallet : undefined,
+        });
       } catch {
         setView(recover ? { kind: "compose", shortfall: false, message: BOARD_COPY.pending }
           : { kind: "error", question: text, requestId, refunded: false });
@@ -320,9 +339,15 @@ function BoardSession({
         ) : view.kind === "error" ? (
           <>
             <p className="cx-board-wait-question">{BOARD_COPY.failed}</p>
-            <p className="cx-board-wait-line">{view.refunded ? BOARD_COPY.refunded : BOARD_COPY.unconfirmed}</p>
-            <button type="button" className="cx-board-primary" onClick={() => void start(view.question, view.requestId)} data-board-retry>
-              {BOARD_COPY.retry}
+            <p className="cx-board-wait-line">{view.incompatible
+              ? "Bu sürümle işleme devam edilemiyor. Uygulamayı güncelle ve önceki işlemini kontrol et."
+              : view.refunded ? BOARD_COPY.refunded : BOARD_COPY.unconfirmed}</p>
+            {view.wallet && <p className="cx-board-wait-line">{view.wallet}</p>}
+            <button type="button" className="cx-board-primary" onClick={() => {
+              if (view.incompatible) window.location.reload();
+              else void start(view.question, view.refunded ? undefined : view.requestId);
+            }} data-board-retry>
+              {view.incompatible ? "Sayfayı yenile" : view.refunded ? `Yeni tahta · ${creditLabel(price)}` : BOARD_COPY.retry}
             </button>
             <Link href={demoHref} className="cx-board-link">
               {BOARD_COPY.demoLink}

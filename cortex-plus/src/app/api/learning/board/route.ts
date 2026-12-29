@@ -13,7 +13,7 @@ import { creditTariff } from "@/lib/credits/tariff";
 import { BOARD_AUDIO_MAX_LINES_V2 } from "@/lib/credits/config";
 import { draftScope } from "@/lib/student/draft-scope";
 import { boardDelivery, type BoardContent } from "@/lib/board/delivery";
-import { saveBoardLesson } from "@/lib/board/store";
+import { readCreditWallet } from "@/lib/credits/service";
 import { boardAnchorsBlock, boardAnchorsHaveContent, loadBoardAnchors, PREP_BOARD_ANCHORS_FLAG, recordBoardAnchor } from "@/lib/board/board-anchors";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
@@ -41,15 +41,16 @@ const bodySchema = z.union([z.object({
   prepId: z.string().uuid().optional(),
 }).strict(), z.object({
   recoverOnly: z.literal(false).optional(),
-  account: z.string().length(32).optional(),
-  question: z.string().trim().min(2).max(400),
+  account: z.string().length(32),
+  // #941 yalnız "question" alır. Yeni yazım oraya giderse de ücret öncesi reddedilir.
+  boardQuestion: z.string().trim().min(2).max(400),
   prepId: z.string().uuid().optional(),
   /** Çözüm kartından açıldıysa çözücünün çözümü (düz metin). */
   solution: z.string().max(4000).optional(),
   approvedCredits: z.number().int().positive().optional(),
   /** Aynı isteğin iki kez gönderilmesinde tek ücret. */
-  requestId: z.string().uuid().optional(),
-})]);
+  requestId: z.string().uuid(),
+}).strict()]);
 
 /** Yazara giden not parçalarının toplam bütçesi (karakter). */
 const NOTES_BUDGET = 6000;
@@ -123,20 +124,38 @@ async function ownedFigures(
   return figures.filter((figure) => owned.has(figure.documentId));
 }
 
-function resultTitle(result: BoardResult): string {
-  return result.mode === "board" ? result.model.title : result.title;
-}
-
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "board", limit: 6, dailyLimit: 80, expensive: true });
   if (!guard.ok) return guard.response;
   const { userId, service, userMetadata } = guard.ctx;
 
-  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return errorResponse(400, "invalid_input");
-  if (parsed.data.account && parsed.data.account !== draftScope(userId)) return errorResponse(409, "account_changed");
+  const body: unknown = await request.json().catch(() => null);
+  // Hesap kapsamı yetkilendirme değildir. Sahibi oturum belirler. Bakiye
+  // okunamadığında işlemin sonucunu değiştirme ve sayı tahmin etme.
+  const balance = async () => {
+    try {
+      const wallet = await readCreditWallet(service, userId, { requireRow: true });
+      return wallet?.totalCredits ?? null;
+    } catch { return null; }
+  };
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) {
+    // #941, yanıt kaybında farklı kimlik üretiyor ve 5xx'i iade sanıyor.
+    // Metin eşitliğinden sipariş çıkarma. Eski yazımı üretimden önce durdur.
+    if (body && typeof body === "object" && !("recoverOnly" in body) && ("question" in body ||
+        ("boardQuestion" in body && (!("account" in body) || !("requestId" in body))))) {
+      return errorResponse(409, "board_update_required", {
+        error: "Bu istek için kredi alınmadı. Uygulamayı güncelleyip önceki işlemini kontrol et.",
+        balance: await balance(), creditsUsed: 0,
+      });
+    }
+    return errorResponse(400, "invalid_input");
+  }
+  if (parsed.data.account !== draftScope(userId)) return errorResponse(409, "account_changed");
   const { prepId, requestId } = parsed.data;
-  const key = `board:${userId}:${requestId ?? crypto.randomUUID()}`;
+  const key = `board:${userId}:${requestId}`;
+  const status = async (http: number, code: string, refunded = false) =>
+    errorResponse(http, code, { balance: await balance(), ...(refunded ? { refunded: true } : {}) });
   // Kapanıştan dönüş salt okuma. Kayıt bulunmasa veya iade edilmiş olsa
   // bile bu yol model çağırmaz ve yeni bir kredi ayırmaz.
   if (parsed.data.recoverOnly) {
@@ -146,11 +165,11 @@ export async function POST(request: Request) {
     if (previous.state === "ready") {
       return respond(previous.boardId, previous.result, teacherCharacter(previous.character).name, true, previous.question);
     }
-    if (previous.state === "refunded") return errorResponse(409, "board_refunded", { refunded: true });
-    if (previous.state === "new") return errorResponse(404, "board_not_found");
-    return errorResponse(409, "operation_in_progress");
+    if (previous.state === "refunded") return status(409, "board_refunded", true);
+    if (previous.state === "new") return status(404, "board_not_found");
+    return status(409, "operation_in_progress");
   }
-  const { question, solution } = parsed.data;
+  const { boardQuestion: question, solution } = parsed.data;
 
   // G3 (bayrak moderation_v2): kriz ya da zararlı istekte tahta yazılmaz, kredi düşmez.
   const screen = await screenStudentInput(service, { userId, text: question, scope: "board", request });
@@ -168,18 +187,18 @@ export async function POST(request: Request) {
       : null;
 
   const characterId = teacherCharacterFromMetadata(userMetadata);
-  const character = teacherCharacter(characterId);
   const allowedFigures = new Set((prep?.figures ?? []).map((figure) => `${figure.documentId}:${figure.page}`));
 
-  // İstek kimliği göndermeyen eski istemciler için eski tek gönderim yolu.
-  const delivery = requestId ? boardDelivery(service, { userId, key, question, solution, prepId, requestId }) : null;
+  // Yalnız oturuma ve özgün isteğe bağlı teslim kaydı açılabilir.
+  const delivery = boardDelivery(service, { userId, key, question, solution, prepId, requestId });
   async function respond(
     boardId: string,
     result: BoardContent,
     name: string,
-    saved: boolean,
+    restored: boolean,
     restoredQuestion?: string,
   ) {
+    const receipt = { saved: true, restored, balance: await balance() };
     if (result.mode === "notebook") {
       return NextResponse.json({
         boardId,
@@ -188,7 +207,7 @@ export async function POST(request: Request) {
         title: result.title,
         text: result.text,
         teacherName: name,
-        saved,
+        ...receipt,
       });
     }
     return NextResponse.json({
@@ -204,37 +223,22 @@ export async function POST(request: Request) {
         (await creditTariff(service, userId)) === "v2" ? BOARD_AUDIO_MAX_LINES_V2 : undefined,
       ),
       teacherName: name,
-      saved,
+      ...receipt,
     });
   }
-  if (delivery) {
-    const previous = await delivery.read();
-    if (previous.state === "ready") return respond(previous.boardId, previous.result, teacherCharacter(previous.character).name, true);
-    if (previous.state === "conflict") return errorResponse(409, "operation_completed");
-    if (previous.state === "pending") return errorResponse(409, "operation_in_progress");
-  }
+  const previous = await delivery.read();
+  if (previous.state === "ready") return respond(previous.boardId, previous.result, teacherCharacter(previous.character).name, true);
+  if (previous.state === "conflict") return status(409, "operation_completed");
+  if (previous.state === "pending") return status(409, "operation_in_progress");
+  if (previous.state === "refunded") return status(409, "board_refunded", true);
 
-  // İstemci istek kimliği göndermese de kaydı kesinleştirmeden önce doğrula.
-  // Eski akışta, bu iki işlem arasındaki kapanışta ücret kalıyor, ders kayboluyordu.
-  const legacyId = delivery ? null : crypto.randomUUID();
-  let legacySaved = false;
   const outcome = await runWithTeacherModel(service, {
     userId,
     actionCode: BOARD_ACTION_CODE,
     idempotencyKey: key,
     ...(parsed.data.approvedCredits !== undefined ? { approvedCredits: parsed.data.approvedCredits } : {}),
     hardDeadlineMs: 225_000,
-    beforeCommit: async (result: BoardResult, reservation: string) => {
-      if (delivery) return delivery.save(result, reservation, characterId);
-      if (!legacyId) throw new Error("board_id_missing");
-      legacySaved = await saveBoardLesson(service, {
-        id: legacyId, userId, prepId: prepId ?? null, question,
-        title: resultTitle(result), mode: result.mode,
-        model: result.mode === "board" ? result.model : { title: result.title, text: result.text },
-        teacherCharacter: characterId,
-      });
-      if (!legacySaved) throw new Error("board_not_saved");
-    },
+    beforeCommit: (result: BoardResult, reservation: string) => delivery.save(result, reservation, characterId),
     label: "teacher_board",
     topic: question,
     prepTitle: prep?.title ?? null,
@@ -254,22 +258,15 @@ export async function POST(request: Request) {
       }),
   });
   if (!outcome.ok && outcome.status === 402) return errorResponse(402, outcome.error, outcome.credit ?? {});
-  if (delivery) {
-    const current = await delivery.read();
-    if (current.state === "ready") {
-      if (outcome.ok) markFirstTitle(current.result);
-      return respond(current.boardId, current.result, teacherCharacter(current.character).name, true);
-    }
-    if (current.state === "conflict") return errorResponse(409, "operation_completed");
-    if (current.state === "refunded") return errorResponse(503, "generation_failed", { refunded: true });
-    if (current.state === "pending" || outcome.ok) return errorResponse(409, "operation_in_progress");
+  const current = await delivery.read();
+  if (current.state === "ready") {
+    if (outcome.ok) markFirstTitle(current.result);
+    return respond(current.boardId, current.result, teacherCharacter(current.character).name, !outcome.ok);
   }
-  if (!outcome.ok) return errorResponse(outcome.status, outcome.error, outcome.credit ?? {});
-
-  if (!legacyId || !legacySaved) return errorResponse(409, "operation_in_progress");
-  const result = outcome.result;
-  markFirstTitle(result);
-  return respond(legacyId, result, character.name, true);
+  if (current.state === "conflict") return status(409, "operation_completed");
+  if (current.state === "refunded") return status(503, "generation_failed", true);
+  if (current.state === "pending" || outcome.ok) return status(409, "operation_in_progress");
+  return status(outcome.status, outcome.error);
 
   function markFirstTitle(result: BoardContent) {
     // İlk başlık öğretim hafızasına (bayrak açıksa; ilk tahtada paket boş olsa da yazılır ki sonraki tahta bilsin).

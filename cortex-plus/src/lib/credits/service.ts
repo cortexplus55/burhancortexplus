@@ -364,13 +364,16 @@ export type CreditWallet = {
 };
 
 /** Cüzdanın iki havuzu (süresi geçmiş paket kredisi 0 gösterilir; SQL ilk kesintide 0'lar). */
-export async function readCreditWallet(service: SupabaseClient, userId: string): Promise<CreditWallet | null> {
+export async function readCreditWallet(service: SupabaseClient, userId: string, options: { requireRow?: boolean } = {}): Promise<CreditWallet | null> {
   const { data, error } = await service
     .from("credit_wallets")
     .select("period_credits, period_credits_total, period_expires_at, bonus_topup_credits, welcome_credits_granted_at")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) return null;
+  if (options.requireRow && (!data || !Number.isSafeInteger(data.period_credits) ||
+      !Number.isSafeInteger(data.bonus_topup_credits) || data.period_credits < 0 || data.bonus_topup_credits < 0 ||
+      (data.period_expires_at != null && !Number.isFinite(Date.parse(data.period_expires_at))))) return null;
   const row = (data ?? {}) as Record<string, unknown>;
   const expiresAt = typeof row.period_expires_at === "string" ? row.period_expires_at : null;
   const expired = expiresAt !== null && Date.parse(expiresAt) <= Date.now();

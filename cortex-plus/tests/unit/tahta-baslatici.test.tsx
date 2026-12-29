@@ -38,6 +38,8 @@ vi.mock("@/lib/ai/teacher-v2", () => ({ TEACHER_V2_FLAG: "v2" }));
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({}) }));
 vi.mock("@/components/parity/sor-shell", () => ({ ParitySorShell: ({ children }: { children: React.ReactNode }) => children }));
 const account = vi.hoisted(() => ({ draftScope: undefined as string | undefined }));
+const notice = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
+vi.mock("sonner", () => ({ toast: notice }));
 vi.mock("@/lib/student/student-shell-context", () => ({ useStudentShellAccount: () => account }));
 vi.mock("@/lib/board/export", () => ({ exportBoardImage: vi.fn() }));
 
@@ -69,6 +71,35 @@ function json(body: unknown, status = 200) {
 const BOARD_BODY = { boardId: "b-1", mode: "board", model: boardSampleModel("turev"), token: "t", teacherName: "Aras", saved: true };
 
 describe("tahta başlatıcısı", () => {
+  it("eski sunucu yazımı reddettiğinde yenileme sunar, iade veya ikinci işlem göstermez", async () => {
+    account.draftScope = "1".repeat(32);
+    const send = vi.fn(async () => json({ code: "invalid_input" }, 400));
+    vi.stubGlobal("fetch", send);
+    await act(async () => {
+      render(<BoardLauncher initialQuestion="Hücre nedir?" prepId={null} fromSolution={false} teacherName="Bilge" closeHref="/" />);
+    });
+    expect(screen.getByRole("button", { name: "Sayfayı yenile" })).toBeTruthy();
+    expect(screen.queryByText(BOARD_COPY.refunded)).toBeNull();
+    expect(boardCalls(send)).toHaveLength(1);
+    expect(JSON.parse(boardCalls(send)[0][1].body)).not.toHaveProperty("question");
+  });
+
+  it("yanıt kaybında aynı kimlikle sorgular ve sunucunun bildirdiği bakiyeyi gösterir", async () => {
+    account.draftScope = "2".repeat(32);
+    const send = vi.fn().mockResolvedValueOnce(json({ code: "operation_in_progress", balance: null }, 409))
+      .mockResolvedValueOnce(json({ ...BOARD_BODY, saved: true, restored: true, balance: 0 }));
+    vi.stubGlobal("fetch", send);
+    await act(async () => {
+      render(<BoardLauncher initialQuestion="Hücre nedir?" prepId={null} fromSolution={false} teacherName="Bilge" closeHref="/" />);
+    });
+    expect(screen.getByText("Bakiye şu an doğrulanamıyor.")).toBeTruthy();
+    await act(async () => { fireEvent.click(document.querySelector("[data-board-retry]")!); });
+    const ids = boardCalls(send).map(call => JSON.parse(call[1].body).requestId);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+    expect(notice).toHaveBeenCalledWith("Kayıtlı tahta açıldı. Tekrar kredi düşmedi. Bakiyen 0 Kredi.");
+  });
+
   it("yazılan soru tahtaya gider; beklerken soru ve durum görünür; gelince oynatıcı açılır", async () => {
     let resolve: (value: Response) => void = () => undefined;
     const fetchMock = vi.fn(() => new Promise<Response>((r) => (resolve = r)));
@@ -83,7 +114,8 @@ describe("tahta başlatıcısı", () => {
     expect(screen.getByText("Türev nedir?")).toBeTruthy();
     expect(screen.getByRole("progressbar", { name: BOARD_COPY.preparing })).toBeTruthy();
     const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
-    expect(body).toMatchObject({ question: "Türev nedir?", prepId: "p-1" });
+    expect(body).toMatchObject({ boardQuestion: "Türev nedir?", prepId: "p-1" });
+    expect(body).not.toHaveProperty("question");
     expect(typeof body.requestId).toBe("string");
     await act(async () => resolve(json(BOARD_BODY)));
     expect(document.querySelector(".cx-board")?.getAttribute("data-status")).toBe("playing");
@@ -107,7 +139,7 @@ describe("tahta başlatıcısı", () => {
     await act(async () => { fireEvent.click(confirm); fireEvent.click(confirm); });
     expect(boardCalls(fetchMock)).toHaveLength(1);
     const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
-    expect(body).toMatchObject({ approvedCredits: 5, question: "Limit nedir?", solution: "Soru: x\n1. Adım" });
+    expect(body).toMatchObject({ approvedCredits: 5, boardQuestion: "Limit nedir?", solution: "Soru: x\n1. Adım" });
     expect(body.prepId).toBeUndefined();
     expect(window.sessionStorage.getItem(BOARD_SOLUTION_KEY)).toBeNull();
   });
@@ -228,7 +260,7 @@ describe("K066 · 8.5 · Tahta işlemi uygulama kapatıldıktan sonra", () => {
   it("daha ilk istek çıkmadan kimliği saklar, kapanıştan sonra tek bir ücretsiz sorguyla aynı tahtayı açar", async () => {
     account.draftScope = owner;
     sessionStorage.setItem(BOARD_SOLUTION_KEY, solution);
-    let sent: { requestId: string; question: string; solution: string };
+    let sent: { requestId: string; boardQuestion: string; solution: string };
     const fetchMock = vi.fn().mockImplementationOnce((_url, opts) => {
       sent = JSON.parse(opts.body);
       expect(readBoardIntent(key)?.requestId).toBe(sent.requestId);
@@ -238,7 +270,7 @@ describe("K066 · 8.5 · Tahta işlemi uygulama kapatıldıktan sonra", () => {
     const first = render(page(question));
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(paid());
-    expect(sent!).toMatchObject({ question, solution, account: owner, prepId: prep });
+    expect(sent!).toMatchObject({ boardQuestion: question, solution, account: owner, prepId: prep });
     expect(JSON.stringify(localStorage)).not.toContain(question);
     expect(JSON.stringify(localStorage)).not.toContain(solution);
     first.unmount();
@@ -313,7 +345,7 @@ describe("K066 · 8.5 · Tahta işlemi uygulama kapatıldıktan sonra", () => {
     expect(screen.getByText(BOARD_COPY.missing)).toBeTruthy();
     expect(send).toHaveBeenCalledOnce();
     await act(async () => { fireEvent.click(paid()); });
-    expect(JSON.parse(boardCalls(send)[1][1].body)).toMatchObject({ question, solution, requestId: original.requestId });
+    expect(JSON.parse(boardCalls(send)[1][1].body)).toMatchObject({ boardQuestion: question, solution, requestId: original.requestId });
   });
 
   it("fotoğraftaki soruyu değiştirince eski çözümü göndermez, değişen fiyatı sessizce kabul etmez", async () => {
@@ -328,7 +360,7 @@ describe("K066 · 8.5 · Tahta işlemi uygulama kapatıldıktan sonra", () => {
     await act(async () => { fireEvent.click(paid()); });
     expect(boardCalls(send)).toHaveLength(1);
     const request = JSON.parse(boardCalls(send)[0][1].body);
-    expect(request).toMatchObject({ question: text, approvedCredits: 5 });
+    expect(request).toMatchObject({ boardQuestion: text, approvedCredits: 5 });
     expect(request.solution).toBeUndefined();
     expect(screen.getByText(/Tahta ücreti değişti/)).toBeTruthy();
     expect(readBoardIntent(key)).toBeNull();
