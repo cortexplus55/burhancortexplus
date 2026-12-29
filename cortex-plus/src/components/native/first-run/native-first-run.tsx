@@ -9,6 +9,7 @@ import { getNativePlatform, triggerHaptic } from "@/lib/platform/native";
 import { SocialSignInButtons } from "@/components/auth/social-sign-in-buttons";
 import { signInProviders, type SocialProvider } from "@/lib/auth/sign-in-providers";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
+import { createClient } from "@/lib/supabase/client";
 import { usePasswordSignIn } from "@/lib/auth/use-password-sign-in";
 import { guestHandoffTarget } from "@/lib/documents/guest-handoff";
 import { createEmailAccount } from "@/lib/auth/email-signup";
@@ -93,7 +94,7 @@ import { GuestLesson } from "./guest-lesson";
 import { GuestGoalInput } from "./guest-goal-input";
 import { parseGuestGoal, type GuestTarget } from "@/lib/platform/guest-goal";
 import { notePreview } from "@/lib/platform/sample-continuity";
-import { approvePlanTransfer, finishPlanTransfer, planDestination, PLAN_TRANSFER_PATH } from "@/lib/platform/guest-plan-transfer";
+import { approvePlanTransfer, finishPlanTransfer, planDestination, planTransfer, PLAN_TRANSFER_PATH } from "@/lib/platform/guest-plan-transfer";
 import { rememberGuest, resumeGuest, SAMPLES, type GuestDraft } from "@/lib/platform/guest-lesson";
 import { FirstLessonPreview } from "@/components/native/first-run/first-lesson-preview";
 import { CharacterRibbon, FirstRunRibbon } from "@/components/native/first-run/ribbon";
@@ -247,6 +248,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [draft, setDraft] = useState<GuestDraft | null>(null);
   const [resume, setResume] = useState(false);
   const [saveApproved, setSaveApproved] = useState(false);
+  const savingPlan = useRef<symbol | null>(null);
+  const [checkingAccount, setCheckingAccount] = useState(false);
   const [shortFlow, setShortFlow] = useState(false);
   const shortFlowRef = useRef(false);
   shortFlowRef.current = shortFlow;
@@ -329,6 +332,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     });
     return () => {
       active = false;
+      savingPlan.current = null;
       window.removeEventListener("resize", measure);
       pending.forEach(clearTimeout);
       if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -455,6 +459,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const closeSheet = useCallback(() => {
     const { sheet, sheetOut } = latest.current.ui;
     if (!sheet || sheetOut) return;
+    savingPlan.current = null;
+    setCheckingAccount(false);
     restoreFocus.current = true;
     if (reducedMotion()) {
       patch({ sheet: "", sheetOut: false });
@@ -629,6 +635,66 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     },
     [patch],
   );
+
+  // An existing session can return while the guest is doing the sample.
+  // Only check it at save time. No profile name is read from shared storage.
+  const saveGuestPlan = async (next: GuestDraft) => {
+    if (savingPlan.current) return;
+    const request = Symbol();
+    savingPlan.current = request;
+    setCheckingAccount(true);
+    const retry = () => {
+      if (savingPlan.current !== request) return;
+      savingPlan.current = null;
+      setCheckingAccount(false);
+      say("Oturumunu doğrulayamadım. Planın burada, tekrar deneyebilirsin.");
+    };
+    later(retry, 10_000);
+    try {
+      const { auth } = createClient();
+      const local = await auth.getSession();
+      if (savingPlan.current !== request) return;
+      if (local.error) return retry();
+      const candidate = local.data.session?.user;
+      if (candidate && !candidate.is_anonymous) {
+        // The cached session alone cannot authorize a handoff. Verify against
+        // Auth, then bind the draft to the same account before navigation.
+        const verified = await auth.getUser();
+        if (savingPlan.current !== request) return;
+        const user = verified.data.user;
+        if (verified.error || !user?.id || user.id !== candidate.id || user.is_anonymous) return retry();
+        const current = await auth.getSession();
+        if (savingPlan.current !== request) return;
+        if (current.error || current.data.session?.user.id !== user.id) return retry();
+        const target = guestHandoffTarget(invite ?? "/ogretmen", {explicitNext:Boolean(invite)});
+        if (target === "/ogretmen") {
+          if (!approvePlanTransfer(next) || !planTransfer(user.id)) {
+            finishPlanTransfer();
+            say("Planını bu cihazda saklayamadım. Tekrar deneyebilirsin.");
+            return;
+          }
+        } else finishPlanTransfer();
+        markFirstRunSeen();
+        announceFirstRunDone();
+        onClose();
+        router.replace(target === "/ogretmen" ? PLAN_TRANSFER_PATH : target);
+        router.refresh();
+        return;
+      }
+      setDraft(next);
+      setSaveApproved(approvePlanTransfer(next));
+      answer({ goal: next.goal, detail: next.detail, subjects: [SAMPLES[next.sample].subject] });
+      patch({ sheet: "" });
+      go(STEP.name, "f");
+    } catch {
+      retry();
+    } finally {
+      if (savingPlan.current === request) {
+        savingPlan.current = null;
+        setCheckingAccount(false);
+      }
+    }
+  };
 
   /**
    * Kayıt sayfası hazır mı (10 Aralık 2026, PR-2): cevaplardan çıkmayan tek soru (sınıf) ve üç onay. Eksik varsa düğme
@@ -1818,7 +1884,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             role="dialog"
             aria-modal="true"
             aria-label={ui.sheet === "preview" ? "Örnek ders" : ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" || ui.sheet === "email" ? COPY.login : general ? COPY.generalSaveLabel : COPY.saveLabel}
-            aria-busy={signupBusy || undefined}
+            aria-busy={signupBusy || checkingAccount || undefined}
           >
             <div className="grip" />
             {ui.sheet === "preview" ? (
@@ -1826,14 +1892,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
                   <Icon name="cross" size={16} width={2.4} />
                 </button>
-                {guided ? <GuestLesson answers={answers} preferred={preferred} closing={ui.sheetOut || ui.leaving} resume={resume ? draft : null}
-                  onSave={next => {
-                    setDraft(next);
-                    setSaveApproved(approvePlanTransfer(next));
-                    answer({ goal: next.goal, detail: next.detail, subjects: [SAMPLES[next.sample].subject] });
-                    patch({ sheet: "" });
-                    go(STEP.name, "f");
-                  }} /> : <FirstLessonPreview closing={ui.sheetOut || ui.leaving} onContinue={() => {
+                {guided ? <GuestLesson answers={answers} preferred={preferred} closing={ui.sheetOut || ui.leaving || checkingAccount} resume={resume ? draft : null}
+                  onSave={next => void saveGuestPlan(next)} /> : <FirstLessonPreview closing={ui.sheetOut || ui.leaving} onContinue={() => {
                   patch({ sheet: "" });
                   forward();
                 }} />}

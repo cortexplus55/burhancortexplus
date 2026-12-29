@@ -64,3 +64,20 @@ it("7.3 · konuşma bağlamını, düzeltme zamanını ve doğrulanmış kapanı
     userText:sentence.text, uncertain:["boring"] });
   expect(uncertain[0].content).not.toContain("I’m bored");
 });
+
+it("7.2 · konuşma dilindeki ardışık ipuçları, aradaki belirsiz ses ve yeni öğrenci cümlesi", () => {
+  const turns = [user("İngilizce havalimanı diyaloğu yapalım."), user("Bilge, bana Türkçe bir ipucu verir misin?"),
+    { ...user("Ticket"), uncertain:true }, user("Biraz daha yardım eder misin?")];
+  expect(languagePractice(turns)?.instruction).toContain("yalnız başlangıcını");
+  expect(languagePractice([...turns, user("Bir ipucu daha, lütfen.")])?.instruction).toContain("doğal hızda");
+  expect(languagePractice([...turns, user("My ticket"), help])?.instruction).toContain("anahtar kelime");
+  expect(languagePractice([...turns, user("İpucu verme")])?.chips[0]).toBe("Anahtar kelimeler");
+});
+
+it("7.3 · başka dildeki sohbeti İngilizce düzeltme örneğiyle yönlendirmez", () => {
+  for (const language of ["Almanca", "Fransızca", "İspanyolca"]) {
+    const response = languagePractice([user(language + " konuşalım"), user("Hemen düzelt")]);
+    expect(response?.instruction).toContain("anlamı değiştiren");
+    expect(response?.instruction).not.toContain("I’m bored");
+  }
+});

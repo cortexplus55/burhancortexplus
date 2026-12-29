@@ -164,7 +164,7 @@ export function UsagePageBody({
       <details className="cx-usage-more">
         <summary>Hangi özellik kaç kredi ve son işlemler</summary>
         <div className="cx-credit-body">
-          <CreditCostTable headingLevel="h3" />
+          <CreditCostTable headingLevel="h3" tariff={forecast?.tariff ?? summary?.tariff} />
           <CreditLedgerList entries={ledger} status={ledger ? "ready" : "error"} headingLevel="h3" />
         </div>
       </details>

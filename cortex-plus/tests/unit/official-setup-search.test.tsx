@@ -163,3 +163,53 @@ it.each(["LGS", "DGS", "YDS", "DUS"])("K039 · %s kendi sınav koduyla ve YKS he
   expect(learningPreferences.examTrack).toBe(exam.toLowerCase());
   expect(learningPreferences).not.toHaveProperty("programGoal");
 });
+
+it("K039 · bölüm adını yerelde bulur, TYT seçince yalnız ön lisans sırası kalır", async () => {
+  const finish = await startYks();
+  fireEvent.click(screen.getByText(goalTitle));
+  const search = screen.getByRole("searchbox", { name: "Üniversite veya bölüm ara" });
+  fireEvent.change(search, { target: { value: "yazilim kalyoncu" } });
+  fireEvent.click(screen.getByRole("radio", { name: /Hasan Kalyoncu Üniversitesi · Yazılım/ }));
+  expect(screen.getByText(/2026 taban sıralaması 109\.543/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Resmî kaynağı aç/ }).getAttribute("href")).toContain("aday.hku.edu.tr");
+  fireEvent.click(screen.getByRole("radio", { name: /Sadece TYT/ }));
+  expect(screen.queryByLabelText("Hedef sıralaman")).toBeNull();
+  expect(screen.getByRole("searchbox", { name: "Üniversite veya bölüm ara" })).toHaveProperty("value", "");
+  fireEvent.click(screen.getByRole("radio", { name: /^Bursa Uludağ Üniversitesi · Anestezi/ }));
+  expect(screen.getByText(/2026 taban sıralaması 237\.491/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Resmî kaynağı aç/ }).getAttribute("href")).toContain("%C3%96nlisans");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const body = await finish();
+  expect(body.learningPreferences).toMatchObject({
+    examTrack: "tyt", programGoal: { programId: "buu-2026-anestezi", targetRank: 237491 },
+  });
+});
+
+it.each([
+  ["LGS", "puan", "453,5", 453.5, "99"],
+  ["ALES", "puan", "78.25", 78.25, "115"],
+  ["YDS", "puan", "80", 80, "95,555"],
+  ["KPSS", "puan", "90", 90, "101"],
+  ["DGS", "sıralama", "1500", 1500, "1.5"],
+  ["TUS", "sıralama", "300", 300, "0"],
+  ["DUS", "sıralama", "75", 75, "-1"],
+] as const)("K039 · %s hedefini doğrular, geçmiş YKS seçimini ve ustalık yüzdesini taşımaz",
+  async (exam, kind, entry, value, invalid) => {
+    const finish = await startYks();
+    chooseMedicine();
+    fireEvent.click(screen.getByText("Geri"));
+    fireEvent.click(screen.getByRole("button", { name: new RegExp("^" + exam) }));
+    fireEvent.click(await screen.findByText(exam + " " + kind + " hedefi"));
+    const input = screen.getByLabelText(kind === "puan" ? "Hedef puanın" : "Hedef sıralaman");
+    fireEvent.change(input, { target: { value: invalid } });
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Konuları gör").hasAttribute("disabled")).toBe(true);
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.getByText("Konuları gör").hasAttribute("disabled")).toBe(false);
+    fireEvent.change(input, { target: { value: entry } });
+    const body = await finish();
+    const track = exam.toLowerCase();
+    expect(body.learningPreferences.examGoal).toEqual({ exam: track, value });
+    expect(body.learningPreferences).not.toHaveProperty("programGoal");
+    expect(body).not.toHaveProperty("targetScore");
+  });

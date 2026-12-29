@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { LessonMemorySettings } from "./lesson-memory-settings";
 import { Settings2 } from "lucide-react";
 import { REALTIME_SPEED_OPTIONS, type RealtimeVoiceId } from "@/lib/tutor/realtime/config";
+import { lessonRecommendation } from "@/lib/teacher/lesson-recommendation";
 import { TeacherCharacterPicker } from "@/components/teacher/teacher-character-picker";
 import { teacherCharacter, teacherCharacterByVoice } from "@/lib/teacher/characters";
 
@@ -27,6 +28,7 @@ export const HANDS_FREE_HINT = "Açarsan görüşme boyunca dinler. Arka plan se
 const PANEL_ROOM = 480;
 
 export function RealtimeVoiceSettings(props: {
+  lessonTitle?: string | null;
   voice: RealtimeVoiceId;
   /** Bu görüşmede konuşan ses (seçim farklıysa "sonraki görüşmede geçerli"). */
   sessionVoice: RealtimeVoiceId;
@@ -36,6 +38,7 @@ export function RealtimeVoiceSettings(props: {
   onSpeed: (speed: number) => void;
   onPushToTalk: (on: boolean) => void;
 }) {
+  const suggestion = lessonRecommendation(props.lessonTitle);
   const [open, setOpen] = useState(false);
   /** Altta yer yoksa (ses çubuğu ekranın altında) menü yukarı açılır. */
   const [placement, setPlacement] = useState<"down" | "up">("down");
@@ -127,6 +130,11 @@ export function RealtimeVoiceSettings(props: {
           </div>
           <fieldset className="cx-rv-settings-group">
             <legend>Öğretmenin</legend>
+            {suggestion && suggestion.teacher !== teacherCharacterByVoice(props.voice).id && (
+              <p className="cx-rv-settings-note">
+                {teacherCharacter(suggestion.teacher).name} bu konuyu {suggestion.reason}
+              </p>
+            )}
             <TeacherCharacterPicker
               compact
               label="Öğretmenin"

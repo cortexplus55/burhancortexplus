@@ -131,6 +131,7 @@ const PACKAGE_LOOK: Record<PackageKey, { icon: typeof Plus; tagline: string }> =
 
 export function SubscriptionCards({
   forecast = null,
+  tariff,
   plans,
   guestMode = false,
   closeHref,
@@ -149,8 +150,10 @@ export function SubscriptionCards({
   guestMode?: boolean;
   closeHref?: string;
   studentAskParent?: boolean;
-  /** AppShell içinde gösterim */
   forecast?: CreditForecast | null;
+  /** Tam kullanım geçmişi okunamadığında da hesabın tarifesi geçerlidir. */
+  tariff?: CreditForecast["tariff"];
+  /** AppShell içinde gösterim */
   embedded?: boolean;
   /** Sayfanın kendi başlığı bu blok ise "h1"; başka bir başlığın altındaysa "h2". */
   headingLevel?: "h1" | "h2";
@@ -531,7 +534,7 @@ export function SubscriptionCards({
         </section>
 
         <div className="cs-pay-card p-5" data-testid="pay-credit-table">
-          <CreditCostTable headingLevel={headingLevel === "h1" ? "h2" : "h3"} />
+          <CreditCostTable headingLevel={headingLevel === "h1" ? "h2" : "h3"} tariff={forecast?.tariff ?? tariff} />
         </div>
 
         <div className="mx-auto max-w-md space-y-6">

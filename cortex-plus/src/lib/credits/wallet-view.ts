@@ -28,6 +28,7 @@ export type WalletSummary = {
   unlimited: boolean;
   /** K4: Paket Kredisi havuzundaki kredi ücretsiz planın günlük kredisi (gece yarısı yenilenir). */
   freeDaily?: boolean;
+  tariff?: import("@/lib/credits/config").CreditTariff;
 };
 
 /** Ham cüzdan satırı (`credit_wallets`); yeni sütunlar yoksa `null` döner. */

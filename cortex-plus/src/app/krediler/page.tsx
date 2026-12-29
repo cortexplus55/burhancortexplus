@@ -1,4 +1,5 @@
 import { studentLedger } from "@/lib/credits/ledger-status";
+import { creditTariff } from "@/lib/credits/tariff";
 import { loadCreditForecast } from "@/lib/credits/forecast-server";
 import { PageShell } from "@/components/parity/page-shell";
 import { ParitySorShell } from "@/components/parity/sor-shell";
@@ -103,6 +104,7 @@ export default async function KredilerPage() {
 
   const summary: WalletSummary | null = wallet
     ? {
+        tariff: forecast?.tariff ?? await creditTariff(service, user.id),
         periodCredits: wallet.periodCredits,
         periodCreditsTotal: wallet.periodCreditsTotal,
         periodExpiresAt: wallet.periodExpiresAt,
@@ -140,7 +142,7 @@ export default async function KredilerPage() {
       <PageShell studioId={129}
         width="read"
         title="Kredi & Kullanım"
-        lead="Her özellik krediyle açılır; paket bazlı kilit yok. Kredini ve son işlemlerini burada görürsün."
+        lead="Kalan kredini, işlem ücretlerini ve son harcamalarını burada görebilirsin."
       >
         <div className="cx-credit-page">
           <CreditUsageBody summary={summary} forecast={forecast} ledger={ledger} ledgerStatus={ledger ? "ready" : "error"} headingLevel="h2" />

@@ -45,7 +45,8 @@ import { queuePrepJob } from "@/lib/learning/prep-jobs";
 import { PREP_SPINE_SHADOW_FLAG } from "@/lib/learning/spine/spine";
 import type { OrderableUnit } from "@/lib/curriculum/official-plan-order";
 import { planOfficialUnits } from "@/lib/curriculum/official-plan-priority";
-import { officialUnitTopic, verifyPlannedUnits } from "@/lib/curriculum/official-setup";
+import { subjectKeysForAlan } from "@/lib/curriculum/yks-alan";
+import { buildSetupTree, officialUnitTopic, verifyPlannedUnits } from "@/lib/curriculum/official-setup";
 import { applySetupWrites, runPrepSetupFinish, saveSetupFinish } from "@/lib/learning/prep-setup-finish";
 import {
   splitSetupWrites,
@@ -53,7 +54,7 @@ import {
   type SetupNodeWrite,
   type SetupTopicWrite,
 } from "@/lib/learning/prep-setup-split";
-import { readProgramGoal } from "@/lib/learning/target-plan";
+import { readExamGoal, readProgramGoal } from "@/lib/learning/target-plan";
 import { linkScanResponsesToPrep, SCAN_LINK_MAX_TOKENS } from "@/lib/level-check/link-scan";
 
 
@@ -78,6 +79,10 @@ const prefsSchema = z
       .optional(),
     modalities: z.array(z.enum(["reading", "listening", "watching", "practice"])).max(4).optional(),
     language: z.enum(["tr", "en"]).optional(),
+    examGoal: z.object({
+      exam: z.enum(["lgs", "kpss", "ales", "dgs", "yds", "tus", "dus"]),
+      value: z.number(),
+    }).optional(),
     programGoal: z.object({
       programId: z.string().min(1).max(64),
       targetRank: z.number().int().min(1).max(9_999_999),
@@ -127,6 +132,24 @@ const prefsSchema = z
       .optional(),
   })
   .optional();
+
+// Geçerli bir ünite başka sınava, alana veya oturuma ait olabilir.
+// Öğrenci konu/kazanım çıkarabilir. Kalanların tamamı seçilen ağaçta olmalı.
+function goalMatchesUnits(plan: NonNullable<z.infer<typeof prefsSchema>>["officialPlan"]) {
+  if (!plan) return false;
+  const allowed = plan.alan && new Set(subjectKeysForAlan(plan.alan));
+  const outcomes = new Map<string, Set<string>>();
+  for (const subject of buildSetupTree(plan.exam).subjects) {
+    if (allowed && !allowed.has(subject.key)) continue;
+    for (const unit of subject.units) {
+      outcomes.set(subject.part + "|" + unit.id, new Set(unit.outcomes.map(item => item.code)));
+    }
+  }
+  return plan.units.every(unit => {
+    const codes = outcomes.get(unit.part + "|" + unit.unitId);
+    return unit.unitId.startsWith(unit.programId + "#") && codes && unit.codes.every(code => codes.has(code));
+  });
+}
 
 /** Resmî kurulum planı kayıtla doğrulanır; konu listesi planın konularıyla birebir aynı olmalı. */
 function checkedOfficialPlan<
@@ -214,8 +237,15 @@ export async function POST(request: Request) {
   if (!parsed.success) return invalidInputResponse(parsed.error, CREATE_FIELD_LABELS);
   // Alan, puan türü ve yıl katalogla doğrulanmadan ücret ayırma veya kayıt yapma.
   if (parsed.data.learningPreferences?.programGoal &&
-      (process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL !== "1" || !readProgramGoal(parsed.data.learningPreferences))) {
+      (process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL !== "1" || !readProgramGoal(parsed.data.learningPreferences) ||
+       parsed.data.examType !== "YKS" || !goalMatchesUnits(parsed.data.learningPreferences.officialPlan))) {
     return NextResponse.json({ error: "Bölüm hedefi bu planla eşleşmiyor. Hedefi yeniden seç veya kaldır." }, { status: 400 });
+  }
+  const examGoal = parsed.data.learningPreferences?.examGoal;
+  if (examGoal && (process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL !== "1" ||
+      parsed.data.examType !== examGoal.exam.toUpperCase() || !readExamGoal(parsed.data.learningPreferences) ||
+      !goalMatchesUnits(parsed.data.learningPreferences?.officialPlan))) {
+    return NextResponse.json({ error: "Sınav hedefi bu planla eşleşmiyor. Hedefi düzelt veya boş bırak." }, { status: 400 });
   }
   const learningPreferences = parsed.data.learningPreferences
     ? checkedOfficialPlan(parsed.data.learningPreferences, parsed.data.topics)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { examples, runLesson, type Language, type Project } from "@/lib/lab/code-lab";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { readProject, saveProject } from "@/lib/lab/code-draft";
@@ -15,6 +15,11 @@ const completions:Record<Language,string[]> = {
 function tokens(source:string) {
   return source.split(/(\b(?:print|console|log|let|const|color|font-size)\b|<\/?[a-z0-9]+>|\d+|["'][^'"\n]*['"])/giu)
     .map((s,i)=>i%2 ? <span key={i} className={/^\d/u.test(s)?styles.number:styles.token}>{s}</span> : s);
+}
+function lineRange(text: string, line: number) {
+  const rows = text.split("\n");
+  const start = rows.slice(0, line - 1).reduce((sum, row) => sum + row.length + 1, 0);
+  return {start, end: start + rows[line - 1].length};
 }
 export function CodeLab({initial,draft,onSave,onPoint,prepId}: {
   prepId?: string | null;
@@ -36,6 +41,26 @@ export function CodeLab({initial,draft,onSave,onPoint,prepId}: {
   const input = useRef<HTMLTextAreaElement>(null);
   const overlay = useRef<HTMLPreElement>(null);
   const [answer, setAnswer] = useState<ReturnType<typeof runLesson>|null>(null);
+  const output = useRef<HTMLDetailsElement>(null);
+  const marker = useRef<HTMLElement>(null);
+  const hintId = useId();
+  const error = answer && !answer.ok ? lineRange(text, answer.line) : null;
+  useLayoutEffect(() => {
+    const box = output.current;
+    if (!answer || !box) return;
+    box.open = true;
+    // Kısa yatay tahtada sonuç, Çalıştır düğmesinin altında kalabilir.
+    // Odağı ve klavyeyi değiştirmeden sonuçla hatalı satırı görünür tut.
+    const field = input.current;
+    const mark = marker.current;
+    if (field && mark && overlay.current) {
+      field.scrollTop = Math.max(0, mark.offsetTop - field.clientHeight / 2);
+      field.scrollLeft = 0;
+      overlay.current.scrollTop = field.scrollTop;
+      overlay.current.scrollLeft = 0;
+    }
+    box.scrollIntoView?.({block: "nearest", inline: "nearest"});
+  }, [answer]);
   function edit(value:string) {
     change({language, files:{...files,[language]:value}});
     setAnswer(null);
@@ -71,8 +96,13 @@ export function CodeLab({initial,draft,onSave,onPoint,prepId}: {
     <div className={styles.split}>
       <div>
         <div className={styles.editor}>
-          <pre aria-hidden="true" ref={overlay}>{tokens(text)}{"\n"}</pre>
+          <pre aria-hidden="true" ref={overlay}>{error ? <>
+            {tokens(text.slice(0, error.start))}
+            <mark ref={marker}>{tokens(text.slice(error.start, error.end) || " ")}</mark>
+            {tokens(text.slice(error.end))}
+          </> : tokens(text)}{"\n"}</pre>
           <textarea ref={input} value={text} aria-label="Kod" spellCheck={false} wrap="off" autoCapitalize="none" autoCorrect="off"
+            aria-invalid={error ? true : undefined} aria-describedby={error ? hintId : undefined}
             maxLength={3000} onChange={e=>edit(e.target.value)} onScroll={e=>{
               if (overlay.current) {
                 overlay.current.scrollTop=e.currentTarget.scrollTop;
@@ -84,18 +114,16 @@ export function CodeLab({initial,draft,onSave,onPoint,prepId}: {
           {completions[language].map(token=><button key={token} type="button" onClick={()=>insert(token)}>{token}</button>)}
         </div>
       </div>
-      {answer && <details open className={styles.output}>
+      {answer && <details ref={output} open className={styles.output}>
         <summary>Sonuç</summary>
         <div role="status">
           {answer.ok ? answer.preview ? answer.preview.map(({tag:Tag,text,color,fontSize},i)=>
             <Tag key={i} style={{color,fontSize}}>{text}</Tag>) :
             <pre>{answer.output || "Atama tamamlandı. Değeri görmek için ekrana yazdır."}</pre> :
-            <button type="button" onClick={()=>{
-              const el=input.current;
-              const lines = text.split("\n");
-              const a = lines.slice(0,answer.line-1).reduce((s,line)=>s+line.length+1,0);
-              el?.focus();
-              el?.setSelectionRange(a,a+(lines[answer.line-1]?.length ?? 0));
+            <button id={hintId} type="button" onClick={()=>{
+              if (!error) return;
+              input.current?.focus();
+              input.current?.setSelectionRange(error.start, error.end);
             }}><b>{answer.line}. satır · </b>{answer.reason}</button>}
         </div>
       </details>}

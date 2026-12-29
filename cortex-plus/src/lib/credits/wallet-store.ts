@@ -48,6 +48,8 @@ const INITIAL: CreditState = { summary: null, status: "idle", fetchedAt: 0, ledg
 
 let state: CreditState = INITIAL;
 const listeners = new Set<() => void>();
+let requestVersion = 0;
+let balanceVersion = 0;
 let inflight: Promise<void> | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -75,6 +77,7 @@ export function hydrateCredits(summary: WalletSummary | null | undefined): void 
 /** Bakiyeyi istek atmadan günceller (ör. ödeme dönüşü ya da işin cevabındaki yeni bakiye). */
 export function setCreditTotal(totalCredits: number): void {
   if (!state.summary || !Number.isFinite(totalCredits)) return;
+  balanceVersion += 1;
   const total = Math.max(0, Math.trunc(totalCredits));
   const period = Math.min(state.summary.periodCredits, total);
   setState({ summary: { ...state.summary, totalCredits: total, periodCredits: period, bonusTopupCredits: total - period }, fetchedAt: Date.now() });
@@ -83,20 +86,33 @@ export function setCreditTotal(totalCredits: number): void {
 type WalletResponse = { forecast?: import("@/lib/credits/forecast").CreditForecast; wallet?: WalletSummary; ledger?: LedgerEntryView[] | null };
 
 async function load(withLedger: boolean): Promise<void> {
+  const version = ++requestVersion;
+  const balanceAtStart = balanceVersion;
   const url = withLedger ? WALLET_URL : `${WALLET_URL}?ozet=1`;
   if (withLedger) setState({ ledgerStatus: "loading", forecast: null });
   if (!state.summary) setState({ status: "loading" });
   try {
     const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
+    if (version !== requestVersion) return;
     if (!response.ok) {
       // Oturum yoksa (401) ya da okunamadıysa son bilinen değer kalır.
       setState({ status: state.summary ? "ready" : "error", ...(withLedger ? { ledgerStatus: "error" as const } : {}) });
       return;
     }
     const body = (await response.json()) as WalletResponse;
-    if (body.wallet) setState({ summary: body.wallet, status: "ready", fetchedAt: Date.now() });
-    if (withLedger) setState({ forecast: body.forecast ?? null, ledger: body.ledger ?? null, ledgerStatus: body.ledger ? "ready" : "error" });
+    if (version !== requestVersion) return;
+    // POST sonucu bakiyeyi güncellediyse önceki GET yalnızca tarife ve dökümü tamamlayabilir.
+    const wallet = balanceAtStart === balanceVersion ? body.wallet : state.summary;
+    // Özet tarife taşımaz. Tam yanıtta tarife yoksa eski v1 sözleşmesi geçerli.
+    const tariff = withLedger ? body.forecast?.tariff ?? body.wallet?.tariff ?? "v1" : state.summary?.tariff;
+    const summary = wallet && tariff ? { ...wallet, tariff } : wallet;
+    setState({
+      ...(summary ? { summary, status: "ready" as const, fetchedAt: Date.now() } : {}),
+      ...(withLedger ? { forecast: body.forecast ?? null, ledger: body.ledger ?? null,
+        ledgerStatus: body.ledger ? "ready" as const : "error" as const } : {}),
+    });
   } catch {
+    if (version !== requestVersion) return;
     setState({ status: state.summary ? "ready" : "error", ...(withLedger ? { ledgerStatus: "error" as const } : {}) });
   }
 }
@@ -299,6 +315,7 @@ export function useCreditWallet(initial?: WalletSummary | null): CreditState {
 
 /** Yalnız testler: depoyu sıfırlar. */
 export function resetCreditStoreForTests(): void {
+  requestVersion += 1;
   state = INITIAL;
   insufficient = CLOSED_INSUFFICIENT;
   inflight = null;

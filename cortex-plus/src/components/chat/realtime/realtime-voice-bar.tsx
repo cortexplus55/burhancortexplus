@@ -387,6 +387,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
 
   const settings = props.lessonVoice ? null : (
     <RealtimeVoiceSettings
+      lessonTitle={props.sourceMode === "general" ? null : props.sourceLabel}
       voice={prefs.voice}
       sessionVoice={tutor.status === "idle" ? prefs.voice : sessionVoice}
       speed={tutor.speed}

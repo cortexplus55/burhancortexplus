@@ -31,6 +31,14 @@ export function languagePractice(turns: readonly Turn[]) {
   return readPractice(turns);
 }
 
+function requestedHelp(text: string, step: number) {
+  const request = text.replace(/[,!?….]+/gu," ").trim().replace(/\s+/gu," ")
+    .replace(/^(?:bilge )?(?:lütfen )?(?:bana )?(?:türkçe )?/u,"").replace(/ lütfen$/u,"");
+  const index = hints.findIndex(label => label.toLocaleLowerCase("tr") === request);
+  if (index >= 0) return Math.min(step, index);
+  return /^(?:(?:biraz daha )?yardım(?: et| eder misin| edebilir misin)?|(?:bir )?ipucu(?: daha)?(?: ver| verir misin| verebilir misin)?|söyleyemedim|nasıl söyleyebilirim)$/u.test(request) ? step : -1;
+}
+
 function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
   let active = false;
   let step = 0;
@@ -43,7 +51,7 @@ function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
   for (const [i, turn] of turns.entries()) {
     if (turn.role !== "user" || turn.final === false || turn.interrupted || turn.uncertain) continue;
     closing = false;
-    const text = turn.text.normalize("NFC").toLocaleLowerCase("tr").replace(/ıngiliz/gu,"ingiliz").replace(/[.!?…]+$/u, "").trim();
+    const text = turn.text.normalize("NFC").toLocaleLowerCase("tr").trim().replace(/ıngiliz/gu,"ingiliz").replace(/[.!?…]+$/u, "").trim();
     if (active && /^(?:(?:dil |konuşma )?pratiği bitir|dil pratiğini bitir|pratiği özetle)$/u.test(text)) {
       active = false;
       closing = true;
@@ -93,12 +101,11 @@ function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
       defer = false;
       choices?.delete("defer");
     }
-    const index = hints.findIndex(label => label.toLocaleLowerCase("tr") === text);
-    help = index >= 0 ? Math.min(step, index) : /^(?:türkçe )?(?:yardım(?: et)?|ipucu(?: ver)?|bir ipucu daha|biraz daha yardım|söyleyemedim|nasıl söyleyebilirim)$/u.test(text) ? step : -1;
+    help = requestedHelp(text,step);
     step = help < 0 ? 0 : Math.min(2, help + 1);
   }
   if (closing) return {
-    active:false, language, scene, level,
+    active:false, language, scene, level, defer, help:-1,
     chips: [] as string[],
     instruction: "Rolü bitir. Yalnız bu diyalogda doğrulanmış hataları, doğru örnekleriyle kısaca özetle. " +
       "Belirsiz sesleri, yazıdan tahmin edilen telaffuzları ve düzeltilmiş tekrarları yeni hata sayma. Hata yoksa uydurma.",
@@ -113,13 +120,13 @@ function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
     scene ? practiceScenes[scene] : "",
   ].filter(Boolean).join(" ");
   return {
-    active:true, language, scene, level,
+    active:true, language, scene, level, defer, help,
     chips: [hints[step], "Devam et", defer ? "Cümle bitince düzelt" : "Düzeltmeleri sona bırak"],
     instruction: context + " " + (help >= 0 ? instructions[help] :
       "Dil pratiğinde öğrencinin seçtiği rol ve dilde sırayla konuş. Diyalogda bir seferde tek kısa cümle söyle. " +
       (defer ? "Öğrenci düzeltmeleri sona bıraktı. Şimdi düzeltme yapmadan rolü sürdür. " :
         "Cümlesi bitince yalnız anlamı değiştiren hatada öğrencinin ifadesiyle doğru ifadeyi kısaca karşılaştır ve doğru ifadeyi seslendir. " +
-        "Örneğin sadece sıkıldığını söylüyorsa I’m boring yerine I’m bored de. Kendisini sıkıcı buluyorsa I’m boring doğrudur. ") +
+        (language === "İngilizce" ? "Örneğin sadece sıkıldığını söylüyorsa I’m boring yerine I’m bored de. Kendisini sıkıcı buluyorsa I’m boring doğrudur. " : "")) +
       "Belirsiz sesi hata sayma. Anlam belirsizse önce öğrencinin ne demek istediğini sor. " +
       "Öğrenciye tekrar etme veya devam etme fırsatı ver. Küçük hataları pratiğin sonunda topluca ele al. " +
       "Yazı dökümünden telaffuz hatası çıkarma. Öğrenci aynı sözcükte tekrarlandığını kendisi doğrularsa örneği yavaş ve doğal hızda seslendir. Puan verme."),

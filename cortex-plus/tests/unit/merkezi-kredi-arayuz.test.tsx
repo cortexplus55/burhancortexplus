@@ -6,6 +6,7 @@ import { InsufficientCreditsHost } from "@/components/credits/insufficient-credi
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { SubscriptionCards } from "@/components/parity/subscription-cards";
 import { CREDITS_CHANGED_EVENT, INSUFFICIENT_CREDITS_EVENT } from "@/lib/credits/credit-events";
+import { usageForecast } from "@/lib/credits/forecast";
 import { ZERO_CREDIT_NOTE, creditCostTable } from "@/lib/credits/config";
 import { resetCreditStoreForTests, startCreditListeners } from "@/lib/credits/wallet-store";
 import type { WalletSummary } from "@/lib/credits/wallet-view";
@@ -81,7 +82,8 @@ describe("⚡ kredi göstergesi", () => {
     expect(pools.textContent).toContain("Bitiş: 5 Ocak 2027");
     expect(pools.textContent).toContain("Ek Kredi");
     expect(pools.textContent).toContain("Süresiz");
-    expect(dialog.textContent).toContain("Hangi özellik kaç kredi?");
+    expect(within(dialog).queryByTestId("credit-cost-table")).toBeNull();
+    await within(dialog).findByText("Hangi özellik kaç kredi?");
     // Tarife tek kaynaktan (config): her satır adıyla ve kredisiyle.
     const table = within(dialog).getByTestId("credit-cost-table").textContent ?? "";
     for (const row of creditCostTable()) expect(table, row.label).toContain(`${row.label}${row.credits}`);
@@ -248,6 +250,13 @@ describe("/pay: paketler ve Ek Kredi", () => {
     for (const banned of ["İlk ders ücretsiz", "Kart gerekmez", "7.200", "~200 ders", "310 test", "4.350 sohbet", "Plus'a özel", "Sadece Plus"]) {
       expect(text, banned).not.toContain(banned);
     }
+  });
+
+  it("hesabın tarifesi paket kapasitesine ve ücret tablosuna aynı anda yansır", () => {
+    render(<SubscriptionCards plans={PLANS} forecast={usageForecast([], "v2")} />);
+    expect(screen.getByTestId("plan-plus").textContent).toContain("100 ders, 20 podcast veya 50 deneme");
+    const table = screen.getByTestId("credit-cost-table").textContent;
+    for (const row of creditCostTable("v2")) expect(table, row.label).toContain(row.label + row.credits);
   });
 
   it("etkin paket: aynı ya da daha az kredili paket alınamaz; Ek Kredi her zaman alınır", () => {

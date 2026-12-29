@@ -3,16 +3,19 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NativeFirstRun } from "@/components/native/first-run/native-first-run";
 import { runNativeBackHandler } from "@/lib/platform/native-back-intercept";
-import { readFirstRunAnswers } from "@/lib/platform/first-run-storage";
+import { planTransfer, PLAN_TRANSFER_PATH } from "@/lib/platform/guest-plan-transfer";
+import { readFirstRunAnswers, firstRunSeen } from "@/lib/platform/first-run-storage";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/kayit", useRouter: () => ({}) }));
+const nav = vi.hoisted(() => ({push:vi.fn(), replace:vi.fn(), refresh:vi.fn()}));
+const auth = vi.hoisted(() => ({getSession:vi.fn(), getUser:vi.fn(), signInWithPassword:vi.fn()}));
+vi.mock("next/navigation", () => ({ usePathname: () => "/kayit", useRouter: () => nav }));
 vi.mock("@/components/native/first-run/first-run-fonts", () => ({ FIRST_RUN_FONT_CLASS: "" }));
 vi.mock("@/lib/platform/native", () => ({ getNativePlatform: () => os, isNativeApp: () => true, triggerHaptic: vi.fn() }));
 vi.mock("@/lib/platform/first-run-metric", () => ({ reportFirstRunStep: vi.fn() }));
 let guided = false;
 let os = "android";
 vi.mock("@/lib/platform/mobile-config-client", () => ({ loadMobileConfig: async () => ({ firstRunShort: true, guestLesson: guided, nativeOAuth: guided, providers: { apple: true, google: true } }) }));
-vi.mock("@/lib/auth/use-password-sign-in", () => ({ usePasswordSignIn: () => ({}) }));
+vi.mock("@/lib/supabase/client", () => ({createClient:() => ({auth})}));
 vi.mock("@/lib/auth/finish-signup", () => ({ completeSignupWithRetry: vi.fn() }));
 
 const local = { name: "TR", voiceURI: "local", lang: "tr-TR", localService: true };
@@ -33,6 +36,10 @@ async function open() {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  auth.getSession.mockReset().mockResolvedValue({data:{session:null},error:null});
+  auth.getUser.mockReset();
+  auth.signInWithPassword.mockReset();
   voices = [local];
   spoken.length = 0;
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
@@ -130,8 +137,12 @@ describe("hedefe göre kayıt öncesi ders", () => {
     tap("Planımı gör");
     expect(screen.getByText(/Yaklaşık 6 dk/)).toBeTruthy();
     expect(screen.getByText(/İki indirimi karşılaştır/)).toBeTruthy();
+    expect(screen.queryByLabelText("Adın")).toBeNull();
+    expect(auth.getSession).not.toHaveBeenCalled();
     tap("Ücretsiz planımı oluştur");
-    fireEvent.change(screen.getByLabelText("Adın"), { target: { value: "Ekin" } });
+    fireEvent.change(await screen.findByLabelText("Adın"), { target: { value: "Ekin" } });
+    expect(auth.getUser).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
     expect(localStorage.getItem("cp.guest.plan.1")).not.toContain("Ekin");
     cleanup();
     await act(async () => { render(<NativeFirstRun onClose={vi.fn()} />); });
@@ -233,7 +244,7 @@ describe("K001–K004 · ilk seçim ve söylenen hedef", () => {
     tap("24");
     tap("Planımı gör");
     tap("Ücretsiz planımı oluştur");
-    fireEvent.change(screen.getByLabelText("Adın"), {target:{value:"Ekin"}});
+    fireEvent.change(await screen.findByLabelText("Adın"), {target:{value:"Ekin"}});
     tap("Devam");
     if (os === "ios") {
       expect(screen.getByText("Apple ile devam et")).toBeTruthy();
@@ -272,4 +283,103 @@ it("K005 · yeni konunun ses, tahta, ipucu, cevap ve kayıt öncesi planı ücre
   expect(localStorage.getItem("cp.guest.plan.1")).toContain('"sample":"ratio"');
   expect(JSON.stringify(localStorage)).not.toContain(phrase);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+describe("3.1 · mevcut hesap ve planı kaydeden misafir", () => {
+  const account = {id:"student-A", user_metadata:{full_name:"Selin Yılmaz"}};
+  async function preview() {
+    guided = true;
+    const onClose = vi.fn();
+    await act(async () => { render(<NativeFirstRun onClose={onClose} />); });
+    tap("Bir konuyu öğrenmek istiyorum");
+    tap("Matematik");
+    tap("Sessiz başla");
+    tap("Örneği göster");
+    tap("Şimdi ben deneyeyim");
+    tap("24");
+    tap("Planımı gör");
+    expect(screen.queryByLabelText("Adın")).toBeNull();
+    expect(auth.getSession).not.toHaveBeenCalled();
+    return onClose;
+  }
+
+  it("ilk ekrandan kayıtlı hesaba e-postayla girişte adı tekrar istemez", async () => {
+    guided = true;
+    const onClose = vi.fn();
+    auth.signInWithPassword.mockResolvedValue({data:{user:account},error:null});
+    await act(async () => { render(<NativeFirstRun onClose={onClose} />); });
+    tap(/Hesabın var mı/);
+    tap("E-posta ile devam et");
+    expect(screen.queryByLabelText("Adın")).toBeNull();
+    fireEvent.change(screen.getByLabelText("E-posta"),{target:{value:"selin@example.test"}});
+    fireEvent.change(screen.getByLabelText("Şifre"),{target:{value:"test-only"}});
+    tap(/^Giriş yap$/);
+    await waitFor(()=>expect(nav.push).toHaveBeenCalledWith("/ogretmen"));
+    expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Adın")).toBeNull();
+    expect(readFirstRunAnswers()).toBeNull();
+    expect(firstRunSeen()).toBe(true);
+  });
+
+  it.each(["ios", "android"])("%s · örnek sırasında geri gelen hesap planı kendi kimliğiyle açar", async platform=>{
+    os=platform;
+    const close=await preview();
+    auth.getSession.mockResolvedValue({data:{session:{user:account}},error:null});
+    auth.getUser.mockResolvedValue({data:{user:account},error:null});
+    tap("Ücretsiz planımı oluştur");
+    expect(screen.queryByLabelText("Adın")).toBeNull();
+    await waitFor(()=>expect(nav.replace).toHaveBeenCalledWith(PLAN_TRANSFER_PATH));
+    expect(auth.getUser).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(firstRunSeen()).toBe(true);
+    expect(screen.queryByLabelText("Adın")).toBeNull();
+    expect(planTransfer("student-B")).toBeNull();
+    expect(planTransfer(account.id)?.draft).toMatchObject({sample:"math",goal:"genel"});
+    expect(JSON.stringify([sessionStorage,localStorage])).not.toContain("Selin");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("anonim oturumda ad yalnız kaydet anında görünür, eski cihaz adı alınmaz", async()=>{
+    const close=await preview();
+    const anonymous={...account, is_anonymous:true};
+    auth.getSession.mockResolvedValue({data:{session:{user:anonymous}},error:null});
+    auth.getUser.mockResolvedValue({data:{user:anonymous},error:null});
+    tap("Ücretsiz planımı oluştur");
+    expect((await screen.findByLabelText("Adın") as HTMLInputElement).value).toBe("");
+    expect(close).not.toHaveBeenCalled();
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(firstRunSeen()).toBe(false);
+  });
+
+  it("doğrulamada hesap değişirse planı aktarmaz, taslağı korur ve yeniden denenebilir",async()=>{
+    const close=await preview();
+    auth.getSession.mockResolvedValue({data:{session:{user:account}},error:null});
+    auth.getUser.mockResolvedValueOnce({data:{user:{...account,id:"student-B"}},error:null});
+    tap("Ücretsiz planımı oluştur");
+    await screen.findByText(/Oturumunu doğrulayamadım/);
+    expect(close).not.toHaveBeenCalled();
+    expect(planTransfer()).toBeNull();
+    expect(localStorage.getItem("cp.guest.plan.1")).toContain('"sample":"math"');
+    expect(firstRunSeen()).toBe(false);
+    auth.getSession.mockResolvedValue({data:{session:null},error:null});
+    tap("Ücretsiz planımı oluştur");
+    expect(await screen.findByLabelText("Adın")).toBeTruthy();
+  });
+
+  it("doğrulamayı beklerken çift dokunuş ve geri, sonradan işlem başlatmaz",async()=>{
+    const close=await preview();
+    const result=Promise.withResolvers<unknown>();
+    auth.getSession.mockResolvedValue({data:{session:{user:account}},error:null});
+    auth.getUser.mockReturnValue(result.promise);
+    tap("Ücretsiz planımı oluştur");
+    tap("Ücretsiz planımı oluştur");
+    await waitFor(()=>expect(auth.getUser).toHaveBeenCalledTimes(1));
+    tap("Kapat");
+    await act(async()=>result.resolve({data:{user:account},error:null}));
+    expect(close).not.toHaveBeenCalled();
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(firstRunSeen()).toBe(false);
+    expect(planTransfer()).toBeNull();
+  });
 });

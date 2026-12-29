@@ -297,6 +297,27 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
     });
   });
 
+  it.each([
+    ["Matematik · oran ve orantı", "Aras", "kısa adımlarla"],
+    ["Tarih · kaynak karşılaştırma", "Duru", "benzetmelerle"],
+  ])("4.2 · %s için öneri menüde kalır, başlangıç ve devam sesi Bilge", async (topic, name, why) => {
+    writeVoicePrefs({ voice: "marin", speed: 1, pushToTalk: true });
+    const view = makeVoiceClient();
+    render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps}
+      sourceLabel={topic} sourceMode="mixed" prepId="p" />);
+    await connected(view);
+    expect(view.calls[0]!.body?.voice).toBe("marin");
+    expect(screen.queryByText(new RegExp(why))).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: VOICE_SETTINGS_LABEL }));
+    const settings = screen.getByRole("dialog", { name: VOICE_SETTINGS_LABEL });
+    expect(settings.textContent).toContain(name + " bu konuyu " + why);
+    expect(screen.getByRole("radio", {name:/^Bilge/}).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("button", {name: name + ": sesini dinle"})).toBeTruthy();
+    fireEvent.keyDown(document, { key:"Escape" });
+    expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!).voice).toBe("marin");
+    expect(view.calls.filter(call => call.url.endsWith("/realtime-session"))).toHaveLength(1);
+  });
+
   it("kayıtlı ses ve hız yeni görüşmeye gider; hız görüşme sürerken sonraki sözün seslendirmesine gider; ses sonraki görüşmede", async () => {
     writeVoicePrefs({ voice: "cedar", speed: 0.9, pushToTalk: false });
     const view = makeVoiceClient();

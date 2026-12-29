@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import PricingPage from "@/app/fiyatlandirma/page";
 import PayPage from "@/app/pay/page";
+import { creditTariff } from "@/lib/credits/tariff";
 import ParentPage from "@/app/veli-odeme/[token]/page";
 
 // Gerçek sunucu sayfaları ve satın alma düğmeleri. İstek ve ödeme yapılmaz.
@@ -22,6 +23,8 @@ const db = {
   },
   auth: { admin: { getUserById: async () => null } },
 };
+vi.mock("@/lib/credits/forecast-server", () => ({ loadCreditForecast: async () => null }));
+vi.mock("@/lib/credits/tariff", () => ({ creditTariff: vi.fn(async () => "v1") }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: () => db, createServiceClient: () => db }));
 vi.mock("@/lib/auth/session", () => ({ requireUser: () => ({ supabase: db, user: { id: "student" } }) }));
 vi.mock("@/lib/payments/parent-link", () => ({
@@ -67,4 +70,14 @@ it.each([
   const parent = renderToStaticMarkup(await ParentPage({ params: Promise.resolve({ token: "yerel" }) }));
   expect(parent.includes('data-testid="veli-form"')).toBe(enabled);
   expect(parent.includes("Ödeme şu an kapalı")).toBe(!enabled);
+});
+
+it("geçmiş okunamadığında /pay hesabın tarifesini ayrıca okur", async () => {
+  vi.mocked(creditTariff).mockResolvedValueOnce("v2");
+  const dom = document.createElement("div");
+  dom.innerHTML = renderToStaticMarkup(await PayPage({ searchParams: Promise.resolve({}) }));
+  expect(creditTariff).toHaveBeenLastCalledWith(db, "student");
+  const table = dom.querySelector('[data-testid="credit-cost-table"]')?.textContent;
+  expect(table).toContain("Ders + Canlı Defter6 Kredi");
+  expect(table).toContain("Podcast30 Kredi");
 });

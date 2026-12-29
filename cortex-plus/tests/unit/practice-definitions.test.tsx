@@ -100,3 +100,45 @@ it("cihazdaki bozuk çiftleri eler, önceki sürümün sözlük kartlarını kor
   expect(readWords("s")).toMatchObject([{ front:"flight", back:"uçuş" }]);
   expect(JSON.stringify(localStorage)).not.toContain("özel metin");
 });
+
+it.each([
+  ["İngilizce", "Where is the train station?", "train", "tren", "station", "istasyon"],
+  ["Almanca", "Der Zug steht am Bahnhof.", "Zug", "tren", "Bahnhof", "tren istasyonu"],
+  ["Fransızca", "Le train arrive à la gare.", "train", "tren", "gare", "tren istasyonu"],
+  ["İspanyolca", "El tren llega a la estación.", "tren", "tren", "estación", "istasyon"],
+] as const)("K055 · %s serbest konuşmada iki sözcüğü tekrarsız ve doğrulanmış anlamla kaydeder",
+(language, text, first, a, second, b) => {
+  expect(rememberWords("s", language, text)).toBe(2);
+  expect(rememberWords("s", language, text)).toBe(2);
+  expect(readWords("s")).toEqual(expect.arrayContaining([
+    expect.objectContaining({ language, front: first, back: a }),
+    expect.objectContaining({ language, front: second, back: b }),
+  ]));
+  expect(JSON.stringify(localStorage)).not.toContain(text);
+});
+
+it("K055 · uydurma karşılığı ve başka dilin tanımını kartlara almaz", () => {
+  const wrong = "İngilizce “cloud”, Türkçede “çorap” demek.";
+  expect(rememberWords("s", "İngilizce", wrong)).toBe(0);
+  expect(rememberWords("s", "İngilizce", "İspanyolca “menu”, Türkçede “menü” demek.")).toBe(0);
+  expect(rememberWords("s", "İngilizce", "İngilizce “zzzzza”, Türkçede “çorap” demek.")).toBe(0);
+  expect(rememberWords("s", "İngilizce", "İngilizce “ticket”, Türkçede “yol” demek mi?")).toBe(0);
+  expect(rememberWords("s", "İngilizce", "İngilizce “ticket”, Türkçede “yol” demek. Pardon, yanlış söyledim.")).toBe(0);
+  expect(rememberWords("s", "İngilizce", reply)).toBe(2);
+  expect(readWords("s")[0]).toMatchObject({front:"cloud",back:"bulut"});
+});
+
+it("K055 · eski cihaz kaydından yanlış anlamı geri getirmez, tekrar ömrü uzatmaz", () => {
+  vi.useFakeTimers();
+  const time = Date.now();
+  localStorage.setItem("cp:practice-words:1:s", JSON.stringify({
+    learned: [{language:"İngilizce", front:"cloud", back:"masa", time},
+      {language:"Almanca", front:"Bahnhof", back:"istasyon", time}],
+  }));
+  expect(readWords("s")).toMatchObject([{language:"Almanca",front:"Bahnhof",back:"tren istasyonu"}]);
+  vi.setSystemTime(time + 86400000);
+  expect(rememberWords("s", "Almanca", "Bahnhof")).toBe(1);
+  vi.setSystemTime(time + 7 * 86400000);
+  expect(readWords("s")).toEqual([]);
+  expect(JSON.stringify(localStorage)).not.toContain("Bahnhof");
+});

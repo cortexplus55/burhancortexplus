@@ -677,3 +677,32 @@ it("K039 · konu neti ve kalan gerçek tarihler iki dönem için ayrı çalışm
     expect(plan()).not.toContain("alıştırmada");
   } finally { vi.unstubAllEnvs(); }
 });
+
+it.each([
+  ["LGS", "puan", 454.25, "454,25 puan"],
+  ["TUS", "sıralama", 1500, "ilk 1.500"],
+] as const)("K039 · %s kişisel hedefiyle kendi takvimini sunar, puanı ustalık veya nete dönüştürmez", (examType, kind, value, copy) => {
+  vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+  try {
+    const props = {
+      examType, examGoal: { exam: examType === "LGS" ? "lgs" as const : "tus" as const, kind, value },
+      renderedAt: Date.parse("2027-02-01T08:00Z"), examDate: "2027-03-01",
+      nodes: ["2027-02-03", "2027-02-20"].map((calendarDate, i) => ({
+        ...lesson, id: "ders" + i, sortOrder: i, sessionMeta: { calendarDate, topicTitle: "Enerji" },
+      })),
+    };
+    const first = renderHome(props);
+    const goal = screen.getByRole("region", { name: examType + " hedefin" });
+    expect(goal.textContent).toContain(copy);
+    expect(goal.textContent).toContain("Bu hafta 1 adım · Bu ay 2 adım");
+    expect(goal.textContent).toContain("Haftanın önceliği Enerji");
+    expect(goal.textContent).not.toMatch(/net|%|taban|garanti/);
+    first.unmount();
+    const stale = renderHome({ ...props, examType: "DUS" });
+    expect(screen.queryByText(new RegExp(copy))).toBeNull();
+    stale.unmount();
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "0");
+    renderHome(props);
+    expect(screen.queryByText(new RegExp(copy))).toBeNull();
+  } finally { vi.unstubAllEnvs(); }
+});

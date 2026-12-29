@@ -16,10 +16,11 @@ export type CreditForecast = {
   observedDays: number;
   tariff: CreditTariff;
   through: number;
+  freePlan?: boolean;
 };
 
-/** The last 28 complete Istanbul days, including idle days. Only settled
- * reservations are samples. Don't extrapolate from a single session. */
+/** The last 28 complete Istanbul days, including idle days. Settled
+ * reservations and direct minutes net of refunds are samples. Don't extrapolate from a single session. */
 export function usageForecast(rows: UsageSample[], tariff: CreditTariff, time = Date.now()): CreditForecast {
   const through = todayStart(time);
   const days = Array<number>(28).fill(0);
@@ -42,7 +43,7 @@ export function usageForecast(rows: UsageSample[], tariff: CreditTariff, time = 
  * and must not extend the estimate beyond their own expiration. */
 export function estimatedDays(summary: WalletSummary, forecast: CreditForecast, now = Date.now()) {
   const rate = forecast.dailyMean;
-  if (!rate || summary.unlimited || summary.freeDaily) return null;
+  if (!rate || summary.unlimited || summary.freeDaily || forecast.freePlan) return null;
   const expires = Date.parse(summary.periodExpiresAt ?? "");
   const usable = summary.periodCredits > 0 && Number.isFinite(expires)
     ? Math.min(summary.periodCredits, Math.max(0, (expires - now) / DAY) * rate)
@@ -50,9 +51,15 @@ export function estimatedDays(summary: WalletSummary, forecast: CreditForecast, 
   return Math.floor(Math.min(summary.totalCredits, usable + summary.bonusTopupCredits) / rate);
 }
 
-export function activityEstimates(balance: number, tariff: CreditTariff) {
+export function activityEstimates(balance: number, tariff: CreditTariff, freePlan = false) {
   const costs = creditCostsFor(tariff);
-  return `${Math.floor(balance / costs.lesson)} ders, ${Math.floor(balance / costs.podcast)} podcast veya ${Math.floor(balance / costs.written_exam)} deneme`;
+  const items: [number, string][] = freePlan
+    ? [[costs.lesson, "ders"], [costs.flashcards, "kart destesi"], [costs.question_solve, "soru çözümü"]]
+    : [[costs.lesson, "ders"], [costs.podcast, "podcast"], [costs.written_exam, "deneme"]];
+  const choices = items.filter(([cost]) => cost > 0 && balance >= cost)
+    .map(([cost, label]) => Math.floor(balance / cost) + " " + label);
+  if (choices.length <= 1) return choices[0] ?? "";
+  return choices.slice(0, -1).join(", ") + " veya " + choices.at(-1);
 }
 
 /** Compare one purchase per package. A week pass cannot cover a month. */

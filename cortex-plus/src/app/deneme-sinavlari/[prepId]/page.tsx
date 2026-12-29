@@ -2,7 +2,7 @@ import { practiceRoot } from "@/lib/learning/local-practice/gate";
 import { generalLessonEntry } from "@/lib/learning/local-practice/server";
 import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
 import { programPractice } from "@/lib/curriculum/program-practice";
-import { readProgramGoal } from "@/lib/learning/target-plan";
+import { readExamGoal, readProgramGoal } from "@/lib/learning/target-plan";
 import { randomUUID } from "node:crypto";
 import type { MasteryBadge } from "@/lib/learning/mastery-policy";
 import { officialPlanNote, officialSourceNote, readCurriculumRef } from "@/lib/curriculum/registry";
@@ -898,6 +898,7 @@ export default async function ExamPrepDetailPage({
         prepId={prep.id}
         officialNote={officialPlanNote(prep.learning_preferences) ?? officialSourceNote(readCurriculumRef(prep.learning_preferences))}
         programGoal={goal}
+        examGoal={process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" ? readExamGoal(prep.learning_preferences) : null}
         programPractice={practice}
         shareTools={{}}
         examResult={examResultView}

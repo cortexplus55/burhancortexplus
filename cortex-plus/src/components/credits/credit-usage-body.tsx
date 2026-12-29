@@ -75,9 +75,9 @@ export function CreditPurchaseActions({ returnTo, showPackages = true }: { retur
   );
 }
 
-export function CreditCostTable({ headingLevel = "h3" }: { headingLevel?: "h2" | "h3" }) {
+export function CreditCostTable({ headingLevel = "h3", tariff }: { headingLevel?: "h2" | "h3"; tariff?: import("@/lib/credits/config").CreditTariff }) {
   const Heading = headingLevel;
-  const rows = creditCostTable();
+  const rows = creditCostTable(tariff);
   return (
     <section className="cx-credit-section" aria-labelledby="cx-credit-costs-title">
       <Heading id="cx-credit-costs-title" className="cx-credit-section-title">
@@ -152,13 +152,21 @@ export function CreditUsageBody({
   returnTo?: string | null;
   headingLevel?: "h2" | "h3";
 }) {
+  // Eski tam cüzdan yanıtlarında tarife alanı yoktur ve v1 geçerlidir.
+  // Yalnızca özet geldiyse ilk tam yanıtı bekle.
+  const tariff = forecast?.tariff ?? summary?.tariff;
+  const showCosts = tariff || ledgerStatus === "ready" || summary?.unlimited;
   return (
     <div {...studioScreen(129)} className="cx-credit-body">
       <CreditPools summary={summary} />
       <CreditProjection summary={summary} forecast={forecast} />
       {summary?.unlimited ? null : <p className="cx-credit-rule">{SPENDING_ORDER_NOTE}</p>}
       {summary?.unlimited ? null : <CreditPurchaseActions returnTo={returnTo} />}
-      <CreditCostTable headingLevel={headingLevel} />
+      {showCosts ? <CreditCostTable headingLevel={headingLevel} tariff={tariff} /> : (
+        <p role="status" className="cx-credit-empty">
+          {ledgerStatus === "error" ? "Kredi tarifesi şu an okunamadı." : "Kredi tarifesi okunuyor…"}
+        </p>
+      )}
       <CreditLedgerList entries={ledger} status={ledgerStatus} headingLevel={headingLevel} />
     </div>
   );

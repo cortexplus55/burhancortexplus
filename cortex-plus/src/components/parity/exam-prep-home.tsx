@@ -58,7 +58,7 @@ import { CtaArrow } from "@/components/ui/cta-arrow";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { addDays, isoWeekday, istanbulDay } from "@/lib/istanbul-day";
 import type { PracticeGoal } from "@/lib/curriculum/program-practice";
-import type { readProgramGoal } from "@/lib/learning/target-plan";
+import type { readExamGoal, readProgramGoal } from "@/lib/learning/target-plan";
 import { suggestSavedLesson } from "@/lib/learning/lesson-revisit";
 import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import {
@@ -433,6 +433,7 @@ export function ExamPrepHome({
   firstTopicLock = null,
   officialNote = null,
   programGoal = null,
+  examGoal = null,
   programPractice = [],
   radioItems = [],
   analysis = null,
@@ -459,6 +460,7 @@ export function ExamPrepHome({
   /** Resmî müfredattan kurulduysa kaynak notu (sunucuda kayıttan üretilir). */
   officialNote?: string | null;
   programGoal?: ReturnType<typeof readProgramGoal>;
+  examGoal?: ReturnType<typeof readExamGoal>;
   programPractice?: PracticeGoal[];
   /** 1. konu özeti; ücretsiz hesapta kilitli adım varsa dolu (`freeTopicLocks`). */
   firstTopicLock?: FirstTopicSummary | null;
@@ -577,8 +579,10 @@ export function ExamPrepHome({
   const stepLabels = useMemo(() => pathStepLabels(nodes), [nodes]);
   const stepLabelOf = (node: HomeNode) => stepLabels.get(node.id) ?? PLAN_NODE_META[node.kind].title;
   const skipKindSet = useMemo(() => new Set(pathSkipKinds), [pathSkipKinds]);
-  const goal = process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" ? programGoal : null;
-  const remainingWork = (goal || (examType === "YKS" && process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1")) ? remainingProgramWork(
+  const goalsEnabled = process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1";
+  const goal = goalsEnabled ? programGoal : null;
+  const target = goalsEnabled && examGoal?.exam.toUpperCase() === examType ? examGoal : null;
+  const remainingWork = (goal || target || (goalsEnabled && examType === "YKS")) ? remainingProgramWork(
     nodes, skipKindSet, istanbulDay(renderedAt == null ? undefined : new Date(renderedAt)), examDate, topicBadges, goal && examDate ? programPractice : [],
   ) : null;
   /**
@@ -1072,8 +1076,12 @@ export function ExamPrepHome({
             <span style={{ width: `${Math.max(0, Math.min(100, progress.completionPct))}%` }} />
           </div>
         </div>
-        {(goal || remainingWork?.week || remainingWork?.month) && (
-          <section aria-label={goal ? "YKS bölüm hedefin" : "Çalışma önceliklerin"} className="cp-exam-source-note [overflow-wrap:anywhere]">
+        {(goal || target || remainingWork?.week || remainingWork?.month) && (
+          <section aria-label={goal ? "YKS bölüm hedefin" : target ? examType + " hedefin" : "Çalışma önceliklerin"}
+            className="cp-exam-source-note [overflow-wrap:anywhere]">
+            {target && <strong>{examType} hedefin {target.kind === "puan"
+              ? target.value.toLocaleString("tr-TR") + " puan"
+              : "ilk " + target.value.toLocaleString("tr-TR")}</strong>}
             {goal && <><strong>{goal.label}</strong>
             <p>Hedefin ilk {goal.targetRank.toLocaleString("tr-TR")} ·{" "}
               <ExternalAnchor href={goal.url} className="underline">

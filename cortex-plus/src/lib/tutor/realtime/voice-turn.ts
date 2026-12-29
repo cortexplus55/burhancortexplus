@@ -5,6 +5,7 @@ import { compareSourceFacts, SLOPE_REFERENCE } from "@/lib/ai/source-disagreemen
 import type { VoiceSource } from "./voice-source";
 import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./voice-note-selection";
 import { readBoardCommand } from "./board-command";
+import { practiceExample } from "./practice-examples";
 import { voiceCommand } from "./voice-command";
 import { correctLessonTerm, voiceFocus } from "./voice-topic";
 import { smallCalculation } from "./small-calculation";
@@ -244,7 +245,7 @@ export async function runVoiceTurn(
   let sentenceCount = 0;
   let ttsFailed = 0;
   const spoken: string[] = [];
-  const speak = (text: string) => {
+  const speak = (text: string, speed = input.speed) => {
     const index = sentenceCount;
     sentenceCount += 1;
     spoken.push(text);
@@ -266,7 +267,7 @@ export async function runVoiceTurn(
         if (approval && !await approval) return;
         for (let attempt = 1; attempt <= VOICE_TTS_TRIES && live(); attempt += 1) {
           try {
-            const result = await deps.tts({ text, voice: input.voice, speed: input.speed, signal, ...(onChunk ? { onChunk } : {}) });
+            const result = await deps.tts({ text, voice: input.voice, speed, signal, ...(onChunk ? { onChunk } : {}) });
             if (!live()) return;
             if (index === 0 && timing.firstAudioReadyMs === null) timing.firstAudioReadyMs = since();
             for (const row of result.usage ?? [{ model: deps.ttsModel, tokensIn: result.chars, tokensOut: 0 }]) {
@@ -558,6 +559,20 @@ export async function runVoiceTurn(
     }
     userText = direct.remaining;
     uncertain = uncertain.filter((word) => userText.includes(word));
+  }
+
+  // Recognized practice exchanges share the normal safety, minute and audio
+  // pipeline. A document, a selected line or an open conversation stays intact.
+  if (process.env.NEXT_PUBLIC_BILGE_LABS === "on" && !screenFailed && !direct &&
+      !input.imageDataUrl && !input.pointedStep && !uncertain.length &&
+      (!input.source || input.source.mode === "general")) {
+    const example = practiceExample([...input.seedHistory, ...input.history], userText,
+      !deckUncertain && (!hasAudio || verifiedSubject));
+    if (example) {
+      for (const line of example) speak(line.text, line.speed);
+      await finish(spoken.join(" "));
+      return;
+    }
   }
 
   let researching = false;

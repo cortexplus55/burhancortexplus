@@ -385,7 +385,7 @@ export function creditCostV2Label(key: FeatureKey | "document_upload"): string {
 }
 
 /** Arayüz ve pazarlama tablosu: tek kaynaktan, belge kademeleri dahil. */
-export function creditCostTable(): CreditTableRow[] {
+export function creditCostTable(tariff: CreditTariff = "v1"): CreditTableRow[] {
   const rows: CreditTableRow[] = CREDIT_TABLE_ORDER.map((key) => ({
     key,
     label: FEATURE_LABELS[key],
@@ -396,6 +396,16 @@ export function creditCostTable(): CreditTableRow[] {
     return `${from}–${tier.maxPages} sayfa ${tier.credits}`;
   }).join(" · ");
   rows.splice(2, 0, { key: "document_upload", label: "Yeni belge yükleme (ders yolu dahil)", credits: `${tiers} Kredi` });
+  if (tariff === "v2") {
+    for (const row of rows) {
+      if (row.key === "document_upload") {
+        row.credits += " · Taranmış sayfa ve fotoğrafta her 3 sayfalık grup için 1 Kredi, en az 2 Kredi";
+      } else row.credits = creditCostV2Label(row.key);
+    }
+    for (const key of ["tutor_speech", "two_option_hint", "twin_question"] as const) {
+      rows.push({ key, label: FEATURE_LABELS[key], credits: creditCostV2Label(key) });
+    }
+  }
   return rows;
 }
 

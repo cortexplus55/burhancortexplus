@@ -72,12 +72,16 @@ export function runLesson(language:Language, source:string):Result {
   try {
     if (source.length > limits.size) stop("Bu alıştırmada en çok 3.000 karakter kullan.");
     const lines = source.split("\n");
-    if (lines.length > limits.rows) stop("Bu alıştırmayı 80 satıra sığdır.");
+    if (lines.length > limits.rows) {
+      at = limits.rows + 1;
+      stop("Bu alıştırmayı 80 satıra sığdır.");
+    }
     const vars = new Map<string,Atom>();
     const constants = new Set<string>();
     const output:string[] = [];
     const preview:Preview[] = [];
     let style:Preview|undefined;
+    let styleStart = 1;
     for (const [idx,line] of lines.entries()) {
       at = idx + 1;
       const row = line.trim();
@@ -92,6 +96,7 @@ export function runLesson(language:Language, source:string):Result {
         if (!style) {
           const match = /^(p|h2|h3|strong)\s*\{$/u.exec(row);
           if (!match) stop("Önce bir seçici ve açılış ayracı yaz. Örneğin p {");
+          styleStart = at;
           style = { tag:match[1] as Tag, text:"İlk sayfam" };
         } else if (row === "}") {
           preview.push(style);
@@ -124,7 +129,10 @@ export function runLesson(language:Language, source:string):Result {
       vars.set(name,expression(body,vars));
       if (binding === "const") constants.add(name);
     }
-    if (style) stop("Kapanış ayracını yeni bir satıra ekle.");
+    if (style) {
+      at = styleStart;
+      stop("Burada açılan bloğun sonuna yeni bir satırda } ekle.");
+    }
     if (!preview.length && !output.length && !vars.size) stop("Önce örneğini yaz.");
     return {ok:true,output:output.join("\n"),preview:preview.length?preview:undefined};
   } catch (error) {

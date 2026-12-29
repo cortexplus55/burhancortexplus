@@ -152,15 +152,15 @@ const programTests: Record<ProgramArea, Readonly<Record<string, number>>> = {
   soz: { "ayt-tde": 18, "ayt-tarih": 7 + 8, "ayt-cografya": 5 + 8, "ayt-felsefe-grubu": 9, "ayt-dkab": 5 },
 };
 
-export function programTestWeight(area: ProgramArea, programId: string, part: string | null): number | null {
+export function programTestWeight(area: ProgramArea | "tyt", programId: string, part: string | null): number | null {
   if (part === "TYT") {
     const subject = TYT_SUBJECTS.find(s => s.programIds.includes(programId));
     if (!subject) return null;
-    // TYT toplamı 40. Fen ve sosyaldeki alt dersler kendi testlerinin ortak ağırlığını kullanır.
+    // Ön lisansta TYT tek başına, lisans puanında %40. Fen ve sosyaldeki alt dersler kendi testlerinin ortak ağırlığını kullanır.
     const share = subject.key === "tyt-matematik" || subject.key === "tyt-turkce" ? 33 : 17;
-    return 0.4 * share / 100;
+    return (area === "tyt" ? 1 : 0.4) * share / 100;
   }
-  if (part !== "AYT") return null;
+  if (area === "tyt" || part !== "AYT") return null;
   const subject = AYT_SUBJECTS.find(s => s.programIds.includes(programId));
   if (!subject) return null;
   return (programTests[area][subject.key] ?? 0) / 100;

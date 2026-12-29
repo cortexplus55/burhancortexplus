@@ -1,6 +1,7 @@
 import { paymentReturnPath } from "@/lib/payments/purchasable";
 import { createServiceClient } from "@/lib/supabase/server";
 import { loadCreditForecast } from "@/lib/credits/forecast-server";
+import { creditTariff } from "@/lib/credits/tariff";
 import { PLAN_DISPLAY_NAMES } from "@/lib/student/plan-identity";
 import { AppShell } from "@/components/layout/app-shell";
 import { uiV2 } from "@/lib/ui-v2/flags";
@@ -36,7 +37,8 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   const { supabase, user } = await requireUser();
   // Mobil uygulamada (26 Kasım 2026, App Store 3.1.1 / Google Play): yalnız mağaza aboneliği. PayTR, veli ödeme
   // bağlantısı, kampanya kodu ve "Plus'ın bir ayı" satışı uygulamada çizilmez.
-  const forecast = await Promise.resolve().then(() => loadCreditForecast(createServiceClient(), user.id)).catch(() => null);
+  const service = await Promise.resolve().then(() => createServiceClient()).catch(() => null);
+  const forecast = service ? await loadCreditForecast(service, user.id).catch(() => null) : null;
   const nativePlatform = nativePlatformFromUserAgent((await headers()).get("user-agent"));
   if (nativePlatform) {
     const { returnTo } = await searchParams;
@@ -86,6 +88,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   ]);
   // Kurucu hesabı (8 Kasım 2026): bütün özellikler açık; "Plus'a yükselt" satışı yerine hesabın durumu.
   const founder = account?.isAdmin === true;
+  const tariff = forecast?.tariff ?? (service ? await creditTariff(service, user.id) : undefined);
 
   let plans = extendedPlans.data;
   if (extendedPlans.error) {
@@ -119,6 +122,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
       <div id="planlar">
         <SubscriptionCards
           forecast={founder ? null : forecast}
+          tariff={tariff}
           plans={plans ?? []}
           embedded
           headingLevel={founder ? "h2" : "h1"}

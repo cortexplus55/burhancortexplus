@@ -40,8 +40,8 @@ function normalized(s: string) {
 }
 export function historyLabFor(question: string, title: string) {
   const text = normalized(question + " " + title);
-  return !/cevabı (?:verme|söyleme)|ipucu|ben çözeyim/u.test(text)
-    && (airliftFor(text) || /berlin (?:duvar|mauer)|berlin.{0,28}(?:1961|1989|1990|bölünme|birleşme)|(?:doğu|batı) berlin|glienicke köpr|almanya.{0,16}(?:yeniden birleş|birleş.{0,12}1990)|bornholmer stra/u.test(text));
+  return !/cevab[ıi] (?:verme|söyleme)|[ıi]pucu|ben çözeyim/u.test(text)
+    && (canalFor(text) || airliftFor(text) || /berlin (?:duvar|mauer)|berlin.{0,28}(?:1961|1989|1990|bölünme|birleşme)|(?:doğu|batı) berlin|glienicke köpr|almanya.{0,16}(?:yeniden birleş|birleş.{0,12}1990)|bornholmer stra/u.test(text));
 }
 
 export function initialHistory(topic:string): HistoryState {
@@ -81,4 +81,21 @@ export const airliftDates = [
 
 export function airliftFor(topic:string) {
   return /berlin.{0,28}(?:abluka|hava köprüsü|1948|1949)|(?:1948|1949).{0,16}berlin/u.test(normalized(topic));
+}
+
+// Ülke, şehir ve kanal farklı konular. Sadece kanal açıkça sorulduğunda aç.
+export function canalFor(topic: string) {
+  return /(?:^|[^\p{L}])(?:panam[aá]\s+(?:kanal[ıi](?:n(?:[ıi]n?|a|dan?))?|canal)|canal de panamá)(?!\p{L})/u.test(normalized(topic));
+}
+
+export function initialCanal(topic: string, dates: readonly {date: string; match: RegExp}[]) {
+  const text = normalized(topic);
+  const years = dates.map(event => event.date.slice(-4));
+  const year = text.match(/\b\d{4}\b/gu)?.find(n => years.includes(n));
+  const step = year ? years.indexOf(year) : dates.findIndex(event => event.match.test(text));
+  return {
+    step: Math.max(0, step),
+    atlantic: !/pasifik|panama şehri|panama kent|cocol[íi]/u.test(text),
+    climate: /[ıi]klim|yağış|yağmur|kuraklık/u.test(text),
+  };
 }
