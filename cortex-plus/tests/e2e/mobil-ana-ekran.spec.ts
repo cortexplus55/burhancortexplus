@@ -66,6 +66,33 @@ async function loadedMobileFonts(page: Page) {
 
 const RING_SIZE: Record<string, number> = { "360x800": 184, "375x667": 132, "390x844": 212 };
 
+test.describe("Sohbet geçmişi olan çok dersli ana ekran", () => {
+  test.use({ userAgent: APP_ANDROID, isMobile: true, hasTouch: true });
+
+  test("Geçmiş satırı varken ilk açılışta Devam et Bilge çubuğunun üstünde kalır", async ({ page }) => {
+    await prepare(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(HOME + "&ogretmen=v2");
+    await ready(page);
+    await expect(page.getByRole("button", { name: "Geçmiş", exact: true })).toBeVisible();
+    for (const [width, height] of [[390, 844], [360, 800], [430, 932], [375, 667]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => page.evaluate(() => {
+        const button = document.querySelector(".cxm-continue")!.getBoundingClientRect();
+        const bar = document.querySelector(".cxm-askbar")!.getBoundingClientRect();
+        return bar.top - button.bottom;
+      }), { message: `${width} × ${height}` }).toBeGreaterThanOrEqual(8);
+      const ring = page.locator(".cxm-ring");
+      const inset = await ring.evaluate(el => {
+        const label = el.querySelector(".cxm-ring-center")!.getBoundingClientRect();
+        const circle = el.getBoundingClientRect();
+        return Math.min(label.left - circle.left, circle.right - label.right);
+      });
+      expect(inset, `Hazırlık yazısı halkanın içinde, ${width} × ${height}`).toBeGreaterThanOrEqual(10);
+    }
+  });
+});
+
 for (const size of [
   { width: 360, height: 800 },
   { width: 375, height: 667 },
@@ -93,6 +120,17 @@ for (const size of [
         await expect(page.getByRole("navigation", { name: "Hızlı eylemler" })).toHaveCount(0);
         await expect(page.locator(".cxm-fact")).toHaveCount(3);
         await expect(page.locator(".cxm-continue")).toHaveCount(1);
+        // Çoklu hazırlıkta tarih, üç bilgi kutusu ve gezinme seçilen temayı paylaşır.
+        const home = page.locator('.cxm-home[data-cp-screen="3"]');
+        await expect(home).toHaveCSS("background-image", "none");
+        await expect(home).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(home.locator(".cxm-ring-pct")).toHaveCSS("background-image", /linear-gradient/);
+        const surface = await strip.getByRole("button", { pressed: false }).first()
+          .evaluate(el => getComputedStyle(el).backgroundColor);
+        expect(surface).not.toBe("rgba(0, 0, 0, 0)");
+        for (const fact of await home.locator(".cxm-fact").all()) {
+          await expect(fact).toHaveCSS("background-color", surface);
+        }
         await expect(page.locator(".cp-sor-composer-zone")).toBeHidden();
         const nav = page.locator(".cp-sor-bottomnav");
         await expect(nav.locator(".cp-sor-bottomnav-link")).toHaveCount(4);
