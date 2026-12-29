@@ -16,6 +16,50 @@ const purchases = vi.hoisted(() => ({
 }));
 const config = vi.hoisted(() => ({ nativeOAuth: false }));
 
+// jsdom'da IndexedDB yok. Gerçek sipariş kodunu çalıştır, yalnız veritabanı
+// olaylarını canlandır. Disk ve süreç kesintisi tests/local/store-restart.mjs'de.
+function installJournal() {
+  const rows = new Map<string, unknown>();
+  const writes: { commit: () => void; abort: () => void }[] = [];
+  const db = {
+    close: () => undefined,
+    transaction: (_name: string, mode: string, options: IDBTransactionOptions) => {
+      expect(mode).toBe("readwrite");
+      expect(options.durability).toBe("strict");
+      const events: { oncomplete?: () => void; onabort?: () => void } = {};
+      let dirty = false;
+      return Object.assign(events, {
+        durability: options.durability,
+        objectStore: () => ({
+          get: (user: string) => {
+            const read: { result: unknown; onsuccess?: () => void } = { result: rows.get(user) };
+            queueMicrotask(() => {
+              read.onsuccess?.();
+              if (!dirty) events.oncomplete?.();
+            });
+            return read;
+          },
+          put: (value: unknown, user: string) => {
+            dirty = true;
+            writes.push({
+              commit: () => { rows.set(user, value); events.oncomplete?.(); },
+              abort: () => events.onabort?.(),
+            });
+          },
+        }),
+      });
+    },
+  };
+  vi.stubGlobal("indexedDB", {
+    open: () => {
+      const req: { result: typeof db; onsuccess?: () => void } = { result: db };
+      queueMicrotask(() => req.onsuccess?.());
+      return req;
+    },
+  });
+  return { rows, writes };
+}
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => undefined, push: vi.fn() }),
   usePathname: () => "/kayit",
@@ -39,6 +83,7 @@ vi.mock("@/lib/platform/mobile-config-client", () => ({
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
   native.value = true;
   config.nativeOAuth = false;
@@ -73,6 +118,7 @@ describe("abonelik ekranı: mağaza satın alması", async () => {
   });
 
   it("açıkken RevenueCat öğrencinin kimliğiyle kurulur, abonelik ve Ek Kredi kendi ürün kimliğiyle alınır", async () => {
+    const { rows, writes } = installJournal();
     render(
       <NativeSubscriptionScreen
         platform="ios"
@@ -84,13 +130,36 @@ describe("abonelik ekranı: mağaza satın alması", async () => {
       />,
     );
     const buy = screen.getByRole("button", { name: /Plus · ₺599/ });
-    expect(buy.hasAttribute("disabled")).toBe(false);
+    expect(buy.hasAttribute("disabled")).toBe(true);
+    await waitFor(() => expect(buy.hasAttribute("disabled")).toBe(false));
     fireEvent.click(buy);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(purchases.buy).not.toHaveBeenCalled();
+    writes[0].abort();
+    await waitFor(() => expect(buy.hasAttribute("disabled")).toBe(false));
+    expect(purchases.buy).not.toHaveBeenCalled();
+    expect(rows.size).toBe(0);
+    fireEvent.click(buy);
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(purchases.buy).not.toHaveBeenCalled();
+    writes[1].commit();
     await waitFor(() => expect(purchases.buy).toHaveBeenCalledWith("plus_monthly", "subscription"));
     expect(purchases.ensure).toHaveBeenCalledWith("appl_test", "user-1");
+    expect(rows.get("user-1")).toMatchObject({ productId: "plus_monthly", attemptId: expect.any(String) });
+    await waitFor(() => expect(writes).toHaveLength(3));
+    writes[2].commit(); // Mağazada kesin iptalin kaydı.
     await waitFor(() => expect(screen.getByRole("button", { name: /600 Ek Kredi/ }).hasAttribute("disabled")).toBe(false));
+    expect(rows.get("user-1")).toMatchObject({ closed: true });
     fireEvent.click(screen.getByRole("button", { name: /600 Ek Kredi/ }));
+    await waitFor(() => expect(writes).toHaveLength(4));
+    expect(purchases.buy).toHaveBeenCalledTimes(1);
+    writes[3].commit();
     await waitFor(() => expect(purchases.buy).toHaveBeenCalledWith("ek_kredi_600", "consumable"));
+    expect(rows.get("user-1")).toMatchObject({ productId: "ek_kredi_600" });
+    await waitFor(() => expect(writes).toHaveLength(5));
+    writes[4].commit();
+    await waitFor(() => expect(buy.hasAttribute("disabled")).toBe(false));
+    expect(purchases.buy).toHaveBeenCalledTimes(2);
   });
 
   it("kurucu hesabında satın alma kapalı", () => {
