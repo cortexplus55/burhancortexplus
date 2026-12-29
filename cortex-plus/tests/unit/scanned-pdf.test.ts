@@ -204,18 +204,28 @@ describe("çok sayfa okuma", () => {
 });
 
 describe("boru hattı beklenmeyen hatada da kota yakmıyor", () => {
-  const source = readFileSync("src/lib/rag/pipeline.ts", "utf8");
+  // embedTexts kendi gider yazımını da korur. Kota yalnız processDocument kapsamındadır.
+  const pipeline = readFileSync("src/lib/rag/pipeline.ts", "utf8");
+  const start = pipeline.indexOf("export async function processDocument(");
+  const end = pipeline.indexOf("export const MIN_CHUNK_SIMILARITY", start);
+  const source = pipeline.slice(start, end);
 
   /* Sayaç `try` bloğunun İÇİNDE olsaydı `catch` ona erişemez ve düşen her
      istek öğrencinin hakkından bir sayfa götürürdü. */
   it("sayaç try bloğunun dışında", () => {
-    expect(source.indexOf("let claimedPages = 0")).toBeLessThan(
-      source.indexOf("  try {"),
-    );
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const counter = source.indexOf("let claimedPages = 0");
+    const release = source.indexOf("await releasePhotoPages(service, userId, claimedPages)");
+    expect(counter).toBeGreaterThanOrEqual(0);
+    expect(counter).toBeLessThan(release);
+    expect(release).toBeLessThan(source.indexOf("  try {"));
   });
 
   it("catch bloğu da iade ediyor", () => {
-    expect(source).toContain('return failAndRelease("processing_failed")');
+    const handler = source.lastIndexOf("} catch (error) {");
+    expect(handler).toBeGreaterThan(source.indexOf("  try {"));
+    expect(source.slice(handler)).toContain('return failAndRelease("processing_failed")');
   });
 });
 
