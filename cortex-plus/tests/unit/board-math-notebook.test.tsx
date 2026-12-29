@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import MathNotebook from "@/components/board/math-notebook";
 import { NotebookInk, inkFile } from "@/components/board/notebook-ink";
 import { BoardLauncher } from "@/components/board/board-launcher";
@@ -186,18 +186,40 @@ it("çıkışta sekmedeki tüm ders taslakları temizlenir, diğer tercihler kor
   expect(sessionStorage.getItem("theme")).toBe("dark");
 });
 
-it("7.4 · yalnız sorunlu satırı seçer ve cihazdan ipucu dinlenirken yeni ücretli istek oluşturmaz", async()=>{
+it.each(["destek yok", "yalnız uzak ses", "yerel ses"] as const)("7.4 · sorunlu satır ve ipucu için tek ücretli istek, %s", async state => {
+  const available = state === "yerel ses";
   const submit = vi.fn<typeof fetch>().mockResolvedValueOnce(events());
+  const speak = vi.fn<(utterance: SpeechSynthesisUtterance) => void>();
+  const voice = { localService: true, lang: "tr-TR", name: "Türkçe", voiceURI: "yerel" };
+  vi.stubGlobal("SpeechSynthesisUtterance", class {
+    constructor(readonly text: string) {}
+  });
+  vi.stubGlobal("speechSynthesis", state === "destek yok" ? undefined : {
+    getVoices: () => available ? [voice] : [{ ...voice, localService:false }],
+    speak, cancel:vi.fn(),
+  });
   vi.stubGlobal("fetch",submit);
   render(<MathNotebook {...props}/>);
   typeWork();
   const field = screen.getByLabelText("Çözüm satırların") as HTMLTextAreaElement;
   fireEvent.change(field,{target:{value:wrong+"\nx = 10"}});
-  fireEvent.click(check());
+  // Kontrol akışı ve yeni ipucunun ilk React etkileri bittikten sonra etkileş.
+  await act(async () => { fireEvent.click(check()); });
   fireEvent.click(await screen.findByText("Satırı seç"));
   expect(field.value.slice(field.selectionStart,field.selectionEnd)).toBe(wrong);
-  fireEvent.click(screen.getByText("Dinle · cihaz sesi"));
-  expect(await screen.findByText(/Yerel Türkçe ses kullanılamıyor/)).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByText("Dinle · cihaz sesi")); });
+  if (available) {
+    expect(speak).toHaveBeenCalledTimes(1);
+    const speech = speak.mock.calls[0]![0];
+    expect(speech.voice).toBe(voice);
+    expect(speech.text).toContain(hint);
+    expect(screen.getByText("Dinlemeyi durdur")).toBeTruthy();
+    act(() => speech.onend?.call(speech, {} as SpeechSynthesisEvent));
+    expect(screen.getByText("Dinle · cihaz sesi")).toBeTruthy();
+  } else {
+    expect(screen.getByText(/Yerel Türkçe ses kullanılamıyor/)).toBeTruthy();
+    expect(speak).not.toHaveBeenCalled();
+  }
   expect(field.value).toBe(wrong+"\nx = 10");
   expect(submit).toHaveBeenCalledTimes(1);
 });

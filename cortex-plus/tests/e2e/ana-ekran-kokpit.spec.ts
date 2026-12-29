@@ -130,6 +130,12 @@ for (const size of SIZES) {
 test("ücretsiz hesap: ⚡ kredi göstergesi seri sayacının sağında, pencereyi açar; tepside kilit rozetleri", { tag: ["@public"] }, async ({ page }) => {
   await prepare(page);
   await page.setViewportSize({ width: 1280, height: 800 });
+  // Fikstür üst çubuğa yalnız özet veriyor. Tam cüzdanı da aynı öğrenciyle sınayalım.
+  await page.route("**/api/credits/wallet", route => route.fulfill({ json: {
+    wallet: { periodCredits:0, periodCreditsTotal:0, periodExpiresAt:null,
+      bonusTopupCredits:25, totalCredits:25, unlimited:false, tariff:"v2" },
+    ledger: [], welcomeGranted: 0,
+  } }));
   await page.goto("/e2e/ana-ekran?hazirlik=1");
   // Merkezi Kredi (3 Aralık 2026): "Plus'a geç" hapının yerinde ⚡ {toplam} Kredi (ücretsiz: 25 Kredi Hediye).
   await expect(page.locator(".cx-home-buy")).toHaveCount(0);
@@ -145,6 +151,9 @@ test("ücretsiz hesap: ⚡ kredi göstergesi seri sayacının sağında, pencere
   const usage = page.getByRole("dialog", { name: "Kredi & Kullanım" });
   await expect(usage).toBeVisible();
   await expect(usage.getByText("Hangi özellik kaç kredi?")).toBeVisible();
+  const lessonCost = usage.getByTestId("credit-cost-table").locator(".cx-credit-cost-row")
+    .filter({ hasText: "Ders + Canlı Defter" }).locator("dd");
+  await expect(lessonCost).toHaveText("6 Kredi");
   await expect(usage.getByRole("link", { name: /200 Ek Kredi Al/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(usage).toHaveCount(0);
@@ -170,6 +179,22 @@ test("ücretsiz hesap: ⚡ kredi göstergesi seri sayacının sağında, pencere
     }
     expect(boxes[boxes.length - 1]!.right).toBeLessThanOrEqual(width);
   }
+});
+
+test("tam cüzdan okunamazsa 25 kredi korunur ve kişisel fiyat yerine uyarı görünür", { tag: ["@public"] }, async ({ page }) => {
+  await prepare(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route("**/api/credits/wallet", route => route.fulfill({ status: 503, json: { error: "Test kesintisi" } }));
+  await page.goto("/e2e/ana-ekran?hazirlik=1");
+  const buy = page.locator(".cx-home-credits");
+  await expect(buy.locator(".cx-home-credits-num")).toHaveText("25");
+  await buy.click();
+  const usage = page.getByRole("dialog", { name: "Kredi & Kullanım" });
+  await expect(usage.getByText("Kredi tarifesi şu an okunamadı.")).toBeVisible();
+  await expect(usage.getByTestId("credit-cost-table")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(buy).toBeFocused();
+  await expect(buy.locator(".cx-home-credits-num")).toHaveText("25");
 });
 
 test("ince çubuktaki mikrofon dikteyi başlatır: geniş kutu açılır, sesli öğretmen ses dalgasıyla orada", { tag: ["@public"] }, async ({ page }) => {
