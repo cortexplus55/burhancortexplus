@@ -67,16 +67,25 @@ describe("exam-wizard-draft", () => {
       },
     });
 
-    writeExamWizardDraft(sampleDraft({ step: "building", subject: "Fizik" }));
+    writeExamWizardDraft(sampleDraft({ step: "building", subject: "Fizik", dailyMinutes: 30 }));
     const raw = store.get(EXAM_WIZARD_DRAFT_KEY);
     expect(raw).toBeTruthy();
     const read = readExamWizardDraft();
     expect(read?.subject).toBe("Fizik");
     expect(read?.step).toBe("language");
+    expect(read?.dailyMinutes).toBe(30);
     expect(read?.materials[0]?.id).toBe("doc-1");
 
     clearExamWizardDraft();
     expect(readExamWizardDraft()).toBeNull();
+  });
+
+  it("eski taslağı korur, bozuk veya sınır dışı günlük süreyi kullanmaz", () => {
+    for (const dailyMinutes of [undefined, null, "30", 4, 45.5, 481]) {
+      const draft = parseExamWizardDraft({ ...sampleDraft(), dailyMinutes });
+      expect(draft?.subject).toBe("Matematik");
+      expect(draft?.dailyMinutes).toBeUndefined();
+    }
   });
 
   it("expires after TTL", () => {

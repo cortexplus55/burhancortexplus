@@ -57,6 +57,7 @@ import {
 } from "@/lib/learning/exam-wizard-copy";
 import {
   dropExamWizardDraft,
+  examWizardDraftKey,
   fetchExamWizardDraft,
   pickNewerDraft,
   pushExamWizardDraft,
@@ -318,6 +319,15 @@ export function draftHasProgress(draft: Pick<ExamWizardDraft, "step" | "subject"
   return draft.step !== "subject" || Boolean(draft.subject?.trim()) || (draft.materials?.length ?? 0) > 0;
 }
 
+const DEFAULT_DAILY_MINUTES = 45;
+
+// Başka bir cihazdan gelen geçerli bir süre de ekranda seçili görünmeli.
+function dailyMinuteChoices(current: number) {
+  return DAILY_MINUTE_CHOICES.some(minutes => minutes === current)
+    ? DAILY_MINUTE_CHOICES
+    : [...DAILY_MINUTE_CHOICES, current].sort((a, b) => a - b);
+}
+
 export function ExamCreateWizard({
   initialDocumentId = null,
   recentSubjects = [],
@@ -367,7 +377,7 @@ export function ExamCreateWizard({
     examTrackForGoal(profileGoal),
   );
   const [examDate, setExamDate] = useState(() => isoOf(addDays(DEFAULT_EXAM_LEAD_DAYS)));
-  const [dailyMinutes, setDailyMinutes] = useState(45);
+  const [dailyMinutes, setDailyMinutes] = useState(DEFAULT_DAILY_MINUTES);
   /** İsteğe bağlı sınav saati ve yeri (30 Ekim 2026): planda ve Takvimim'de "31 Eki 10:00 · Sınav". */
   const [examTime, setExamTime] = useState("");
   const [examPlace, setExamPlace] = useState("");
@@ -530,6 +540,10 @@ export function ExamCreateWizard({
   const [mapRetry, setMapRetry] = useState(false);
   const [draftResumeBanner, setDraftResumeBanner] = useState(false);
   const draftResetAt = useRef(0);
+  const [draftKey] = useState(() => examWizardDraftKey());
+  // Sadece taslağa bakan sekme, başka bir sekmedeki yeni süreyi çıkışta geri yazmasın.
+  const draftTouched = useRef(false);
+  const touchDraft = () => { draftTouched.current = true; };
   // "Baştan başla" sayfa içinde onaylanır (19 Ekim 2026): tarayıcının onay penceresi tasarıma uymuyor,
   // canlıda sekmeyi de kilitledi.
   const [confirmReset, setConfirmReset] = useState(false);
@@ -582,6 +596,8 @@ export function ExamCreateWizard({
     setSubject("");
     setSubjectQuery("");
     setExamDate("");
+    draftTouched.current = false;
+    setDailyMinutes(DEFAULT_DAILY_MINUTES);
     setExamTime("");
     setExamPlace("");
     setTarget(75);
@@ -619,6 +635,7 @@ export function ExamCreateWizard({
     setStep(draft.step as Step);
     setSubject(draft.subject);
     setExamDate(draft.examDate);
+    setDailyMinutes(draft.dailyMinutes ?? DEFAULT_DAILY_MINUTES);
     setTarget(draft.target);
     setLanguage(draft.language);
     setModalities(draftModalities(draft));
@@ -675,7 +692,9 @@ export function ExamCreateWizard({
     // Buradaki boş tarayıcı kopyası kıyasa girmez; girerse dolu sunucu kopyasını yener.
     let cancelled = false;
     void fetchExamWizardDraft().then((remote) => {
-      if (cancelled || draftResetAt.current || !startedDraft(remote) || !forThisFile(remote)) return;
+      // Geç gelen taslak, öğrencinin bu ekranda seçtiği süreyi ve dersi geri almasın.
+      if (cancelled || draftTouched.current || draftResetAt.current || draftKey !== examWizardDraftKey()) return;
+      if (!startedDraft(remote) || !forThisFile(remote)) return;
       if (pickNewerDraft(startedDraft(local), remote) !== remote) return;
       applyDraft(remote!);
       writeExamWizardDraft(remote!);
@@ -683,59 +702,62 @@ export function ExamCreateWizard({
     return () => {
       cancelled = true;
     };
-  }, [applyDraft, initialDocumentId]);
+  }, [applyDraft, initialDocumentId, draftKey]);
 
   useEffect(() => {
-    if (!draftHydrated.current) return;
-    if (draftWriteTimer.current) window.clearTimeout(draftWriteTimer.current);
-    draftWriteTimer.current = window.setTimeout(() => {
-      // Taslak yalnız ekrandaki "işleniyor" satırı için ilk dosyayı taşır; sürdürme bu cihazın kaydından.
-      const pending = readPendingDocProcesses("exam-wizard")[0];
-      const payload: ExamWizardDraft = {
-        v: 1,
-        step: step as WizardDraftStep,
-        subject,
-        examDate,
-        target,
-        language,
-        modality: modalities[0] ?? "auto",
-        modalities,
-        familiarity,
-        equalFocus,
-        focusTopics,
-        materials,
-        failedMaterials,
-        processing:
-          pending
-            ? {
-                documentId: pending.documentId,
-                fileName: pending.fileName,
-                sizeBytes: pending.sizeBytes,
-                startedAt: pending.startedAt,
-              }
-            : null,
-        topicsDraft: topics.length
+    if (!draftHydrated.current || (!draftTouched.current && !initialDocumentId) || draftKey !== examWizardDraftKey()) return;
+    cancelDraftTimers();
+    // Taslak yalnız ekrandaki "işleniyor" satırı için ilk dosyayı taşır; sürdürme bu cihazın kaydından.
+    const pending = readPendingDocProcesses("exam-wizard")[0];
+    const payload: ExamWizardDraft = {
+      v: 1,
+      step: step as WizardDraftStep,
+      subject,
+      examDate,
+      dailyMinutes,
+      target,
+      language,
+      modality: modalities[0] ?? "auto",
+      modalities,
+      familiarity,
+      equalFocus,
+      focusTopics,
+      materials,
+      failedMaterials,
+      processing:
+        pending
           ? {
-              topics,
-              units: topicUnits.length ? topicUnits : undefined,
-              topicPages,
-              topicFiles,
-              topicWarnings,
-              meta: topicMeta,
+              documentId: pending.documentId,
+              fileName: pending.fileName,
+              sizeBytes: pending.sizeBytes,
+              startedAt: pending.startedAt,
             }
-          : undefined,
-        title,
-        orderEdited,
-        updatedAt: new Date().toISOString(),
-      };
+          : null,
+      topicsDraft: topics.length
+        ? {
+            topics,
+            units: topicUnits.length ? topicUnits : undefined,
+            topicPages,
+            topicFiles,
+            topicWarnings,
+            meta: topicMeta,
+          }
+        : undefined,
+      title,
+      orderEdited,
+      updatedAt: new Date().toISOString(),
+    };
+    if (!startedDraft(payload)) return;
+    pendingPush.current = payload;
+    draftWriteTimer.current = window.setTimeout(() => {
+      draftWriteTimer.current = null;
+      if (draftKey !== examWizardDraftKey()) return;
       writeExamWizardDraft(payload);
-      // Sunucu kopyası daha seyrek: her tuşta değil, el durunca. Boş taslak satırı siler.
-      if (draftPushTimer.current) window.clearTimeout(draftPushTimer.current);
-      pendingPush.current = payload;
+      // Sunucu kopyası daha seyrek, çıkışta ise bekleyen son seçim hemen yazılır.
       draftPushTimer.current = window.setTimeout(() => {
         draftPushTimer.current = null;
         pendingPush.current = null;
-        void pushExamWizardDraft(payload);
+        if (draftKey === examWizardDraftKey()) void pushExamWizardDraft(payload);
       }, 1200);
     }, 300);
     return () => {
@@ -745,6 +767,10 @@ export function ExamCreateWizard({
     step,
     subject,
     examDate,
+    dailyMinutes,
+    initialDocumentId,
+    draftKey,
+    cancelDraftTimers,
     target,
     language,
     modalities,
@@ -788,18 +814,25 @@ export function ExamCreateWizard({
 
   useEffect(() => {
     alive.current = true;
+    const flush = () => {
+      const last = pendingPush.current;
+      cancelDraftTimers();
+      if (last && draftKey === examWizardDraftKey()) {
+        writeExamWizardDraft(last);
+        void pushExamWizardDraft(last);
+      }
+    };
+    window.addEventListener("pagehide", flush);
     return () => {
       alive.current = false;
-      // Son yerel taslağı çıkışta bir kez eşitle. Zamanlayıcı sonraki ekrana taşınmasın.
-      const last = startedDraft(pendingPush.current);
-      cancelDraftTimers();
-      if (last) void pushExamWizardDraft(last);
+      window.removeEventListener("pagehide", flush);
+      flush();
       if (planTimer.current) window.clearTimeout(planTimer.current);
       if (shapeTimer.current) window.clearTimeout(shapeTimer.current);
       if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
       if (readyTimer.current) window.clearTimeout(readyTimer.current);
     };
-  }, [cancelDraftTimers]);
+  }, [cancelDraftTimers, draftKey]);
 
   // Taslaktan odak adımına dönülürse ve tek konu varsa doğrudan plan (29 Kasım 2026).
   useEffect(() => {
@@ -1127,6 +1160,7 @@ export function ExamCreateWizard({
   }, [step, mapRetry, documentKey, runIntake]);
 
   function rememberMaterial(material: WizardMaterial) {
+    touchDraft();
     // Ana belge bitti: harita henüz kurulmadıysa baş kopyası yerine belgenin tamamı kullanılır; kurulduysa baş
     // kopyası haritada kalır, ana belge bekleyen olarak hazırlığa eklenir (pendingUploadIds).
     const head = [...headOfRef.current.entries()].find(([, parent]) => parent === material.id)?.[0];
@@ -1782,7 +1816,8 @@ export function ExamCreateWizard({
   }
 
   return (
-    <div {...studioScreen(27)} className="apw" ref={wizardRef}>
+    <div {...studioScreen(27)} className="apw" ref={wizardRef}
+      onChangeCapture={touchDraft} onClickCapture={touchDraft} onDropCapture={touchDraft}>
       <WizardHeader
         order={STEP_ORDER}
         current={planning ? "plan" : progressStep}
@@ -2456,6 +2491,12 @@ export function ExamCreateWizard({
         <section className="apw-step">
           <h1>{WIZARD_COPY.modalityTitle}</h1>
           <TeacherSay>{WIZARD_COPY.modalityLead}</TeacherSay>
+          <label className="apw-card-hint apw-daily-minutes">
+            Günlük süre
+            <select value={dailyMinutes} onChange={(event) => setDailyMinutes(Number(event.target.value))}>
+              {dailyMinuteChoices(dailyMinutes).map((minutes) => <option key={minutes} value={minutes}>{minutes} dk</option>)}
+            </select>
+          </label>
           <div className="apw-choices" role="group" aria-label="Çalışma biçimi">
             {MODALITIES.map((option) => {
               const on = modalities.includes(option.id);
@@ -3296,7 +3337,7 @@ export function DateStep({
         <h2 className="apw-card-title">Günlük çalışma süresi</h2>
         <p className="apw-card-hint">Her gün ayırabileceğin süre; plan günlere bu süreye göre dağıtılır.</p>
         <div className="apw-seg-wrap apw-seg-wrap--even" role="group" aria-label="Günlük çalışma süresi">
-          {DAILY_MINUTE_CHOICES.map((minutes) => (
+          {dailyMinuteChoices(dailyMinutes).map((minutes) => (
             <button
               key={minutes}
               type="button"

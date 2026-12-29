@@ -1,3 +1,4 @@
+import { SettingsSearch } from "@/components/settings/settings-search";
 import { PageShell } from "@/components/parity/page-shell";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { ProfileCard } from "@/components/parity/profile-identity";
@@ -44,6 +45,7 @@ export default async function ProfilPage() {
   return (
     <ParitySorShell {...shell}>
       <PageShell studioId={117} width="read">
+        <SettingsSearch profile />
         {week ? (
           <MobileProfile
             name={name}

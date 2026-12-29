@@ -65,6 +65,7 @@ export type ExamWizardDraft = {
   step: WizardDraftStep;
   subject: string;
   examDate: string;
+  dailyMinutes?: number;
   target: number;
   language: "tr" | "en";
   modality: string;
@@ -155,6 +156,8 @@ export function parseExamWizardDraft(parsed: unknown, now = Date.now()): ExamWiz
     step,
     subject: typeof parsed.subject === "string" ? parsed.subject : "",
     examDate: typeof parsed.examDate === "string" ? parsed.examDate : "",
+    ...(typeof parsed.dailyMinutes === "number" && Number.isInteger(parsed.dailyMinutes) &&
+      parsed.dailyMinutes >= 5 && parsed.dailyMinutes <= 480 ? { dailyMinutes: parsed.dailyMinutes } : {}),
     target: typeof parsed.target === "number" ? parsed.target : 75,
     language: parsed.language === "en" ? "en" : "tr",
     modality: typeof parsed.modality === "string" ? parsed.modality : "auto",

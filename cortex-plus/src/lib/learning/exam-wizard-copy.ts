@@ -73,7 +73,7 @@ export const EXAM_OCCASIONS = [
   { id: "genel", label: "Genel Sınav" },
 ] as const;
 
-export const DAILY_MINUTE_CHOICES = [25, 45, 60, 90] as const;
+export const DAILY_MINUTE_CHOICES = [25, 30, 45, 60, 90] as const;
 
 export function isExamTrack(value: unknown): value is ExamTrackId {
   return typeof value === "string" && EXAM_TRACKS.some((track) => track.id === value);

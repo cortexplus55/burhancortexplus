@@ -1,3 +1,4 @@
+import { SettingsSearch } from "./settings-search";
 import { ConversationModeSetting } from "@/components/settings/conversation-mode-setting";
 import { FounderBadge } from "@/components/student/founder-chip";
 import { DialogLink } from "@/components/parity/dialog-link";
@@ -19,6 +20,7 @@ export function SettingsOverview({ avatar, name, subtitle, admin, premium, planL
         <a href="#bildirimler">Bildirimler</a>
         <a href="#hesap">Hesap</a>
       </nav>
+      <SettingsSearch />
       <ConversationModeSetting />
 
       <section className="cp-set-hero" aria-label="Hesabın">

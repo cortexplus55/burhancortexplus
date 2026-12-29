@@ -1985,8 +1985,30 @@
 }
 
 .apw-seg-wrap--even {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+.apw-seg-wrap--even .apw-seg {
+  flex: 1 1 3rem;
+  min-width: 44px;
+  padding-inline: 0.15rem;
+}
+
+.apw-daily-minutes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.apw-daily-minutes select {
+  min-height: 44px;
+  font-size: 1rem;
+  padding-inline: 0.6rem;
+  color: var(--c-text);
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border-strong);
+  border-radius: 0.85rem;
 }
 
 .apw-seg {
@@ -2036,10 +2058,6 @@
 
   .apw-date-summary {
     padding: 0.7rem;
-  }
-
-  .apw-seg-wrap--even {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

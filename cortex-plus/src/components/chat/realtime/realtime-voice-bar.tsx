@@ -1,5 +1,7 @@
 "use client";
 
+import { OfflineReview } from "@/components/chat/offline-review";
+
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
@@ -697,6 +699,9 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
             <span className="cx-rv-status-text">{tutor.answerPreview || statusText}</span>
           </div>
         )}
+        {problem === "network" || problem === "failed" ? (
+          <OfflineReview text={call.lines.recent?.findLast(line => line.role === "assistant" && line.final && line.text.trim())?.text} />
+        ) : null}
         {showSettings ? (
           <button type="button" className="cx-rv-cta" onClick={openSettings}>
             Uygulama ayarlarını aç
