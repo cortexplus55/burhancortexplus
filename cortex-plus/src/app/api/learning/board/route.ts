@@ -36,7 +36,7 @@ export const maxDuration = 300;
 const bodySchema = z.union([z.object({
   recoverOnly: z.literal(true),
   account: z.string().length(32),
-  requestId: z.string().uuid(),
+  requestId: z.string().uuid().toLowerCase(),
   tag: z.string().uuid(),
   prepId: z.string().uuid().optional(),
 }).strict(), z.object({
@@ -49,7 +49,7 @@ const bodySchema = z.union([z.object({
   solution: z.string().max(4000).optional(),
   approvedCredits: z.number().int().positive().optional(),
   /** Aynı isteğin iki kez gönderilmesinde tek ücret. */
-  requestId: z.string().uuid(),
+  requestId: z.string().uuid().toLowerCase(),
 }).strict()]);
 
 /** Yazara giden not parçalarının toplam bütçesi (karakter). */

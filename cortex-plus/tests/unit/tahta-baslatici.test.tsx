@@ -348,6 +348,75 @@ describe("K066 · 8.5 · Tahta işlemi uygulama kapatıldıktan sonra", () => {
     expect(JSON.parse(boardCalls(send)[1][1].body)).toMatchObject({ boardQuestion: question, solution, requestId: original.requestId });
   });
 
+  it("fotoğraf çözümü kaybolunca erken 404 aynı soru için ikinci ücrete yol açmaz", async () => {
+    account.draftScope = owner;
+    sessionStorage.setItem(BOARD_SOLUTION_KEY, solution);
+    const send = vi.fn().mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(json({ code: "board_not_found" }, 404))
+      .mockResolvedValueOnce(json({ ...BOARD_BODY, question, restored: true }));
+    vi.stubGlobal("fetch", send);
+    const first = render(page(question));
+    fireEvent.click(paid());
+    const original = readBoardIntent(key)!;
+    expect(original.questionTag).toBe(boardRequestTag(original.requestId, question));
+    expect(original.tag).toBe(boardRequestTag(original.requestId, question, solution));
+    first.unmount();
+    sessionStorage.clear();
+    render(page());
+    await act(async () => { fireEvent.click(control()); });
+    const input = document.querySelector("textarea")!;
+    fireEvent.change(input, { target: { value: "  " + question + " " } });
+    expect(paid().disabled).toBe(true);
+    fireEvent.submit(input.form!);
+    expect(boardCalls(send)).toHaveLength(2);
+    expect(readBoardIntent(key)).toEqual(original);
+    expect(JSON.stringify(localStorage)).not.toContain(question);
+    expect(JSON.stringify(localStorage)).not.toContain(solution);
+    await act(async () => { fireEvent.click(control()); });
+    const requests = boardCalls(send).map(call => JSON.parse(call[1].body));
+    expect(requests).toHaveLength(3);
+    expect(requests.filter(request => !request.recoverOnly)).toHaveLength(1);
+    for (const check of requests.slice(1)) {
+      expect(check).toMatchObject({ recoverOnly: true, requestId: original.requestId, tag: original.tag });
+    }
+    expect(screen.getByText("Aras")).toBeTruthy();
+  });
+
+  it("erken 404 sonrasında gerçekten başka soru için ayrı işlem başlatılabilir", async () => {
+    const original = pending();
+    writeBoardIntent(key, { ...original, questionTag: boardRequestTag(original.requestId, question) });
+    const send = vi.fn().mockResolvedValueOnce(json({ code: "board_not_found" }, 404))
+      .mockResolvedValueOnce(json(BOARD_BODY));
+    vi.stubGlobal("fetch", send);
+    render(page(question));
+    await act(async () => { fireEvent.click(control()); });
+    expect(paid().disabled).toBe(true);
+    const other = "Klorofil ne işe yarar?";
+    fireEvent.change(document.querySelector("textarea")!, { target: { value: other } });
+    expect(paid().disabled).toBe(false);
+    await act(async () => { fireEvent.click(paid()); });
+    const request = JSON.parse(boardCalls(send)[1][1].body);
+    expect(request.requestId).not.toBe(original.requestId);
+    expect(request.boardQuestion).toBe(other);
+    expect(request.solution).toBeUndefined();
+  });
+
+  it("eski etikette çözüm eksikse süre geçse bile yeni bir ücretsiz 404 kontrolü gerekir", async () => {
+    const original = pending();
+    const now = vi.spyOn(Date, "now").mockReturnValue(original.startedAt + 1_000);
+    const send = vi.fn().mockImplementation(() => Promise.resolve(json({ code: "board_not_found" }, 404)));
+    vi.stubGlobal("fetch", send);
+    render(page(question));
+    await act(async () => { fireEvent.click(control()); });
+    expect(paid().disabled).toBe(true);
+    now.mockReturnValue(original.startedAt + 301_000);
+    fireEvent.change(document.querySelector("textarea")!, { target: { value: question + " " } });
+    expect(paid().disabled).toBe(true);
+    await act(async () => { fireEvent.click(control()); });
+    expect(paid().disabled).toBe(false);
+    expect(boardCalls(send).every(call => JSON.parse(call[1].body).recoverOnly === true)).toBe(true);
+  });
+
   it("fotoğraftaki soruyu değiştirince eski çözümü göndermez, değişen fiyatı sessizce kabul etmez", async () => {
     account.draftScope = owner;
     sessionStorage.setItem(BOARD_SOLUTION_KEY, solution);

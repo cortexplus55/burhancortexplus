@@ -276,6 +276,44 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect((await wallet(two)).bonus_topup_credits).toBe(12);
   });
 
+  it("eski tahta sunucusu, kayıp yanıt ve geri dönüş aynı soruyu ikinci kez ücretlendiremez", async () => {
+    const id = "11110000-0000-4000-8000-000000000013";
+    const key = "board:" + id + ":653e0fd1-24c2-4a48-a1c9-fe3c2052cd14";
+    const other = key.slice(0, -1) + "5";
+    const legacy = (k: string, meta: string | null = "{}") =>
+      db.query("SELECT credit_reserve_amount($1,'BOARD_LESSON_GENERATE',5,$2,$3::jsonb)", [id,k,meta]);
+    const current = async (k: string) => (await db.query<{rid: string}>(
+      "SELECT credit_reserve_board_v2($1,5,$2) AS rid", [id,k])).rows[0]!.rid;
+    await db.query("INSERT INTO credit_wallets(user_id,bonus_topup_credits) VALUES ($1,20)", [id]);
+    await db.exec(migration("20261228200000_credit_reservation_scope"));
+    for (const meta of [null, "{}", '{"board_protocol":"2"}', '{"board_protocol":true}']) {
+      await expect(legacy(key, meta)).rejects.toThrow("board_update_required");
+    }
+    await expect(current(key.replace(id, admin))).rejects.toThrow("board_update_required");
+    expect(await ledgerCount(id)).toBe(0);
+    const first = await current(key);
+    expect(await current(key)).toBe(first);
+    await db.query("SELECT credit_commit($1)", [first]);
+    await expect(legacy(other)).rejects.toThrow("board_update_required");
+    expect(await current(key)).toBe(first);
+    expect(await ledgerCount(id)).toBe(1);
+    const second = await current(other);
+    expect(second).not.toBe(first);
+    await db.query("SELECT credit_refund($1)", [second]);
+    await expect(current(other)).rejects.toThrow("board_request_closed");
+    expect((await wallet(id)).bonus_topup_credits).toBe(15);
+    await db.exec(read("supabase/rollback/20261228200000_credit_reservation_scope.sql"));
+    try {
+      await expect(legacy(other)).rejects.toThrow("board_update_required");
+      await expect(current(other)).rejects.toThrow(/credit_reserve_board_v2/);
+    } finally {
+      await db.exec(migration("20261228200000_credit_reservation_scope"));
+    }
+    expect(await current(key)).toBe(first);
+    expect((await wallet(id)).bonus_topup_credits).toBe(15);
+    expect(await ledgerCount(id)).toBe(3);
+  });
+
   // Same SQL as the wallet regression suite. PGlite has a single connection.
   // Concurrency here is queued client demand, never an estimate of server capacity.
   if (process.env.CP_ISOLATED_CREDIT_RAMP === "1") {

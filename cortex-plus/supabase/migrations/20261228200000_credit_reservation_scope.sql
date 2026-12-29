@@ -20,6 +20,13 @@ BEGIN
     RAISE EXCEPTION 'invalid_credit_request';
   END IF;
 
+  -- #941 ve #944 yanıt kaybında yeni kimlik üretebilir. Bu sunucuların
+  -- ücretli tahta yazımını, ilk kesinti dahil, cüzdana dokunmadan reddet.
+  IF p_action_code = 'BOARD_LESSON_GENERATE' AND (
+    p_metadata->'board_protocol' IS DISTINCT FROM '2'::jsonb OR
+    p_idempotency_key !~ ('^board:' || p_user_id::text || ':[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+  ) THEN RAISE EXCEPTION 'board_update_required'; END IF;
+
   -- Kilit sırası her yerde aynı: cüzdan → rezervasyon.
   INSERT INTO public.credit_wallets (user_id) VALUES (p_user_id) ON CONFLICT (user_id) DO NOTHING;
   PERFORM 1 FROM public.credit_wallets WHERE user_id = p_user_id FOR UPDATE;
@@ -30,6 +37,9 @@ BEGIN
     IF v_previous.action_code <> p_action_code THEN RAISE EXCEPTION 'operation_action_mismatch'; END IF;
     -- Süren ya da bitmiş aynı işlem: ikinci kesinti yok, aynı rezervasyon döner.
     IF v_previous.status <> 'refunded' THEN RETURN v_previous.id; END IF;
+    -- Birinci isteğin iadesinden sonra gelen gecikmiş kopya tekrar kesemez.
+    -- Öğrencinin açıkça başlattığı yeni tahta ayrı kimlik taşır.
+    IF p_action_code = 'BOARD_LESSON_GENERATE' THEN RAISE EXCEPTION 'board_request_closed'; END IF;
     v_attempt := v_previous.attempt + 1;
   END IF;
 
@@ -68,4 +78,18 @@ $$;
 
 REVOKE ALL ON FUNCTION public.credit_reserve_amount(uuid, text, integer, text, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.credit_reserve_amount(uuid, text, integer, text, jsonb) TO service_role;
+
+-- Yeni sunucu eski şemada bu işlevi bulamazsa eski yola dönmez.
+-- İşaret, uygulamadan gelen soru veya çözümden bağımsız olarak burada üretilir.
+CREATE OR REPLACE FUNCTION public.credit_reserve_board_v2(
+  p_user_id uuid, p_amount integer, p_idempotency_key text
+) RETURNS uuid
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT public.credit_reserve_amount(
+    p_user_id, 'BOARD_LESSON_GENERATE', p_amount, p_idempotency_key,
+    '{"board_protocol":2,"feature":"board_lesson","quantity":1}'::jsonb
+  );
+$$;
+REVOKE ALL ON FUNCTION public.credit_reserve_board_v2(uuid, integer, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.credit_reserve_board_v2(uuid, integer, text) TO service_role;
 COMMIT;

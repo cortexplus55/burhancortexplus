@@ -32,8 +32,8 @@ export async function checkBoard(db,userId) {
       };
     },
   };
-  const requestId = randomUUID();
-  const key = "board:"+userId+":"+requestId;
+  let requestId = randomUUID();
+  let key = "board:"+userId+":"+requestId;
   const question = "Bir kenarı 4 cm olan karenin alanı nedir?";
   const { model, severe } = layoutBoard({ title:"Karenin alanı",question,summary:["İki kenarı çarp."],
     steps:[{type:"say",text:"Karede kenarlar eşittir."},{type:"formula",id:"a",tex:"4 \\times 4 = 16"},
@@ -43,7 +43,7 @@ export async function checkBoard(db,userId) {
   const result = {mode:"board",model};
   const recover = (owner=userId,tag=boardRequestTag(requestId,question)) =>
     boardDelivery(service,{userId:owner,key,requestId,tag}).read();
-  const reserve = () => db.sql("SELECT credit_reserve_amount("+literal(userId)+",'BOARD_LESSON_GENERATE',5,"+literal(key)+");");
+  const reserve = () => db.sql("SELECT credit_reserve_board_v2("+literal(userId)+",5,"+literal(key)+");");
   const balance = () => Number(db.sql("SELECT period_credits+bonus_topup_credits FROM credit_wallets WHERE user_id="+literal(userId)+";"));
   const first = reserve();
   assert.equal(balance(),95);
@@ -65,6 +65,9 @@ export async function checkBoard(db,userId) {
   db.restart();
   assert.equal((await recover()).state,"refunded");
   assert.equal(balance(),100);
+  // A new, explicitly approved board after a verified refund gets a fresh ID.
+  requestId = randomUUID();
+  key = "board:"+userId+":"+requestId;
   const second = reserve();
   assert.notEqual(first,second);
   await boardDelivery(service,{userId,key,requestId,question}).save(result,second,"bilge");

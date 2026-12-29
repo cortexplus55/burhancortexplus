@@ -161,6 +161,14 @@ satir(sira, goc, kontrol, tamam, deger) AS (
        WHERE p.oid=to_regprocedure('public.credit_reserve_amount(uuid,text,integer,text,jsonb)')
          AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
          AND strpos(p.prosrc, '''mk2:'' || p_user_id::text || '':'' || v_attempt::text') > 0
+         AND strpos(p.prosrc, 'board_update_required') > 0
+         AND strpos(p.prosrc, 'board_request_closed') > 0
+         AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) AND
+     EXISTS (SELECT 1 FROM pg_proc p
+       WHERE p.oid=to_regprocedure('public.credit_reserve_board_v2(uuid,integer,text)')
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=public, pg_temp']
          AND has_function_privilege('service_role', p.oid, 'EXECUTE')
          AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
          AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')), NULL),

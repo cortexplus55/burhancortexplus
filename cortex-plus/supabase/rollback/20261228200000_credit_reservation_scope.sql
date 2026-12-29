@@ -1,5 +1,7 @@
 -- Önceki işlev. Açık işlemler kendi ledger_key alanıyla kapanır.
 BEGIN;
+-- Geri dönüşte tahta üretimi kapalı kalır. Eski sunucu çift kesinti yapamaz.
+DROP FUNCTION IF EXISTS public.credit_reserve_board_v2(uuid, integer, text);
 CREATE OR REPLACE FUNCTION public.credit_reserve_amount(
   p_user_id uuid,
   p_action_code text,
@@ -16,6 +18,7 @@ DECLARE
   r jsonb;
   v_res_id uuid;
 BEGIN
+  IF p_action_code = 'BOARD_LESSON_GENERATE' THEN RAISE EXCEPTION 'board_update_required'; END IF;
   IF p_user_id IS NULL OR COALESCE(p_idempotency_key, '') = '' OR COALESCE(p_action_code, '') = '' THEN
     RAISE EXCEPTION 'invalid_credit_request';
   END IF;

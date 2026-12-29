@@ -370,8 +370,10 @@ SQL
   sql -f supabase/rollback/20261228200000_credit_reservation_scope.sql
   sql <<'SQL'
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_proc
+  IF to_regprocedure('public.credit_reserve_board_v2(uuid,integer,text)') IS NOT NULL
+    OR NOT EXISTS (SELECT 1 FROM pg_proc
     WHERE oid = 'public.credit_reserve_amount(uuid,text,integer,text,jsonb)'::regprocedure
+      AND strpos(prosrc, 'board_update_required') > 0
       AND strpos(prosrc, '''mk:'' || p_idempotency_key') > 0
       AND strpos(prosrc, 'mk2:') = 0) THEN
     RAISE EXCEPTION 'Önceki kredi ayırma işlevi geri yüklenmedi.';

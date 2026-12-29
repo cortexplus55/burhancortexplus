@@ -2,6 +2,33 @@
 
 **Yayın engeli açık.** #941 (`ec01b49d3ef32181836ab13213ee64fe0a4c5391`) ve #942 ayrı uygulama süreçlerinde tek sentetik PostgreSQL 17 veritabanını kullandı. Sunucu yönlendirmesini test koşucusu yaptı. Kimlik, model, depolama bağlantısı ve mağaza bildirimi taklit edildi. Gerçek ödeme, fiziksel cihaz ve Vercel yönlendirmesi ayrıca doğrulanmalı.
 
+## 30 Aralık · Eski sunucunun tahta kesintisini durdurma
+
+#944, #941 ile aynı ücretli tahta yolunu kullanıyor. Aşağıdaki 29 Aralık ölçümü
+koruma eklenmeden önceki davranışı kaydeder. Yeni koruma yalnız #942 dalında.
+
+- Henüz uygulanmamış [kredi göçü](../../../supabase/migrations/20261228200000_credit_reservation_scope.sql)
+  eski sunucunun tahta isteğini ilk kesintiden önce reddeder. Yeni sunucu yalnız
+  `credit_reserve_board_v2` çağırır. Bu işlev yoksa eski yola dönmez.
+- Hesap ve işlem numarası birlikte doğrulanır. Kayıp yanıtın tekrarı aynı
+  rezervasyona gider. İade edilen kimlik yeniden ücretlendirilemez. Yeni bir tahta
+  için öğrencinin tekrar seçim yapması gerekir.
+- Fotoğraf çözümü kapanışta kaybolursa aynı sorunun erken 404 yanıtı yeni bir
+  ücretli işlem başlatmaz. Öğrenci ücretsiz durum kontrolü yapabilir. İlk isteğin
+  300 saniyelik çalışma süresi dolduktan sonra başlayan yeni sorgu da kayıt
+  bulamazsa öğrenci yeni bir işlem seçebilir. Soru ve çözüm cihazda saklanmaz.
+- [Eşzamanlı prova](../../../scripts/cuzdan-eszamanli.py) eski ve yeni yolları ayrı
+  bağlantılardan dener. [SQL testi](../../../tests/unit/merkezi-kredi-sql.test.ts)
+  iade ve geri dönüşte ikinci kesintiyi denetler.
+
+**Geçiş sırası** Yeni tahta isteklerini durdur, eski sunucularda başlamış işleri
+bitir ve önceki kesintileri teslim kayıtlarıyla uzlaştır. Kredi göçünden sonra
+[doğrulama sorgusunu](../../../scripts/goc-sonrasi-dogrulama.sql) çalıştır.
+Uyumlu sunucu devreye girene kadar eski istemciler tahta üretemez. Uygulama geri
+alınırsa korumayı yerinde bırak. Bu göçün geri alma dosyası da tahta ücretini
+kapalı tutar. Daha eski bir veritabanı kopyası bu güvenceyi taşımaz.
+Bu kontrol mağaza fişlerini, ödeme bildirimlerini veya eski kesintileri çözmez.
+
 ## 29 Aralık · Tahta isteklerini iki yönde koruma
 
 [0c3b6d65 kaydı](https://github.com/cortexplus55/burhancortexplus/commit/0c3b6d65dbd5f588116835e0065f2fb22b59d61f) korunuyor. İlk başarılı yanıt tarayıcıya ulaşmadan kesildi. #941’in gerçek tahta düğmesi iade olmadan iade mesajı gösterdi, ardından yeni kimlikle ikinci istek gönderdi. Sunucuların ikisi de o adayken 10 kredi ve iki kayıt oluştu.

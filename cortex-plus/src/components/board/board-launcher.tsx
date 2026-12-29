@@ -16,7 +16,7 @@ import { creditCostsFor, creditLabel } from "@/lib/credits/config";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { notebookKey, readNotebook, type NotebookDraft } from "@/lib/board/notebook-draft";
 import {
-  boardIntentKey, boardRequestTag, clearBoardIntent, readBoardIntent, writeBoardIntent, type BoardIntent,
+  boardIntentKey, boardRequestTag, boardRetryPending, clearBoardIntent, readBoardIntent, writeBoardIntent, type BoardIntent,
 } from "@/lib/board/pending-board";
 import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
@@ -39,7 +39,7 @@ function walletLine(balance: unknown) {
 }
 
 type ViewState =
-  | { kind: "compose"; shortfall: boolean; message?: string; missing?: boolean }
+  | { kind: "compose"; shortfall: boolean; message?: string; missing?: { checkedAt: number; solution?: string | null } }
   | { kind: "waiting"; question: string; checking?: boolean }
   | { kind: "error"; question: string; refunded: boolean; requestId: string; wallet?: string; incompatible?: boolean }
   | { kind: "ready"; data: BoardResponse; question: string; receipt?: string };
@@ -150,7 +150,7 @@ function BoardSession({
       }
       const known = readBoardIntent(intentKey);
       // Başka sekmede başlayıp henüz gösterilmemiş bir isteği ezme.
-      if (known && known.requestId !== last?.requestId && !recover) {
+      if (known && !recover && (known.requestId !== last?.requestId || known.startedAt !== last?.startedAt)) {
         setLast(known);
         setDraft(text);
         setView({ kind: "compose", shortfall: false });
@@ -159,7 +159,8 @@ function BoardSession({
       const same = known && known.tag === boardRequestTag(known.requestId, text, solutionRef.current);
       const requestId = recover?.requestId ?? previousId ?? (same ? known.requestId : crypto.randomUUID());
       if (!recover && intentKey) {
-        const intent = { requestId, tag: boardRequestTag(requestId, text, solutionRef.current), startedAt: Date.now() };
+        const intent = { requestId, tag: boardRequestTag(requestId, text, solutionRef.current),
+          questionTag: boardRequestTag(requestId, text), startedAt: Date.now() };
         if (!writeBoardIntent(intentKey, intent)) {
           setDraft(text);
           setView({ kind: "compose", shortfall: false, message: BOARD_COPY.storageError });
@@ -172,6 +173,7 @@ function BoardSession({
       dropQuestionFromUrl();
       setView({ kind: "waiting", question: recover ? BOARD_COPY.checking : text, checking: !!recover });
       try {
+        const checkedAt = Date.now();
         const response = await fetch(endpoint, {
           method: "POST",
           credentials: "same-origin",
@@ -195,7 +197,11 @@ function BoardSession({
             setView({ kind: "compose", shortfall: false, message: [BOARD_COPY.refunded, walletLine(payload.balance)].filter(Boolean).join(" ") });
             return;
           }
-          const missing = response.status === 404 && payload?.code === "board_not_found";
+          const notFound = response.status === 404 && payload?.code === "board_not_found";
+          // Çözüm sekme kapandığında kaybolabilir. Varsa yalnız bellekte tut,
+          // böylece ücret onayında kontrol edilen içerik değişmez.
+          if (notFound && fromSolution && solutionRef.current === undefined) solutionRef.current = readSolution();
+          const missing = notFound ? { checkedAt, solution: solutionRef.current } : undefined;
           setView({ kind: "compose", shortfall: false, missing, message: [missing ? BOARD_COPY.missing : BOARD_COPY.pending, walletLine(payload?.balance)].filter(Boolean).join(" ") });
           return;
         }
@@ -312,7 +318,10 @@ function BoardSession({
     );
   }
 
-  const pending = !!last && !last.delivered && view.kind === "compose" && !view.missing;
+  const missing = view.kind === "compose" ? view.missing : undefined;
+  const retryBlocked = !!last && !!missing && boardRetryPending(last, missing.checkedAt, draft,
+    draft.trim() === initialQuestion.trim() ? missing.solution : null);
+  const pending = !!last && !last.delivered && view.kind === "compose" && (!missing || retryBlocked);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!pending) void start(draft);
@@ -355,7 +364,9 @@ function BoardSession({
           </>
         ) : (
           <form className="cx-board-compose" onSubmit={submit}>
-            {view.message && <p className="cx-board-wait-line">{view.message}</p>}
+            {view.message && <p className="cx-board-wait-line">{retryBlocked
+              ? "İlk isteğin hâlâ işleniyor olabilir. Aynı soru için tekrar kredi harcamadan önce işlemi kontrol et."
+              : view.message}</p>}
             {last && <button type="button" className={pending ? "cx-board-primary" : "cx-board-link"}
               onClick={() => void start("", undefined, last)} data-board-recover>
               {last.delivered ? BOARD_COPY.openPrevious : BOARD_COPY.checkPrevious}

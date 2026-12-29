@@ -12,6 +12,55 @@ STAGES = (10, 50, 100, 500, 1000)
 POOL_SIZE = 12
 
 
+async def check_board_writers(sql, user):
+    """The old server generates a different UUID on every resend."""
+    def key():
+        return f"board:{user}:{uuid.uuid4()}"
+
+    def legacy():
+        return f"""DO $$ BEGIN
+          PERFORM public.credit_reserve_amount('{user}', 'BOARD_LESSON_GENERATE', 5,
+            '{key()}', '{{"feature":"board_lesson","quantity":1}}'::jsonb);
+          RAISE EXCEPTION 'legacy debit accepted';
+        EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM <> 'board_update_required' THEN RAISE; END IF;
+        END $$"""
+
+    async def check_balance(expected, debits):
+        result = await sql(f"""SELECT period_credits+bonus_topup_credits,
+          (SELECT count(*) FROM public.credit_ledger WHERE user_id='{user}'
+             AND action_code='BOARD_LESSON_GENERATE' AND delta<0)
+          FROM public.credit_wallets WHERE user_id='{user}'""")
+        if result != [f"{expected}|{debits}"]:
+            raise RuntimeError("Tahta bakiyesi veya kesinti sayısı hatalı.")
+
+    before = int((await sql(f"SELECT period_credits+bonus_topup_credits FROM public.credit_wallets WHERE user_id='{user}'"))[0])
+    await asyncio.gather(*(sql(legacy()) for _ in range(POOL_SIZE)))
+    await check_balance(before, 0)
+    current = f"SELECT public.credit_reserve_board_v2('{user}',5,'{key()}')"
+    calls = await asyncio.gather(*(sql(current) for _ in range(POOL_SIZE)), *(sql(legacy()) for _ in range(POOL_SIZE)))
+    rid = uuid.UUID(calls[0][0])
+    if any(result != [str(rid)] for result in calls[:POOL_SIZE]):
+        raise RuntimeError("Aynı tahta birden çok kez ayrıldı.")
+    await sql(f"SELECT public.credit_commit('{rid}')")
+    # Response lost after commit. Neither an old retry nor a new replay may debit.
+    await asyncio.gather(sql(legacy()), sql(current))
+    await check_balance(before - 5, 1)
+    other = f"SELECT public.credit_reserve_board_v2('{user}',5,'{key()}')"
+    second = uuid.UUID((await sql(other))[0])
+    await check_balance(before - 10, 2)
+    await sql(f"SELECT public.credit_refund('{second}')")
+    await sql(f"""DO $$ BEGIN
+      PERFORM {other.removeprefix("SELECT ")};
+      RAISE EXCEPTION 'refunded request reopened';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM <> 'board_request_closed' THEN RAISE; END IF;
+    END $$""")
+    await check_balance(before - 5, 2)
+    print(f"board_trial old_blocked={2*POOL_SIZE+1} simultaneous_replays={POOL_SIZE} "
+          "first_debits=1 distinct_refunded=1 net_credits=5", flush=True)
+
+
 async def main():
     if (os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("DB_URL") != URL
             or os.getenv("VERCEL_ENV") or os.getenv("CP_FRESH_DB") != "1"):
@@ -81,6 +130,7 @@ async def main():
                   p95_ms=round(sorted(x[1] for x in results)[(n*95+99)//100-1]),
                   elapsed_ms=round((time.monotonic()-start)*1000),
                   charged=n-n//5, refunded=n//5, double_charges=0)), flush=True)
+        await check_board_writers(sql, ids[-1])
         # K069 / 10.6. Sağlayıcı çağrısı yok. Üç farklı siparişte bağımsız
         # bağlantılar aynı ödemeyi yazmaya çalışır. Yalnız biri teslim etmeli.
         for i, channel in enumerate(("PAYTR", "PLAY_STORE", "APP_STORE")):

@@ -480,6 +480,7 @@ describe("uçlar", () => {
       const b = await launch();
       expect(b.status).toBe(200);
       const first = await a.json();
+      expect((await recover({ requestId: requestId.toUpperCase() })).status).toBe(200);
       expect(await b.json()).toMatchObject({ mode: result.mode, boardId: first.boardId, saved: true, teacherName: "Duru" });
       const recovered = await recover();
       expect(recovered.status).toBe(200);
