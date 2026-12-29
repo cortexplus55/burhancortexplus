@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 // language pack installation, voice session or automatic answer submission.
 type Recognition = {
   lang: string; processLocally: boolean; start(): void; abort(): void;
-  onresult?: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+  onresult?: (e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void;
   onerror?: () => void; onend?: () => void;
 };
 type LocalSpeech = {
@@ -92,8 +92,12 @@ export function LessonDictation({ draft, edit, search = false }: { draft: string
       rec.onresult = e => {
         if (turn.current !== rec) return;
         if (document.hidden) return expire();
-        const transcript = e.results?.[0]?.[0]?.transcript;
-        const words = typeof transcript === "string" ? transcript.trim() : "";
+        // One event can contain several segments. Losing the last one can invert
+        // the student's claim ("… değil"). Each segment's other entries are alternatives.
+        const segments = Array.from(e.results ?? []);
+        if (segments.some(segment => segment.isFinal === false)) return;
+        const parts = segments.map(segment => segment[0]?.transcript?.trim());
+        const words = parts.every(Boolean) ? parts.join(" ") : "";
         const merged = [draft, words].filter(Boolean).join(" ");
         if (!words || changed.current !== draft || merged.length > 600) return finish("Yazını korudum. Duyamadığım kısmı yazar mısın?");
         edit(merged);

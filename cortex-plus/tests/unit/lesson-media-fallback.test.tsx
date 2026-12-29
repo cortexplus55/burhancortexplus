@@ -132,3 +132,21 @@ it.each(["hidden", "typed", "late-result"])("dikte görünürlük olayı gecikse
   expect(edit).not.toHaveBeenCalled();
   expect(screen.getByText("Dikte durdu. Yazın korundu.")).toBeTruthy();
 });
+
+it("sesli cevapta ikinci öbekteki olumsuzluğu atmaz ve kendiliğinden göndermez", async () => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const edit=vi.fn();
+  class Local {
+    static available=async()=>"available";
+    get processLocally(){return true;}
+    set processLocally(v:boolean){expect(v).toBe(true);}
+    onresult?: (event:unknown)=>void;
+    start(){
+      this.onresult?.({results:[[{transcript:"Üçe iki"}],[{transcript:"değil, ikiye üç."}]]});
+    }
+  }
+  vi.stubGlobal("SpeechRecognition",Local);
+  render(<LessonDictation draft="" edit={edit}/>);
+  await act(async()=>{fireEvent.click(screen.getByText("Sesle yaz · cihazda"));});
+  expect(edit).toHaveBeenCalledExactlyOnceWith("Üçe iki değil, ikiye üç.");
+});

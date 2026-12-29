@@ -3,6 +3,7 @@ import "server-only";
 import { localPracticeAction } from "@/lib/learning/local-practice/server";
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api/guards";
+import { asksForSupport } from "@/lib/learning/response-evidence";
 import { meaningEnabled, tryMeaning } from "../meaning";
 import { buildLessonRetryCheck, sealSectionCheck, resolveCheckForGrade, gradeLessonSectionCheck, type CheckGradeVariant, type LessonCheckAnswer } from "@/lib/learning/lesson-play";
 import { readLessonV2, readLessonV3 } from "@/lib/learning/lesson-v3";
@@ -42,11 +43,12 @@ export async function gradeCheckAction(context: NodeContext): Promise<NextRespon
   // sonra mühürlü tekrar gönderilir (cevap zaten açık).
   // Tekrarın "doğrusu" (22 Ekim 2026 inceleme): yazarın tam öğesi kendi doğrusunu taşır; kodun kurduğu tekrar aynı
   // olgunun başka ifadesidir. Not olduğu gibi verilir.
-  const result = gradeLessonSectionCheck(lesson, sectionIndex, checkAnswer, variant, prepLanguage(prep.learning_preferences));
+  let result = gradeLessonSectionCheck(lesson, sectionIndex, checkAnswer, variant, prepLanguage(prep.learning_preferences));
   if (!result) return errorResponse(400, "invalid_input");
   const section = lesson?.sections?.[sectionIndex];
   // Doğrulanmış bir parçayı veya geçiş isteğini model tam bir yanıta çeviremez.
-  if (result.unmeasured && !result.clarification && section?.check?.type === "explain" && meaningEnabled(userId)) {
+  if (result.unmeasured && !result.clarification && section?.check?.type === "explain" &&
+      !asksForSupport(checkAnswer.text ?? "") && meaningEnabled(userId)) {
     const language = prepLanguage(prep.learning_preferences);
     const body = section.body ?? "";
     const check = resolveCheckForGrade(section.check, variant, language, body);
@@ -55,11 +57,14 @@ export async function gradeCheckAction(context: NodeContext): Promise<NextRespon
       check, text: checkAnswer.text, index: sectionIndex, variant,
     });
     if (verified) {
-      if (!verified.unmeasured && variant === "primary") verified.retryCheck = sealSectionCheck(buildLessonRetryCheck(section.check, language, body));
-      return NextResponse.json({ ok: true, ...verified });
+      // The same source and novelty checks apply to either grading path.
+      result = { ...verified };
+      if (!result.unmeasured && variant === "primary") {
+        result.retryCheck = sealSectionCheck(buildLessonRetryCheck(section.check, language, body));
+      }
     }
   }
-  if (variant === "primary" && !result.correct && !result.half && !result.unmeasured && section?.check?.repairExample) {
+  if (variant === "primary" && !result.correct && !result.half && !result.unmeasured && !result.ratioIssue && section?.check?.repairExample) {
     const original = readLessonV3(attempt.payload.lesson);
     if (original) result.repairExample = freshRepairExample(original, sectionIndex, result);
   }

@@ -66,12 +66,17 @@ function energy(text: string) {
   const { intro, problem, solution } = evidence;
   const task = (prompt: string) => ({
     check: { type: "explain", prompt, expectedPoints: ["enerji sağlar"], explanation: intro },
-    alternatives: [["enerji verir", "enerji veriyor", "enerji sağlıyor", "enerji kaynağıdır", "gereken enerjiyi sağlar", "enerjisini sağlar",
-      "ışık enerji sağlar", "güneş ışığı enerji sağlar", "şeker üretmek için enerji veriyor", "fotosentez için enerji sağlar"]],
+    alternatives: [["enerji verir", "enerji kaynağıdır", "gereken enerjiyi sağlar", "enerjisini sağlar",
+      "ışık enerji sağlar", "güneş ışığı enerji sağlar", "enerjiyi güneş ışığı veriyor",
+      "enerjiyi ışık sağlar", "bitki enerjisini ışıktan alıyor", "şeker üretmek için enerji veriyor", "fotosentez için enerji sağlar"]],
     misconceptions: [
-      ...["su", "karbondioksit"].flatMap(material => ["enerji sağlar", "enerji verir", "enerji kaynağıdır"]
-        .map(role => ({ phrase: material + " " + role, point: 0 }))),
-      { phrase: "su sağlar", point: 0 }, { phrase: "şekere dönüşür", point: 0 }, { phrase: "şekere dönüşüyor", point: 0 }],
+      ...["su", "karbondioksit"].flatMap((material, index) => [
+        material + " enerji sağlar", material + " enerji verir", material + " enerji kaynağıdır",
+        "enerjiyi " + material + " verir", "enerjiyi " + material + " sağlar",
+      ].map(phrase => ({ phrase, point: index + 1 }))),
+      { phrase: "su sağlar", point: 0 }, { phrase: "ışık su sağlar", point: 0 },
+      { phrase: "şekere dönüşür", point: 3 }, { phrase: "ışık şekere dönüşür", point: 3 },
+      { phrase: "şekere dönüşüyor", point: 3 }, { phrase: "ışık şekere dönüşüyor", point: 3 }],
   });
   const repair = "Bir fırında un malzemedir. Fırını çalıştıran elektrik ise enerji verir. Bitkide su ve karbondioksit malzeme, ışık enerji kaynağıdır.";
   return {
@@ -83,7 +88,10 @@ function energy(text: string) {
       { type: "say", text: "Işık ise fotosentez için enerji verir." },
       { type: "write", text: "Enerji • Işık" },
     ] },
-    repairs: [{ text: repair, board: board("Fırın örneği", repair, "Un → malzeme    Elektrik → enerji") }],
+    repairs: ["", "Su besinin yapımına katılır. Enerjiyi ışık verir. ",
+      "Karbondioksit besinin yapımına katılır. Enerji ışıktan gelir. ",
+      "Işık şekerin yapımına enerji verir. Şekerin maddesi su ve karbondioksitten gelir. "]
+      .map(lead => ({ text: lead + repair, board: board("Fırın örneği", repair, "Un → malzeme    Elektrik → enerji") })),
     apply: task("Bir okul serasında bitkilere lamba tutuluyor. Işık fotosentez için ne sağlar?"),
     retry: task("Bir fideyi karanlık dolaptan pencereye aldın. Güneş ışığının besin üretimindeki görevi ne?"),
     transfer: task("Özdeş iki su bitkisinden biri ışık alırken diğeri örtülü. Işık alan bitkinin fotosentez yapmasına ışık nasıl katkı verir?"),

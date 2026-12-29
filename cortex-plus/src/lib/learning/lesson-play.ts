@@ -4,6 +4,7 @@
  * Notlandırma sunucuda yapılır.
  */
 
+import { ratioVerdict, type RatioIssue } from "./ratio-reasoning";
 import { requestsSkip } from "./turn-intent";
 import { explainEvidence, needsClarification, followUp, partialFollowUp, correctionMessage, type AnswerRubric } from "./response-evidence";
 import { decimalKey, parseNumberResponse, supportedReason, unitKey } from "./number-response";
@@ -402,6 +403,7 @@ export function gradeExplainAnswer(
 }
 
 export type GradeCheckResult = {
+  ratioIssue?: RatioIssue;
   repairExample?: { prompt: string; solution: string };
   /** Ne yanlış ne başarı. Cevabı açıklama, tekrara alma, ilerlemeye yazma. */
   unmeasured?: true;
@@ -461,6 +463,8 @@ export function gradeSectionCheck(
   }
   if (check.type === "numerical") {
     const expected = check.answer ?? "";
+    const ratio = ratioVerdict(check.prompt, expected, text);
+    if (ratio) return "unmeasured" in ratio ? ratio : { ...base, ...ratio };
     const parsed = parseNumberResponse(text, expected, check.prompt);
     if (parsed.kind === "clarify") return clarify("Sonucu tek bir değerle, varsa birimiyle yazar mısın?");
     const graded = gradeNumericalAnswer(parsed.value, expected);
@@ -487,7 +491,8 @@ export function gradeSectionCheck(
     const correct = evidence.kind === "correct";
     return {
       ...base, correct, expectedPoints: points, pointMatches: evidence.matched,
-      message: correct ? explanationSummary(count, points.length) : correctionMessage(check.explanation, check.whyWrong),
+      message: correct ? explanationSummary(count, points.length) :
+        "feedback" in evidence ? evidence.feedback : correctionMessage(check.explanation, check.whyWrong),
       ...(evidence.kind === "incorrect" ? { repairPoint: evidence.point } : {}),
     };
   }

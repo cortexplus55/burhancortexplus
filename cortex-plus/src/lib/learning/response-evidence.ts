@@ -329,6 +329,36 @@ function contradicts(answer: string[], key: string[]): boolean {
   return false;
 }
 
+// Two complete, separately attributed observations. Absolute levels ("yüksek"),
+// incomplete pairs and ambiguous subjects cannot establish a direction.
+function pairedChanges(text: string, points: string[], prompt: string) {
+  if (points.length !== 2 || text.length > 220) return;
+  const question = /^(\p{L}+) ve (\p{L}+) (?:nasıl|hangi yönde) değişir\??$/u.exec(normalize(prompt));
+  if (!question || question[1] === question[2]) return;
+  const direction = (v: string) => /^(?:artar|artıyor|yükselir|yükseliyor)$/u.test(v) ? 1 :
+    /^(?:azalır|azalıyor|düşer|düşüyor)$/u.test(v) ? -1 : 0;
+  const read = (line: string) => {
+    const parts = /^(\p{L}+)(?: d[ae])? (\p{L}+)$/u.exec(normalize(line).replace(/[.!]$/u, ""));
+    if (!parts || !direction(parts[2]) || !question.slice(1).includes(parts[1])) return;
+    return { subject: parts[1], sign: direction(parts[2]) };
+  };
+  const [a, b] = points.map(read);
+  if (!a || !b || a.subject === b.subject) return;
+  const clauses = normalize(text).split(/(?:[,;.] +| ve )/u);
+  if (clauses.length !== 2) return;
+  const [x, y] = clauses.map(read);
+  if (!x || !y || x.subject === y.subject) return;
+  const matched = [a,b].map(key => key.sign === (key.subject === x.subject ? x.sign : y.sign));
+  if (matched.every(Boolean)) return { kind: "correct" as const, matched };
+  const point = matched.indexOf(false);
+  const focus = point === 0 ? a : b;
+  const right = point === 0 ? b : a;
+  const lead = matched.some(Boolean) ? "Bir noktayı ayıralım. " + right.subject + " için söylediğin yön doğru. " :
+    "İki değişimin yönü ters. ";
+  const feedback = lead + "Kaynakta " + focus.subject + (focus.sign > 0 ? " artıyor." : " azalıyor.");
+  return { kind: "incorrect" as const, point, matched, feedback };
+}
+
 /**
  * A phrase consumes the whole claim, not a bag of key words. Up to four independently
  * authored criteria may occur in either order. Every extra assertion must also be
@@ -337,7 +367,10 @@ function contradicts(answer: string[], key: string[]): boolean {
 export function explainEvidence(
   text: string, points: string[], prompt = "", explanation = "", rubric?: AnswerRubric,
 ) {
-  const input = words(text);
+  // Strip only an assertion frame, never a negation, condition or uncertain word.
+  const claim = text.trim().replace(/^(?:[Bb]ence|[Bb]enim cevabım|[Cc]evabım)[,:]? +/u, "")
+    .replace(/ diye (?:düşünüyorum|düşündüm)[.!]?$/u, "");
+  const input = words(claim);
   if (/^(?:seçerim|seçiyorum|seçtim|derim)$/u.test(input.at(-1) ?? "")) input.pop();
   const empty = points.map(() => false);
   const unclear = { kind: "clarify" as const, matched: empty };
@@ -348,6 +381,8 @@ export function explainEvidence(
     }
     return unclear;
   }
+  const pair = pairedChanges(claim, points, prompt);
+  if (pair) return pair;
   const independent = points.length > 1 && input.length <= 48 &&
     !input.some(t => connectors.has(t) && t !== "ve" && t !== "and") ? points.map(words) : null;
   const canonical = points.map((p, i) => {
@@ -376,7 +411,23 @@ export function explainEvidence(
     });
     return [...base, ...alternatives];
   });
-  const wrong = rubric?.misconceptions?.find(m => includesPhrase(input, words(m.phrase)));
+  // Only a complete reviewed misconception can close a turn. Quoting a distractor
+  // in a longer statement (including a correction) is not a confirmed miss.
+  const wrong = rubric?.misconceptions?.find(m => {
+    const phrase = words(m.phrase);
+    const same = (given: string[], form: string[]) => given.length === form.length && isPhrase(given, 0, form);
+    return [phrase, ...equivalentRelations(phrase, prompt)].some(form => {
+      if (same(input, form)) return true;
+      // A rubric may omit the explicit subject used in the source statement.
+      if (form.length > 1 && input[0] === words(explanation)[0] && same(input.slice(1), form)) return true;
+      // A correctly attributed first observation can accompany a second, wrong one.
+      if (points.length !== 2) return false;
+      return candidates[1 - m.point]?.some(other => ["ve", "ama", ""].some(link => {
+        const join = link ? [link] : [];
+        return same(input, [...other, ...join, ...form]) || same(input, [...form, ...join, ...other]);
+      }));
+    });
+  });
   if (wrong) {
     if (hasDenial(input)) return unclear;
     const conflict = candidates[wrong.point]?.some(c => includesPhrase(input, c) && !includesPhrase(words(wrong.phrase), c));

@@ -26,7 +26,7 @@ export function freshRepairExample(lesson: LessonV3, index: number, grade: Grade
     return x === y || (Math.min(x.length, y.length) >= 12 && (x.includes(y) || y.includes(x))) ||
       nearDuplicate(x, y);
   }
-  const used = [check.prompt, check.explanation, grade.retryCheck?.prompt, grade.explanation,
+  const used = [check.prompt, check.explanation, grade.retryCheck?.prompt, grade.explanation, grade.message,
     grade.whyWrong, grade.whyRight, ...(grade.optionWhy ?? [])];
   for (const part of lesson.screens.slice(0, index + 1)) {
     for (const block of part.blocks) {

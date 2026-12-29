@@ -46,3 +46,18 @@ describe("Sınavsız dersin gerçek kayıt geçişleri", () => {
     expect(advance(p, application, answer("Mektup."), now)).toMatchObject({ answers: { apply: { correct: true } } });
   });
 });
+
+it("ışığın görevi için karışan rolü tanır, başka cümleye yanlış yazmaz",()=>{
+  const p=sample(example);
+  for (const [text, clue] of [["Bence enerjiyi su veriyor.","Su"],["Işık şekere dönüşüyor diye düşündüm.","şeker"]]){
+    const miss=advance(p,application,answer(text),now) as Checkpoint;
+    expect(miss).toMatchObject({phase:"repair",answers:{apply:{correct:false}}});
+    const feedback=view(p,miss,now).feedback;
+    expect(feedback).toContain(clue);
+    expect(feedback).toContain("Bir fırında");
+  }
+  for(const text of ["Bence enerjiyi güneş ışığı veriyor.","Bitki enerjisini ışıktan alıyor."])
+    expect(advance(p,application,answer(text),now)).toMatchObject({answers:{apply:{correct:true}}});
+  for(const text of ["Benim için su enerji sağlar yazan soru zor.", "Hangi kitapta ışık şekere dönüşüyor yazıyor", "Su enerji sağlar demedim","Işık su sağlar mı?", "Su enerji sağlar ama emin değilim"])
+    expect(advance(p,application,answer(text),now)).toBe("unclear");
+});
