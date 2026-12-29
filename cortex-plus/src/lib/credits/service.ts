@@ -150,17 +150,19 @@ export async function reserveCredits(
     return { ok: false, reason: "insufficient_credits", refusal: { kind: "photo_abuse" } };
   }
 
-  const reservation = {
-    p_user_id: userId,
-    p_amount: Math.max(0, Math.trunc(amount)),
-    p_idempotency_key: idempotencyKey,
-  };
+  const charge = Math.max(0, Math.trunc(amount));
   // Eski şemada veya belirsiz RPC yanıtında ikinci bir ücret yolu deneme.
   const { data, error } = actionCode === "BOARD_LESSON_GENERATE"
-    ? await service.rpc("credit_reserve_board_v2", reservation)
+    ? await service.rpc("credit_reserve_board_v2", {
+        p_user_id: userId,
+        p_amount: charge,
+        p_idempotency_key: idempotencyKey,
+      })
     : await service.rpc("credit_reserve_amount", {
-        ...reservation,
+        p_user_id: userId,
         p_action_code: actionCode,
+        p_amount: charge,
+        p_idempotency_key: idempotencyKey,
         p_metadata: { ...(options.metadata ?? {}), feature: featureForAction(actionCode), quantity },
       });
 
