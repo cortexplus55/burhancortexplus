@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Mağaza inceleme hesabı (10 Aralık 2026, L-1). App Store ve Google Play incelemesi için tek hesap: 30 günlük Plus,
- * hazır müfredattan bir örnek hazırlık. Model çağrısı yok; öğrenciye düşen kredi 0 (aşağıda).
+ * Mağaza inceleme hesabı (10 Aralık 2026, L-1). App Store ve Google Play incelemesi için tek hesap: 30 günlük Pro,
+ * hazır müfredattan bir örnek hazırlık. İlk dersin arka planda hazırlanmasına uygulama karar verir.
  *
  *   REVIEW_SEED_ONAY=evet node scripts/seed-review-account.mjs            # açar ya da günceller
  *   REVIEW_SEED_ONAY=evet node scripts/seed-review-account.mjs --dry-run  # yalnız ne yapacağını söyler
@@ -14,17 +14,13 @@
  *  - Hesap yönetici API'siyle, e-posta göndermeyen yolla açılır (`email_confirm: true`). Hoş geldin ve davet e-postası
  *    "gönderildi" işaretlenir; hatırlatma e-postası kapalı.
  *  - Hazırlık kurulumun KENDİ ucundan (`/api/learning/exam-prep/create`, resmî müfredat gövdesi) kurulur: aynı kod yolu,
- *    model yok. Belgesiz kurulum 2 Kredi düşer; ardından paket kredisi yeniden 600'e yazıldığı için hesapta 0 harcanmış
- *    görünür (`grant_period_credits` havuzu yeniler, eklemez).
+ *    önce paket açılır. İlk kurulumun 2 kredisi geri konur. Aynı dönemde tekrar çalıştırma harcanan krediyi korur.
  *  - Servis anahtarı yalnız yerel ortamdan (`.env.local`, `SUPABASE_SECRET_KEY`).
  */
 import { pathToFileURL } from "node:url";
 import nextEnv from "@next/env";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
-
-const ROOT = process.cwd();
-nextEnv.loadEnvConfig(ROOT, false, { info() {}, error: console.error });
 
 const args = process.argv.slice(2);
 const REMOVE = args.includes("--remove");
@@ -35,6 +31,8 @@ export const PROJECT_REF = "dgjfyewgrukglsehyntc";
 export const REVIEW_PLAN_CREDITS = 600;
 export const REVIEW_PLAN_SLUG = "plus-aylik";
 export const REVIEW_PLAN_DAYS = 30;
+export const REVIEW_MIN_LESSON_CREDITS = 6;
+export const REVIEW_SETUP_COST = 2;
 /** Örnek hazırlık: resmî kurulum ağacından TYT Temel Matematik'in ilk üniteleri. */
 export const REVIEW_SUBJECT_KEY = "tyt-matematik";
 export const REVIEW_UNIT_COUNT = 4;
@@ -57,6 +55,7 @@ let service;
 
 /** Ortam ve onay denetimi; yalnız komut satırından çalıştırılınca (içe aktarılınca değil). */
 function boot() {
+  nextEnv.loadEnvConfig(process.cwd(), false, { info() {}, error: console.error });
   if (process.env.REVIEW_SEED_ONAY !== "evet") die("Onay yok: REVIEW_SEED_ONAY=evet ile çalıştırın. Hiçbir şey yapılmadı.", 2);
   url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? "";
   const secret = process.env.SUPABASE_SECRET_KEY?.trim();
@@ -64,6 +63,7 @@ function boot() {
   email = process.env.REVIEW_ACCOUNT_EMAIL?.trim().toLowerCase() ?? "";
   password = process.env.REVIEW_ACCOUNT_PASSWORD ?? "";
   appUrl = (process.env.REVIEW_APP_URL?.trim() || "https://cortexplus.app").replace(/\/$/, "");
+  if (appUrl !== "https://cortexplus.app") die("Oturum yalnız Cortex Plus adresine gönderilebilir.", 2);
   if (!url || !secret || !publishable) die("NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ya da SUPABASE_SECRET_KEY yerelde yok.", 2);
   ref = /^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(url)?.[1] ?? "";
   if (ref !== PROJECT_REF) die(`Supabase projesi ${ref || "?"}; yalnız ${PROJECT_REF} için çalışır.`, 2);
@@ -83,7 +83,8 @@ const isMissingTable = (error) => error && (error.code === "42P01" || error.code
 
 async function must(label, promise) {
   const { error, data } = await promise;
-  if (error && !isMissingTable(error)) throw new Error(`${label}: ${error.code ?? ""} ${error.message ?? ""}`.trim());
+  // Eksik tablo yalnız kaldırmada tolere edilir. Ham hata metni kişisel veri içerebilir.
+  if (error) throw new Error(`${label} başarısız (${error.code ?? "?"})`);
   return data;
 }
 
@@ -110,37 +111,45 @@ async function upsertAccount() {
     user_metadata: { full_name: "App Review" },
   };
   const existing = await reviewUser();
-  if (existing) {
-    const { error } = await service.auth.admin.updateUserById(existing.id, attrs);
-    if (error) throw new Error(`güncellenemedi (${error.code ?? error.status ?? "?"})`);
-    return existing.id;
-  }
+  // Tekrar çalıştırma açık test oturumlarını ve parolayı değiştirmez.
+  if (existing) return existing.id;
   const { data, error } = await service.auth.admin.createUser({ email, ...attrs });
   if (error || !data?.user) throw new Error(`açılamadı (${error?.code ?? error?.status ?? "?"})`);
   return data.user.id;
 }
 
 async function seedProfile(id) {
-  const { data: profile } = await service.from("profiles").select("id, onboarding_completed_at").eq("id", id).maybeSingle();
+  const profile = await must("profil okuma", service.from("profiles")
+    .select("id, onboarding_completed_at, deleted_at, suspended_at, primary_role").eq("id", id).single());
+  if (profile?.primary_role !== "student" || profile.deleted_at || profile.suspended_at ||
+      await must("rol", service.rpc("is_admin", { uid: id })) !== false) {
+    throw new Error("Etkin inceleme öğrencisi doğrulanamadı.");
+  }
   const fields = {
     full_name: "App Review",
     grade_level: "12",
     primary_role: "student",
     study_reminder_email: false,
-    deleted_at: null,
     onboarding_completed_at: profile?.onboarding_completed_at ?? new Date().toISOString(),
   };
-  if (profile) await must("profil", service.from("profiles").update(fields).eq("id", id));
-  else await must("profil", service.from("profiles").insert({ id, ...fields }));
+  await must("profil", service.from("profiles").update(fields).eq("id", id).select("id").single());
   for (const template of ["once:welcome", "once:referral_invite"]) {
-    const { data } = await service.from("email_events").select("id").eq("user_id", id).eq("template_key", template).limit(1);
+    const data = await must(template, service.from("email_events").select("id").eq("user_id", id).eq("template_key", template).limit(1));
     if (!data?.length) await must(template, service.from("email_events").insert({ user_id: id, template_key: template, status: "sent" }));
   }
 }
 
-async function seedPlan(id, now) {
-  const { data: plan, error } = await service.from("plans").select("id, billing_period").eq("slug", REVIEW_PLAN_SLUG).maybeSingle();
-  if (error || !plan) throw new Error(`plan bulunamadı: ${REVIEW_PLAN_SLUG}`);
+async function seedPlan(db, id, now) {
+  const plan = await must("plan", db.from("plans").select("id, billing_period").eq("slug", REVIEW_PLAN_SLUG).single());
+  const existing = await must("abonelik okuma", db.from("subscriptions")
+    .select("id, plan_id, current_period_end, auto_renew, trial_until").eq("user_id", id).eq("status", "active").maybeSingle());
+  if (existing) {
+    if (existing.plan_id !== plan.id || existing.auto_renew !== false || existing.trial_until || !Date.parse(existing.current_period_end)) {
+      throw new Error("Başka bir aboneliğin üzerine yazılamaz.");
+    }
+    const end = new Date(existing.current_period_end);
+    if (end > now) return end;
+  }
   const end = new Date(now.getTime() + REVIEW_PLAN_DAYS * DAY_MS);
   const stamp = now.toISOString();
   const sub = {
@@ -152,38 +161,32 @@ async function seedPlan(id, now) {
     trial_until: null,
     cancel_at_period_end: false,
     auto_renew: false,
-    // Sessiz hesap: dönem sonu hatırlatması ve bitiş bildirimi "gönderildi" sayılır.
     renewal_reminder_sent_at: stamp,
     expired_notified_at: stamp,
     updated_at: stamp,
   };
-  const { data: subs } = await service.from("subscriptions").select("id").eq("user_id", id).order("updated_at", { ascending: false });
-  if (subs?.length) {
-    const [latest, ...older] = subs;
-    if (older.length) await must("abonelik", service.from("subscriptions").update({ status: "inactive", updated_at: stamp }).in("id", older.map((s) => s.id)));
-    await must("abonelik", service.from("subscriptions").update(sub).eq("id", latest.id));
-  } else {
-    await must("abonelik", service.from("subscriptions").insert({ user_id: id, ...sub }));
-  }
+  const rows = db.from("subscriptions");
+  const change = existing
+    ? rows.update(sub).eq("id", existing.id).eq("user_id", id).eq("current_period_end", existing.current_period_end)
+    : rows.insert({ user_id: id, ...sub });
+  await must("abonelik", change.select("id").single());
   return end;
 }
 
-/** Paket kredisini 600'e yazar (havuzu yeniler, eklemez); her çalıştırma yeni anahtar. */
-async function grantCredits(id, end) {
-  await must(
-    "paket kredisi",
-    service.rpc("grant_period_credits", {
-      p_user_id: id,
-      p_amount: REVIEW_PLAN_CREDITS,
-      p_expires_at: end.toISOString(),
-      p_idempotency_key: `review-seed:${id}:${Date.now()}`,
-      p_metadata: { source: "review_seed" },
-    }),
-  );
+// Aynı dönemde yeniden deneme önceden harcanan kredileri geri yüklememeli.
+async function grantCredits(db, id, end, phase) {
+  const result = await must("paket kredisi", db.rpc("grant_period_credits", {
+    p_user_id: id,
+    p_amount: REVIEW_PLAN_CREDITS,
+    p_expires_at: end.toISOString(),
+    p_idempotency_key: `review-seed:${id}:${end.getTime()}:${phase}`,
+    p_metadata: { source: "review_seed" },
+  }));
+  if (result?.ok !== true) throw new Error("Paket kredisi tanımlanamadı.");
 }
 
 /** Hesabın oturum çerezleri (@supabase/ssr kendi biçiminde yazar); ekrana ve kayda yazılmaz. */
-async function sessionCookieHeader() {
+async function reviewSession(id) {
   const jar = new Map();
   const auth = createServerClient(url, publishable, {
     cookies: {
@@ -191,9 +194,12 @@ async function sessionCookieHeader() {
       setAll: (list) => list.forEach(({ name, value }) => (value ? jar.set(name, value) : jar.delete(name))),
     },
   });
-  const { error } = await auth.auth.signInWithPassword({ email, password });
+  const { data, error } = await auth.auth.signInWithPassword({ email, password });
   if (error) throw new Error(`giriş yapılamadı (${error.code ?? error.status ?? "?"})`);
-  return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join("; ");
+  if (data?.user?.id !== id || data.user.app_metadata?.review !== true || !jar.size) {
+    throw new Error("İnceleme oturumu doğrulanamadı.");
+  }
+  return { user: data.user, cookie: [...jar.entries()].map(([name, value]) => `${name}=${value}`).join("; ") };
 }
 
 /** Resmî kurulum ağacından (herkese açık, model yok) örnek hazırlığın gövdesi. */
@@ -225,22 +231,74 @@ export function reviewPrepBody(tree, examDate) {
   };
 }
 
-async function seedPrep(id, now) {
-  const { data: existing } = await service.from("exam_preps").select("id").eq("user_id", id).eq("title", REVIEW_PREP_TITLE).limit(1).maybeSingle();
-  if (existing) return { id: existing.id, created: false };
+async function createPrep(cookie, now) {
   const treeResponse = await fetch(`${appUrl}/api/curriculum/setup?sinav=yks`, { cache: "no-store" });
   if (!treeResponse.ok) throw new Error(`kurulum ağacı okunamadı (${treeResponse.status})`);
   const examDate = istanbulDay(new Date(now.getTime() + 60 * DAY_MS));
   const body = reviewPrepBody(await treeResponse.json(), examDate);
-  const cookie = await sessionCookieHeader();
   const response = await fetch(`${appUrl}/api/learning/exam-prep/create`, {
     method: "POST",
+    redirect: "error",
     headers: { "content-type": "application/json", origin: appUrl, cookie },
     body: JSON.stringify(body),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok || typeof result.prepId !== "string") throw new Error(`hazırlık kurulamadı (${response.status} ${result.error ?? ""})`.trim());
-  return { id: result.prepId, created: true };
+  if (!response.ok || result?.ok !== true || !result.prepId) throw new Error(`hazırlık kurulamadı (${response.status})`);
+  return result.prepId;
+}
+
+async function verifyPrep(db, id, prepId, now) {
+  const prep = await must("hazırlık", db.from("exam_preps").select("exam_date, schedule_v2, learning_preferences")
+    .eq("id", prepId).eq("user_id", id).eq("title", REVIEW_PREP_TITLE).single());
+  const topics = await must("konular", db.from("exam_prep_topics").select("id").eq("exam_prep_id", prepId));
+  const lesson = await must("ilk ders", db.from("exam_prep_nodes").select("status, session_meta")
+    .eq("exam_prep_id", prepId).eq("kind", "lesson").order("sort_order").limit(1).single());
+  if (!prep.exam_date || prep.exam_date < istanbulDay(now) || topics?.length !== REVIEW_UNIT_COUNT ||
+      prep.learning_preferences?.officialPlan?.units?.length !== REVIEW_UNIT_COUNT ||
+      lesson?.status !== "ready" || (prep.schedule_v2 && !topics.some((t) => t.id === lesson.session_meta?.topicId))) {
+    throw new Error("Örnek hazırlık ya da ilk ders hazır değil. Mevcut ilerleme değiştirilmedi.");
+  }
+}
+
+/** Giriş doğrulandıktan sonra çalışır. İstemci ve kurulum çağrısı yerel provada taklit edilir. */
+export async function prepareReviewLesson(db, user, now, create) {
+  if (!user?.id || user.app_metadata?.review !== true) throw new Error("İnceleme hesabı doğrulanamadı.");
+  const id = user.id;
+  const existing = await must("hazırlık okuma", db.from("exam_preps").select("id")
+    .eq("user_id", id).eq("title", REVIEW_PREP_TITLE).maybeSingle());
+  if (existing) await verifyPrep(db, id, existing.id, now);
+  const end = await seedPlan(db, id, now);
+  const readWallet = () => must("cüzdan", db.from("credit_wallets")
+    .select("period_expires_at, period_credits").eq("user_id", id).single());
+  let wallet = await readWallet();
+  // Yönetici API'siyle açılan yeni hesapta hoş geldin kredisi yok. Yol kurulumundan önce bakiye gerekir.
+  if (Date.parse(wallet.period_expires_at) !== end.getTime()) {
+    await grantCredits(db, id, end, "start");
+    wallet = await readWallet();
+  }
+  if (!existing) {
+    if (wallet.period_credits !== REVIEW_PLAN_CREDITS || Date.parse(wallet.period_expires_at) !== end.getTime()) {
+      throw new Error("Kurulum öncesi paket kredisi doğrulanamadı.");
+    }
+    const prepId = await create();
+    await verifyPrep(db, id, prepId, now);
+    // Eşzamanlı başka bir harcama varsa üzerine yazma.
+    const after = await readWallet();
+    if (after.period_credits !== REVIEW_PLAN_CREDITS - REVIEW_SETUP_COST || Date.parse(after.period_expires_at) !== end.getTime()) {
+      throw new Error("Kurulum harcaması doğrulanamadı.");
+    }
+    await grantCredits(db, id, end, "ready");
+  }
+  const ctx = await must("oturum kontrolü", db.rpc("get_session_user_context", { p_user_id: id }));
+  const balance = ctx?.wallet?.period_credits;
+  if (ctx?.active !== true || ctx.is_admin !== false || ctx.profile?.primary_role !== "student" ||
+      !ctx.profile.onboarding_completed_at || ctx.subscription?.status !== "active" ||
+      ctx.subscription.plans?.slug !== REVIEW_PLAN_SLUG || Date.parse(ctx.subscription.current_period_end) !== end.getTime() ||
+      Date.parse(ctx.wallet?.period_expires_at) !== end.getTime() || ctx.wallet?.period_credits_total !== REVIEW_PLAN_CREDITS ||
+      !Number.isInteger(balance) || balance < REVIEW_MIN_LESSON_CREDITS || balance > REVIEW_PLAN_CREDITS || (!existing && balance !== REVIEW_PLAN_CREDITS)) {
+    throw new Error("Öğrenci, abonelik veya kredi doğrulaması başarısız.");
+  }
+  return { end, created: !existing, balance };
 }
 
 // Kaldırmada silinen tablolar: hesap silme işçisinin listesiyle aynı aile (`seed-e2e-users.mjs`).
@@ -275,17 +333,17 @@ async function main() {
     return;
   }
   if (DRY) {
-    console.log(`  hesap: ${(await reviewUser()) ? "güncellenecek" : "açılacak"} · Plus ${REVIEW_PLAN_DAYS} gün · ${REVIEW_PLAN_CREDITS} Paket Kredisi · örnek hazırlık`);
+    console.log((await reviewUser())
+      ? "  Mevcut inceleme hesabının girişi, aboneliği ve örnek hazırlığı kontrol edilecek."
+      : `  Yeni inceleme hesabı · Pro ${REVIEW_PLAN_DAYS} gün · ${REVIEW_PLAN_CREDITS} Paket Kredisi · örnek hazırlık`);
     return;
   }
   const now = new Date();
   const id = await upsertAccount();
+  const { user, cookie } = await reviewSession(id);
   await seedProfile(id);
-  const end = await seedPlan(id, now);
-  const prep = await seedPrep(id, now);
-  // Kurulumun 2 Kredisi bu yazımla sıfırlanır: hesap 600 Paket Kredisiyle açılır.
-  await grantCredits(id, end);
-  console.log(`  hesap hazır · Plus bitişi ${istanbulDay(end)} · hazırlık ${prep.created ? "kuruldu" : "zaten var"}`);
+  const { end, created, balance } = await prepareReviewLesson(service, user, now, () => createPrep(cookie, now));
+  console.log(`  hesap doğrulandı · Pro bitişi ${istanbulDay(end)} · ${balance} Paket Kredisi · hazırlık ${created ? "kuruldu" : "zaten var"}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
