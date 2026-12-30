@@ -4,7 +4,7 @@ import { recallBreaks } from "@/lib/learning/podcast-script";
 import { startPodcastLine } from "@/lib/learning/podcast-position";
 import { positionFailure, studyPosition } from "@/lib/learning/study-position";
 import Link from "next/link";
-import { podcastRetryPrice, PODCAST_REVIEW, PODCAST_UNCONFIRMED, PODCAST_UPDATE } from "@/lib/learning/podcast-retry";
+import { podcastQuote, podcastRetryPrice, PODCAST_REVIEW, PODCAST_UNCONFIRMED, PODCAST_UPDATE } from "@/lib/learning/podcast-retry";
 import { PodcastOffer, usePodcastSession } from "@/components/chat/realtime/podcast-offer";
 import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
@@ -43,6 +43,7 @@ import {
 } from "@/components/learning/studio/studio-setup";
 import {
   DEFAULT_PODCAST_LENGTH,
+  podcastSuggestion,
   PODCAST_FORMAT_OPTIONS,
   estimatedPodcastMinutes,
   podcastMinutesLabel,
@@ -127,7 +128,9 @@ export function PodcastStudio({
 }) {
   const [sourceMode, setSourceMode] = useState<StudioSourceMode>(initialDocumentId ? "document" : "topic");
   const [documentId, setDocumentId] = useState<string | null>(initialDocumentId ?? documents[0]?.id ?? null);
-  const [length, setLength] = useState<PodcastLength>(DEFAULT_PODCAST_LENGTH);
+  const [chosen, setChosen] = useState<PodcastLength>();
+  const [purpose, setPurpose] = useState(initialTopic);
+  const [editing,setEditing] = useState(false);
   const [bookmark,setBookmark] = useState<{id:string;revision:string|null;saved:boolean}|null>(null);
   const [bookmarkNote,setBookmarkNote] = useState("");
   const [deferred,setDeferred] = useState(false);
@@ -137,16 +140,23 @@ export function PodcastStudio({
   const sourceDocument = sourceMode === "document" ? documents.find((doc) => doc.id === documentId) ?? null : null;
   const pdf = account && !savedEpisode && sourceDocument?.fileName.toLowerCase().endsWith(".pdf")
     ? sourceDocument : null;
-  const [focusOffer,setFocusOffer] = useState<string>();
-  const session = usePodcastSession(focusOffer);
-  const [quote,setQuote] = useState<{id:string;price?:number}>();
+  const [focusOffer,setFocusOffer] = useState<{id:string;length:PodcastLength}>();
+  const session = usePodcastSession(focusOffer?.id);
+  const [quote,setQuote] = useState<{id:string;price?:number;weakTopics?:string[]}>();
   const pdfId = pdf?.id;
+  // The prepaid shortcut keeps its previously accepted format. No new
+  // suggestion or additional quote changes an operation already in flight.
+  const recommend = Boolean(account && !savedEpisode && !autoStart);
+  const quoteId = recommend ? account+":"+(pdfId ?? "topic") : null;
   useEffect(()=>{
-    if (!pdfId) return;
+    if (!quoteId) return;
     let alive = true;
-    void podcastRetryPrice().then(price=>{ if (alive) setQuote({id:pdfId,price}); });
+    void podcastQuote(pdfId).then(result=>{ if (alive) setQuote({id:quoteId,...result}); });
     return ()=>{alive=false;};
-  },[pdfId,account]);
+  },[pdfId,quoteId]);
+  const preview = quote?.id===quoteId ? quote : undefined;
+  const suggested = podcastSuggestion(purpose,Boolean(preview?.weakTopics?.length));
+  const length = chosen ?? (recommend ? suggested.length : DEFAULT_PODCAST_LENGTH);
   const format = PODCAST_FORMAT_OPTIONS.find((option) => option.id === length) ?? PODCAST_FORMAT_OPTIONS[0];
   const [phase, setPhase] = useState<"entry" | "loading" | "play" | "results">("entry");
   const [topic, setTopic] = useState(initialTopic);
@@ -550,12 +560,12 @@ export function PodcastStudio({
     return topics ? { topics } : {};
   };
 
-  const pdfPrice = pdf && quote?.id===pdf.id ? quote.price : undefined;
+  const quotedPrice = preview?.price;
   async function start(nextTopic: string, previouslyApproved = false) {
-    const approvedCredits = retryPrice ?? (previouslyApproved ? undefined : pdfPrice);
-    if (!previouslyApproved && pdf && approvedCredits===undefined && !pendingScript.current?.checkOnly) {
+    const approvedCredits = retryPrice ?? (previouslyApproved ? undefined : quotedPrice);
+    if (!previouslyApproved && quoteId && approvedCredits===undefined && !pendingScript.current?.checkOnly) {
       const price = await podcastRetryPrice();
-      setQuote({id:pdf.id,price});
+      setQuote({...preview,id:quoteId,price});
       setNotice(price===undefined ? "Ücret doğrulanamadı. Yayın başlatılmadı." : "Ücreti kontrol edip yayını onaylayabilirsin.");
       return;
     }
@@ -571,7 +581,7 @@ export function PodcastStudio({
       ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
     };
     const spec = JSON.stringify(request);
-    if (pdf && !previouslyApproved && approvedCredits===undefined && pendingScript.current?.spec!==spec) return;
+    if (quoteId && !previouslyApproved && approvedCredits===undefined && pendingScript.current?.spec!==spec) return;
     if (pendingScript.current?.spec !== spec) pendingScript.current = { spec, id: crypto.randomUUID() };
     const attempt = pendingScript.current;
     const { id: clientRequestId, checkOnly } = attempt;
@@ -602,7 +612,7 @@ export function PodcastStudio({
         if (script.refunded) pendingScript.current = null;
         else {
           attempt.checkOnly = false;
-          if (pdf) setQuote({id:pdf.id,price});
+          if (quoteId) setQuote({...preview,id:quoteId,price});
         }
         setRetryPrice(price);
       }
@@ -870,12 +880,12 @@ export function PodcastStudio({
     <StudioFrame tool="podcast" screen={phase === "entry" ? 83 : 90} kicker="Podcast">
       {phase === "entry" ? (
         <>
-          {focusOffer && pdf && length!=="standart" ? (
+          {focusOffer && pdf && focusOffer.length!=="standart" ? (
             <div className="ls-player">
               <p className="ls-credit">{pdf.fileName}</p>
               <PodcastOffer session={session} actionClass="ls-cta"
-                request={{operationId:focusOffer,documentId:pdf.id,message:"",history:[]}}
-                command={{kind:"podcast",length,topic:null,pdf:true,weakFocus:true}}
+                request={{operationId:focusOffer.id,documentId:pdf.id,message:"",history:[]}}
+                command={{kind:"podcast",length:focusOffer.length,topic:null,pdf:true,weakFocus:true}}
                 close={()=>setFocusOffer(undefined)} onStart={()=>setNotice(null)} />
             </div>
           ) : null}
@@ -893,10 +903,11 @@ export function PodcastStudio({
                 <SinavRadyosuLink />
               </p>
             }
-            placeholder={sourceDocument ? "Örn. Belgenin tamamı ya da bir bölüm" : "Örn. Hücre bölünmesi"}
+            placeholder={recommend ? "Örn. Fotosentez için hızlı tekrar" : sourceDocument ? "Örn. Belgenin tamamı ya da bir bölüm" : "Örn. Hücre bölünmesi"}
             submitLabel={retryPrice === undefined ? "Yayını hazırla" : "Yeni yayın hazırla · " + creditLabel(retryPrice)}
             creditCost={creditCost}
-            initialTopic={initialTopic}
+            initialTopic={purpose}
+            onTopicChange={recommend ? setPurpose : undefined}
             suggestions={documentSuggestions(sourceDocument)}
             setup={
               <StudioSetup>
@@ -908,23 +919,30 @@ export function PodcastStudio({
                   documentId={documentId}
                   onDocumentChange={setDocumentId}
                 />
-                <StudioChoices label="Tür ve süre" options={FORMAT_CHOICES} value={length} onChange={setLength} />
-                {pdf && <>
+                {recommend && <>
                   <p className="ls-credit" role="status">
-                    {format.label} · {length==="ozet" || length==="basit" ? "Ada" : "Ada ve Kerem"} · {podcastMinutesLabel(length)}
-                    {" · "}{retryPrice!==undefined || pdfPrice!==undefined ? creditLabel(retryPrice ?? pdfPrice!) :
-                      quote?.id===pdf.id ? "Ücret doğrulanamadı" : "Ücret kontrol ediliyor…"}
+                    {chosen ? "Seçimin" : suggested.reason+" önerim"} · {format.label} · {podcastMinutesLabel(length)}
+                    {" · "}{length==="ozet" || length==="basit" ? "Ada" : "Ada ve Kerem"}
+                    {" · "}{retryPrice!==undefined || quotedPrice!==undefined ? creditLabel(retryPrice ?? quotedPrice!) :
+                      preview ? "Ücret doğrulanamadı" : "Ücret kontrol ediliyor…"}
                     {" · "}Tekrar dinleme {creditLabel(CREDIT_COSTS.reopen)}
                   </p>
-                  <button type="button" className="ls-chapter min-h-11"
-                    onClick={()=>setFocusOffer(crypto.randomUUID())}>Bu PDF’deki eksiklerim</button>
+                  <button type="button" className="ls-chapter min-h-11" aria-expanded={editing}
+                    onClick={()=>setEditing(!editing)}>{editing ? "Ayarları kapat" : "Ayarları değiştir"}</button>
+                </>}
+                {(!recommend || editing) && <>
+                  <StudioChoices label="Tür ve süre" options={FORMAT_CHOICES} value={length} onChange={setChosen} />
+                  {recommend && chosen && <button type="button" className="ls-chip min-h-11"
+                    onClick={()=>setChosen(undefined)}>Öneriye dön</button>}
+                  {pdf && <button type="button" className="ls-chapter min-h-11"
+                    onClick={()=>setFocusOffer({id:crypto.randomUUID(),length})}>Bu PDF’deki eksiklerim</button>}
                 </>}
               </StudioSetup>
             }
             onSubmit={(next) => void start(next)}
           />
 
-          {pdf && notice && <p role="status" className="ls-credit">{notice}</p>}
+          {recommend && notice && <p role="status" className="ls-credit">{notice}</p>}
           </div>
           {!focusOffer && <dl className="ls-pod-preflight" aria-label="Yayın özeti">
             <div>

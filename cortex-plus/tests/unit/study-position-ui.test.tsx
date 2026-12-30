@@ -74,6 +74,10 @@ it("K048 · stüdyoda PDF değişmeden eksik konu ve yeni biçim için ayrı tek
   }));
   render(<PodcastStudio account={"a".repeat(32)} creditCost={30}
     documents={[{id:documentId,fileName:"Biyoloji.pdf",topics:["Tilakoit zarı"]}]} initialDocumentId={documentId}/>);
+  expect(screen.queryByRole("group",{name:"Tür ve süre"})).toBeNull();
+  await screen.findByText(/zorlandığın konuları pekiştirmek için önerim.*Soru-Cevap/);
+  fireEvent.click(screen.getByRole("button",{name:"Ayarları değiştir"}));
+  fireEvent.click(screen.getByRole("button",{name:/Diyalog/}));
   const offer=()=>fireEvent.click(screen.getByRole("button",{name:"Bu PDF’deki eksiklerim"}));
   offer();
   const first=await screen.findByRole("group",{name:"Podcast isteği"});
@@ -90,4 +94,31 @@ it("K048 · stüdyoda PDF değişmeden eksik konu ve yeni biçim için ayrı tek
   await screen.findByText(/Konular değişti/);
   expect(attempts).toEqual([expect.objectContaining({length:"soru_cevap",documentId,
     weakTopics:["Tilakoit zarı"],topic:"Seçili PDF",approvedCredits:30})]);
+});
+
+it("K048 · önce tek öneri görünür, amaç ve doğrulanmış eksik öneriyi değiştirir, elle seçim korunur",async()=>{
+  const documentId=crypto.randomUUID();
+  const request=vi.fn(async ()=>Response.json({total:75,price:15,weakTopics:["Tilakoit zarı"]}));
+  vi.stubGlobal("fetch",request);
+  render(<PodcastStudio account={"b".repeat(32)} creditCost={15}
+    documents={[{id:documentId,fileName:"Biyoloji.pdf",topics:["Tilakoit zarı"]}]} initialDocumentId={documentId}/>);
+  const proposal=await screen.findByText(/zorlandığın konuları pekiştirmek için önerim.*Soru-Cevap/);
+  expect(proposal.textContent).toContain("15 Kredi");
+  const input=screen.getByRole("textbox",{name:"Konu"});
+  const goal=(value:string)=>fireEvent.change(input,{target:{value}});
+  goal("Fotosentez için sınavdan önce hızlı tekrar");
+  expect(proposal.textContent).toMatch(/Özet.*1 dk.*Ada · 15 Kredi/);
+  expect(screen.queryByRole("group",{name:"Tür ve süre"})).toBeNull();
+  expect(screen.getAllByRole("button",{name:/Yayını hazırla/})).toHaveLength(1);
+  goal("Solunumu sıfırdan öğrenmek istiyorum");
+  expect(proposal.textContent).toMatch(/Basit anlatım.*Ada · 15 Kredi/);
+  fireEvent.click(screen.getByRole("button",{name:"Ayarları değiştir"}));
+  fireEvent.click(screen.getByRole("button",{name:/Derinlemesine/}));
+  goal("Fotosentez için son tekrar");
+  expect(proposal.textContent).toMatch(/Seçimin.*Derinlemesine/);
+  fireEvent.click(screen.getByRole("button",{name:"Öneriye dön"}));
+  expect(proposal.textContent).toContain("Özet");
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith("/api/learning/podcast/generate?weakDocumentId="+documentId,
+    expect.not.objectContaining({method:"POST"}));
 });

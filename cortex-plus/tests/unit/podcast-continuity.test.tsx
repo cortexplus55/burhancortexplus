@@ -55,7 +55,7 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const playing = () => screen.findByRole("button", { name: "Duraklat" });
 
 describe("Podcast kesintisiz dinleme", () => {
-  it("89. saniyede duraklatma yerini korur, Bilge ise yalnız etkin cümleyi alır ve başından sürdürür", async () => {
+  it("K047 · Bilge yalnız etkin cümleyi alır, Devam et son medya saniyesini korur", async () => {
     render(full);
     await playing();
     const seek = screen.getByRole("slider", { name: "Ses konumu" }) as HTMLInputElement;
@@ -65,6 +65,8 @@ describe("Podcast kesintisiz dinleme", () => {
     fireEvent.click(button("Oynat"));
     await playing();
     expect(elements[0].currentTime).toBe(4);
+    // The audio clock moved since the last timeupdate.
+    elements[0].currentTime = 4.375;
     const pauses = elements[0].pause.mock.calls.length;
     fireEvent.click(button("Bilge’ye sor"));
     expect(elements[0].pause).toHaveBeenCalledTimes(pauses + 1);
@@ -76,8 +78,9 @@ describe("Podcast kesintisiz dinleme", () => {
     expect(ask.message).not.toContain(lines[0].text);
     fireEvent.click(button("Devam et"));
     await playing();
-    expect(elements[0].currentTime).toBe(0);
-    expect(screen.getByRole("slider")).toHaveProperty("value", "85000");
+    expect(elements[0].currentTime).toBe(4.375);
+    expect(screen.getByRole("slider")).toHaveProperty("value", "89375");
+    expect(post).toHaveBeenCalledTimes(2);
   });
 
   it("tam metni kaydırınca çalmayı kesmez, dönüş yalnız metin takibini açar", async () => {

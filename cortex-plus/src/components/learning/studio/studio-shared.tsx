@@ -126,6 +126,7 @@ export function StudioEntry({
   setup,
   belowHero,
   onSubmit,
+  onTopicChange,
 }: {
   tool: StudioToolId;
   title: string;
@@ -140,6 +141,7 @@ export function StudioEntry({
   /** Başlığın hemen altında küçük ek (ör. podcast'te "Örnek bölümü dinle"). */
   belowHero?: ReactNode;
   onSubmit: (topic: string) => void;
+  onTopicChange?: (topic: string) => void;
 }) {
   const intro = STUDIO_INTRO[tool];
   const chips = suggestions?.length ? suggestions : intro.suggestions;
@@ -165,7 +167,7 @@ export function StudioEntry({
 
       {belowHero}
 
-      {setup}
+      {!onTopicChange && setup}
 
       <div className="ls-msg">
         <span className="ls-msg-mark" aria-hidden>
@@ -183,6 +185,7 @@ export function StudioEntry({
             aria-pressed={draft.trim() === suggestion}
             onClick={() => {
               setDraft(suggestion);
+              onTopicChange?.(suggestion);
               submitRef.current?.focus();
             }}
           >
@@ -191,6 +194,8 @@ export function StudioEntry({
         ))}
       </div>
 
+      {/* Keep the changing recommendation beside its confirmation. */}
+      {onTopicChange && setup}
       <form className="ls-chat-form" onSubmit={handleSubmit}>
         <label className="sr-only" htmlFor="studio-topic">
           Konu
@@ -201,7 +206,7 @@ export function StudioEntry({
           className="ls-field"
           placeholder={placeholder}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => { setDraft(event.target.value); onTopicChange?.(event.target.value); }}
           minLength={3}
           autoComplete="off"
         />

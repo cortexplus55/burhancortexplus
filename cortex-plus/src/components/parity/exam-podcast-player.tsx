@@ -206,7 +206,7 @@ function PodcastBody({
   const [heard, setHeard] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [panel, setPanel] = useState<"chapters" | "transcript" | "tools" | "bilge" | null>(null);
-  const [checkpoint, setCheckpoint] = useState<TimedLine | null>(null);
+  const [checkpoint, setCheckpoint] = useState<(TimedLine & {offsetMs:number}) | null>(null);
   const transcript = panel === "transcript";
   const panelBack = useRef<HTMLButtonElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -723,8 +723,12 @@ function PodcastBody({
   function pauseAtCursor() {
     const element = elementRef.current;
     const row = timelineRef.current[indexRef.current];
-    if (element && row && !waitingRef.current && Number.isFinite(element.currentTime)) {
+    let cursor = activeLine && {...activeLine,offsetMs:lineOffsetMs};
+    if (row && waitingRef.current) {
+      cursor = {...row,offsetMs:waitingOffsetRef.current};
+    } else if (playing && element && row && Number.isFinite(element.currentTime)) {
       const ms = Math.max(row.startMs, Math.min(row.endMs, row.startMs + element.currentTime*1000));
+      cursor = {...row,offsetMs:ms-row.startMs};
       setPositionMs(ms);
       if (resumeKey) savePodcastPosition(scope,resumeKey,ms);
     }
@@ -732,6 +736,7 @@ function PodcastBody({
     waitingRef.current=false;
     element?.pause();
     setPlaying(false);
+    return cursor;
   }
 
   const matchesRecording = recording && [recording.key.prepId,recording.key.topicId,recording.key.length].join(":")===resumeKey;
@@ -755,17 +760,18 @@ function PodcastBody({
 
   function askBilge() {
     if (!activeLine) return;
-    pauseAtCursor();
-    // normalizeChapters splits every spoken sentence into a separate audio line.
-    setCheckpoint(activeLine);
+    // Keep the sentence in the question and the media offset in the player.
+    const cursor = pauseAtCursor();
+    if (!cursor) return;
+    setCheckpoint(cursor);
     setPanel("bilge");
   }
 
-  function resumeSentence() {
+  function resumeAfterQuestion() {
     if (!checkpoint) return;
     setFollowing(true);
     setPanel(null);
-    seekTo(timeline[checkpoint.index]?.startMs ?? checkpoint.startMs);
+    seekTo((timeline[checkpoint.index]?.startMs ?? checkpoint.startMs) + checkpoint.offsetMs);
   }
 
   function seekTo(ms: number) {
@@ -1184,7 +1190,7 @@ function PodcastBody({
 
       <footer className="cp-pod-dock">
         {panel === "bilge" ? (
-          <button type="button" className="cp-pod-resume" onClick={resumeSentence}>
+          <button type="button" className="cp-pod-resume" onClick={resumeAfterQuestion}>
             <Play size={17} aria-hidden /> Devam et
           </button>
         ) : <>
