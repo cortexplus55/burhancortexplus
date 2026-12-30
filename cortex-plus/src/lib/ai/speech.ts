@@ -1,4 +1,5 @@
 import "server-only";
+import { failedRequestId } from "@/lib/billing/usage-meter";
 import { createHash } from "node:crypto";
 import type OpenAI from "openai";
 import { openaiClient } from "@/lib/ai/openai-client";
@@ -165,6 +166,7 @@ export type SpeechAttempt = {
   response?: string;
   outcome: "completed" | "cancelled" | "failed" | "unknown";
   characters?: boolean;
+  cachedInput?: number;
 };
 
 export type SpeakInput = {
@@ -198,7 +200,7 @@ async function speakOnce(model: string, input: SpeakInput, apiKey: string): Prom
         onResponse: (units, id, status) => {
           reported = true;
           input.onAttempt?.({
-            usage: realtimeUsageRows(model, units), response: id,
+            usage: realtimeUsageRows(model, units), response: id, cachedInput: units.cachedTextIn,
             outcome: status === "completed" || status === "cancelled" || status === "failed" ? status : "unknown",
           });
         },
@@ -214,7 +216,7 @@ async function speakOnce(model: string, input: SpeakInput, apiKey: string): Prom
         ...(streaming ? { onAudioDelta: input.onAudioChunk } : {}),
       }).catch(error => {
         if (!reported) input.onAttempt?.({
-          usage: [{ model, tokensIn: 0, tokensOut: 0 }],
+          usage: realtimeUsageRows(model, { textIn: 0, textOut: 0, audioOut: 0 }),
           outcome: input.signal?.aborted ? "cancelled" : "failed",
         });
         throw error;
@@ -249,13 +251,21 @@ async function speakOnce(model: string, input: SpeakInput, apiKey: string): Prom
     },
     { signal: input.signal ?? AbortSignal.timeout(timeoutMs) },
   ).catch(error => {
-    input.onAttempt?.({ usage: [{ model, tokensIn: 0, tokensOut: 0 }], characters: true,
+    input.onAttempt?.({ usage: [{ model, tokensIn: 0, tokensOut: 0 }], characters: true, response: failedRequestId(error),
       outcome: input.signal?.aborted ? "cancelled" : "failed" });
     throw error;
   });
+  const responseId = response.headers?.get("x-request-id") ?? undefined;
+  let audio: Buffer;
+  try {
+    audio = Buffer.from(await response.arrayBuffer());
+  } catch (error) {
+    input.onAttempt?.({ usage: [{ model, tokensIn: 0, tokensOut: 0 }], characters: true,
+      response: responseId, outcome: input.signal?.aborted ? "cancelled" : "failed" });
+    throw error;
+  }
   input.onAttempt?.({ usage: [{ model, tokensIn: input.text.length, tokensOut: 0 }], characters: true,
-    response: response.headers?.get("x-request-id") ?? undefined, outcome: "completed" });
-  const audio = Buffer.from(await response.arrayBuffer());
+    response: responseId, outcome: audio.length ? "completed" : "unknown" });
   return {
     audio,
     durationMs: mp3DurationMs(audio),
@@ -336,16 +346,36 @@ export async function synthesizeLine(
 /** Çözümleme süre sınırı: rota 60 sn yaşıyor; SDK varsayılanı (10 dk, 2 yeniden deneme) isteği askıda bırakıyordu. */
 export const TRANSCRIBE_TIMEOUT_MS = 45_000;
 
-export async function transcribeAudio(file: File, onScores?: (scores: { token?: string; logprob?: number }[]) => void): Promise<string | null> {
+export type FileTranscriptionAttempt = { request?: string; seconds?: number; completed?: boolean };
+export async function transcribeAudio(
+  file: File, onScores?: (scores: { token?: string; logprob?: number }[]) => void, attempts?: FileTranscriptionAttempt[],
+): Promise<string | null> {
   if (!env.OPENAI_API_KEY) return null;
+  let current: FileTranscriptionAttempt | undefined;
   try {
-    const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: TRANSCRIBE_TIMEOUT_MS, maxRetries: 1 });
+    const openai = openaiClient({
+      apiKey: env.OPENAI_API_KEY, timeout: TRANSCRIBE_TIMEOUT_MS, maxRetries: 1,
+      // Her SDK denemesi ayrı. Dosya, başlıklar ve öğrenci metni bu kayda girmez.
+      fetch: async (url, init) => {
+        const attempt: FileTranscriptionAttempt = {};
+        current = attempt;
+        attempts?.push(attempt);
+        const response = await fetch(url, init);
+        attempt.request = response.headers.get("x-request-id") ?? undefined;
+        return response;
+      },
+    });
     const result = await openai.audio.transcriptions.create({
       model: env.OPENAI_STT_MODEL,
       ...(onScores && env.OPENAI_STT_MODEL === "gpt-transcribe" ? { include: ["logprobs" as const] } : {}),
       file,
       language: "tr",
     });
+    if (current) {
+      const seconds = (result.usage as { seconds?: number } | undefined)?.seconds;
+      if (typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0) current.seconds = seconds;
+      current.completed = true;
+    }
     if ("logprobs" in result && Array.isArray(result.logprobs)) onScores?.(result.logprobs);
     const text = (result as { text?: string }).text?.trim() ?? "";
     return text || null;

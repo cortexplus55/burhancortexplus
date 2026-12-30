@@ -88,7 +88,7 @@ async function runWithTeacherModelInner<R>(
     prepTitle?: string | null;
     /** Yalnız kendi rezervasyonu için, modelin tekrar ve zaman aşımı yarışından sonra bir kez. */
     beforeCommit?: (result: R, reservationId: string, cost: number) => Promise<void>;
-    work: (ask: AskJson, started: number) => Promise<{ ok: true; result: R; log?: Record<string, unknown> } | { ok: false; reasons: string[]; log?: Record<string, unknown> }>;
+    work: (ask: AskJson, started: number, reservationId: string | null) => Promise<{ ok: true; result: R; log?: Record<string, unknown> } | { ok: false; reasons: string[]; log?: Record<string, unknown> }>;
   },
 ): Promise<TeacherRunOutcome<R>> {
   if (!env.OPENAI_API_KEY) return { ok: false, status: 503, error: "generation_failed", reasons: ["no_api_key"] };
@@ -172,7 +172,7 @@ async function runWithTeacherModelInner<R>(
       deadlineTimer = setTimeout(() => resolve(DEADLINE), Math.max(1_000, options.hardDeadlineMs ?? HARD_DEADLINE_MS));
     });
     const run = async () => {
-      let outcome = await options.work(ask, started).catch((error: unknown) => ({
+      let outcome = await options.work(ask, started, reservation.reservationId).catch((error: unknown) => ({
         ok: false as const,
         reasons: ["model_error"],
         log: { cause: error instanceof Error ? error.message.slice(0, 160) : "unknown" },
@@ -185,7 +185,7 @@ async function runWithTeacherModelInner<R>(
           calls,
           reasons: outcome.reasons.slice(0, 3).map((reason) => reason.slice(0, 120)),
         });
-        outcome = await options.work(ask, started);
+        outcome = await options.work(ask, started, reservation.reservationId);
       }
       return outcome;
     };

@@ -1,13 +1,13 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { createServiceClient } from "@/lib/supabase/server";
-import { audioHash, legacyAudioHash, synthesizeLine, type SpeechStyle, type SpeechAttempt } from "@/lib/ai/speech";
+import { audioHash, legacyAudioHash, type SpeechStyle } from "@/lib/ai/speech";
+import { meteredLine } from "./metered-line";
 import { PODCAST_TTS_CONCURRENCY, mapWithConcurrency } from "@/lib/learning/podcast-formats";
 import type { SpeakerId } from "@/lib/learning/podcast-script";
 import { tutorSpeechCreditsV2 } from "@/lib/credits/config";
 import {
   commitCredits,
-  recordUsage,
   refundCredits,
   reserveCredits,
 } from "@/lib/credits/service";
@@ -218,6 +218,9 @@ export function audioIdempotencyKey(
  * çevirebilir. Dışarıya açık olan tek yol `synthesizeCharged`.
  */
 type AudioProgress = {
+  /** Sunucuda doğrulanmış üst işlem, yalnız maliyet atfı. Oynatıcıyı ve cüzdanı etkilemez. */
+  includedReceipt?: string;
+  includedOperation?: string;
   /** Bir satırın sesi hazır olur olmaz. Oynatıcı ilk satırdan başlar. */
   onTrack?: (index: number, track: AudioTrack) => void;
   /** Aynı ses başka bir istekte üretiliyorsa (işlem sürüyor) en çok bu kadar beklenir. */
@@ -306,37 +309,19 @@ async function ensureAudio(
 
     // Biten satır, bekleyenlerin tamamını beklemeden kendi oynatıcısına yazılır.
     if (missing.length) {
-      const operation = reservationId || randomUUID();
+      const parent = options?.included ? options.includedReceipt : undefined;
+      const operation = reservationId || parent || options?.includedOperation || randomUUID();
       const produce = async (job: (typeof missing)[number], stopped?: () => boolean): Promise<CacheEntry> => {
         // Sağlayıcı bir satırda takılırsa satır üç kez denenir (19 Ekim 2026). Yükleme de bir kez daha.
         const legacy = legacyPaid.has(job.hash);
         const actionCode = legacy ? "TTS_MIGRATION" : options?.usageCode ?? "TTS_SYNTHESIZE";
-        const turn = randomUUID();
-        let attempt = 0;
-        const result = await retrying(async () => {
-          const attempts: SpeechAttempt[] = [];
-          const audio = await synthesizeLine(job.line.text, job.line.speaker, job.line.style, entry => attempts.push(entry));
-          // Harcama, depolama ve teslimden bağımsızdır. Dönen toplu usage ikinci kez yazılmaz.
-          if (userId) {
-            // Ayrıntılı deneme bildirmeyen eski bağdaştırıcının her kalemini bir kez koru.
-            if (!attempts.length && audio) {
-              for (const row of audio.usage) attempts.push({ usage: [row], outcome: "unknown" });
-            }
-            for (const entry of attempts) {
-              attempt++;
-              const localResponse = randomUUID();
-              await Promise.all(entry.usage.map(row => recordUsage(service, {
-                userId, actionCode, ...row, reservationId: legacy ? null : reservationId,
-                trace: { operation, turn, attempt, localResponse, response: entry.response, outcome: entry.outcome, stage: "tts",
-                  basis: legacy ? "technical" : actionCode === "SHARED_CONTENT_MEDIA" ? "preparation"
-                    : reservationId ? "reservation" : "included",
-                  ...(entry.characters ? { unit: "characters", measurement: "derived" } : {}),
-                },
-              })));
-            }
-          }
-          return audio;
-        }, SYNTH_RETRY_MS, stopped);
+        const speak = meteredLine(service, {
+          userId, actionCode, reservationId: legacy ? null : reservationId ?? parent,
+          operation: legacy ? randomUUID() : operation,
+          basis: legacy ? "technical" : actionCode === "SHARED_CONTENT_MEDIA" ? "preparation"
+            : reservationId ? "reservation" : "included",
+        });
+        const result = await retrying(() => speak(job.line.text, job.line.speaker, job.line.style), SYNTH_RETRY_MS, stopped);
         if (!result) throw new Error("speech_failed");
         const path = `${job.hash.slice(0, 2)}/${job.hash}.${result.format.ext}`;
         const upload = () =>

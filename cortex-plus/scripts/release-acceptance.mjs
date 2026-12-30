@@ -8,6 +8,7 @@ const controls = [
   "learning", "restore", "load", "retryReview", "database", "rollback",
   "realPdf", "sameRevisionTests", "costReview", "invoicesVerified", "ownerLessonDesignApproved",
   // Client percentages do not isolate payment callbacks, workers or old SDKs.
+  "paidNetSalesVerified", "afterTaxNetMarginVerified", "providerCostsReconciled",
   "legacyPaidWritesBlocked", "singleWriterVerified", "legacyWritesDrained",
   "priorChargesReconciled", "compatibleRollbackVerified",
 ];
@@ -20,16 +21,18 @@ const decisionIds = [
 
 // Finance attests to the worst permitted use of each paid offer after taxes
 // and cost allocation. CI gets only the sign, never invoice lines or amounts.
+const grants = [...PLAN_CREDIT_GRANTS, ...TOPUP_PACKS];
 const offers = ["web", "android", "ios"].flatMap(channel =>
-  [...PLAN_CREDIT_GRANTS, ...TOPUP_PACKS].map(({ slug }) => channel + "/" + slug));
+  grants.map(({ slug }) => channel + "/" + slug));
 
 function fullUseAccepted(review, sha) {
-  if (review?.sha !== sha || !Array.isArray(review.results) || Object.keys(review).length !== 2) return false;
+  if (review?.sha !== sha || review.tariff !== "v1" || !Array.isArray(review.results) || Object.keys(review).length !== 3) return false;
   const missing = new Set(offers);
   if (!missing.size || missing.size !== offers.length || review.results.length !== missing.size) return false;
   for (const row of review.results) {
     if (typeof row?.channel !== "string" || typeof row.slug !== "string" ||
-        Object.keys(row).length !== 4 || row.allCostsAllocated !== true ||
+        Object.keys(row).length !== 5 || row.allCostsAllocated !== true ||
+        !grants.some(item => item.slug === row.slug && item.credits === row.credits) ||
         !(row.netSign === 1 || Object.is(row.netSign, 0)) ||
         !missing.delete(row.channel + "/" + row.slug)) return false;
   }

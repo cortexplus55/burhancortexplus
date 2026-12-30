@@ -681,7 +681,7 @@ export async function recordUsage(
     (params.tokensIn > 0 || params.tokensOut > 0);
   const estimate = params.costUsdEstimate ?? (measured
     ? await estimateUsageCost(service, params.model, params.tokensIn, params.tokensOut) : null);
-  const cost = estimate !== null && Number.isFinite(estimate) && estimate >= 0 ? estimate : null;
+  const cost = measured && estimate !== null && Number.isFinite(estimate) && estimate >= 0 ? estimate : null;
   const { id, metering } = usageIdentity(params, measured, cost !== null);
   const event = {
     id,

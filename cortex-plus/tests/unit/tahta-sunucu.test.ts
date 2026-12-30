@@ -299,6 +299,18 @@ describe("uçlar", () => {
     const body = await response.json();
     expect(body).toMatchObject({ mode: "board", teacherName: "Duru", saved: true, balance: 73, restored: false });
     expect(typeof body.token).toBe("string");
+    const { boardAudioReservation } = await import("@/lib/board/token");
+    expect(boardAudioReservation(body.token, { userId: USER, boardId: body.boardId })).toBe(RESERVATION);
+    expect(boardAudioReservation(body.token, { userId: "başkası", boardId: body.boardId })).toBeUndefined();
+    // Gider üst kayda bağlanır. Gövdedeki sahte kayıt numarasının etkisi yok.
+    synthesizeIncluded.mockResolvedValueOnce({ ok: true, tracks: [] });
+    const audio = await import("@/app/api/learning/board/audio/route");
+    const sound = await audio.POST(new Request("http://localhost/api/learning/board/audio", {
+      method: "POST", body: JSON.stringify({ boardId: body.boardId, token: body.token,
+        items: model.speech.slice(0,1), reservationId: "sahte" }),
+    }));
+    expect(sound.status).toBe(200);
+    expect(synthesizeIncluded.mock.calls[0]![3]).toMatchObject({ includedReceipt: RESERVATION });
     expect(verifyBoardLines(body.token, { userId: USER, boardId: body.boardId, items: model.speech })).toHaveLength(model.speech.length);
     const options = runWithTeacherModel.mock.calls[0]![1] as { actionCode: string; label: string; reasoningEffort: string };
     expect(options).toMatchObject({ actionCode: "BOARD_LESSON_GENERATE", label: "teacher_board", reasoningEffort: "low" });

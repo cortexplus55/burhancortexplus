@@ -1,4 +1,5 @@
 import "server-only";
+import { failedRequestId } from "@/lib/billing/usage-meter";
 import type OpenAI from "openai";
 import { contentModel } from "@/lib/ai/model-router";
 import { isReasoningModel, samplingParams } from "@/lib/ai/model-params";
@@ -78,19 +79,22 @@ export async function streamVoiceAnswer(
     tools?: boolean;
     signal: AbortSignal;
     onEvent: (event: LlmEvent) => void;
-    onAttempt?: (usage: { model: string; response?: string; tokensIn: number; tokensOut: number;
-      outcome: "completed" | "failed" | "cancelled" }) => void;
+    onAttempt?: (usage: { cachedInput?: number; model: string; response?: string; request?: string; tokensIn: number; tokensOut: number;
+      outcome: "completed" | "failed" | "cancelled" | "unknown" }) => void;
     model?: string;
   },
 ): Promise<void> {
   const model = input.model ?? contentModel();
   const reasoning = isReasoningModel(model);
   const run = async (effort: string | null, withTools: boolean) => {
-    let response: string | undefined;
+    let response: string | undefined, request: string | undefined;
+    let served = model;
+    let finished = false;
     let tokensIn = 0, tokensOut = 0;
+    let cachedInput: number | undefined;
     let completed = false;
     try {
-      const stream = await client.chat.completions.create(
+      const call = client.chat.completions.create(
         {
           model,
           messages: input.messages,
@@ -102,10 +106,15 @@ export async function streamVoiceAnswer(
         },
         { signal: input.signal, timeout: VOICE_LLM_TIMEOUT_MS, maxRetries: 0 },
       );
+      const result = typeof call.withResponse === "function" ? await call.withResponse() : { data: await call, request_id: null };
+      request = result.request_id ?? undefined;
+      const stream = result.data;
       const calls = new Map<number, { id: string; name: string; args: string }>();
       for await (const chunk of stream) {
         response ||= chunk.id;
         const choice = chunk.choices[0];
+        if (chunk.model && !chunk.model.startsWith(model + "-")) served = chunk.model;
+        if (choice?.finish_reason === "stop" || choice?.finish_reason === "tool_calls") finished = true;
         const text = choice?.delta?.content ?? "";
         if (text) input.onEvent({ type: "text", text });
         for (const call of choice?.delta?.tool_calls ?? []) {
@@ -117,6 +126,7 @@ export async function streamVoiceAnswer(
         }
         if (chunk.usage) {
           tokensIn = chunk.usage.prompt_tokens ?? 0;
+          cachedInput = chunk.usage.prompt_tokens_details?.cached_tokens;
           tokensOut = chunk.usage.completion_tokens ?? 0;
           input.onEvent({
             type: "usage",
@@ -130,9 +140,12 @@ export async function streamVoiceAnswer(
         if (call.name) input.onEvent({ type: "tool", id: call.id || `call_${calls.size}`, name: call.name, args: call.args });
       }
       completed = true;
+    } catch (error) {
+      request ??= failedRequestId(error);
+      throw error;
     } finally {
-      input.onAttempt?.({ model, response, tokensIn, tokensOut,
-        outcome: input.signal.aborted ? "cancelled" : completed ? "completed" : "failed" });
+      input.onAttempt?.({ model: served, cachedInput, response, request, tokensIn, tokensOut,
+        outcome: input.signal.aborted ? "cancelled" : !completed ? "failed" : finished ? "completed" : "unknown" });
     }
   };
   if (!reasoning) {

@@ -3,7 +3,7 @@ import type { WebSocket as Peer, RawData } from "ws";
 import { z } from "zod";
 import { asksForPdfDeck, explanationDeckMessage, readDeckCommand, readPodcastCommand, unclearDeckRequest, unclearPodcastRequest } from "@/lib/tutor/deck-intent";
 import { turnWindowOpen, voiceActivity, voiceWallExpired } from "./billing";
-import { LIVE_STT, PCM_BYTES_PER_SECOND, transcribeLive } from "./live-transcription";
+import { LIVE_STT, PCM_BYTES_PER_SECOND, transcribeLive, type LiveSttUsage } from "./live-transcription";
 import type { RealtimeSessionState } from "./store";
 import { voiceDelivery } from "./voice-delivery";
 import { normalizeTurnSpeed } from "./voice-prefs";
@@ -14,7 +14,8 @@ import { VOICE_HISTORY_TURN_CHARS, type RealtimeActivityResponse } from "./confi
 type Context = {
   authorizeReply?: (sessionId: string, signal: AbortSignal, phase: "check" | "deliver") => Promise<RealtimeActivityResponse>;
   session: (id: string, purpose: "listen" | "reply") => Promise<RealtimeSessionState | null>;
-  engine: () => Promise<{ deps: VoiceTurnDeps; flushUsage: () => Promise<void> }>;
+  engine: (state: RealtimeSessionState) => Promise<{ deps: VoiceTurnDeps; flushUsage: () => Promise<void>;
+    meterLive?: (usage: LiveSttUsage) => void }>;
   transcribe?: typeof transcribeLive;
 };
 
@@ -43,7 +44,10 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
     abort.abort();
     buffered.length = 0;
     if (peer.readyState === 1) peer.close();
-    if (!processing) resolve();
+    if (!processing) {
+      if (engine && transcriber) void engine.flushUsage().then(resolve, resolve);
+      else resolve();
+    }
   };
   const deadline = (ms: number) => {
     clearTimeout(timer);
@@ -109,9 +113,9 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
   const open = async (id: string) => {
     state = await ctx.session(id, "listen");
     if (signal.aborted || !state || !allowed(state, false)) return close();
-    engine = await ctx.engine();
+    engine = await ctx.engine(state);
     if (signal.aborted) return;
-    transcriber = (ctx.transcribe ?? transcribeLive)(text => write({ t: "draft", text }), signal);
+    transcriber = (ctx.transcribe ?? transcribeLive)(text => write({ t: "draft", text }), signal, undefined, engine.meterLive);
     void transcriber.result.then(result => { if (!result) close(); });
     for (const part of buffered.splice(0)) transcriber.push(part);
     if (sealed) await answer();

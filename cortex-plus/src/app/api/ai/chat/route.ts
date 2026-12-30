@@ -5,7 +5,8 @@ import { studentOutputText } from "@/lib/learning/student-output-firewall";
 import { isReasoningModel, samplingParams } from "@/lib/ai/model-params";
 import { z } from "zod";
 import OpenAI from "openai";
-import { isQuotaExhaustedError, openaiClient, providerQuotaLive } from "@/lib/ai/openai-client";
+import { meteredChatClient } from "@/lib/billing/chat-usage";
+import { isQuotaExhaustedError, providerQuotaLive } from "@/lib/ai/openai-client";
 import { PROVIDER_UNAVAILABLE_CODE, PROVIDER_UNAVAILABLE_LINE } from "@/lib/learning/provider-unavailable";
 import { loadActivePrompt, PROMPT_KEYS } from "@/lib/ai/prompts";
 import { EducationalVerificationError, verifyEducationalContent } from "@/lib/ai/quality-gate";
@@ -577,7 +578,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       }
     }
     const previous = [...history].reverse().find((item) => item.role === "user");
-    const client = openaiClient({ apiKey: env.OPENAI_API_KEY });
+    const client = meteredChatClient(service, { apiKey: env.OPENAI_API_KEY, userId, actionCode, reservationId, operation: operationId });
     const grade = tutorGrade((await profileEarly).data?.grade_level);
     const title = documentAttached ? evidence[0]?.documentName
       : rest.prepId ? (await examContextEarly)?.prepTitle
@@ -939,14 +940,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
               }, { signal: request.signal, timeout: 20_000, maxRetries: 0 });
               tokensIn += review.usage?.prompt_tokens ?? 0;
               tokensOut += review.usage?.completion_tokens ?? 0;
-              await recordUsage(service, {
-                userId,
-                actionCode,
-                model: env.OPENAI_STANDARD_MODEL,
-                tokensIn: review.usage?.prompt_tokens ?? 0,
-                tokensOut: review.usage?.completion_tokens ?? 0,
-                reservationId,
-              });
               const verdict = parseQuantSelfCheck(review.choices[0]?.message?.content ?? "");
               if (verdict && !verdict.ok) next = dropUnverifiedExample(next);
             } catch {
@@ -1011,14 +1004,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
               }, { signal: request.signal, timeout: 25_000, maxRetries: 0 });
               tokensIn += check.usage?.prompt_tokens ?? 0;
               tokensOut += check.usage?.completion_tokens ?? 0;
-              await recordUsage(service, {
-                userId,
-                actionCode,
-                model: checkModel,
-                tokensIn: check.usage?.prompt_tokens ?? 0,
-                tokensOut: check.usage?.completion_tokens ?? 0,
-                reservationId,
-              });
               return parseIndependentSolve(check.choices[0]?.message?.content ?? "");
             } catch {
               // Bağımsız çağrı düşerse aritmetiği tutmayan satır zaten çıkarılmış cevap durur.
@@ -1082,7 +1067,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           onUsage: async (usedIn, usedOut) => {
             tokensIn += usedIn;
             tokensOut += usedOut;
-            await recordUsage(service, { userId, actionCode, model, tokensIn: usedIn, tokensOut: usedOut, reservationId });
           },
         });
         if (outcome.ok) {
@@ -1150,7 +1134,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         });
         tokensIn += drafted.tokensIn;
         tokensOut += drafted.tokensOut;
-        await recordUsage(service, { userId, actionCode, model: generationModel, tokensIn: drafted.tokensIn, tokensOut: drafted.tokensOut, reservationId });
         // Öğretmen v3: takip soruları işareti denetimden ÖNCE metinden ayrılır (denetçi ve kod katmanları onu görmez);
         // soruları kayıttan önce tek işaret olarak sona geri konur. Bayrak kapalıyken taslak olduğu gibi.
         const followSplit = v2MainChat ? extractFollowUps(drafted.text) : null;
@@ -1192,7 +1175,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             reasoningEffort: "low",
             imageUrls: imageUrl ? [imageUrl] : [], failClosedOnUnavailable: true, signal: request.signal,
           });
-          await recordUsage(service, { userId, actionCode, model: reviewModel, tokensIn: verified.tokensIn, tokensOut: verified.tokensOut, reservationId });
           checkedContent = verified.content;
         } catch (error) {
           if (!(error instanceof EducationalVerificationError)) throw error;
@@ -1217,7 +1199,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             // çağrı her cevapta 16-27 sn sürüyordu.
             const runModelCheck = async (strictCheck: boolean) => {
               const verdict = await verifyDocumentAnswer({ client, question: message, answer: content, evidence, strict: strictCheck, signal: request.signal, model: reviewModel, reasoningEffort: "low" });
-              await recordUsage(service, { userId, actionCode, model: reviewModel, tokensIn: verdict.tokensIn, tokensOut: verdict.tokensOut, reservationId });
               return verdict;
             };
             let checked: { ok: boolean; citations: ChatCitation[]; reasons: string[] };
@@ -1465,7 +1446,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             console.info("chat_audit_sample_capped");
             return;
           }
-          const client = openaiClient({ apiKey: env.OPENAI_API_KEY });
+          const client = meteredChatClient(service, { apiKey: env.OPENAI_API_KEY, userId, actionCode, reservationId, operation: operationId, technical: true });
           const verdict = await verifyDocumentAnswer({
             client,
             question: message,
@@ -1476,7 +1457,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             model: auditModel,
             reasoningEffort: "low",
           });
-          await recordUsage(service, { userId, actionCode, model: auditModel, tokensIn: verdict.tokensIn, tokensOut: verdict.tokensOut });
           console.info("chat_audit_sample", {
             agree: verdict.ok,
             reasons: verdict.reasons.slice(0, 4),

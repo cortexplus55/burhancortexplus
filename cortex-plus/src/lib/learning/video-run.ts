@@ -5,7 +5,7 @@ import { openaiClient } from "@/lib/ai/openai-client";
 import { env } from "@/lib/env";
 import { liveModel } from "@/lib/ai/model-retirement";
 import { recordUsage, type UsageCode } from "@/lib/credits/service";
-import { synthesizeLine } from "@/lib/ai/speech";
+import { meteredLine } from "./metered-line";
 import { AUDIO_BUCKET } from "@/lib/learning/audio-cache";
 import { runWithTeacherModel, type AskJson } from "@/lib/learning/teacher-engine-run";
 import {
@@ -227,10 +227,12 @@ async function synthesizeSketchReel(
   input: VideoInput & { userId: string; sharedUsageCode?: UsageCode },
   script: SketchScript,
   videoId: string,
+  voiceMeter: () => ReturnType<typeof meteredLine>,
 ): Promise<StoredVideoScene[]> {
   const base = videoBase(input, videoId);
   return Promise.all(
     script.scenes.map(async (scene, index): Promise<StoredVideoScene> => {
+      const synthesizeLine = voiceMeter();
       const voice = await synthesizeLine(speechText(scene.narration), scene.voice);
       if (!voice) throw new Error("speech_failed");
       const audioPath = `${base}/scene-${index}.${voice.format.ext}`;
@@ -239,17 +241,6 @@ async function synthesizeSketchReel(
         upsert: true,
       });
       if (uploaded.error) throw new Error("storage_failed");
-      await Promise.all(
-        voice.usage.map((row) =>
-          recordUsage(service, {
-            userId: input.userId,
-            actionCode: input.sharedUsageCode ?? "SKETCH_VIDEO_GENERATE",
-            model: row.model,
-            tokensIn: row.tokensIn,
-            tokensOut: row.tokensOut,
-          }),
-        ),
-      ).catch(() => undefined);
       return {
         narration: scene.narration,
         imagePath: "",
@@ -305,14 +296,19 @@ export async function runVideoLesson(
     label: "teacher_video",
     prepTitle: input.prepTitle,
     topic: input.topicLabel,
-    work: async (ask) => {
+    work: async (ask, _started, reservationId) => {
+      const voiceMeter = () => meteredLine(service, {
+        userId: input.userId, reservationId, operation: reservationId || input.idempotencyKey,
+        actionCode: input.sharedUsageCode ?? (sketch ? "SKETCH_VIDEO_GENERATE" : "VIDEO_GENERATE"),
+        basis: input.sharedUsageCode ? "preparation" : reservationId ? "reservation" : "unlinked",
+      });
       if (input.renderMode === "sketch_reel") {
         stage("script");
         const { script, problems } = await sketchScriptLoop(ask, input);
         if (!script) return { ok: false, reasons: problems };
         const videoId = crypto.randomUUID();
         stage("audio");
-        const scenes = await synthesizeSketchReel(service, input, script, videoId);
+        const scenes = await synthesizeSketchReel(service, input, script, videoId, voiceMeter);
         stage("saving");
         const row = {
           id: videoId,
@@ -345,6 +341,7 @@ export async function runVideoLesson(
       const usageCode = input.sharedUsageCode ?? "VIDEO_GENERATE";
       const scenes = await Promise.all(
         script.scenes.map(async (scene, index): Promise<StoredVideoScene> => {
+          const synthesizeLine = voiceMeter();
           const [picture, voice] = await Promise.all([
             sceneImage(openai, videoImagePrompt(scene, input.style)),
             // Anahtar kelime işareti (**…**) seslendirilmez.
@@ -360,12 +357,10 @@ export async function runVideoLesson(
             service.storage.from(AUDIO_BUCKET).upload(audioPath, voice.audio, { contentType: voice.format.mime, upsert: true }),
           ]);
           if (up1.error || up2.error) throw new Error("storage_failed");
-          await Promise.all([
-            recordUsage(service, { userId: input.userId, actionCode: usageCode, model: imageModel, tokensIn: 1, tokensOut: 0 }),
-            ...voice.usage.map((row) =>
-              recordUsage(service, { userId: input.userId, actionCode: usageCode, model: row.model, tokensIn: row.tokensIn, tokensOut: row.tokensOut }),
-            ),
-          ]).catch(() => undefined);
+          await recordUsage(service, {
+            userId: input.userId, actionCode: usageCode, reservationId, model: imageModel, tokensIn: 1, tokensOut: 0,
+            trace: { operation: reservationId || input.idempotencyKey, unit: "images", measurement: "derived", outcome: "completed" },
+          }).catch(() => undefined);
           return { narration: scene.narration, imagePath, audioPath, durationMs: voice.durationMs, ...(scene.keyFact ? { keyFact: scene.keyFact } : {}) };
         }),
       );

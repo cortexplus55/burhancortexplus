@@ -1,19 +1,31 @@
 -- K094 / 8.10. Salt okunur. Güvenilir search_path ile, işlem başına tek satır.
 -- Önce tüm yaşam döngüsünü grupla. Bir işlemin kredisini iki döneme bölüp sayma.
 -- Tahminler fatura, düşülen kredi de satış değil. Kimliği belirsiz satırlar birbirine bağlanmaz.
-with events as (
-  select user_id, reservation_id,
-    case when reservation_id is not null then 'r:' || reservation_id::text
-         when action_code = 'REALTIME_VOICE' and metering->>'operation' is not null
-           then 'v:' || (metering->>'operation')
-         when metering->>'operation' is not null then 'o:' || (metering->>'operation')
+-- Eski şemada isteğe bağlı ölçüm alanı yoksa bağlantıyı tahmin etme.
+with raw as (
+  select e.id,e.user_id,e.reservation_id,e.action_code,e.model,e.created_at,
+    e.tokens_in,e.tokens_out,e.cost_usd_estimate,to_jsonb(e)->'metering' as m
+  from ai_usage_events e where action_code <> 'REALTIME_VOICE_TRIAL'
+), tagged as (
+  select *, coalesce(m->>'basis','unverified') as basis,
+    case when m->>'scope' = 'qa' then 'qa' when m->>'scope' = 'application' then 'application' else 'unknown' end as scope,
+    coalesce(m->>'outcome','unknown') as outcome
+  from raw
+), events as (
+  select user_id, id, model, tokens_in, tokens_out, basis, scope, outcome, m,
+    case when scope <> 'qa' and basis not in ('free','gift','preparation','technical') then reservation_id end as reservation_id,
+    case when scope = 'qa' or basis in ('free','gift','preparation','technical')
+           then scope || ':' || basis || ':' || coalesce(m->>'operation',id::text)
+         when reservation_id is not null then 'r:' || reservation_id::text
+         when action_code = 'REALTIME_VOICE' and basis = 'voice_meter' and m->>'operation' is not null
+           then 'v:' || (m->>'operation')
+         when m->>'operation' is not null then 'o:' || (m->>'operation')
          else 'e:' || id::text end as op,
-    created_at, action_code, metering->>'response' as response,
-    coalesce(metering->>'basis', 'unverified') as basis,
-    coalesce(metering->>'outcome', 'unknown') as outcome,
-    case when metering->>'measurement' = 'unknown' or cost_usd_estimate < 0
+    created_at, action_code, m->>'response' as response,
+    case when m->>'measurement' = 'unknown' or m->>'price' = 'unknown' or cost_usd_estimate < 0
+      or (coalesce(tokens_in,0) = 0 and coalesce(tokens_out,0) = 0)
       then null else cost_usd_estimate end as usd
-  from ai_usage_events where action_code <> 'REALTIME_VOICE_TRIAL'
+  from tagged
 ), costs as (
   select user_id, op, reservation_id, min(created_at) as first_event, max(created_at) as last_event,
     array_agg(distinct action_code order by action_code) as actions,
@@ -26,7 +38,22 @@ with events as (
     count(*) filter (where outcome = 'cancelled') as cancelled_components,
     sum(usd) filter (where outcome = 'cancelled') as cancelled_known_usd,
     count(*) filter (where outcome = 'unknown') as unknown_outcome,
-    bool_or(outcome = 'completed' and basis = 'reservation') as has_completion
+    bool_or(outcome = 'completed' and basis = 'reservation') as has_completion,
+    -- Mahremiyetsiz satırlar. Aylık gideri olay zamanından, krediyi işlemden bir kez topla.
+    jsonb_agg(jsonb_build_object(
+      'utc',created_at at time zone 'UTC','scope',scope,'basis',basis,'action',action_code,
+      'provider',coalesce(m->>'provider','unknown'),'model',model,'unit',coalesce(m->>'unit','unknown'),
+      'stage',coalesce(m->>'stage','unknown'),'measurement',coalesce(m->>'measurement','unknown'),
+      'input',tokens_in,'output',tokens_out,'outcome',outcome,'estimate_usd',usd,
+      'identity',coalesce(m->>'identity','unknown'),'attempt',m->'attempt',
+      'minute_at_start',m->'minuteAtStart','cached_input_subset',m->'cachedInput',
+      'price',coalesce(m->>'price','unknown'),
+      'context',case when m->>'operation' ~ '^[0-9a-f]{64}$' then m->>'operation' end,
+      'turn',case when m->>'turn' ~ '^[0-9a-f]{64}$' then m->>'turn' end,
+      'response',case when response ~ '^[0-9a-f]{64}$' then response end,
+      'request',case when m->>'request' ~ '^[0-9a-f]{64}$' then m->>'request' end
+    ) order by created_at,id) as items,
+    bool_or(scope='qa') as qa
   from events group by user_id, op, reservation_id
 ), refunds as (
   select user_id, reference_id, sum(amount) as amount,
@@ -36,7 +63,10 @@ with events as (
   select d.user_id,
     case when r.id is not null then 'r:' || r.id::text
       when d.action_code = 'REALTIME_VOICE_MINUTE' and d.feature_key = 'live_voice_minute'
+        and d.metadata->>'minute' ~ '^[1-9][0-9]*$'
+        and d.idempotency_key = 'live_voice:' || (d.metadata->>'session') || ':min:' || (d.metadata->>'minute')
         then 'v:' || encode(sha256(convert_to(d.user_id::text || ':' || (d.metadata->>'session'),'UTF8')),'hex') end as op,
+    case when d.action_code='REALTIME_VOICE_MINUTE' then d.metadata->>'minute' end as voice_minute,
     case when d.metadata->>'exempt' = 'true' then
       case when d.metadata->>'nominal_cost' ~ '^[0-9]{1,10}$' then (d.metadata->>'nominal_cost')::bigint end
       else d.amount end as nominal,
@@ -51,7 +81,8 @@ with events as (
   left join refunds f on f.user_id = d.user_id and f.reference_id = d.id
   where d.entry_type = 'debit'
 ), credits as (
-  select user_id, op, bool_and(valid is true) as valid, bool_or(exempt) as exempt,
+  select user_id, op, bool_and(valid is true) and count(voice_minute)=count(distinct voice_minute) as valid,
+    count(distinct voice_minute) as voice_minutes, bool_or(exempt) as exempt,
     case when count(nominal) = count(*) then sum(nominal) end as nominal,
     sum(amount) as debited, sum(deducted_from_period) as period_credits,
     sum(deducted_from_bonus) as bonus_credits, sum(returned) as returned
@@ -63,12 +94,17 @@ select encode(sha256(convert_to(c.user_id::text || ':' || c.op,'UTF8')),'hex') a
   c.cancelled_components, c.cancelled_known_usd, c.unknown_outcome,
   r.status as reservation_status, l.nominal, l.debited, l.period_credits, l.bonus_credits, l.returned,
   case when l.valid then l.debited - l.returned end as net_credits,
-  case when l.valid is false then 'review'
+  l.voice_minutes, c.items, null::numeric as provider_invoice_usd,
+  case when c.qa then 'qa'
+       when l.valid is false then 'review'
        when l.exempt then 'exempt'
        when l.debited > 0 and l.returned = l.debited then 'refunded'
        when l.debited > 0 then 'credit_debit'
        when l.debited = 0 then 'zero_unverified'
+       when c.bases = array['preparation'] then 'preparation'
+       when c.bases = array['technical'] then 'technical'
        when c.bases = array['gift'] then 'gift'
+       when c.bases = array['exempt'] then 'exempt'
        when c.bases = array['free'] then 'free'
        else 'unverified' end as funding,
   -- Birleşik işlemin sayacı, üretilen her parçanın veya öğrenciye teslimin kanıtı değildir.

@@ -1,4 +1,5 @@
 import "server-only";
+import { failedRequestId } from "@/lib/billing/usage-meter";
 import type OpenAI from "openai";
 import { recordUsage, type UsageCode } from "@/lib/credits/service";
 import { billedModel } from "./teacher-tier";
@@ -10,9 +11,14 @@ export async function teacherCompletion(
   request: Promise<OpenAI.Chat.Completions.ChatCompletion>,
 ) {
   let response: OpenAI.Chat.Completions.ChatCompletion | undefined;
+  let requestId: string | undefined;
   try {
     response = await request;
+    requestId = (response as { _request_id?: string })._request_id;
     return response;
+  } catch (error) {
+    requestId = failedRequestId(error);
+    throw error;
   } finally {
     const { userId, actionCode, model, reservationId, operation, attempt } = input;
     const served = response?.model;
@@ -21,7 +27,8 @@ export async function teacherCompletion(
       userId, actionCode, reservationId, model: billedModel(actual, response?.service_tier),
       tokensIn: response?.usage?.prompt_tokens ?? 0,
       tokensOut: response?.usage?.completion_tokens ?? 0,
-      trace: { operation: reservationId || operation, stage: "llm", response: response?.id, attempt,
+      trace: { operation: reservationId || operation, stage: "llm", response: response?.id, request: requestId, attempt,
+        cachedInput: response?.usage?.prompt_tokens_details?.cached_tokens,
         outcome: response?.choices[0]?.finish_reason === "stop" ? "completed" : response ? "unknown" : "failed" },
     }).catch(() => undefined);
   }

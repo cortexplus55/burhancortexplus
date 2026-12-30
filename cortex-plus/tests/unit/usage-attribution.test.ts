@@ -71,3 +71,61 @@ it("ön hazırlık hatası ve tekrarı aynı işte kalır, bir yanıtın tekrar�
   ]);
   expect(new Set(saved.map(row => (row.metering as {operation:string}).operation)).size).toBe(1);
 });
+
+it.each([true,false])("K094 · iki HTTP denemesi, iki teknik kayıt. Yedek başarı %s",async(ok)=>{
+  const { meteredChatClient } = await import("@/lib/billing/chat-usage");
+  const { LIVE_MODELS } = await import("@/lib/ai/model-retirement");
+  const { createChatDraft } = await import("@/lib/ai/chat-draft");
+  const models: string[] = [];
+  vi.stubEnv("OPENAI_BASE_URL","https://offline.invalid/v1");
+  vi.stubEnv("OPENAI_FAILOVER","on");
+  vi.stubEnv("OPENAI_FAILOVER_MODEL",LIVE_MODELS.strong);
+  vi.stubGlobal("fetch",async (_url: unknown, init: RequestInit)=>{
+    const {model} = JSON.parse(String(init.body));
+    models.push(model);
+    const headers = { "x-request-id": "private-" + models.length };
+    if (models.length===1 || !ok) return Response.json({error:{message:"offline"}},{status:503,headers});
+    const stream = [
+      {id:"private-a",model,choices:[{index:0,delta:{content:"ok"},finish_reason:"stop"}]},
+      {id:"private-a",model,choices:[],usage:{prompt_tokens:11,completion_tokens:4,total_tokens:15,prompt_tokens_details:{cached_tokens:7}}},
+    ].map(part => "data: " + JSON.stringify(part) + "\n\n").join("")+"data: [DONE]\n\n";
+    return new Response(stream, {headers:{...headers,"content-type":"text/event-stream"}});
+  });
+  try {
+    const client = meteredChatClient(db(), {apiKey:"offline-test-only", userId:"a",actionCode:"AI_CHAT_STANDARD",
+      operation:"private-op",reservationId:"r1"});
+    const draft = createChatDraft(client,{model:LIVE_MODELS.content,messages:[]},{timeout:2000,onDelta:()=>{}});
+    if (ok) await expect(draft).resolves.toMatchObject({text:"ok",tokensIn:11,tokensOut:4});
+    else await expect(draft).rejects.toMatchObject({status:503});
+    expect(models).toEqual([LIVE_MODELS.content,LIVE_MODELS.strong]);
+    const saved = [...rows.values()];
+    expect(saved).toHaveLength(2);
+    expect(saved.find(row=>row.model===models[0])).toMatchObject({cost_usd_estimate:null,metering:{outcome:"failed",request:expect.any(String)}});
+    expect(saved.find(row=>row.model===models[1])).toMatchObject({tokens_in:ok?11:0,metering:{outcome:ok?"completed":"failed",cachedInput:ok?7:null,request:expect.any(String)}});
+    expect(JSON.stringify(saved)).not.toContain("private-");
+  } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
+});
+
+it("K094 · sözlü sınav dosyasında SDK tekrarı, başarısız isteği veya bildirilen süreyi silmez", async () => {
+  vi.resetModules();
+  vi.stubEnv("OPENAI_API_KEY","offline-test-only");
+  vi.stubEnv("OPENAI_BASE_URL","https://offline.invalid/v1");
+  const transport = vi.fn()
+    .mockResolvedValueOnce(Response.json({error:{message:"offline"}},{status:503,headers:{"x-request-id":"private-1","retry-after-ms":"1"}}))
+    .mockResolvedValueOnce(Response.json({text:"private-answer",usage:{type:"duration",seconds:4}},{headers:{"x-request-id":"private-2"}}));
+  vi.stubGlobal("fetch",transport);
+  vi.doMock("@/lib/api/guards",()=>({withUser:async()=>({ok:true,ctx:{service:db(),userId:"a"}})}));
+  try {
+    const { POST } = await import("@/app/api/learning/oral/transcribe/route");
+    const form = new FormData();
+    form.append("audio",new File(["123"],"private.wav",{type:"audio/wav"}));
+    const response = await POST(new Request("https://offline.invalid/api/learning/oral/transcribe",{method:"POST",body:form}));
+    expect(response.status).toBe(200);
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect([...rows.values()]).toMatchObject([
+      {cost_usd_estimate:null,metering:{basis:"included",outcome:"failed",attempt:1}},
+      {tokens_in:12,metering:{basis:"included",outcome:"completed",unit:"third_seconds",measurement:"reported",attempt:2}},
+    ]);
+    expect(JSON.stringify([...rows.values()])).not.toContain("private-");
+  } finally { vi.doUnmock("@/lib/api/guards"); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); }
+});

@@ -16,9 +16,11 @@ const acceptedDecisions = [
 const web = [...PLAN_CREDIT_GRANTS, ...TOPUP_PACKS].map(item => item.slug);
 const store = [...STORE_PRODUCTS, ...STORE_CONSUMABLES].map(item => item.slug);
 const results = ["web", "android", "ios"].flatMap(channel =>
-  (channel === "web" ? web : store).map(slug => ({ channel, slug, allCostsAllocated: true, netSign: 1 })));
+  (channel === "web" ? web : store).map(slug => ({ channel, slug, allCostsAllocated: true, netSign: 1,
+    credits: [...PLAN_CREDIT_GRANTS, ...TOPUP_PACKS].find(item => item.slug === slug)!.credits })));
 const record = {
-  fullUseReview: { sha, results },
+  paidNetSalesVerified: true, afterTaxNetMarginVerified: true, providerCostsReconciled: true,
+  fullUseReview: { sha, tariff: "v1", results },
   acceptedDecisions, sameRevisionTests:true, realPdf:true, costReview:true,
   ownerLessonDesignApproved: true, invoicesVerified: true, netMarginPct: 25,
   sha, ownerApproved: true, critical: 0, high: 0, journeys: 10, light: 150, dark: 150,
@@ -104,12 +106,22 @@ it("8.10 · tahmini maliyet, eksik fatura ve yüzde 25'e yuvarlanan marj kabul e
 it("K094 · toplam marj %26 olsa bile her kanal ve pakette tam kullanım zarar etmemeli", () => {
   expect([...store].sort()).toEqual([...web].sort());
   expect(results).toHaveLength(15);
+  for (const channel of ["web","ios","android"]) {
+    expect(results.filter(row=>row.channel===channel).map(row=>row.credits).sort((a,b)=>a-b)).toEqual([200,350,600,600,2200]);
+  }
+  for (const control of ["paidNetSalesVerified","afterTaxNetMarginVerified","providerCostsReconciled"]) {
+    for (const value of [null, false, "true"]) expect(accepted({ ...record, [control]: value }, sha, rollout)).toBe(false);
+  }
+  for (const tariff of [undefined, "v2"]) {
+    expect(accepted({ ...record, fullUseReview: { ...record.fullUseReview, tariff } }, sha, rollout)).toBe(false);
+  }
   const check = (rows: unknown[]) =>
-    accepted({ ...record, netMarginPct: 26, fullUseReview: { sha, results: rows } }, sha, rollout);
+    accepted({ ...record, netMarginPct: 26, fullUseReview: { sha, tariff: "v1", results: rows } }, sha, rollout);
   for (const [index, item] of results.entries()) {
     const change = (fields: object) => results.map((row, i) => i === index ? { ...row, ...fields } : row);
     expect(check(change({ netSign: Math.sign(-1) })), item.slug + "/" + item.channel).toBe(false);
     expect(check(change({ netSign: 0 }))).toBe(true);
+    expect(check(change({ credits: item.credits - 1 }))).toBe(false);
     expect(check(change({ netSign: 0, allCostsAllocated: false }))).toBe(false);
     expect(check(results.filter((_, i) => i !== index))).toBe(false);
     expect(check(change(results[(index + 1) % results.length]))).toBe(false);
@@ -120,10 +132,10 @@ it("K094 · toplam marj %26 olsa bile her kanal ve pakette tam kullanım zarar e
 
 it("8.10 · eksik gider, eski sürüm, bilinmeyen paket veya geçersiz sonuç kabul edilmez", () => {
   const check = (fullUseReview: unknown) => accepted({ ...record, netMarginPct: 26, fullUseReview }, sha, rollout);
-  for (const invalid of [null, undefined, true, { sha }, { results }, { sha: "b".repeat(40), results }]) {
+  for (const invalid of [null, undefined, true, { sha }, { results }, { sha: "b".repeat(40), tariff: "v1", results }]) {
     expect(check(invalid)).toBe(false);
   }
-  const replace = (row: unknown) => check({ sha, results: [row, ...results.slice(1)] });
+  const replace = (row: unknown) => check({ sha, tariff: "v1", results: [row, ...results.slice(1)] });
   for (const netSign of [null, undefined, -0, NaN, Infinity, -1, 2, 0.001, "0", false]) {
     expect(replace({ ...results[0], netSign })).toBe(false);
   }

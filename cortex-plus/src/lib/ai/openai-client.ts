@@ -10,9 +10,11 @@ import { LIVE_MODELS, liveModel, retiredModel } from "@/lib/ai/model-retirement"
  * credits remaining"). Cevabın gövdesi kopyadan okunur: SDK'nın gördüğü cevap değişmez, uyarı isteği beklemez.
  * Uyarı modülü yalnız o anda yüklenir (sunucuya özel bağımlılıkları sıradan çağrıya girmesin).
  */
-export function openaiClient(options: ClientOptions = {}, onBackup?: (model: string) => void): OpenAI {
+// SDK'ya iletilmeyen istek ile dönen isteği ayır. İki HTTP hatasında SDK ilkini görür.
+type RetryObserver = (discarded: string, returned: string, request?: string) => void;
+export function openaiClient(options: ClientOptions = {}, onBackup?: (model: string) => void, retry?: RetryObserver): OpenAI {
   alertRetiredEnvSettingsOnce();
-  return new OpenAI({ ...options, fetch: guardedFetch(options.fetch, undefined, onBackup) });
+  return new OpenAI({ ...options, fetch: guardedFetch(options.fetch, undefined, onBackup, retry) });
 }
 
 /*
@@ -367,7 +369,11 @@ export function guardedFetch(
   inner?: ClientOptions["fetch"],
   deadlineMs: number | null = failoverAfterMs(),
   onBackup?: (model: string) => void,
+  retryObserver?: RetryObserver,
 ): FetchLike {
+  const switching = (from: RequestInit | undefined, to: RequestInit | undefined, request?: string) => {
+    try { retryObserver?.(modelOf(from), modelOf(to), request); } catch { /* Ölçüm ikinci isteği etkilemez. */ }
+  };
   const observed = (response: Response, init: RequestInit) => {
     if (response.ok && onBackup) {
       try { onBackup(modelOf(init)); } catch { /* A notification must not trigger another request. */ }
@@ -388,6 +394,7 @@ export function guardedFetch(
       if (!retry) throw error;
       const reason = error instanceof PrimaryDeadlineError ? "timeout" : "network";
       console.warn("openai_failover", { from: modelOf(init), to: failoverModel(), reason });
+      switching(init, retry);
       const second = await call(input, withLiveModel(input, retry));
       await noteQuota(second);
       return observed(second, retry);
@@ -400,8 +407,14 @@ export function guardedFetch(
     try {
       const second = await call(input, withLiveModel(input, retry));
       await noteQuota(second);
-      return second.ok ? observed(second, retry) : response;
+      if (!second.ok) {
+        switching(retry, init, second.headers?.get("x-request-id") ?? undefined);
+        return response;
+      }
+      switching(init, retry, response.headers?.get("x-request-id") ?? undefined);
+      return observed(second, retry);
     } catch {
+      switching(retry, init);
       return response;
     }
   };

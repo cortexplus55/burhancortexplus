@@ -635,7 +635,6 @@ export async function runVoiceTurn(
     timing.groundingMs = deps.now() - groundStarted;
     if (grounding?.documents.length) timing.grounded.push("documents");
     if (grounding?.web) timing.grounded.push("web");
-    if (grounding?.web) deps.usage({ kind: "search_call", model: "web_search_call", tokensIn: 1, tokensOut: 0 });
     if (!live()) return;
     send({ t: "status", status: "answering" });
     // Eşleşme yoksa modelin hafızasından, web'den veya başka bir nottan
@@ -866,7 +865,6 @@ export async function runVoiceTurn(
         timing.groundingMs = (timing.groundingMs ?? 0) + (deps.now() - groundStarted);
         if (found.web) {
           timing.grounded.push("web");
-          deps.usage({ kind: "search_call", model: "web_search_call", tokensIn: 1, tokensOut: 0 });
         }
         if (!live()) return;
         send({ t: "status", status: "answering" });

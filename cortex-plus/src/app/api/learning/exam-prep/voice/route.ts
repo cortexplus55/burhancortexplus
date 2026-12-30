@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { openaiClient } from "@/lib/ai/openai-client";
+import { meteredChatClient } from "@/lib/billing/chat-usage";
 import { z } from "zod";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
 import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
@@ -8,7 +8,7 @@ import { characterShortLine, teacherCharacterFromMetadata } from "@/lib/teacher/
 import { contentModel } from "@/lib/ai/model-router";
 import { runTeacherTutor } from "@/lib/ai/teacher-tutor-run";
 import { releaseVerifiedCredits } from "@/lib/credits/settlement";
-import { commitCredits, recordUsage, reserveCredits } from "@/lib/credits/service";
+import { commitCredits, reserveCredits } from "@/lib/credits/service";
 import { documentRunningHeaders, ensureCleanPages } from "@/lib/documents/clean-pages";
 import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { env } from "@/lib/env";
@@ -188,7 +188,8 @@ export async function POST(request: Request) {
 
   try {
     const outcome = await runTeacherTutor({
-      client: openaiClient({ apiKey: env.OPENAI_API_KEY }),
+      client: meteredChatClient(service, { apiKey: env.OPENAI_API_KEY, userId, actionCode: "VOICE_TURN",
+        operation: reservation.reservationId, reservationId: reservation.reservationId }),
       model,
       signal: request.signal,
       turnLines,
@@ -201,15 +202,8 @@ export async function POST(request: Request) {
       },
       history,
       message,
-      onUsage: (tokensIn, tokensOut) =>
-        recordUsage(service, {
-          userId,
-          actionCode: "VOICE_TURN",
-          model,
-          tokensIn,
-          tokensOut,
-          reservationId: reservation.reservationId,
-        }).then(() => undefined, () => undefined),
+      // Her üretim ve kontrolü istemci sınırında kaydettik. Toplamı tekrar yazma.
+      onUsage: async () => {},
     });
     if (!outcome.ok) {
       const settlement = await releaseVerifiedCredits(service, userId, reservation.reservationId);

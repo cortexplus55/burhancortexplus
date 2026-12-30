@@ -163,7 +163,7 @@ export async function POST(request: Request) {
       userId, key, prepId, requestId: parsed.data.requestId, tag: parsed.data.tag,
     }).read();
     if (previous.state === "ready") {
-      return respond(previous.boardId, previous.result, teacherCharacter(previous.character).name, true, previous.question);
+      return respond(previous.boardId, previous.result, teacherCharacter(previous.character).name, true, previous.reservationId, previous.question);
     }
     if (previous.state === "refunded") return status(409, "board_refunded", true);
     if (previous.state === "new") return status(404, "board_not_found");
@@ -196,6 +196,7 @@ export async function POST(request: Request) {
     result: BoardContent,
     name: string,
     restored: boolean,
+    reservationId: string,
     restoredQuestion?: string,
   ) {
     const receipt = { saved: true, restored, balance: await balance() };
@@ -221,13 +222,14 @@ export async function POST(request: Request) {
         result.model.speech,
         Date.now(),
         (await creditTariff(service, userId)) === "v2" ? BOARD_AUDIO_MAX_LINES_V2 : undefined,
+        reservationId,
       ),
       teacherName: name,
       ...receipt,
     });
   }
   const previous = await delivery.read();
-  if (previous.state === "ready") return respond(previous.boardId, previous.result, teacherCharacter(previous.character).name, true);
+  if (previous.state === "ready") return respond(previous.boardId, previous.result, teacherCharacter(previous.character).name, true, previous.reservationId);
   if (previous.state === "conflict") return status(409, "operation_completed");
   if (previous.state === "pending") return status(409, "operation_in_progress");
   if (previous.state === "refunded") return status(409, "board_refunded", true);
@@ -261,7 +263,7 @@ export async function POST(request: Request) {
   const current = await delivery.read();
   if (current.state === "ready") {
     if (outcome.ok) markFirstTitle(current.result);
-    return respond(current.boardId, current.result, teacherCharacter(current.character).name, !outcome.ok);
+    return respond(current.boardId, current.result, teacherCharacter(current.character).name, !outcome.ok, current.reservationId);
   }
   if (current.state === "conflict") return status(409, "operation_completed");
   if (current.state === "refunded") return status(503, "generation_failed", true);

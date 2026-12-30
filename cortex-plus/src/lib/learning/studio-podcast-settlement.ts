@@ -35,6 +35,7 @@ export function requiresStudioReceipt(chapters: unknown): boolean {
 
 export async function studioPodcastAccess(
   service: SupabaseClient, userId: string, podcastId: string,
+  onCommitted?: (reservationId: string) => void,
 ): Promise<"ready" | "review" | "unconfirmed"> {
   try {
     const debit = await service.from("credit_ledger").select("reference_id,idempotency_key,amount,delta")
@@ -48,7 +49,10 @@ export async function studioPodcastAccess(
     if (debit.data.amount !== paid.data.amount || debit.data.delta !== -paid.data.amount) {
       return "unconfirmed";
     }
-    if (paid.data.status === "committed") return "ready";
+    if (paid.data.status === "committed") {
+      onCommitted?.(paid.data.id);
+      return "ready";
+    }
     return await studioRefundVerified(service, userId, paid.data, podcastId) ? "review" : "unconfirmed";
   } catch {
     return "unconfirmed";

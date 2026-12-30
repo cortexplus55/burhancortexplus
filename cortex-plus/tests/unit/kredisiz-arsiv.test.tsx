@@ -34,8 +34,13 @@ const state = vi.hoisted(() => ({
   generate: vi.fn(), synth: vi.fn(), usage: vi.fn(),
 }));
 const tracks = new Map<string, { hash: string; storage_path: string; duration_ms: number }>();
+let receipt = false;
 function from(table: string) {
   let rows: Record<string, unknown>[] = table === "podcasts" ? [episode] : table === "flashcard_sets" ? [deck] : [];
+  if (receipt && table === "credit_ledger") rows = [{ user_id: "u1", entry_type: "debit", action_code: "PODCAST_GENERATE",
+    reference_id: "r1", idempotency_key: "k1", amount: 15, delta: -15, "metadata->>podcast_attempt": id }];
+  if (receipt && table === "credit_reservations") rows = [{ id: "r1", status: "committed", user_id: "u1",
+    action_code: "PODCAST_GENERATE", ledger_key: "k1", amount: 15 }];
   return {
     select() { return this; }, order() { return this; },
     eq(key: string, value: string) {
@@ -100,6 +105,7 @@ beforeEach(() => {
   episode = saved;
   state.user = "u1";
   state.readError = false;
+  receipt = false;
   state.synth.mockResolvedValue({ audio: Buffer.alloc(1), chars: 12, durationMs: 1200,
     format: { mime: "audio/wav", ext: "wav" }, usage: [{ model: "tts", tokensIn: 12, tokensOut: 0 }] });
 });
@@ -146,6 +152,19 @@ describe("sıfır krediyle kayıtlı içerik", () => {
     expect((await request({ chapters: [{ title: "Yeni", script: "Farklı bir metin." }] })).status).toBe(402);
     expect(state.debit).toHaveBeenCalledTimes(1);
     expect(state.synth).not.toHaveBeenCalled();
+  });
+
+  it.each([true,false])("K094 · podcast sesi asıl işleme bağlı, tekrar oynatınca ek maliyet yok (akış %s)", async stream => {
+    receipt = true;
+    episode = { ...saved, chapters: [{ ...saved.chapters[0], studioReceipt: true }] };
+    for(let i=0;i<2;i++) {
+      const response = await request({ savedPodcastId:id, stream, includedReceipt:"sahte" });
+      expect(response.status).toBe(200);
+      await response.text();
+    }
+    expect(state.usage).toHaveBeenCalledTimes(1);
+    expect(state.usage.mock.calls[0]![1]).toMatchObject({ reservationId: "r1", trace: { stage: "tts", basis: "included" } });
+    expect(state.debit).not.toHaveBeenCalled();
   });
 
   it("teslim kanıtı gereken kayıtta defter yoksa arşiv sesini veya ücretli üretimi başlatmaz", async () => {

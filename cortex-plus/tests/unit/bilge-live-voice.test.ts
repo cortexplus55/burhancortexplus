@@ -353,3 +353,27 @@ it.each(["Dur.", "Alan nasıl hesaplanır?"])("canlı çözümleme komutu ücret
   expect(events.map(e => e.t)).toEqual(["stt", transcript === "Dur." ? "done" : "error"]);
   if (transcript !== "Dur.") expect(events.at(-1).code).toBe("spend_limit");
 });
+
+it("K094 · açık soket doğrulanmış oturumla kurulur, yarım söz tek iptal kaydı bırakır", async () => {
+  const peer = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, close: vi.fn(), send: vi.fn() });
+  const state = { id: options.sessionId, access: "gift", connectedAt: Date.now(), minutes: [{}] } as RealtimeSessionState;
+  const {raw,ws} = socket();
+  const meterLive = vi.fn();
+  const flushUsage = vi.fn(async () => {});
+  const engine = vi.fn(async () => ({ deps: {} as VoiceTurnDeps, flushUsage, meterLive }));
+  const done = serveLiveVoice(peer as unknown as Peer, {
+    session: async () => state, engine,
+    transcribe: (partial, signal, _connect, meter) => transcribeLive(partial, signal, () => ws, meter),
+  });
+  peer.emit("message",Buffer.from(options.sessionId),false);
+  peer.emit("message",Buffer.from(JSON.stringify({ ...options, opus:false })),false);
+  peer.emit("message",Buffer.alloc(PCM_BYTES_PER_SECOND),true);
+  await vi.waitFor(() => expect(raw.onopen).toBeTypeOf("function"));
+  raw.onopen?.();
+  raw.receive({type:"session.updated"});
+  peer.emit("close");
+  await done;
+  expect(engine).toHaveBeenCalledWith(state);
+  expect(meterLive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({outcome:"cancelled",seconds:undefined}));
+  expect(flushUsage).toHaveBeenCalledOnce();
+});

@@ -1,4 +1,10 @@
 # CortexPlus · 180 kararın uygulama ve kabul raporu
+## 30 Aralık · K094, 8.10 ve 8.8 · Ses, sohbet ve ortak kullanım gideri
+
+**115 örnek geçti, 61 kısmi, 4 dış test bekliyor.** [Ölçüm ve mutabakat](k094-olcum.md) · [SQL](k094-mutabakat.sql) · [Yayın denetimi](../tests/unit/release-acceptance.test.ts). Başlangıç dd81e886. Yerelde 34 dosyada 522 odaklı test geçti. Dış sağlayıcı yerine bellek içi yanıtlar kullanıldı.
+
+- Serbest sohbet, tahta, podcast, sesli ders ve aramada işlem ile gider ayrıldı. Yarım yanıt, aynı yanıtın tekrarı, iki başarısız model ve başarılı yedek sınandı. PostgreSQL 17'de iki sentetik hesap, 19 bileşen, 14 grup ve iki doğru dakika tek defter toplamına bağlandı. Eski şema da sınandı. Üç tüketici tek ortak analiz kullandı, bir sayfa değişince o sayfa yenilendi. 8.8'in gerçek kaynak ve sağlayıcı kapsamı açık.
+- %26 toplam marj örneğinde dahi tek zarar, eksik V1 hakkı veya bilinmeyen gider reddedildi. 15 ürün ve kanalın tamamında tüm giderleri bilinen sıfır sonuç kabul edildi. Gerçek sağlayıcı mutabakatı, satış, maliyet tahsisi, vergi sonrası marj ve en ağır kullanım kanıtı açık. Canlıda ölçüm alanı, tarife ve kredi değişmedi. Önceki teslim ve geçiş engelleri sürüyor.
 
 ## 30 Aralık · K048, K066, 8.5 ve 10.10 · Podcast iadesi ve teslimi
 

@@ -27,9 +27,9 @@ export async function GET(request: Request) {
       const result = await loadVoiceTurnState(deps, { userId, sessionId, purpose });
       return result.ok ? result.state : null;
     },
-    async engine() {
+    async engine(session) {
       const topicOnlySearch = await isFeatureEnabled(service, PREP_STATION_CONTEXT_FLAG, userId).catch(() => false);
-      const turn = voiceTurnDeps(service, userId, { topicOnlySearch });
+      const turn = voiceTurnDeps(service, userId, { topicOnlySearch, session });
       turn.deps.teachingCue = voiceTutorNotes(guard.ctx);
       return turn;
     },

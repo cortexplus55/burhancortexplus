@@ -123,7 +123,8 @@ export const WEB_SEARCH_INSTRUCTION =
 
 export async function searchVoiceWeb(
   client: OpenAI,
-  input: { query: string; signal: AbortSignal; onUsage?: (usage: { response?: string; model: string; tokensIn: number; tokensOut: number }) => void },
+  input: { query: string; signal: AbortSignal; onUsage?: (usage: { response?: string; request?: string; model: string; tokensIn: number; tokensOut: number;
+    calls: number | null; outcome: "completed" | "cancelled" | "failed" | "unknown" }) => void },
 ): Promise<WebFinding | null> {
   const response = await client.responses.create(
     {
@@ -136,9 +137,15 @@ export async function searchVoiceWeb(
     },
     { signal: input.signal, maxRetries: 0 },
   );
+  // Yanıt metni, ücretli arama aracı kullanıldığını göstermez.
+  const tools = response.output?.filter(item => item.type === "web_search_call");
+  const complete = response.status === "completed";
+  const calls = tools?.every(item => item.id && item.status === "completed") && (complete || tools.length)
+    ? new Set(tools.map(item => item.id)).size : null;
   input.onUsage?.({
-    response: response.id,
-    model: VOICE_SEARCH_MODEL,
+    response: response.id, request: response._request_id ?? undefined, calls,
+    outcome: complete ? "completed" : response.status === "failed" || response.status === "cancelled" ? response.status : "unknown",
+    model: response.model || VOICE_SEARCH_MODEL,
     tokensIn: response.usage?.input_tokens ?? 0,
     tokensOut: response.usage?.output_tokens ?? 0,
   });

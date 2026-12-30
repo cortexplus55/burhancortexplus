@@ -66,6 +66,7 @@ export async function POST(request: Request) {
   // İstemciden metin alma, öğrencinin tam kaydını yeniden oku. Okuma
   // hatasını hiçbir zaman bağımsız, ücretli seslendirmeye dönüştürme.
   const { savedPodcastId } = parsed.data;
+  let includedReceipt: string | undefined;
   let source: unknown = parsed.data.chapters;
   if (savedPodcastId) {
     try {
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
       if (error) return errorResponse(503, "audio_unavailable");
       if (!data) return errorResponse(404, "not_found");
       if (requiresStudioReceipt(data.chapters) &&
-          await studioPodcastAccess(guard.ctx.service, guard.ctx.userId, savedPodcastId) !== "ready") {
+          await studioPodcastAccess(guard.ctx.service, guard.ctx.userId, savedPodcastId, id => { includedReceipt = id; }) !== "ready") {
         return errorResponse(409, "podcast_delivery_unverified");
       }
       source = data.chapters;
@@ -111,8 +112,9 @@ export async function POST(request: Request) {
   const synthesize: typeof synthesizeCharged = (...args) =>
     shared ? synthesizeShared(...args) : owned ? synthesizeIncluded(...args) : synthesizeCharged(...args);
 
+  const attribution = savedPodcastId ? { includedReceipt, includedOperation: "podcast:" + savedPodcastId } : undefined;
   if (!parsed.data.stream) {
-    const result = await synthesize(guard.ctx.service, guard.ctx.userId, speech);
+    const result = await synthesize(guard.ctx.service, guard.ctx.userId, speech, attribution);
     if (!result.ok && result.reason === "insufficient_credits") {
       return creditRefusalResponse(result);
     }
@@ -157,6 +159,7 @@ export async function POST(request: Request) {
       };
       let ready = bufferFrom ?? 0;
       const result = await synthesize(guard.ctx.service, guard.ctx.userId, speech, {
+        ...attribution,
         ...(bufferFrom === undefined ? {} : {
           playback: { from: bufferFrom, end, stopped: () => !streamOpen || request.signal.aborted },
         }),

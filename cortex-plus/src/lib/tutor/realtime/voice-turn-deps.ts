@@ -1,11 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { UsageTrace } from "@/lib/billing/usage-meter";
+import { failedRequestId, type UsageTrace } from "@/lib/billing/usage-meter";
 import type { SpeechAttempt } from "@/lib/ai/speech";
 import type { RealtimeSessionState } from "./store";
 import { prepareSpeech } from "@/lib/ai/speech";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { contentModel } from "@/lib/ai/model-router";
 import { openaiClient } from "@/lib/ai/openai-client";
 import { recordUsage } from "@/lib/credits/service";
 import { streamVoiceAnswer } from "@/lib/tutor/realtime/voice-llm";
@@ -18,6 +17,7 @@ import {
   WEB_SEARCH_CALL_USD,
   VOICE_SEARCH_MODEL,
 } from "@/lib/tutor/realtime/voice-speech";
+import { LIVE_STT, type LiveSttUsage } from "./live-transcription";
 import { transcribeVoice } from "@/lib/tutor/realtime/voice-stt";
 import type { UsageRow, VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
 import { topicOnlyQuery } from "@/lib/tutor/realtime/voice-grounding";
@@ -34,7 +34,7 @@ export function voiceTurnDeps(
   service: SupabaseClient,
   userId: string,
   options: {
-    session?: Pick<RealtimeSessionState, "id" | "access">;
+    session?: Pick<RealtimeSessionState, "id" | "access"> & Partial<Pick<RealtimeSessionState, "minutes">>;
     /** Yerel deneme fikstürü: öğrenci belgesi yok, gider satırı veritabanına değil fikstür kaydına. */
     documents?: boolean;
     record?: (row: UsageRow) => Promise<void>;
@@ -43,13 +43,14 @@ export function voiceTurnDeps(
     /** G3: öğrencinin sözünü denetle (bayrak `moderation_v2` öğrencide açıksa; kapalıyken denetim çağrılmaz). */
     screen?: boolean;
   } = {},
-): { deps: VoiceTurnDeps; flushUsage: () => Promise<void> } {
+): { deps: VoiceTurnDeps; flushUsage: () => Promise<void>; meterLive: (usage: LiveSttUsage) => void } {
   const apiKey = process.env.OPENAI_API_KEY;
   let switched = false;
   const client = openaiClient({ apiKey, maxRetries: 0 });
   const rows: (UsageRow & { trace?: UsageTrace })[] = [];
   const turn = randomUUID();
   const session = options.session;
+  const minuteAtStart = session?.minutes?.at(-1)?.minute;
   const basis = session?.access === "gift" ? "gift" : session?.access === "founder" ? "exempt"
     : session?.access === "paid" ? "voice_meter" : "unlinked";
   // İptal veya bir kardeş isteğin reddi, başlamış çağrıların kullanımını düşürmesin.
@@ -64,6 +65,7 @@ export function voiceTurnDeps(
     const localResponse = randomUUID();
     for (const row of entry.usage) rows.push({ kind: "tts", ...row,
       trace: { localResponse, response: entry.response, outcome: entry.outcome, attempt,
+        cachedInput: row.model.endsWith("-audio") ? undefined : entry.cachedInput,
         ...(entry.characters ? { measurement: "derived", unit: "characters" } : {}) } });
   };
   let prepared: ReturnType<typeof prepareSpeech>;
@@ -75,30 +77,30 @@ export function voiceTurnDeps(
     stt: (file, signal) => {
       sttStarted = true;
       let attempt = 1;
-      return track(transcribeVoice(client, file, { signal, log, onFailure: model => {
+      return track(transcribeVoice(client, file, { signal, log, onFailure: (model, request) => {
         rows.push({ kind: "stt", model, tokensIn: 0, tokensOut: 0,
-          trace: { attempt: attempt++, unit: "third_seconds", outcome: signal.aborted ? "cancelled" : "failed" } });
+          trace: { request, attempt: attempt++, unit: "third_seconds", outcome: signal.aborted ? "cancelled" : "failed" } });
       } }).then(result => {
-        rows.push({ kind: "stt", model: result.model, tokensIn: Math.max(1, Math.round(result.seconds * 3)), tokensOut: 0,
-          trace: { attempt, unit: "third_seconds", measurement: "derived", outcome: "completed" } });
+        rows.push({ kind: "stt", model: result.model, tokensIn: Math.max(1, Math.round((result.reportedSeconds ?? result.seconds) * 3)), tokensOut: 0,
+          trace: { request: result.requestId, attempt, unit: "third_seconds",
+            measurement: result.reportedSeconds ? "reported" : "derived", outcome: "completed" } });
         return result;
       }));
     },
     usedBackup: () => switched,
     llm: (input) => {
       let backup = "";
-      const answerClient = openaiClient({ apiKey, maxRetries: 0 }, model => {
-        rows.push({ kind: "llm", model: contentModel(), tokensIn: 0, tokensOut: 0,
-          trace: { outcome: "failed", attempt: ++llmAttempt } });
-        backup = model;
-        switched = true;
+      const answerClient = openaiClient({ apiKey, maxRetries: 0 }, () => { switched = true; }, (from, to, request) => {
+        rows.push({ kind: "llm", model: from, tokensIn: 0, tokensOut: 0,
+          trace: { request, outcome: "failed", attempt: ++llmAttempt } });
+        backup = to;
       });
       prepared ??= prepareSpeech(input.signal);
       return track(streamVoiceAnswer(answerClient, { ...input, messages: input.messages as never,
         onEvent: event => { if (event.type !== "usage") input.onEvent(event); },
-        onAttempt: ({ response, outcome, ...usage }) => {
+        onAttempt: ({ response, request, outcome, cachedInput, ...usage }) => {
           rows.push({ kind: "llm", ...usage, model: backup || usage.model,
-            trace: { response, outcome, attempt: ++llmAttempt } });
+            trace: { response, request, outcome, cachedInput, attempt: ++llmAttempt } });
           backup = "";
         },
       }));
@@ -120,16 +122,35 @@ export function voiceTurnDeps(
     searchDocuments: (query, signal, ids) => options.documents === false || signal.aborted
       ? Promise.resolve([])
       : track(searchVoiceDocuments(service, userId, query, ids, session ? { operation: session.id, turn, basis } : undefined)),
-    searchWeb: (query, signal) =>
-      track(searchVoiceWeb(client, {
+    searchWeb: (query, signal) => {
+      const localResponse = randomUUID();
+      const tool = (calls: number | null, trace: UsageTrace) => {
+        if (calls === 0) return;
+        rows.push({ kind: "search_call", model: "web_search_call", tokensIn: calls ?? 0, tokensOut: 0,
+          trace: { ...trace, unit: "calls", measurement: calls === null ? "unknown" : "reported" } });
+      };
+      let served = VOICE_SEARCH_MODEL;
+      const searchClient = openaiClient({ apiKey, maxRetries: 0 }, undefined, (from, to, request) => {
+        const trace: UsageTrace = { localResponse: randomUUID(), request, outcome: "failed" };
+        rows.push({ kind: "search", model: from, tokensIn: 0, tokensOut: 0, trace });
+        tool(null, trace);
+        served = to;
+      });
+      return track(searchVoiceWeb(searchClient, {
         query: options.topicOnlySearch ? topicOnlyQuery(query) : query,
         signal,
-        onUsage: ({ response, ...usage }) => rows.push({ kind: "search", ...usage, trace: { response, outcome: "completed" } }),
+        onUsage: ({ response, request, outcome, calls, ...usage }) => {
+          const trace = { response, request, localResponse, outcome };
+          rows.push({ kind: "search", ...usage, trace });
+          tool(calls, trace);
+        },
       }).catch(error => {
-        rows.push({ kind: "search", model: VOICE_SEARCH_MODEL, tokensIn: 0, tokensOut: 0,
-          trace: { outcome: signal.aborted ? "cancelled" : "failed" } });
+        const trace: UsageTrace = { localResponse, request: failedRequestId(error), outcome: signal.aborted ? "cancelled" : "failed" };
+        rows.push({ kind: "search", model: served, tokensIn: 0, tokensOut: 0, trace });
+        tool(null, trace);
         throw error;
-      })),
+      }));
+    },
     ttsModel: ttsModel(),
     usage: row => {
       if (row.kind === "stt" && sttStarted) return;
@@ -150,16 +171,23 @@ export function voiceTurnDeps(
         await recordUsage(service, {
           userId,
           actionCode: "REALTIME_VOICE",
-          trace: { operation: session?.id, turn, stage: row.kind, basis, ...row.trace },
+          trace: { operation: session?.id, minuteAtStart, turn, stage: row.kind, basis, ...row.trace },
           model: row.model,
           tokensIn: row.tokensIn,
           tokensOut: row.tokensOut,
-          costUsdEstimate: row.kind === "search_call" ? WEB_SEARCH_CALL_USD * row.tokensIn : undefined,
+          costUsdEstimate: row.kind === "search_call" && row.tokensIn > 0 ? WEB_SEARCH_CALL_USD * row.tokensIn : undefined,
         });
       } catch (error) {
         console.warn("voice_usage_record_failed", { model: row.model, cause: error instanceof Error ? error.name : "unknown" });
       }
     }
   };
-  return { deps, flushUsage };
+  const meterLive = ({ response, outcome, seconds, reported }: LiveSttUsage) => {
+    // Tek bağlantı tek söz. runVoiceTurn başarıyı yeniden bildirse de çift sayma.
+    if (sttStarted) return;
+    sttStarted = true;
+    rows.push({ kind: "stt", model: LIVE_STT, tokensIn: seconds ? Math.max(1, Math.round(seconds * 3)) : 0, tokensOut: 0,
+      trace: { response, attempt: 1, unit: "third_seconds", outcome, measurement: reported ? "reported" : "derived" } });
+  };
+  return { deps, flushUsage, meterLive };
 }
