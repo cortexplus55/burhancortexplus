@@ -5,6 +5,16 @@ cd "$(dirname "$0")/../.."
 app=app.cortexplus.mobile
 out="${RUNNER_TEMP:-$PWD}/mobile-boot"
 mkdir -p "$out"
+# Tek kullanımlık API 35 emülatöründe bazen Android'in kendi başlatıcısının
+# ANR penceresi açılışı örter. Uygulama veya izin pencerelerine dokunma.
+launcher_reset=no
+pixel_launcher_anr() {
+  [[ "${GITHUB_ACTIONS:-}" == true && "${ANDROID_SERIAL:-}" == emulator-5554 ]] || return 1
+  timeout 6 adb shell dumpsys window | tr -d '\r' |
+    grep -E '^[[:space:]]*mCurrentFocus=Window\{[^ ]+ u0 Application Not Responding: com\.google\.android\.apps\.nexuslauncher\}$' >/dev/null || return 1
+  timeout 6 adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME |
+    tr -d '\r' | grep -E '^com\.google\.android\.apps\.nexuslauncher/' >/dev/null
+}
 # Ağ ve soğuk simülatör gecikmesini izleyip önceki boş kareyi de tanı için sakla.
 check_screen() {
   local name="$1" started="$2" file="$out/$1.png" attempt status
@@ -23,6 +33,13 @@ check_screen() {
       if [[ "$status" != 1 ]]; then return "$status"; fi
     fi
     if [[ "$attempt" == 1 ]]; then cp "$file" "$out/$name-initial.png"; fi
+    if [[ "$name" == android-* && "$launcher_reset" == no && "$attempt" -lt 10 ]] && pixel_launcher_anr; then
+      cp "$file" "$out/$name-launcher-anr.png"
+      echo "::warning::Pixel Launcher yanıt vermiyor. Yalnız emülatörün başlatıcısı durduruluyor."
+      launcher_reset=yes
+      timeout 10 adb shell am force-stop --user 0 com.google.android.apps.nexuslauncher
+      # Sonraki denemede yine PID, yeni ekran görüntüsü ve aynı görsel eşikler zorunlu.
+    fi
     sleep 4
   done
   if [[ "$name" == android-* ]]; then
@@ -114,6 +131,17 @@ case "${1:?android veya ios gerekli}" in
     check_screen android-start "$started"
     adb shell input keyevent KEYCODE_HOME
     sleep 2
+    if [[ "$launcher_reset" == yes ]]; then
+      # Durdurulan başlatıcı geri açılmadıysa dönüş ölçümü geçerli olmaz.
+      for ((attempt=1; attempt<=10; attempt++)); do
+        if timeout 6 adb shell dumpsys window | tr -d '\r' |
+          grep -E '^[[:space:]]*mCurrentFocus=Window\{[^ ]+ u0 com\.google\.android\.apps\.nexuslauncher/' >/dev/null; then
+          break
+        fi
+        sleep 2
+      done
+      if ((attempt > 10)); then echo "::error::Android ana ekranı açılamadı"; exit 1; fi
+    fi
     started=$SECONDS
     adb shell am start -W -n "$app/.MainActivity"
     sleep 5

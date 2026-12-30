@@ -30,10 +30,15 @@ it("K062 · kullanıcı başına iki, sessiz saatte ve kapalı izinde sıfır, y
     for (const time of ["07:59", "22:00", "23:59"]) {
       await expect(insert("web","topic_learned",date+time)).rejects.toMatchObject({ code:"P0620" });
     }
-    await expect(insert("off","study_reminder",date+"18:00")).rejects.toMatchObject({code:"P0620"});
+    for (const kind of ["video_ready", "topic_learned", "study_reminder"]) {
+      await expect(insert("off", kind, date + "18:00")).rejects.toMatchObject({ code: "P0620" });
+    }
+    expect((await pg.query("SELECT * FROM in_app_notifications WHERE user_id='off'")).rows).toHaveLength(0);
     await insert("web","video_ready",date+"08:00");
     await insert("web","topic_learned",date+"21:59");
     await expect(insert("web","podcast_ready",date+"21:59")).rejects.toMatchObject({code:"P0620"});
+    expect((await pg.query("SELECT kind FROM in_app_notifications WHERE user_id='web' ORDER BY created_at")).rows)
+      .toEqual([{ kind: "video_ready" }, { kind: "topic_learned" }]);
     await insert("web","payment",date+"23:00");
     await insert("web","study_reminder","2026-12-29T19:00");
     await insert("mobile","blind_spot_detected",date+"08:00");

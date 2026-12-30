@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, useState } from "react";
+import { ExamTermReview } from "@/components/parity/exam-term-review";
+import type { StudyTerm } from "@/lib/learning/term-review";
 import { X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -44,6 +46,7 @@ export type ExamResultCardProps = {
   readinessToken?: string | null;
   /** Hazırlığın adı (paylaşım kartının üst satırı, L-3). */
   prepTitle?: string | null;
+  term?: StudyTerm | null;
 };
 
 /**
@@ -52,7 +55,7 @@ export type ExamResultCardProps = {
  * kutusu (varsayılan işaretsiz). Not 0-100 arası sayıysa başlangıçla karşılaştıran paylaşılabilir kart çıkar
  * (düşüşte nazik, paylaşım önerilmez). Kart × ile bu ziyaret için kapanır; "Notum henüz açıklanmadı" 3 gün erteler.
  */
-export function ExamResultCard({ prepId, due, stored, landingUrl, readinessPct = null, readinessToken = null, prepTitle = null }: ExamResultCardProps) {
+export function ExamResultCard({ prepId, due, stored, landingUrl, readinessPct = null, readinessToken = null, prepTitle = null, term = null }: ExamResultCardProps) {
   const [result, setResult] = useState(stored);
   const [thanks, setThanks] = useState<string | null>(null);
   const [score, setScore] = useState("");
@@ -118,6 +121,7 @@ export function ExamResultCard({ prepId, due, stored, landingUrl, readinessPct =
       <section className="cp-exam-result" aria-label="Sınav sonucu">
         <p className={cn("cp-exam-result-card", trend === "up" && "is-up")}>{text}</p>
         <p className="cp-exam-result-note">{examResultSubline(trend, result.baselineSource)}</p>
+        {term ? <ExamTermReview key={term.prepId} term={term} score={result.score} /> : null}
         {examResultShareable(trend) ? (
           <div className="cp-exam-result-actions">
             <ExternalAnchor
@@ -166,7 +170,7 @@ export function ExamResultCard({ prepId, due, stored, landingUrl, readinessPct =
       <h2 className="cp-exam-result-title" id={`${ids}-title`}>
         {EXAM_FEEDBACK_TITLE}
       </h2>
-      <p className="cp-exam-result-note">{examFeedbackLead(readinessPct)}</p>
+      <p className="cp-exam-result-note">{examFeedbackLead(term ? null : readinessPct)}</p>
       <form
         className="cp-exam-feedback-form"
         onSubmit={(event) => {

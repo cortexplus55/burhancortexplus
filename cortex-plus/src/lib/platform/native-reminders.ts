@@ -100,7 +100,14 @@ export function syncLocalReminders(force = false): Promise<void> {
     if (!api) return;
     try {
       const permission = await api.checkPermissions();
-      if (permission.display !== "granted") return;
+      if (permission.display !== "granted") {
+        // İzin geri geldiğinde eski çalışma bildirimleri yeniden görünmesin.
+        if (permission.display === "denied" && session === startedIn) {
+          lastSync = 0;
+          await removePlannedReminders();
+        }
+        return;
+      }
     } catch {
       return;
     }

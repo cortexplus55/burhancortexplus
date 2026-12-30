@@ -6,7 +6,7 @@ import { isOwnedPodcastScript } from "@/lib/learning/podcast-ownership";
 import { isSharedPodcastScript, sharedBudgetAllows } from "@/lib/content-pool/shared-media";
 import { podcastLineSpeech } from "@/lib/learning/podcast-speech";
 import { flattenLines, normalizeChapters } from "@/lib/learning/podcast-script";
-import { MAX_PODCAST_AUDIO_CHARS, MAX_PODCAST_AUDIO_LINES, MAX_SPEECH_LINE_CHARS } from "@/lib/learning/podcast-audio-contract";
+import { podcastBufferEnd, MAX_PODCAST_AUDIO_CHARS, MAX_PODCAST_AUDIO_LINES, MAX_SPEECH_LINE_CHARS } from "@/lib/learning/podcast-audio-contract";
 import { durationVerdict, stampChapterDurations, sumDurationMs } from "@/lib/learning/podcast-duration";
 import { PODCAST_LENGTHS, type PodcastLength } from "@/lib/learning/podcast-formats";
 
@@ -28,8 +28,10 @@ const bodySchema = z.object({
   savedPodcastId: z.string().uuid().optional(),
   chapters: z.array(z.unknown()).min(1).max(10).optional(),
   stream: z.boolean().optional(),
+  bufferFrom: z.number().int().min(0).max(MAX_PODCAST_AUDIO_LINES - 1).optional(),
   length: z.enum(PODCAST_LENGTHS).optional(),
-}).refine(body => Boolean(body.savedPodcastId) !== Boolean(body.chapters));
+}).refine(body => Boolean(body.savedPodcastId) !== Boolean(body.chapters))
+  .refine(body => body.bufferFrom === undefined || (body.savedPodcastId && body.stream));
 
 function logMeasuredDuration(
   chapters: ReturnType<typeof normalizeChapters>,
@@ -85,6 +87,10 @@ export async function POST(request: Request) {
     return errorResponse(400, "invalid_input");
   }
 
+  const { bufferFrom } = parsed.data;
+  const end = bufferFrom === undefined ? lines.length : podcastBufferEnd(lines.length, bufferFrom);
+  if (end === null) return errorResponse(400, "invalid_input");
+
   const speech = lines.map((line) => ({ text: podcastLineSpeech(line), speaker: line.speaker }));
   if (speech.some((line) => line.text.length > MAX_SPEECH_LINE_CHARS) ||
       speech.reduce((sum, line) => sum + line.text.length, 0) > MAX_PODCAST_AUDIO_CHARS) {
@@ -126,7 +132,7 @@ export async function POST(request: Request) {
   }
 
   const encoder = new TextEncoder();
-  // İstemci yavaş parçayı bırakıp yeniden isteyebilir (19 Kasım 2026, Faz 1-A §4.2). Akış kapandıktan sonra yazmak
+  // Tam senaryo isteyen eski istemci yavaş parçayı bırakıp yeniden isteyebilir (19 Kasım 2026, Faz 1-A §4.2). Akış kapandıktan sonra yazmak
   // atar ve sentezi ortada düşürürdü; sentez sürer, satırlar önbelleğe girer, yeniden istek aynı anahtarla onları bekler
   // (`waitForInFlightAudio`), kredi ikinci kez yazılmaz.
   let streamOpen = true;
@@ -144,8 +150,11 @@ export async function POST(request: Request) {
           console.warn("podcast_audio_client_gone", { code: closed instanceof Error ? closed.name : "closed" });
         }
       };
-      let ready = 0;
+      let ready = bufferFrom ?? 0;
       const result = await synthesize(guard.ctx.service, guard.ctx.userId, speech, {
+        ...(bufferFrom === undefined ? {} : {
+          playback: { from: bufferFrom, end, stopped: () => !streamOpen || request.signal.aborted },
+        }),
         onTrack: (index, track: AudioTrack) => {
           ready += 1;
           const line = lines[index];
@@ -167,6 +176,17 @@ export async function POST(request: Request) {
         send({ type: "error", code: "INSUFFICIENT_CREDITS", required: result.required, available: result.available, deficit: result.deficit });
       } else if (!result.ok) {
         send({ type: "error", code: "audio_unavailable" });
+      } else if (bufferFrom !== undefined && result.tracks.length < lines.length) {
+        send({
+          type: "buffer",
+          lines: result.tracks.map((track, index) => ({
+            chapterIndex: lines[index].chapterIndex,
+            speaker: lines[index].speaker,
+            text: lines[index].text,
+            url: track.url,
+            durationMs: track.durationMs,
+          })),
+        });
       } else {
         const measured = logMeasuredDuration(
           chapters,

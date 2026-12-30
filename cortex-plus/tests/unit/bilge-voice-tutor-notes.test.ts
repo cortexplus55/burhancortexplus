@@ -275,3 +275,41 @@ it("K061 · anlık ret veya kısalık isteği, kayıtlı çizim notunu okumadan 
   expect(prompts).toHaveLength(4);
   expect(prompts.join("")).not.toContain(cues);
 });
+
+it("K061 · öğretmen değişiminde yalnız ilgili, güncel ve hâlâ izinli tercih kullanılır", async () => {
+  const voices: string[] = [];
+  const mockTts = fixture.engine.tts;
+  fixture.engine.tts = async input => {
+    voices.push(input.voice);
+    return mockTts(input);
+  };
+  const turn = async (voice: "marin" | "cedar" | "coral", text = speech.text) => {
+    fixture.session.voice = voice;
+    fixture.engine.stt = async () => ({ ...speech, text });
+    const previous = voices.length;
+    const count = prompts.length;
+    const result = await fileTurn();
+    expect(result.status).toBe(200);
+    expect(voices.length).toBeGreaterThan(previous);
+    expect(new Set(voices.slice(previous))).toEqual(new Set([voice]));
+    expect(prompts).toHaveLength(count + 1);
+    expect(prompts[count]).not.toContain(privateNote);
+    return prompts[count];
+  };
+  expect(await turn("marin")).toContain(visual);
+  expect(await turn("cedar")).toContain(visual);
+  expect(await turn("cedar", "İngilizce zamanları anlat")).not.toContain(cues);
+  const updated = "[Kesirler] Adım adım anlıyor";
+  await db.query("update public.tutor_memory_notes set note=$1 where user_id=$2", [updated, owner]);
+  const next = await turn("coral");
+  expect(next).toContain(steps);
+  expect(next).not.toContain(visual);
+  expect(next).not.toContain(updated);
+  const saved = metadata;
+  metadata = { ...metadata, [VOICE_NOTE_FIELD]: null };
+  expect(await turn("marin")).not.toContain(cues);
+  metadata = saved;
+  await db.query("delete from public.tutor_memory_notes where user_id=$1", [owner]);
+  expect(await turn("cedar")).not.toContain(cues);
+  expect(await turn("coral")).not.toContain(cues);
+});

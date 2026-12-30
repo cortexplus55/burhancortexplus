@@ -3,6 +3,9 @@ import { afterEach, it, expect, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { firstLessonUnits, reportResult } from "@/lib/level-check/first-lesson";
 import { FirstLessonLevel } from "@/components/level-check/first-lesson-level";
+import { recordPoolAnswers } from "@/lib/content-pool/record-answers";
+import { scanRating } from "@/lib/level-check/mastery";
+import { makeFakeDb } from "./helpers/fake-supabase";
 import { fakeLevelApi } from "@/app/e2e/level-fake";
 import type { MapUnitInput } from "@/lib/mastery-map/plan";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -55,4 +58,31 @@ it("seviye çalışması öğrencinin seçili hazırlığına bağlanır", async
   fireEvent.click(screen.getByText("Kısa seviye çalışması"));
   await screen.findByTestId("level-runner");
   expect(start).toHaveBeenCalledWith({mode:"quick_scan",units:["tyt-mat#0"],prepId:"prep"});
+});
+
+it("K038 · taramayı atlayan öğrencinin sonraki konu testi cevapları kayıtlı düzeyi günceller", async () => {
+  render(<FirstLessonLevel prepId="p" units={["tyt-mat#0"]} />);
+  fireEvent.click(screen.getByText("Atla"));
+  const { client, db } = makeFakeDb({
+    item_bank: Array.from({ length: 6 }, (_, i) => ({
+      id: "q" + i, program_id: "tyt-mat", unit_id: "tyt-mat#1", outcome_id: "x",
+      choices: ["4", "5"], difficulty: "medium",
+    })),
+    outcome_mastery: [{ user_id: "other", outcome_id: "x", alpha: 1, beta: 1, n: 0 }],
+  });
+  const ratings = [];
+  for (let i = 0; i < 6; i++) {
+    const count = await recordPoolAnswers(client, {
+      prepId: "p", userId: "student", since: "2026-12-30T12:00:00Z",
+      answers: [{ poolItemId: "q" + i, chosenText: i ? "4" : "5", correct: i > 0 }],
+    });
+    expect(count).toBe(1);
+    const state = db.tables.outcome_mastery.find(row => row.user_id === "student")!;
+    expect(state.n).toBe(i + 1);
+    ratings.push(scanRating({ alpha: state.alpha, beta: state.beta, n: state.n }));
+  }
+  expect([ratings[0], ratings[1], ratings[5]]).toEqual(["zayif", "orta", "iyi"]);
+  expect(db.tables.outcome_mastery[0]).toMatchObject({ user_id: "other", n: 0 });
+  expect(db.tables.item_responses).toHaveLength(6);
+  expect(db.tables.item_responses.every(row => row.prep_id === "p" && row.source === "practice")).toBe(true);
 });

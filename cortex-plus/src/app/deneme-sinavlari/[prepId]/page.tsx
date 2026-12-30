@@ -875,6 +875,7 @@ export default async function ExamPrepDetailPage({
           pekiştirme önerisi ve kişisel program önce yolun üstünde birkaç ekran yer kaplıyordu; kendi sekmelerinde.
           Kamp teklifi yolun sonunda. */}
       <ExamPrepHome
+        studyOwnerId={user.id}
         analysis={
           mapUnits?.length ? (
             <MasteryAnalysis

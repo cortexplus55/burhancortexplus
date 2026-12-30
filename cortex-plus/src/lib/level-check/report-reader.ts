@@ -2,6 +2,7 @@
 
 import { cortexDevice, nativePluginHasMethod } from "@/lib/platform/native-device";
 import { jpegPayload, localImageCanvas } from "@/lib/upload/compress-image";
+import { paperOutline } from "@/lib/learning/term-review";
 import { reportResult } from "./first-lesson";
 
 const MAX_EDGE = 2048;
@@ -25,12 +26,12 @@ async function localText(canvas: HTMLCanvasElement) {
 async function readPhoto(file: File) {
   const canvas = await localImageCanvas(file, MAX_EDGE);
   if (!canvas) throw new Error("image_unsupported");
-  return reportResult(await localText(canvas));
+  return localText(canvas);
 }
 
-export async function readReport(file: File) {
+async function readOnDevice(file: File) {
   if (!file.size || file.size > 8 * 1024 * 1024) throw new Error("size");
-  if (/\.txt$/i.test(file.name)) return reportResult(await file.text());
+  if (/\.txt$/i.test(file.name)) return file.text();
   if (/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) return readPhoto(file);
   if (!/\.pdf$/i.test(file.name)) throw new Error("type");
   const { loadPdfjs } = await import("@/components/parity/source-pdf-viewer");
@@ -57,6 +58,14 @@ export async function readReport(file: File) {
         }
       } finally { page.cleanup(); }
     }
-    return reportResult(text.join("\n"));
+    return text.join("\n");
   } finally { await task.destroy(); }
+}
+
+export async function readReport(file: File) {
+  return reportResult(await readOnDevice(file));
+}
+
+export async function readPaperOutline(file: File, topics: string[]) {
+  return paperOutline(await readOnDevice(file), topics);
 }

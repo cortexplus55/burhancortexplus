@@ -215,12 +215,59 @@ describe("document deletion transaction", () => {
   });
 });
 
-it("9.7 · gün 29 geri alınır, gün 30 kesintisinde dosya ve işlem makbuzu birlikte yeniden denenir", async () => {
+it.each([
+  { scope: "yalnız dosya", selected: [], kept: [one, two], resumed: false },
+  { scope: "dosya ve asıl belgeye bağlı plan", selected: [one], kept: [two], resumed: false },
+  { scope: "dosya ve parçaya bağlı plan", selected: [two], kept: [one], resumed: false },
+  { scope: "dosya ve iki plan", selected: [one, two], kept: [], resumed: false },
+  { scope: "iki plan seçildi, ilkinde çalışmaya dönüldü", selected: [one, two], kept: [one], resumed: true },
+])("9.7 · gün 29 geri alınır, gün 30 kesintisinde dosya ve işlem makbuzu birlikte yeniden denenir · K085 · $scope",
+async ({ selected, kept, resumed }) => {
   const { createClient } = await import("@supabase/supabase-js");
   const { processPendingDocumentDeletions } = await import("@/lib/privacy/document-deletion");
   const path = a + "/" + doc + "/file.pdf";
   const bytes = readFileSync("public/ornek/fotosentez-ders-notu.pdf");
-  const storage = new Map([[path, bytes], [b + "/other/file.pdf", bytes]]);
+  const other = "77777777-7777-4777-8777-777777777777";
+  const otherPath = b + "/" + other + "/file.pdf";
+  const storage = new Map([[path, bytes], [otherPath, bytes]]);
+  await db.exec(`INSERT INTO document_pages VALUES(2,'${part}');
+    INSERT INTO document_chunks VALUES(2,'${part}');
+    INSERT INTO practice_exam_attempts(exam_id,score) SELECT id,80 FROM practice_exams;
+    INSERT INTO documents(id,user_id,storage_path) VALUES('${other}','${b}','${otherPath}');
+    INSERT INTO storage.objects VALUES(2,'documents','${otherPath}')`);
+  const otherTicket = await move([], b, other);
+  expect(otherTicket).toBeTruthy();
+
+  // Önceden okunmuş bir istemci önbelleği yerine her adımda RLS ile yeniden oku.
+  const visible = async () => {
+    await db.exec("SET ROLE authenticated");
+    try {
+      return {
+        documents: (await db.query("SELECT id,part_of FROM documents ORDER BY id")).rows,
+        pages: (await db.query("SELECT document_id FROM document_pages ORDER BY id")).rows,
+        chunks: (await db.query("SELECT document_id FROM document_chunks ORDER BY id")).rows,
+        objects: (await db.query("SELECT name FROM storage.objects")).rows,
+      };
+    } finally {
+      await db.exec("RESET ROLE");
+    }
+  };
+  const active = {
+    documents: [{id:doc,part_of:null}, {id:part,part_of:doc}],
+    pages: [{document_id:doc}, {document_id:part}],
+    chunks: [{document_id:doc}, {document_id:part}],
+    objects: [{name:path}],
+  };
+  const hidden = { documents: [], pages: [], chunks: [], objects: [] };
+  const plans = async () => (await db.query(`SELECT p.id,p.document_id,p.source_document_ids,a.score
+    FROM exam_preps p JOIN practice_exams e ON e.exam_prep_id=p.id
+    JOIN practice_exam_attempts a ON a.exam_id=e.id ORDER BY p.id`)).rows;
+  const before = [
+    {id:one,document_id:doc,source_document_ids:[doc],score:80},
+    {id:two,document_id:part,source_document_ids:[part,doc],score:80},
+  ];
+  expect(await visible()).toEqual(active);
+  expect(await plans()).toEqual(before);
   let removals = 0;
   // PostgREST ve Storage ağı taklit. Bilet, belge zinciri ve makbuz aynı SQL veritabanında.
   const service = createClient("http://127.0.0.1:3177","local-test-only", {
@@ -280,28 +327,56 @@ it("9.7 · gün 29 geri alınır, gün 30 kesintisinde dosya ve işlem makbuzu b
     } },
   });
   const processQueue = () => processPendingDocumentDeletions(service);
-  const old = await move();
-  await db.exec("UPDATE document_trash SET expires_at=expires_at-interval '696 hours'");
+  const old = await move(selected);
+  expect(old).toBeTruthy();
+  await db.query("UPDATE document_trash SET expires_at=expires_at-interval '696 hours' WHERE ticket=$1",[old]);
   expect(await processQueue()).toBe(0);
+  expect(removals).toBe(0);
+  expect(await visible()).toEqual(hidden);
+  expect(await plans()).toEqual(before);
+  expect(await resolve("restore",old,b)).toBe(false);
   expect(await resolve("restore",old)).toBe(true);
+  expect(await visible()).toEqual(active);
   expect(storage.get(path)).toEqual(bytes);
-  const next = await move();
+  expect(await plans()).toEqual(before);
+
+  const next = await move(selected);
+  expect(next).toBeTruthy();
   expect(next).not.toBe(old);
-  await db.exec("UPDATE document_trash SET expires_at=expires_at-interval '720 hours'");
+  expect(await resolve("purge",old)).toBe(false);
+  expect(await resolve("purge",next,b)).toBe(false);
+  if (resumed) {
+    await db.query(`UPDATE practice_exam_attempts SET score=95 WHERE exam_id IN
+      (SELECT id FROM practice_exams WHERE exam_prep_id=$1)`,[one]);
+  }
+  await db.query("UPDATE document_trash SET expires_at=expires_at-interval '720 hours' WHERE ticket=$1",[next]);
   expect(await processQueue()).toBe(0);
   expect(removals).toBe(1);
+  expect(await visible()).toEqual(hidden);
   expect(storage.has(path)).toBe(true);
   expect(await resolve("restore",next)).toBe(false);
   expect((await db.query("SELECT processed_at,last_error FROM document_deletion_requests")).rows)
     .toEqual([{processed_at:null,last_error:"storage_remove"}]);
+  const after = kept.map(id => ({id,document_id:null,source_document_ids:[],score:resumed ? 95 : 80}));
+  expect(await plans()).toEqual(after);
   expect(await processQueue()).toBe(1);
   expect(await processQueue()).toBe(0);
   expect(removals).toBe(2);
-  expect([...storage.keys()]).toEqual([b+"/other/file.pdf"]);
-  expect((await db.query("SELECT * FROM document_deletion_requests WHERE processed_at IS NOT NULL AND last_error IS NULL")).rows).toHaveLength(1);
-  for (const table of ["documents","document_pages","document_chunks","document_trash","storage.objects"]) {
+  expect([...storage.keys()]).toEqual([otherPath]);
+  expect((await db.query("SELECT document_id,user_id FROM document_deletion_requests WHERE processed_at IS NOT NULL AND last_error IS NULL")).rows)
+    .toEqual([{document_id:doc,user_id:a}]);
+  expect((await db.query("SELECT id,user_id FROM documents")).rows).toEqual([{id:other,user_id:b}]);
+  expect((await db.query("SELECT document_id,ticket FROM document_trash")).rows).toEqual([{document_id:other,ticket:otherTicket}]);
+  expect((await db.query("SELECT name FROM storage.objects")).rows).toEqual([{name:otherPath}]);
+  for (const table of ["document_pages","document_chunks"]) {
     expect((await db.query("SELECT * FROM "+table)).rows).toHaveLength(0);
   }
-  expect((await db.query("SELECT * FROM exam_preps WHERE document_id IS NULL")).rows).toHaveLength(2);
-  expect((await db.query("SELECT * FROM practice_exams")).rows).toHaveLength(2);
+  expect(await plans()).toEqual(after);
+  for (const table of ["exam_preps","practice_exams","practice_exam_attempts"]) {
+    expect((await db.query("SELECT * FROM "+table)).rows).toHaveLength(kept.length);
+  }
+  // Diğer öğrencinin süresi dolmamış belgesi kendi biletiyle hâlâ geri alınabilir.
+  await expect(db.query("SELECT resolve_document_trash($1,$2,$3,'restore') AS ok",[b,other,otherTicket]))
+    .resolves.toMatchObject({rows:[{ok:true}]});
+  expect(await visible()).toEqual(hidden);
 },30_000);

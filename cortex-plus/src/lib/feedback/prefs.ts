@@ -13,7 +13,7 @@ import { useCallback, useSyncExternalStore } from "react";
 export const FEEDBACK_PREFS_KEY = "cp:ses-titresim";
 const CHANGE_EVENT = "cp:ses-titresim-degisti";
 
-export type FeedbackPrefs = { sound: boolean; haptics: boolean };
+export type FeedbackPrefs = { sound: boolean; haptics: boolean; celebrations?: boolean };
 export const DEFAULT_FEEDBACK_PREFS: FeedbackPrefs = { sound: true, haptics: true };
 
 let cached: { raw: string | null; value: FeedbackPrefs } | null = null;
@@ -23,6 +23,7 @@ function parse(raw: string | null): FeedbackPrefs {
   try {
     const parsed = JSON.parse(raw) as Partial<FeedbackPrefs>;
     return {
+      ...(parsed.celebrations === false ? { celebrations: false } : {}),
       sound: typeof parsed.sound === "boolean" ? parsed.sound : DEFAULT_FEEDBACK_PREFS.sound,
       haptics: typeof parsed.haptics === "boolean" ? parsed.haptics : DEFAULT_FEEDBACK_PREFS.haptics,
     };

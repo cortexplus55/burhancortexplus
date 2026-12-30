@@ -3,6 +3,7 @@
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useRef, useState } from "react";
 import { Share2, Sparkles, Target } from "lucide-react";
+import { readFeedbackPrefs, useFeedbackPrefs } from "@/lib/feedback/prefs";
 import { feedback } from "@/lib/feedback/feedback";
 import { istanbulDay } from "@/lib/istanbul-day";
 import {
@@ -52,6 +53,7 @@ function writeSeen(seen: CelebrationSeen): void {
 type Shown = Exclude<Celebration, { kind: "complete" }> & { id: number; stars: number | null };
 
 export function GamificationHost() {
+  const [prefs] = useFeedbackPrefs();
   const [shown, setShown] = useState<Shown | null>(null);
   const counter = useRef(0);
   // Seviye kartı paylaşımı (L-3): pencere kutlama kartından ayrı durur; kart 2,8 sn'de kalksa da açık kalır.
@@ -65,6 +67,10 @@ export function GamificationHost() {
       const todayEarned = typeof detail?.todayEarned === "number" ? detail.todayEarned : undefined;
       const me = await fetchMyStars();
       const { celebration, seen } = celebrationFor({ earned, todayEarned, me, day: istanbulDay(), seen: readSeen() });
+      if (readFeedbackPrefs().celebrations === false) {
+        if (celebration.kind !== "complete") writeSeen(seen);
+        return;
+      }
       if (celebration.kind === "complete") {
         feedback("complete");
         return;
@@ -84,7 +90,7 @@ export function GamificationHost() {
     return () => window.clearTimeout(timer);
   }, [shown]);
 
-  if (!shown) return dialog;
+  if (!shown || prefs.celebrations === false) return dialog;
   const level = shown.kind === "levelUp";
   const title = level ? CELEBRATION_COPY.levelUpTitle(shown.level) : CELEBRATION_COPY.goalTitle;
   const body = level ? CELEBRATION_COPY.levelUpBody : CELEBRATION_COPY.goalBody(shown.today, shown.bonus);

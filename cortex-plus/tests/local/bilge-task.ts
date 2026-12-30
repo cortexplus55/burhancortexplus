@@ -347,13 +347,16 @@ export async function checkBilgeTask(db: PGlite) {
     expect((await send({...input, revision:{...revision,credits:0}})).status).toBe(409);
     expect(await balance()).toBe(start);
     expect(calls).toBe(seen);
-    const created = await send(input);
+    const { revisionFromScreen } = await import("./revision-flow");
+    const { created, input: submitted } = insert
+      ? { created: await send(input), input }
+      : await revisionFromScreen(db, older, newer, size, changed, send);
     expect(created.status).toBe(200);
     const result = await created.json();
     expect(result.cards).toHaveLength(5);
     for (const number of changed) expect(prompts.join(" ")).toContain("YENISAYFA" + number + "SON");
     expect(prompts.join(" ")).not.toMatch(/ESKISAYFA|Alistirma[.]pdf/);
-    expect(await (await send(input)).json()).toEqual({...result,credits:0});
+    expect(await (await send(submitted)).json()).toEqual({...result,credits:0});
     expect(await balance()).toBe(start-CREDIT_COSTS.flashcards);
     expect(calls).toBe(seen+1);
     expect((await db.query("SELECT id FROM flashcard_sets WHERE document_id=$1 AND user_id=$2",[newer,student])).rows)

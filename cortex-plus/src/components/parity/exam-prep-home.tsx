@@ -136,6 +136,7 @@ import { PREP_HOME_COPY } from "@/lib/learning/exam-wizard-copy";
 import { PrepMaterialAdder } from "@/components/parity/prep-add-material";
 import { PendingMaterialsBanner } from "@/components/parity/pending-materials-banner";
 import { ClassShareButton } from "@/components/parity/class-share-button";
+import { NextTerm } from "@/components/parity/exam-term-review";
 import { ExamResultCard, type ExamResultCardProps } from "@/components/parity/exam-result-card";
 import { PrepRadio } from "@/components/parity/prep-radio";
 import { PREP_RADIO_NAME, type RadioItem } from "@/lib/learning/prep-radio";
@@ -387,6 +388,7 @@ export function ExamPrepHome({
   nodes,
   renderId,
   renderedAt = null,
+  studyOwnerId = null,
   pathSkipKinds = NO_SKIP_KINDS,
   lessonPreview = null,
   hasTopic,
@@ -492,6 +494,7 @@ export function ExamPrepHome({
    * açılırken sunucudan yenilenir; İlerleme sekmesi ve Hazırlık puanı yenileme yapılmadan güncel görünür.
    */
   renderedAt?: number | null;
+  studyOwnerId?: string | null;
   /**
    * Ücretsiz hesapta açılamayan Plus türleri (`pathSkipKinds`): yol bölümlerinin "N adım" satırı üst sayaçla
    * ("0 / 28 adım") aynı işlevden sayılır (`countPathSteps`).
@@ -744,6 +747,9 @@ export function ExamPrepHome({
     : LESSON_MIN_MINUTES;
   // İlk bakışta yalnız kayıtlı, henüz başlanmamış bir plan ve gerçekten açılabilir ilk ders.
   // Örn. önce test varsa kilitli derse kestirme vermeyiz. Eksik takvimde mevcut yol aynen kalır.
+  const term = studyOwnerId && examDate && renderedAt != null
+    ? { prepId, ownerId: studyOwnerId, examDate, renderedAt, topics: labels }
+    : null;
   const overview = initialPlan && uiV2 && view === "yol" && planChoice?.prepId !== prepId &&
     !hasProgress && !openedIds.size && !lockedPick && !pendingMaterials && stepAction &&
     nextNode?.kind === "lesson" && !nextNode.planLocked && nextNode.title?.trim() &&
@@ -1108,7 +1114,8 @@ export function ExamPrepHome({
       {/* Hızlı başlatma (31 Ekim 2026): kurulumdan sonra okunmakta olan belgeler arkada okunup yoluna eklenir. */}
       {/* Her zaman bağlı: ekleme bitince sayfa yenilense de "eklendi" bildirimi görünür kalsın; bekleyen yoksa çizmez. */}
       <PendingMaterialsBanner prepId={prepId} initialPending={pendingMaterials} />
-      {examResult ? <ExamResultCard {...examResult} prepTitle={title} /> : null}
+      {examResult ? <ExamResultCard {...examResult} prepTitle={title} term={term} /> :
+        term ? <NextTerm key={prepId} term={term} forecast={progressView?.forecast} /> : null}
       {view === "yol" && lastNode ? (
         <section className="cp-prep-last" aria-label="Son etkinlik">
           <div className="cp-prep-badges">

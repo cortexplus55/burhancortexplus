@@ -29,8 +29,11 @@ const SIGNED_URL_SECONDS = 60 * 60;
 const SYNTH_RETRY_MS = [400, 1200];
 
 /** `fn` null dönerse ya da fırlatırsa bekleyip yeniden dener; hepsi düşerse null. */
-async function retrying<T>(fn: () => Promise<T | null>, delays: number[]): Promise<T | null> {
+async function retrying<T>(
+  fn: () => Promise<T | null>, delays: number[], stopped?: () => boolean,
+): Promise<T | null> {
   for (let attempt = 0; ; attempt += 1) {
+    if (stopped?.()) return null;
     try {
       const out = await fn();
       if (out) return out;
@@ -38,7 +41,7 @@ async function retrying<T>(fn: () => Promise<T | null>, delays: number[]): Promi
       // Ağ hatası da bir deneme sayılır.
     }
     const delay = delays[attempt];
-    if (delay === undefined) return null;
+    if (delay === undefined || stopped?.()) return null;
     await new Promise((resolve) => setTimeout(resolve, delay));
   }
 }
@@ -102,14 +105,16 @@ type CacheEntry = { path: string; durationMs: number };
 // gider kaydı ve depolama ortaktır. İmzalı adres ve oynatım her istek için ayrıdır.
 // Kuyrukta henüz başlamamış satırları da tut: iki oynatıcı farklı sıralarda ilerleyebilir.
 const MAX_PENDING_INCLUDED_LINES = 2048;
-type PendingLine = { references: number; work?: Promise<CacheEntry> };
+type PendingLine = { references: number; listeners: Set<() => boolean>; work?: Promise<CacheEntry> };
 const pendingIncluded = new Map<string, PendingLine>();
 
-function joinIncludedLine(key: string) {
+function joinIncludedLine(key: string, stopped?: () => boolean) {
   const existing = pendingIncluded.get(key);
   // Kapasite dolunca yeni satır normal yoldan işlenir. Devam eden iş silinmez.
   if (!existing && pendingIncluded.size >= MAX_PENDING_INCLUDED_LINES) return null;
-  const slot: PendingLine = existing ?? { references: 0 };
+  const slot: PendingLine = existing ?? { references: 0, listeners: new Set() };
+  const listening = () => !stopped?.();
+  slot.listeners.add(listening);
   if (!existing) pendingIncluded.set(key, slot);
   slot.references++;
   const release = () => {
@@ -124,7 +129,14 @@ function joinIncludedLine(key: string) {
       }
       return slot.work;
     },
-    release,
+    stopped: () => {
+      for (const active of slot.listeners) if (active()) return false;
+      return true;
+    },
+    release() {
+      slot.listeners.delete(listening);
+      release();
+    },
   };
 }
 
@@ -214,6 +226,8 @@ type AudioProgress = {
   usageCode?: "TTS_SYNTHESIZE" | "SHARED_CONTENT_MEDIA";
   /** Beklerken önbelleğe bakma aralığı. */
   inFlightPollMs?: number;
+  /** Yalnız sahibinin kayıtlı yayını için. Başlayan sentezi önbelleğe al, sahipsiz sırayı sürdürme. */
+  playback?: { from: number; end: number; stopped: () => boolean };
 };
 
 /** Beş dakikalık diyaloğun sesi canlıda 14-60 sn sürüyor; rota sınırı 300 sn. */
@@ -251,10 +265,15 @@ async function ensureAudio(
   } catch {
     return null;
   }
-  const { hashes, cache, legacyPaid } = plan;
+  // Eski ve yeni sesleri karıştırmamak için bütün kaydın planı önce okunur.
+  // Tam önbellek isabetinde tek istekte bütün arşiv döner.
+  const playback = options?.included && !reservationId ? options.playback : undefined;
+  const { cache, legacyPaid } = plan;
+  const hashes = playback && plan.kind === "partial" ? plan.hashes.slice(0, playback.end) : plan.hashes;
+  if (playback?.stopped()) return null;
   const unique = [...new Set(hashes)];
 
-  const missing = lines
+  const missing = lines.slice(0, hashes.length)
     .map((line, i) => ({ line, hash: hashes[i] }))
     .filter((item, i, all) => {
       if (cache.has(item.hash)) return false;
@@ -264,7 +283,9 @@ async function ensureAudio(
 
   const emitted = new Set<number>();
   const emit = async (index: number) => {
-    if (!options?.onTrack || emitted.has(index)) return;
+    if (!options?.onTrack || emitted.has(index) || playback?.stopped()) return;
+    // Arşiv hazırsa aşağıdaki tek toplu imza yeter. Önceki parçaların imzalarını tek tek yenileme.
+    if (playback && (plan.kind !== "partial" || index < playback.from)) return;
     const entry = cache.get(hashes[index] ?? "");
     if (!entry) return;
     const url = await signPath(service, entry.path);
@@ -275,18 +296,18 @@ async function ensureAudio(
 
   const joined = missing.map(({ hash }) =>
     options?.included && userId && !reservationId && !legacyPaid.has(hash)
-      ? joinIncludedLine(`${userId}:${options.usageCode ?? "TTS_SYNTHESIZE"}:${hash}`)
+      ? joinIncludedLine(`${userId}:${options.usageCode ?? "TTS_SYNTHESIZE"}:${hash}`, playback?.stopped)
       : null,
   );
   try {
-    for (let index = 0; index < lines.length; index += 1) {
+    for (let index = playback?.from ?? 0; index < hashes.length; index += 1) {
       if (cache.has(hashes[index] ?? "")) await emit(index);
     }
 
     // Biten satır, bekleyenlerin tamamını beklemeden kendi oynatıcısına yazılır.
     if (missing.length) {
       const operation = reservationId || randomUUID();
-      const produce = async (job: (typeof missing)[number]): Promise<CacheEntry> => {
+      const produce = async (job: (typeof missing)[number], stopped?: () => boolean): Promise<CacheEntry> => {
         // Sağlayıcı bir satırda takılırsa satır üç kez denenir (19 Ekim 2026). Yükleme de bir kez daha.
         const legacy = legacyPaid.has(job.hash);
         const actionCode = legacy ? "TTS_MIGRATION" : options?.usageCode ?? "TTS_SYNTHESIZE";
@@ -315,7 +336,7 @@ async function ensureAudio(
             }
           }
           return audio;
-        }, SYNTH_RETRY_MS);
+        }, SYNTH_RETRY_MS, stopped);
         if (!result) throw new Error("speech_failed");
         const path = `${job.hash.slice(0, 2)}/${job.hash}.${result.format.ext}`;
         const upload = () =>
@@ -338,9 +359,11 @@ async function ensureAudio(
         return { path, durationMs: result.durationMs };
       };
       await mapWithConcurrency(missing, PODCAST_TTS_CONCURRENCY, async (job, jobIndex) => {
+        if (playback?.stopped()) return;
         const slot = joined[jobIndex];
-        cache.set(job.hash, await (slot ? slot.run(() => produce(job)) : produce(job)));
-        for (let index = 0; index < lines.length; index += 1) {
+        // Tek oynatıcının kapanması diğerinin yeniden denemesini engellemez.
+        cache.set(job.hash, await (slot ? slot.run(() => produce(job, slot.stopped)) : produce(job, playback?.stopped)));
+        for (let index = playback?.from ?? 0; index < hashes.length; index += 1) {
           if (hashes[index] === job.hash) await emit(index);
         }
       });
@@ -351,6 +374,7 @@ async function ensureAudio(
     for (const slot of joined) slot?.release();
   }
 
+  if (playback?.stopped()) return null;
   const resolved = hashes.map((hash) => cache.get(hash));
   if (resolved.some((entry) => !entry || !Number.isFinite(entry.durationMs) || entry.durationMs <= 0)) return null;
 

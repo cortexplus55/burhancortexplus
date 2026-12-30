@@ -7,7 +7,7 @@ export function clearStudyHandoff() {
   }
   try { window.localStorage.removeItem("cp:lesson:interrupted:v1"); } catch { /* Çıkışı engelleme. */ }
   // Taslak içeriğini okumadan temizle. Bir anahtar silinemese de diğerlerini dene.
-  for (const [store, prefix] of [["localStorage", "cp:exam-draft:"], ["sessionStorage", "cp:exam-tab:"]] as const) {
+  for (const [store, prefix] of [["localStorage", "cp:term:"], ["localStorage", "cp:exam-draft:"], ["sessionStorage", "cp:exam-tab:"]] as const) {
     try {
       const storage = window[store];
       for (let i = storage.length - 1; i >= 0; i--) {

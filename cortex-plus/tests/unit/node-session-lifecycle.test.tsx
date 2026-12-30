@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
+import { writeFeedbackPrefs } from "@/lib/feedback/prefs";
+import { STARS_CHANGED_EVENT } from "@/lib/stars/events";
 import { ExamNodeSession } from "@/components/parity/exam-node-session";
 
 /*
@@ -323,4 +325,29 @@ describe("parça parça açılan içerik", () => {
     expect(net.of("progress")).toHaveLength(2);
     expect(net.of("progress")[0]).toMatchObject({ action: "progress", attemptId: "attempt-1", lessonFormat: 3 });
   });
+});
+
+it("K063 · kutlama kapatıldığında ders yine bir kez tamamlanır ve yıldız sayacı aynı kazancı alır", async () => {
+  const lesson = { type: "lesson", title: "Hücre Bölünmesi", contentMd: "Mitoz eş hücre verir." };
+  for (const celebrations of [true, false]) {
+    writeFeedbackPrefs({ celebrations });
+    const net = stubFetch(body => body.action === "resume"
+      ? { data: { ok: true, resumed: true, attemptId: "attempt-1", generationId: "gen-1", payload: lesson } }
+      : { data: { ok: true, score: 1, total: 1, stars: 3 } });
+    const earned = vi.fn();
+    window.addEventListener(STARS_CHANGED_EVENT, earned);
+    try {
+      const view = render(<ExamNodeSession {...BASE} kind="lesson" resumeEnabled />);
+      fireEvent.click(await screen.findByRole("button", { name: "Bitir" }));
+      await screen.findByText("Dersin tamamı bu kadar");
+      expect(net.of("complete")).toEqual([expect.objectContaining({
+        prepId: BASE.prepId, nodeId: BASE.nodeId, attemptId: "attempt-1", completeRequestId: expect.any(String),
+      })]);
+      expect(earned).toHaveBeenCalledTimes(1);
+      expect(earned.mock.calls[0]![0].detail).toEqual({ earned: 3 });
+      view.unmount();
+    } finally {
+      window.removeEventListener(STARS_CHANGED_EVENT, earned);
+    }
+  }
 });

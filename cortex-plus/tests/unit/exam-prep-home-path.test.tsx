@@ -138,6 +138,36 @@ describe("K011 · kayıtlı planın ilk görünümü", () => {
   const later = { ...lesson, id: "lesson-2", sortOrder: 2, title: "Denge", status: "locked" as const };
   const fresh = { initialPlan, uiV2: true, topicCount: 1, nodes: [later, podcast, first] };
 
+  it("K011 · ilk ders açılışında doğru düğüm bir kez istenir ve dönen ders ekrana gelir", async () => {
+    const { ExamNodeSession } = await import("@/components/parity/exam-node-session");
+    const starts: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.action !== "start") return Response.json({ ok: true });
+      starts.push(body);
+      return Response.json({ ok: true, attemptId: "a1", generationId: "g1", contentVersion: 1,
+        payload: { type: "lesson", title: first.title, contentMd: "Isı, sıcaklık farkı nedeniyle aktarılan enerjidir." } });
+    }));
+    try {
+      const view = renderHome(fresh);
+      fireEvent.click(screen.getByRole("button", { name: "İlk derse başla" }));
+      const launch = screen.getByTestId("path-open-step") as HTMLAnchorElement;
+      expect(starts).toHaveLength(0);
+      const url = new URL(launch.href);
+      const [, , prepId, , nodeId] = url.pathname.split("/");
+      expect([prepId, nodeId]).toEqual(["prep-1", first.id]);
+      view.unmount();
+      render(<ExamNodeSession prepId={prepId!} nodeId={nodeId!} kind="lesson"
+        prepTitle="Termodinamik" topicLabel={first.title} todayMood="ready" initialFamiliarity="basics"
+        openAttempt={false} resumeEnabled autoStart={url.searchParams.get("ac") === "1"} />);
+      expect(await screen.findByText(/Isı, sıcaklık farkı nedeniyle aktarılan enerjidir/)).toBeTruthy();
+      expect(starts).toEqual([expect.objectContaining({ prepId: "prep-1", nodeId: "lesson-1", lessonFormat: 3 })]);
+    } finally {
+      vi.unstubAllGlobals();
+      sessionStorage.clear();
+    }
+  });
+
   it("kayıtlı süreyi, ders sayısını ve ilk etkin dersi gösterir, Aç onayını atlamaz", () => {
     renderHome(fresh);
     const summary = screen.getByTestId("saved-plan-overview");
