@@ -269,8 +269,16 @@ test("122 · hesap silme açıklamasındaki bağlantının dokunma alanı tam g�
     const link = root.getByRole("link", { name: "Hesap silme sayfasından" });
     for (const [width, height] of [[360,800], [390,844], [430,932]]) {
       await page.setViewportSize({ width, height });
-      for (const scale of ["", "125%"]) {
+      for (const [scale, expected] of [["", "16px"], ["125%", "20px"], ["200%", "32px"]]) {
         await page.evaluate(value => { document.documentElement.style.fontSize = value; }, scale);
+        // fonts.ready yazı boyutu geçişini beklemez. Geçiş sırasında kaydırmak,
+        // ana alan uzadığında bağlantıyı görünümün dışında bırakıyordu.
+        await page.waitForFunction(
+          size => getComputedStyle(document.documentElement).fontSize === size &&
+            !document.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === "font-size"),
+          expected,
+        );
+        await page.evaluate(() => document.fonts.ready);
         await link.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
         await expect(link).toBeInViewport({ ratio: 1 });
         const box = await link.boundingBox();
