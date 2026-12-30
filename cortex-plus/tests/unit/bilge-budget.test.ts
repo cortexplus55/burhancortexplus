@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
-import { BilgeBudget, claimGrant, quote } from "../live/bilge-budget";
+import { BilgeBudget, blockOutsideTurn, checkReview, claimGrant, quote, reserveOnce } from "../live/bilge-budget";
 import { realtimeSpeechEvents, wavFromPcm16 } from "@/lib/ai/realtime-speech";
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -11,22 +11,26 @@ it("yalnız bütçesi tam, güncel ve tek kullanımlık yalıtılmış QA kaydı
   const dir = mkdtempSync(join(tmpdir(), "bilge-test-"));
   const file = join(dir,"sentetik");
   const now = Date.parse("2026-12-29T00:01:00Z");
-  const fake = { approved:true, isolated:true, standard:true, hardLimit:true, tokenBoundsVerified:true,
+  const review = { approved:true, isolated:true, standard:true, hardLimit:true, tokenBoundsVerified:true,
     nanoUSD:762320000, turns:6, expires: now + 60_000, rates:"2026-12-29" };
   const before = { request:globalThis.fetch, Socket:globalThis.WebSocket };
   try {
-    expect(() => claimGrant(undefined, 6, now)).toThrow("no_grant");
+    expect(() => claimGrant(undefined, 6)).toThrow("no_grant");
     for (const patch of [{approved:false},{isolated:false},{turns:1},{hardLimit:false},{tokenBoundsVerified:false},
       {nanoUSD:762319999},{nanoUSD:1_000_000_001},{expires:now},{standard:false},{rates:"old"}]) {
-      writeFileSync(file, JSON.stringify({ ...fake, ...patch }));
-      expect(() => claimGrant(file,6,now)).toThrow("budget_grant");
+      expect(() => checkReview({ ...review, ...patch },6,now)).toThrow("budget_grant");
     }
     const fakeFetch = vi.fn();
     globalThis.fetch = fakeFetch;
-    writeFileSync(file, JSON.stringify(fake));
-    expect(claimGrant(file,6,now).plan).toEqual(quote(6));
+    // Test only the pricing window and the exclusive lock. No credential or usable grant is created.
+    expect(checkReview(review,6,now)).toBe(review.expires);
+    const tomorrow = now + 86_400_000;
+    expect(() => checkReview({ ...review, expires: tomorrow + 60_000 },6,tomorrow)).toThrow("budget_grant");
+    expect(() => checkReview({ ...review, expires: tomorrow + 60_000, rates: "2026-12-30" },6,tomorrow)).toThrow("budget_grant");
+    reserveOnce(file,6);
+    blockOutsideTurn();
     expect(JSON.parse(readFileSync(file+".reserved", "utf8")).nanoUSD).toBe(762320000);
-    expect(() => claimGrant(file,6,now)).toThrow("EEXIST");
+    expect(() => reserveOnce(file,6)).toThrow("EEXIST");
     await expect(fetch("https://example.invalid")).rejects.toThrow("outside_turn");
     expect(fakeFetch).not.toHaveBeenCalled();
   } finally {
@@ -48,7 +52,7 @@ it("ilk tur 3, her öğretim turu 5 ses. Eksik veya yedinci tur alınmaz", async
 
 it.each(["audio","wrong-model","time","context","tokens","fallback","cache","tts","speech-input","redirect"])(
   "QA · %s aşımı taşıyıcıya ulaşmaz", async kind => {
-    const http = vi.fn(async () => new Response("{}"));
+    const http = vi.fn(async () => Response.json({ usage: { type: "duration", seconds: 1 } }));
     const send=vi.fn();
     vi.stubGlobal("fetch",http);
     vi.stubGlobal("WebSocket",class extends EventTarget { send(payload:string) { send(payload); } });

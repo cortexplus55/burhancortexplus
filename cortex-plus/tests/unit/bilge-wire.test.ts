@@ -3,7 +3,7 @@ import { LIVE_MODELS } from "@/lib/ai/model-retirement";
 
 // Gerçek SDK, multipart, SSE, akışlı PCM, WAV ve NDJSON. Yalnız dış taşıma
 // bellek içinde yanıtlanır. Hiçbir istek gerçek fetch veya WebSocket'e düşmez.
-function installTransport(fault?: "stt-429" | "llm-400" | "speech-retry" | "socket-failure" | "no-usage" | "llm-usage" | "silent" | "wrong-text" | "wrong-audio" | "unexplained" | "contradictory-text" | "contradictory-audio", lesson?: string) {
+function installTransport(fault?: "stt-usage" | "no-chat-usage" | "stt-429" | "llm-400" | "speech-retry" | "socket-failure" | "no-usage" | "llm-usage" | "silent" | "wrong-text" | "wrong-audio" | "unexplained" | "contradictory-text" | "contradictory-audio", lesson?: string) {
   vi.stubEnv("OPENAI_API_KEY", "offline-test-only");
   vi.stubEnv("OPENAI_BASE_URL", "https://api.openai.com/v1");
   vi.stubEnv("OPENAI_LOG", "off");
@@ -76,7 +76,8 @@ function installTransport(fault?: "stt-429" | "llm-400" | "speech-retry" | "sock
       if (fault === "stt-429") return new Response("limited", { status: 429 });
       const answer = lesson ? spoken.slice(1).join(" ") : fault === "wrong-audio" ? "Kırk beş." : fault === "contradictory-audio"
         ? "42. Yedi grupta altışar nesne otuz iki eder." : "42. " + second;
-      return Response.json({ text: uploads.length === 1 ? spoken[0] : answer });
+      return Response.json({ text: uploads.length === 1 ? spoken[0] : answer,
+        usage: fault === "stt-usage" ? undefined : { type: "duration", seconds: (file.size - 44) / 32000 } });
     }
     if (request.url === "https://api.openai.com/v1/chat/completions") {
       const { model, stream, messages } = await request.json();
@@ -84,7 +85,7 @@ function installTransport(fault?: "stt-429" | "llm-400" | "speech-retry" | "sock
       if (fault === "llm-400") return Response.json({ error: { message: "unsupported reasoning_effort" } }, { status: 400 });
       const parts = (lesson ? [lesson] : [first + " ", second]).map((content) => ({ choices: [{ index: 0, delta: { content } }] }));
       const usage = { choices: [], usage: { prompt_tokens: fault === "llm-usage" ? 32769 : 70, completion_tokens: 11, total_tokens: 81 } };
-      const sse = [...parts, usage].map((p) => "data: " + JSON.stringify(p) + "\n\n").join("");
+      const sse = (fault === "no-chat-usage" ? parts : [...parts, usage]).map((p) => "data: " + JSON.stringify(p) + "\n\n").join("");
       return new Response(sse + "data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
     }
     throw new Error("unexpected_openai_request");
@@ -242,13 +243,28 @@ it("QA · tek rezervasyonla aynı SDK üzerinden bir temel ve beş öğretim tur
   expect(wire.flatMap(w=>w.outputLimits)).toEqual(Array(14).fill(1024));
   expect(wire.flatMap(w=>w.chats)).toHaveLength(6);
   expect(budget.state).toEqual({turns:6, closed:true, committed:423_990_400});
+  const calls = budget.usage;
+  expect(calls).toHaveLength(32);
+  expect(calls.map(c => c.call)).toEqual(Array.from({ length: 32 }, (_, i) => i + 1));
+  expect(calls.filter(c => c.scope === "qa")).toHaveLength(12);
+  expect(calls.filter(c => c.scope === "lesson")).toHaveLength(20);
+  for (let turn = 1; turn <= 6; turn++) {
+    const items = calls.filter(c => c.turn === turn);
+    expect(items[0]).toMatchObject({ scope: "qa", purpose: "qa_student_audio", usage: { audioTokens: 14, textTokens: 2 } });
+    expect(items[1]).toMatchObject({ scope: "lesson", purpose: "student_stt", usage: { seconds: 0.5 } });
+    expect(items[2]).toMatchObject({ scope: "lesson", purpose: "teaching", usage: { inputTokens: 70, outputTokens: 11 } });
+    expect(items.at(-1)).toMatchObject({ scope: "qa", purpose: "qa_answer_stt" });
+  }
+  expect(calls.reduce((sum, c) => sum + c.reservedNanoUSD, 0)).toBe(budget.state.committed);
+  expect(calls.every(c => c.usage && c.billedNanoUSD === null)).toBe(true);
+  expect(JSON.stringify(calls)).not.toMatch(/Yedi|Kırk|offline-test|Bearer|api.openai|ses.wav/i);
   const extra = vi.fn();
   await expect(budget.turn(6,extra)).rejects.toThrow("budget_order");
   expect(extra).not.toHaveBeenCalled();
 });
 
 it.each([
-  ["stt-429", 1, 0], ["llm-400", 1, 1], ["speech-retry", 0, 0], ["socket-failure", 0, 0], ["no-usage", 0, 0],
+  ["stt-usage", 1, 0], ["stt-429", 1, 0], ["llm-400", 1, 1], ["speech-retry", 0, 0], ["socket-failure", 0, 0], ["no-usage", 0, 0],
 ] as const)("QA · %s sonrasında aynı ücrete ikinci istek çıkmaz", async (fault, stt, llm) => {
   const wire = installTransport(fault);
   const { BilgeBudget } = await import("../live/bilge-budget");
@@ -263,14 +279,15 @@ it.each([
   expect(wire.outputLimits).toEqual([1024]);
 });
 
-it("QA · eksik veya sınır dışı dil modeli kullanımı sonraki isteği kapatır", async () => {
-  const wire = installTransport("llm-usage");
+it.each(["llm-usage", "no-chat-usage"] as const)("QA · %s sonraki isteği kapatır", async fault => {
+  const wire = installTransport(fault);
   const { BilgeBudget } = await import("../live/bilge-budget");
   const { runBilgeTurn } = await import("../live/bilge-harness");
   const budget = new BilgeBudget(6, Date.now()+60_000);
   await expect(budget.turn(0, () => runBilgeTurn())).rejects.toThrow();
   expect(wire.chats).toHaveLength(1);
   expect(wire.uploads).toHaveLength(1);
+  expect(budget.usage.find(c => c.purpose === "teaching")?.usage).toBeNull();
   expect(budget.state.closed).toBe(true);
   await expect(budget.turn(1, () => runBilgeTurn())).rejects.toThrow("budget_order");
 });
