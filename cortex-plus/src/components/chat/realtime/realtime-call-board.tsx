@@ -4,6 +4,7 @@ import { useCallback, useId, useMemo, useLayoutEffect, useRef, useState, type Re
 import { ArrowDown, Maximize2, MessageCircle, Minimize2, Pencil, Presentation } from "lucide-react";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { describeWork, labScope, needsReview, readLab, writeLab, type LabKind, type LabWork } from "@/lib/lab/review";
+import { labPlan, submitLab } from "@/lib/lab/plan";
 import { type StudioCache } from "./studio-view";
 import { LabCheck, LabComparison } from "./lab-review";
 import { notebookLines, notebookPages } from "@/lib/tutor/realtime/notebook-pages";
@@ -34,6 +35,7 @@ const PlanetLab = lazy(() => import("./planet-lab").then(m => ({default:m.Planet
 
 type BoardProps = {
   prepId?: string | null;
+  lessonAttemptId?: string;
   board: LessonBoard;
   onPoint?: (step: string) => void;
   onLeaveStudio?: () => void;
@@ -61,13 +63,14 @@ function Concept({ text }: { text: string }) {
 }
 
 export function RealtimeCallBoard(props: BoardProps) {
-  const scope = labScope(useStudentShellAccount()?.draftScope, props.prepId ?? "_voice");
+  const base = labScope(useStudentShellAccount()?.draftScope, props.prepId ?? "_voice");
+  const scope = base && props.lessonAttemptId ? base + ":" + props.lessonAttemptId : base;
   // Keep in-memory work and persisted drafts under the same account boundary.
   return <ScopedBoard key={scope + ":" + props.board.key} {...props} scope={scope} />;
 }
 
 /** Aynı soru boyunca tek defter. Kullanıcının okuduğu satırı yeni bir ses parçasıyla kaydırma. */
-function ScopedBoard({ scope, prepId, board, onPoint, onLeaveStudio, selected, open, waiting, toggleRef, onToggle, status }: BoardProps & {scope:string}) {
+function ScopedBoard({ scope, prepId, lessonAttemptId, board, onPoint, onLeaveStudio, selected, open, waiting, toggleRef, onToggle, status }: BoardProps & {scope:string}) {
   const { card, question, spoken } = board;
   const title = card?.title ?? question;
   const match = card?.match;
@@ -89,13 +92,24 @@ function ScopedBoard({ scope, prepId, board, onPoint, onLeaveStudio, selected, o
   const [saved, setSaved] = useState<boolean | null>(null);
   const [checked, setChecked] = useState(false);
   const latestWork = useRef<LabWork | null>(null);
+  const plan = labPlan(useStudentShellAccount()?.draftScope, prepId);
+  const changed = useRef(false);
+  const attempt = useRef<string | undefined>(undefined);
+  const [synced, setSynced] = useState(false);
   function remember(work: LabWork | null) {
     // Retrying returns to the prediction stage. Preserve an unresolved
     // review until the student actually answers it.
     if (!work) {
+      changed.current = false;
       latestWork.current = null;
       setChecked(false);
       return;
+    }
+    changed.current = true;
+    setSynced(false);
+    // A slider movement replaces the measurement, not the earlier prediction.
+    if (!work.prediction && latestWork.current?.kind === work.kind && latestWork.current.prediction && review === work.kind) {
+      work = { ...work, prediction: latestWork.current.prediction };
     }
     latestWork.current = work;
     const pending = needsReview(work, review === work.kind);
@@ -127,11 +141,13 @@ function ScopedBoard({ scope, prepId, board, onPoint, onLeaveStudio, selected, o
       if (restored) {
         const { work } = restored;
         latestWork.current = work;
+        attempt.current = restored.attempt;
         setReview(restored.review ? work.kind : null);
         setObservation(describeWork(work));
-        if (work.kind === "pendulum") setSwing(work);
-        else if (work.kind === "projectile") setFlight(work);
-        else if (work.kind!=="heart" && work.kind!=="sky") setDraft(work);
+        // The original prediction describes the initial change, not a later slider position.
+        if (work.kind === "pendulum") setSwing({ ...work, prediction: "" });
+        else if (work.kind === "projectile") setFlight({ ...work, prediction: "" });
+        else if (work.kind!=="heart" && work.kind!=="sky") setDraft({ ...work, prediction: "" });
       }
     }
   }, [kind, scope]);
@@ -148,6 +164,16 @@ function ScopedBoard({ scope, prepId, board, onPoint, onLeaveStudio, selected, o
       restoreWork();
     }
     if (exploring) {
+      const work = latestWork.current;
+      if (plan && changed.current && work && work.kind === kind) {
+        const id = crypto.randomUUID();
+        attempt.current = id;
+        changed.current = false;
+        const time = Date.now();
+        setSaved(writeLab(scope, work, review === kind, id, time));
+        void submitLab(plan, { type: "finish", attempt: id, time, lessonAttemptId, work })
+          .then(ok => { if (attempt.current === id) setSynced(ok); });
+      }
       setSelection(null);
       onLeaveStudio?.();
     }
@@ -305,17 +331,21 @@ function ScopedBoard({ scope, prepId, board, onPoint, onLeaveStudio, selected, o
           )}
           {lab && !exploring && observation && <p role="status" className="cx-call-question">Son çalışman · {observation}</p>}
           {lab && !exploring && observation && latestWork.current && <LabComparison work={latestWork.current}/>}
-          {lab && !exploring && observation && review && review === kind && <LabCheck kind={review} solved={() => {
+          {lab && !exploring && observation && review && review === kind && <LabCheck kind={review} solved={choice => {
             const work = latestWork.current;
             if (scope && kind) {
               const current = work ?? readLab(scope, kind)?.work;
-              if (current) setSaved(writeLab(scope, current, false));
+              const id = attempt.current;
+              if (current) setSaved(writeLab(scope, current, false, id));
+              if (plan && id) void submitLab(plan, { type: "answer", attempt: id, choice })
+                .then(ok => { if (attempt.current === id) setSynced(ok); });
             }
             setReview(null); setChecked(true);
           }} />}
           {lab && !exploring && observation && checked && <p role="status">Doğru. Kaldığın yerden devam edebilirsin.</p>}
-          {lab && !exploring && saved !== null && <small>{saved
-            ? review ? (prepId ? "Bu cihazdaki çalışma yoluna bir tekrar eklendi." : "Bu cihazda bir tekrar sorusu hazır.") : "Deney bu cihazda 7 gün saklanır."
+          {lab && !exploring && saved !== null && <small>{synced ? "Çalışma yoluna kaydedildi · Ücretsiz" :
+            plan && saved && attempt.current ? "Bu cihaza kaydedildi. Çalışma yoluna kayıt henüz doğrulanmadı." :
+            saved ? review ? (prepId ? "Bu cihazdaki çalışma yoluna bir tekrar eklendi." : "Bu cihazda bir tekrar sorusu hazır.") : "Deney bu cihazda 7 gün saklanır."
             : "Deney bu cihaza kaydedilemedi."}</small>}
           {lab && exploring ? <Suspense fallback={<p role="status">Çalışma açılıyor…</p>}>
             {code ? <CodeLab prepId={prepId} initial={code} draft={project} onSave={setProject} onPoint={record} /> :

@@ -97,6 +97,7 @@ export type RealtimeVoiceBarProps = {
   previousMessages?: readonly { role: "assistant" | "user"; content: string }[];
   conversationId?: string | null;
   prepId?: string | null;
+  lessonAttemptId?: string;
   documentId?: string | null;
   sourceMode?: VoiceSourceMode;
   sourceLabel?: string | null;
@@ -616,7 +617,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const showCall = fullscreenCapable && expanded && (callActive || giftEnded || giftUnavailable || budgetReached);
   const callScreen = showCall ? (
     <RealtimeCallScreen
-      prepId={props.prepId}
+      prepId={props.prepId} lessonAttemptId={props.lessonAttemptId}
       tutor={tutor}
       characterName={teacherCharacterByVoice(sessionVoice).name}
       sourceLabel={props.sourceLabel}

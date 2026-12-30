@@ -24,9 +24,10 @@ export const labQuestions = {
 } as const;
 
 export const labKinds = Object.keys(labQuestions) as LabKind[];
-export type LabRecord = { work: LabWork; review: boolean; time: number };
+export type LabRecord = { work: LabWork; review: boolean; time: number; attempt?: string };
+export type PlanLab = LabRecord & { attempt: string; topicId: string; label: string; lessonAttemptId?: string };
 export const LAB_RECORD_EVENT = "cp:lab-work";
-const week = 7 * 24 * 60 * 60 * 1000;
+export const week = 7 * 24 * 60 * 60 * 1000;
 
 export function labScope(scope?: string, prepId?: string | null) {
   return scope && prepId ? "cp:lab:1:" + scope + ":" + prepId : "";
@@ -43,7 +44,10 @@ export function describeWork(work: LabWork) {
 
 // Whitelisted parameters only. A prediction is for practice, never an exam
 // result, mastery score, payment or order to call a model.
-function parameters(work: LabWork): LabWork | null {
+export function parameters(input: unknown): LabWork | null {
+  if (!input || typeof input !== "object" || !("kind" in input) ||
+      typeof input.kind !== "string" || !Object.hasOwn(labQuestions, input.kind)) return null;
+  const work = input as LabWork;
   const prediction = work.prediction ?? "";
   if (work.kind==="heart") return ["aorta","pulmonary"].includes(prediction) ? {kind:work.kind,prediction} : null;
   if (work.kind==="sky") return ["12","16"].includes(prediction) ? {kind:work.kind,prediction} : null;
@@ -68,16 +72,16 @@ export function readLab(scope: string, kind: LabKind): LabRecord | null {
     const raw = JSON.parse(localStorage.getItem(scope + ":" + kind) || "null");
     if (raw?.work?.kind !== kind || !Number.isSafeInteger(raw.time) || raw.time > Date.now() || Date.now()-raw.time >= week) return null;
     const work = parameters(raw.work);
-    return work ? { work, time:raw.time, review:raw.review === true } : null;
+    return work ? { work, time:raw.time, review:raw.review === true, ...(typeof raw.attempt === "string" && {attempt:raw.attempt}) } : null;
   } catch { return null; }
 }
 
-export function writeLab(scope: string, work: LabWork, review: boolean) {
+export function writeLab(scope: string, work: LabWork, review: boolean, attempt?: string, time = Date.now()) {
   if (!scope) return false;
   try {
     const clean = parameters(work);
     if (!clean) return false;
-    localStorage.setItem(scope + ":" + work.kind, JSON.stringify({work:clean, time:Date.now(), review}));
+    localStorage.setItem(scope + ":" + work.kind, JSON.stringify({work:clean, time, review, attempt}));
     window.dispatchEvent(new Event(LAB_RECORD_EVENT));
     return true;
   } catch { return false; }

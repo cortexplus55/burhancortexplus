@@ -377,7 +377,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
           )}
         </>}} />
       {talk && !parts && <p role="status">Görüşme hazırlanıyor…</p>}
-      {talk && parts && step.teacherId && <parts.RealtimeVoiceBar prepId={prepId} confirmStart fullscreen
+      {talk && parts && step.teacherId && <parts.RealtimeVoiceBar prepId={prepId} lessonAttemptId={attemptId} confirmStart fullscreen
         lessonVoice={teacherCharacter(step.teacherId).voice} onEnded={() => setTalk(false)}
         onTranscript={() => { /* Ara soru değerlendirmeye girmez. */ }} onUpgrade={() => setTalk(false)} />}
       {board && <Board interrupt={ask} suspended={talk} teacher={step.teacherName ?? "Bilge"} data={board} href={path} close={close} />}

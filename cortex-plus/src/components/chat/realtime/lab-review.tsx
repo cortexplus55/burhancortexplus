@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { labPlan, loadLabPlan, PLAN_CHANGED, retryLabs, submitLab } from "@/lib/lab/plan";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import {
-  describeWork, measuredChange, type LabWork, LAB_RECORD_EVENT, labKinds, labQuestions, labScope, readLab, writeLab, type LabKind, type LabRecord,
+  describeWork, measuredChange, type LabWork, LAB_RECORD_EVENT, labKinds, labQuestions, labScope, readLab, writeLab, type LabKind, type LabRecord, type PlanLab,
 } from "@/lib/lab/review";
 
 export function LabComparison({work}:{work:LabWork}) {
@@ -20,7 +21,7 @@ export function LabComparison({work}:{work:LabWork}) {
   </div>;
 }
 
-export function LabCheck({ kind, solved }: { kind: LabKind; solved: () => void }) {
+export function LabCheck({ kind, solved }: { kind: LabKind; solved: (choice: number) => void }) {
   const [hint, setHint] = useState(false);
   const check = labQuestions[kind];
   return <div className="grid gap-2">
@@ -28,7 +29,7 @@ export function LabCheck({ kind, solved }: { kind: LabKind; solved: () => void }
     <div className="flex flex-wrap gap-2">
       {check.choices.map((choice, i) => <button type="button" key={choice}
         className="min-h-11 rounded-xl border px-3 text-sm" onClick={() => {
-          if (i === check.answer) solved();
+          if (i === check.answer) solved(i);
           else setHint(true);
         }}>{choice}</button>)}
     </div>
@@ -37,7 +38,43 @@ export function LabCheck({ kind, solved }: { kind: LabKind; solved: () => void }
 }
 
 export function LabReviewList({ prepId }: { prepId: string }) {
-  const scope = labScope(useStudentShellAccount()?.draftScope, prepId);
+  const owner = useStudentShellAccount()?.draftScope;
+  const scope = labScope(owner, prepId);
+  const [remote, setRemote] = useState<{scope: string; rows: PlanLab[]}>({scope:"", rows:[]});
+  useEffect(() => {
+    const plan = labPlan(owner, prepId);
+    if (!plan) return;
+    let disposed = false;
+    let seq = 0;
+    const refresh = () => {
+      const request = ++seq;
+      void loadLabPlan(plan).then(rows => {
+        if (disposed || seq !== request) return;
+        // Resume this exact lesson on a second device without replacing a newer local draft.
+        for (const row of rows) {
+          if (!row.lessonAttemptId) continue;
+          const device = scope + ":" + row.lessonAttemptId;
+          const current = readLab(device, row.work.kind);
+          if (!current || current.time < row.time ||
+              (current.attempt === row.attempt && current.review && !row.review)) {
+            writeLab(device, row.work, row.review, row.attempt, row.time);
+          }
+        }
+        setRemote({scope, rows});
+      }).catch(() => { /* Local practice remains available offline. */ });
+    };
+    const resume = () => { void retryLabs(plan).then(() => { if (!disposed) refresh(); }); };
+    resume();
+    window.addEventListener(PLAN_CHANGED, refresh);
+    window.addEventListener("online", resume);
+    window.addEventListener("focus", refresh);
+    return () => {
+      disposed = true;
+      window.removeEventListener(PLAN_CHANGED, refresh);
+      window.removeEventListener("online", resume);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [owner, prepId, scope]);
   const [pending, setPending] = useState<{scope: string; rows: LabRecord[]}>({scope:"",rows:[]});
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -55,22 +92,31 @@ export function LabReviewList({ prepId }: { prepId: string }) {
       window.removeEventListener("storage",refresh);
     };
   }, [scope]);
-  if (pending.scope !== scope || !pending.rows.length) return null;
-  const row = pending.rows[0];
+  const synced = remote.scope === scope ? remote.rows : [];
+  const local = pending.scope === scope ? pending.rows : [];
+  const reviews: (LabRecord | PlanLab)[] = [...synced.filter(item => item.review),
+    ...local.filter(item => !synced.some(other => other.attempt === item.attempt))];
+  const row = reviews[0] ?? synced[0];
+  if (!row) return null;
+  const record = "topicId" in row ? row : null;
   return <section className="cp-prep-last" aria-label="Deney tekrarı">
     <div className="grid gap-2">
-      <strong>Deneyden kısa tekrar · {pending.rows.length}</strong>
+      <strong>{reviews.length ? "Deneyden kısa tekrar · " + reviews.length : "Son deneyin"}</strong>
+      {record && <small>{record.label}</small>}
       <p>{describeWork(row.work)}</p>
-      <LabCheck key={row.work.kind} kind={row.work.kind} solved={() => {
-        const current = readLab(scope,row.work.kind);
-        if (current?.time !== row.time) {
-          window.dispatchEvent(new Event(LAB_RECORD_EVENT));
-          return;
+      {row.review && <LabCheck key={row.attempt ?? row.work.kind} kind={row.work.kind} solved={choice => {
+        const device = record?.lessonAttemptId ? scope + ":" + record.lessonAttemptId : scope;
+        const current = readLab(device, row.work.kind);
+        if (row.attempt ? current?.attempt === row.attempt : current?.time === row.time) {
+          setError(!writeLab(device, row.work, false, row.attempt));
+        } else if (!record) window.dispatchEvent(new Event(LAB_RECORD_EVENT));
+        const plan = labPlan(owner, prepId);
+        if (plan && row.attempt) {
+          void submitLab(plan, { type: "answer", attempt: row.attempt, choice }).then(ok => setError(!ok));
         }
-        setError(!writeLab(scope,row.work,false));
-      }}/>
-      {error && <p role="alert">Doğru yanıt. İlerleme bu cihaza kaydedilemedi.</p>}
-      <small>Bu cihazdaki deneyine göre · Ücretsiz ve isteğe bağlı</small>
+      }}/>}
+      {error && <p role="alert">Doğru yanıt. Kayıt doğrulanamadı.</p>}
+      <small>{record ? "Çalışma yolunda" : "Bu cihazdaki deneyine göre"} · Ücretsiz ve isteğe bağlı</small>
     </div>
   </section>;
 }

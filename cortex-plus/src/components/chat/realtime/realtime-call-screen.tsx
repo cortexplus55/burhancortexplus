@@ -37,6 +37,7 @@ import "@/styles/lesson-visual.css";
 
 export type CallScreenProps = {
   prepId?: string | null;
+  lessonAttemptId?: string;
   deckPanel?: ReactNode;
   deckShortcut?: ReactNode;
   preview?: {
@@ -404,7 +405,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         {board ? (
           <RealtimeCallBoard
             key={(props.prepId ?? "") + ":" + board.key}
-            prepId={props.prepId}
+            prepId={props.prepId} lessonAttemptId={props.lessonAttemptId}
             onLeaveStudio={()=>props.onPoint?.(null)}
             board={board}
             selected={props.pointedStep ?? lines.focus?.step}
