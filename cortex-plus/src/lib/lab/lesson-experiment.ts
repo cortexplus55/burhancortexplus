@@ -45,16 +45,23 @@ export function simpleInterestExample(text: string) {
   return /^(?:bana )?(?:(?:basit )?faiz(?: oranı|ler)? (?:artarsa|azalırsa|değişirse|yükselirse|düşerse) ne olur|basit faiz(?:i (?:anlat|göster|öğret))?)$/u.test(cue);
 }
 
+export function policyRateTopic(text: string) {
+  return /(?:tcmb|merkez bankası|politika faiz|para politikası|faiz.{0,30}enflasyon|enflasyon.{0,30}faiz)/u.test(text.toLocaleLowerCase("tr"));
+}
+
 export function explanationOnly(question: string) {
   return /(?:deney|grafik|simülasyon|kod)(?:i|u|ı|ü)? (?:istemiyorum|açma|gösterme|yapma)|(?:sadece|yalnızca) (?:sözlü )?anlat|(?:deneysiz|grafiksiz) anlat/u.test(question.toLocaleLowerCase("tr"));
 }
 
-export function experimentFor(question: string, title: string, formula: string): Experiment | null {
+export function experimentFor(question: string, title: string, formula: string, policyContext = false): Experiment | null {
   const text = (question + " " + title).toLocaleLowerCase("tr");
   if (/cevabı (?:verme|söyleme)|ipucu|ben çözeyim/u.test(text)) return null;
   const intro = question.toLocaleLowerCase("tr").trim().replace(/^(?:bilge|hocam)[ ,]+/u,"")
     .replace(/[.!?… ]+$/u,"");
-  if (simpleInterestExample(question)) return "interest";
+  if (simpleInterestExample(question)) {
+    if (!intro.includes("basit faiz") && (policyContext || policyRateTopic(title))) return null;
+    return "interest";
+  }
   if (/faiz/u.test(intro)) return null;
   // A general introduction may show an example. Specific requests such as
   // cell division and magnetism must never silently pick those examples.

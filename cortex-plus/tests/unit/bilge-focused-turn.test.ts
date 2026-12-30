@@ -274,3 +274,17 @@ it("K054 · yeni deney isteği eski ölçümü sesli turda taşımıyor, burayı
   const change = await turn("Kuvveti anlat", "Kuvvet bir cismin hızını değiştirebilir.", input);
   expect(JSON.stringify(change.messages)).not.toContain(input.pointedStep);
 });
+
+it("K054 · kısa faiz sorusunda son TCMB turu öğretmene ulaşır, önceki hesap seçimi kalmaz", async () => {
+  const text = "Faiz artarsa ne olur?";
+  const input = {
+    source: generalVoice,
+    history: [{role:"user" as const,text:"TCMB’nin politika faizini anlat"},
+      {role:"assistant" as const,text:"Merkez bankasının faiz kararını konuşalım."}],
+    pointedStep:"Örnek borç 1.000 TL, faiz 90 TL",
+  };
+  const result = await turn(text,"Politika faizini düşünelim.",input);
+  expect(result.messages.at(-1)).toEqual({role:"user",content:text});
+  expect(JSON.stringify(result.messages)).toContain(input.history[0].text);
+  expect(JSON.stringify(result.messages)).not.toContain(input.pointedStep);
+});

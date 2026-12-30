@@ -343,3 +343,32 @@ it("K054 · eski sarkaç kartı faiz sorusuna deney seçemez, politika sorusuna 
   ui.rerender(stale("Politika faizi artarsa enflasyon ne olur?"));
   expect(screen.queryByRole("slider")).toBeNull();
 });
+
+it("K054 · politika faizinin devamını basit faizle karıştırmaz, açık seçim ve yeni konu ayrılır", async () => {
+  const { visibleLesson } = await import("@/lib/tutor/realtime/board-pages");
+  let state = { lines: EMPTY_CALL_LINES, userIds: [] as string[] };
+  let id = 0;
+  function turn(text:string, selected?:string) {
+    const question = { role:"user" as const, text, id:"q"+(++id), final:true };
+    state = applyCallUpdate(state.lines,question,state.userIds,selected);
+    state = applyCallUpdate(state.lines,{role:"assistant",text:"Örneğe bakalım.",id:"r"+id,final:true},state.userIds);
+    const board = visibleLesson(state.lines,null)!;
+    expect(board.question).toBe(text);
+    return <RealtimeCallBoard board={board} prepId="lesson" onPoint={vi.fn()} open toggleRef={null} waiting={false} onToggle={vi.fn()}/>;
+  }
+  const question = "Faiz artarsa ne olur?";
+  const ui = render(turn(question));
+  change("Yıllık oran","9");
+  ui.rerender(turn("TCMB’nin politika faizini anlat",observe("interest",9).summary));
+  ui.rerender(turn(question));
+  expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.queryByText(/1\.000 TL/u)).toBeNull();
+  ui.rerender(turn(question));
+  expect(screen.queryByRole("slider")).toBeNull();
+  ui.rerender(turn("Basit faizi anlat"));
+  expect(value("Yıllık oran")).toBe("9");
+  ui.rerender(turn("Merkez Bankası faiz kararını açıkla"));
+  ui.rerender(turn("Fonksiyonu anlat"));
+  ui.rerender(turn(question));
+  expect(value("Yıllık oran")).toBe("9");
+});

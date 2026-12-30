@@ -1,3 +1,4 @@
+import { policyRateTopic, simpleInterestExample } from "@/lib/lab/lesson-experiment";
 import { RESUME_SOLUTION } from "./lesson-point";
 import { asksForPdfDeck, readDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
 import type { CallLines } from "@/lib/tutor/realtime/call-screen";
@@ -30,6 +31,7 @@ export type LessonBoard = {
   spoken: string;
   automatic: boolean;
   complete?: boolean;
+  policyContext?: boolean;
 };
 
 function lastQuestion(rows: TranscriptUpdate[]) {
@@ -40,6 +42,21 @@ function lastQuestion(rows: TranscriptUpdate[]) {
   return null;
 }
 
+// Preserve only the active meaning of a short rate question. A different
+// subject, explicit simple interest or a new call ends this context.
+function followsPolicyRate(rows: TranscriptUpdate[], question: TranscriptUpdate) {
+  if (!simpleInterestExample(question.text) || /basit faiz/u.test(question.text.toLocaleLowerCase("tr"))) return false;
+  for (let i = rows.indexOf(question) - 1; i >= 0; --i) {
+    const row = rows[i];
+    if (!row.final || row.uncertain || row.interrupted || row.role !== "user") continue;
+    const text = row.text.toLocaleLowerCase("tr").trim();
+    if (policyRateTopic(text)) return true;
+    if (text.includes("basit faiz")) return false;
+    if (!simpleInterestExample(text) && !/^(?:peki|tamam|neden|nasıl yani|anlamadım|devam et|örnek ver|tekrar anlat)[.!?… ]*$/u.test(text)) break;
+  }
+  return false;
+}
+
 export function lessonBoard(lines: CallLines, card: BoardCard | null): LessonBoard | null {
   const rows = lines.recent ?? [];
   const question = lastQuestion(rows);
@@ -47,6 +64,7 @@ export function lessonBoard(lines: CallLines, card: BoardCard | null): LessonBoa
   if (!automatic && !card) return null;
   const last = rows.at(-1);
   return {
+    ...(question && followsPolicyRate(rows, question) && { policyContext: true }),
     key: question?.id ?? card!.id,
     question: question?.text.trim() ?? "",
     card,

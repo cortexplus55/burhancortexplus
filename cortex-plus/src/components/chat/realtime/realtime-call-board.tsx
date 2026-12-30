@@ -82,7 +82,7 @@ function ScopedBoard({ scope, prepId, lessonAttemptId, board, onPoint, onLeaveSt
   const topic = question + " " + subject;
   const canExplore = !explanationOnly(question) && process.env.NEXT_PUBLIC_BILGE_LABS === "on" && board.complete !== false && onPoint &&
     !/cevabı (?:verme|söyleme)|ipucu|ben çözeyim/u.test(topic.toLocaleLowerCase("tr"));
-  const experiment = canExplore ? experimentFor(question, title, card?.body ?? "") : null;
+  const experiment = canExplore ? experimentFor(question, title, card?.body ?? "", board.policyContext) : null;
   const code = canExplore && codeFor(topic);
   const projectile = canExplore && asksProjectile(topic);
   const pendulum = canExplore && asksPendulum(topic);

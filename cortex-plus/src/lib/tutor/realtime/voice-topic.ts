@@ -1,4 +1,4 @@
-import { explanationOnly, simpleInterestExample } from "@/lib/lab/lesson-experiment";
+import { explanationOnly, policyRateTopic, simpleInterestExample } from "@/lib/lab/lesson-experiment";
 import type { VoiceHistoryTurn } from "../realtime-instructions";
 
 /** Apply after echo/noise filtering, to completed speech only. Never reword a
@@ -23,7 +23,7 @@ export function correctLessonTerm(text: string): string {
 export function newStudioRequest(text: string) {
   const cue = text.trim().toLocaleLowerCase("tr").replace(/[.!?…]+$/u, "").trim();
   if (/^(?:bu |bunu |burayı |burada |şu |şunu )/u.test(cue)) return false;
-  return explanationOnly(cue) || simpleInterestExample(cue) ||
+  return explanationOnly(cue) || simpleInterestExample(cue) || policyRateTopic(cue) ||
     /^(?:(?:bilge|hocam|şimdi|bana)[ ,]+)*(?:fonksiyon|kuvvet|hücre|eğik atış|sarka[çc]|python|javascript|html|css|ingilizce|almanca|fransızca|ispanyolca)\p{L}*(?: [\p{L}]+){0,5} (?:anlat|göster|öğret|çalışalım|yapalım|geçelim|dön)$/u.test(cue);
 }
 
