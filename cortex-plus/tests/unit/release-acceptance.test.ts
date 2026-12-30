@@ -156,3 +156,30 @@ it("K066 ve K069 · eski yazıcı, eksik mutabakat veya korunmasız geri dönü�
     }
   }
 });
+
+it("10.10 · %5'teki durdurma %25 ve %100 için geçerli, eski yazıcı ve belirsiz teslim engel", () => {
+  const first = { percent: 5, sha, critical: 0, high: 0, unknownDeliveries: 0, legacyWritesBlocked: true,
+    singleWriterVerified: true, sessionsIntact: true, ledgerReconciled: true,
+    compatibleRollbackVerified: true, manualApproval: true };
+  const next = { ...first, percent: 25 };
+  function check(target: number, checkpoints: unknown[], ok = false, approval: unknown = record) {
+    const result = spawnSync(process.execPath, ["scripts/rollout-check.mjs"], {
+      input: JSON.stringify({ approval, sha, rollout, checkpoints, target }), encoding: "utf8",
+    });
+    expect(result.status).toBe(ok ? 0 : 1);
+    expect(result.stdout.trim()).toBe(ok ? "CHECKS_OK" : "STOP");
+  }
+  check(25, [first], true);
+  check(100, [first, next], true);
+  check(100, [next]);
+  check(100, [next, first]);
+  check(100, [first, { ...next, critical: 1 }]);
+  check(25, [first], false, { ...record, retryReview: false });
+  check(25, [first], false, { ...record, gallery: false });
+  for (const change of [{ critical: 1 }, { high: 1 }, { unknownDeliveries: 1 }, { manualApproval: false },
+    { sessionsIntact: false }, { legacyWritesBlocked: false }, { singleWriterVerified: false },
+    { sha: "b".repeat(40) }, { ledgerReconciled: undefined }, { compatibleRollbackVerified: false }]) {
+    check(25, [{ ...first, ...change }]);
+    check(100, [{ ...first, ...change }, next]);
+  }
+});

@@ -77,6 +77,7 @@ const state=()=>sql("SELECT status FROM item_bank WHERE id="+pool+"; SELECT coun
 const denied = (cmd,pattern) => assert.throws(()=>sql(cmd),e=>pattern.test(e.stderr));
 try{
   sql(parents());
+  sql(source("20261231021000_exam_first_start"));
   sql(source(migration));
   exam(10,a,"paid");exam(20,b,"paid");exam(30,a,"legacy");exam(40,b,"free");
   exam(50,b,"paid",similar);exam(60,b,"paid",pool,5);
@@ -184,6 +185,37 @@ try{
   assert.equal(sql("SELECT count(*) FROM mistake_entries WHERE source_question_id="+id(221)+";"),"0");
   db.restart();
   assert.equal(sql("SELECT score FROM practice_exam_attempts WHERE exam_id="+id(220)+";"),"50");
+  // Başlatma öncesi HTTP okuması 20 anahtarı da gördü. Başka bağlantıda
+  // onaylanan iptal ile saat açma arasına kontrollü bir kilit koy.
+  const last=id(300);
+  sql("INSERT INTO item_bank VALUES ("+last+",'verified','{}','Hangisi çift?', '[\"2\",\"4\",\"5\"]');");
+  exam(310,b,"legacy",last);
+  exam(330,a,"legacy",last,20,true);
+  assert.equal(sql("SELECT count(*) FROM practice_exam_questions WHERE exam_id="+id(330)+" AND correct_answer IS NOT NULL;"),"20");
+  const begin=n=>"exam_session_transition("+a+","+id(n)+",'start','{\"runnerId\":"+JSON.stringify(id(399).slice(1,-1))+"}')";
+  sql("CREATE FUNCTION late_start() RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(442); "+
+    "RETURN "+begin(330)+"->>'code'; EXCEPTION WHEN SQLSTATE 'P0420' THEN RETURN 'incomplete'; END; $$;");
+  const startCode=await db.competing("SELECT pg_advisory_xact_lock(442);"+review(310),"SELECT to_json(late_start());");
+  console.log("K042 void first",startCode,sql("SELECT started_at IS NULL,deadline_at IS NULL FROM practice_exams WHERE id="+id(330)+";"));
+  assert.equal(startCode,"incomplete");
+  assert.equal(sql("SELECT started_at IS NULL,deadline_at IS NULL FROM practice_exams WHERE id="+id(330)+";"),"t|t");
+  assert.equal(sql("SELECT count(*) FROM practice_exam_attempts WHERE exam_id="+id(330)+"; SELECT count(*) FROM exam_handoffs WHERE exam_id="+id(330)+";"),"0\n0");
+  sql("DELETE FROM practice_exam_questions WHERE id="+id(331)+";");
+  denied("SELECT "+begin(330)+";",/incomplete_exam/);
+  sql("INSERT INTO practice_exam_questions(exam_id,question_text,question_type,sort_order) VALUES ("+id(330)+",'Yedek soru','open',0);");
+  assert.equal(sql("SELECT "+begin(330)+"->>'code';"),"ok");
+  // Başlatma önce tamamlanıyorsa iptal bekler, dönüşte süre sıfırlanmaz.
+  const later=id(400);
+  sql("INSERT INTO item_bank VALUES ("+later+",'verified','{}','Hangisi çift?', '[\"2\",\"4\",\"5\"]');");
+  exam(410,b,"legacy",later);
+  exam(430,a,"legacy",later,2,true);
+  assert.equal(await db.competing("SELECT "+begin(430)+";",review(410)),"void");
+  const clock=()=>sql("SELECT started_at,deadline_at FROM practice_exams WHERE id="+id(430)+";");
+  const prior=clock();
+  assert.equal(sql("SELECT "+begin(430)+"->>'code';"),"ok");
+  assert.equal(clock(),prior);
+  assert.equal(sql("SELECT count(*) FROM practice_exam_attempts WHERE exam_id="+id(430)+";"),"1");
+  console.log("K042 start first, clock preserved, same attempt");
   console.log("K044 reverse lock order, concurrent commit then void, 0→50 survives replay and restart");
   console.log("K044 open exam, last item, two connections, retry, no stale mistake or pool evidence");
   console.log("K044 verified · concurrent review, interrupted transaction, restart, exact allocation, no duplicate, rollback, replay");

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse } from "@/lib/api/guards";
+import { INCOMPLETE_EXAM } from "./single-key";
 import { MAX_SKETCHES, validSketch } from "./sketch";
 import { withExamDraftMeta } from "./exam-draft";
 
@@ -37,6 +38,7 @@ export async function transitionExam(
   const result = await service.rpc("exam_session_transition", {
     p_user: userId, p_exam: examId, p_action: action, p_data: data,
   });
+  if (action === "start" && result.error?.code === "P0420") return { code: "incomplete" };
   const record = result.data;
   if (result.error || !record?.code) return { code: "unavailable" };
   return record;
@@ -46,6 +48,7 @@ export function examTransitionFailure(record: { code: string; challenge?: string
   if (record.code === "missing") return errorResponse(404, "not_found");
   if (record.code === "unavailable") return errorResponse(503, "exam_load_failed");
   const messages: Record<string, string> = {
+    incomplete: INCOMPLETE_EXAM,
     conflict: "Bu deneme başka bir cihazda açık.",
     completed: "Bu deneme zaten değerlendirildi.",
     expired: "Denemenin süresi doldu.",

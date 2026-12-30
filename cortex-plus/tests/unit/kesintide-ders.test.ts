@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { audioEvidence } from "@/lib/founder-cockpit/audio-incident";
 import { PGlite } from "@electric-sql/pglite";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -158,6 +160,9 @@ it("K095 / 9.8 · yedek aynı dersi bitirir, yazı ve ses kesilince haklar ve ko
   expect(providerQuotaLive()).toBe(true);
   await vi.waitFor(() => expect(state.quota).toHaveBeenCalled());
   expect(await balance()).toEqual({ period_credits: 2, bonus_topup_credits: 8 });
+  expect(await (await resume()).json()).toEqual(before);
+  down = false;
+  resetProviderQuotaLiveForTests();
   state.voice.mockResolvedValue(null);
   const audio = await speak(post({ text: "Maddi yaptırım devlet eliyle uygulanır." }));
   expect(audio.status).toBe(503);
@@ -172,6 +177,26 @@ it("K095 / 9.8 · yedek aynı dersi bitirir, yazı ve ses kesilince haklar ve ko
     FROM credit_ledger GROUP BY entry_type ORDER BY entry_type`)).rows).toEqual([
     { entry_type: "debit", n: 3, amount: -11 }, { entry_type: "refund", n: 2, amount: 6 },
   ]);
+  // Text is healthy again. Only TTS fails, once for each of three accounts.
+  for (const name of ["Yokluk", "Butlan"]) {
+    account = randomUUID();
+    await db.query("INSERT INTO profiles VALUES ($1)", [account]);
+    await db.query("INSERT INTO credit_wallets(user_id,period_credits,period_credits_total,period_expires_at) VALUES ($1,7,7,now()+interval '1 day')", [account]);
+    expect((await speak(post({ text: name + " bir yaptırım türüdür." }))).status).toBe(503);
+    expect((await resume()).status).toBe(404);
+    expect((await db.query("SELECT period_credits FROM credit_wallets WHERE user_id=$1", [account])).rows).toEqual([{ period_credits: 7 }]);
+  }
+  const rows = (await db.query("SELECT user_id, status, created_at FROM credit_reservations WHERE action_code='AUDIO_SYNTHESIZE'")).rows;
+  expect(rows).toHaveLength(3);
+  const query = { select: () => query, eq: () => query, gte: () => query, lte: () => query,
+    limit: () => ({ data: rows, count: rows.length }) };
+  const signal = await audioEvidence({ from: () => query } as unknown as SupabaseClient, new Date());
+  expect(signal.candidate?.impact).toContain("sayısı 3");
+  account = userId;
+  expect(await (await resume()).json()).toEqual(before);
+  expect(sent).toHaveLength(calls);
+  expect((await runTeacherLesson(client, { ...input, idempotencyKey: "recovered-" + nodeId })).ok).toBe(true);
+  expect(await (await resume()).json()).toEqual(before);
 });
 
 it("eşzamanlı iki yazım ters sırada tamamlandığında model etiketleri karışmaz", async () => {

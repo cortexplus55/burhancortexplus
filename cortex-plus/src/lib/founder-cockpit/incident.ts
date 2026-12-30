@@ -1,4 +1,5 @@
 import "server-only";
+import { audioIncidentKey } from "./audio-incident";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendPushToUser } from "@/lib/notifications/push";
 import { SOFT_FAILURE_REASONS } from "@/lib/admin/failure-labels";
@@ -26,7 +27,7 @@ export async function notifyFounderDevice(service: SupabaseClient, email: string
 // Report an observed count, never equate all students with affected students.
 // Incomplete or anonymous rows make the exact count unavailable.
 export async function incidentImpact(service: SupabaseClient, item: AlertCandidate, now: Date) {
-  if (item.kind !== "health") return item;
+  if (item.kind !== "health" || item.key === audioIncidentKey) return item;
   const payment = item.key === "health:payments";
   const lesson = item.key === "health:prep" || item.key.startsWith("health:openai_");
   let detail = "Etkilenen kişi sayısı doğrulanamadı.";

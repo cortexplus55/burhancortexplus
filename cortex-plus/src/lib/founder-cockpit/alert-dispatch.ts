@@ -160,13 +160,15 @@ export async function resolveAlerts(
   keys: readonly string[],
   now: Date = new Date(),
   alertEmail?: string,
+  successAt?: string,
 ): Promise<void> {
   if (!keys.length) return;
-  const { data, error } = await service
+  const open = service
     .from(ALERT_LOG_TABLE)
     .update({ resolved_at: now.toISOString() })
     .in("alert_key", [...keys])
-    .is("resolved_at", null)
+    .is("resolved_at", null);
+  const { data, error } = await (successAt ? open.lt("created_at", successAt) : open)
     .select("alert_key, title, severity, sent_to");
   if (!error && alertEmail) {
     // Only the transaction that changed an open row may announce recovery.

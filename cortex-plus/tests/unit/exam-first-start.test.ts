@@ -13,10 +13,10 @@ const open = () => start(new Request("http://localhost/api/learning/exam/session
 }));
 const question = () => ({ exam_id: examId, question_type: "mcq", options: ["2:3", "3:2", "1:3", "3:1"],
   correct_answer: "2:3" as string | null, correct_answers: ["2:3"] as string[] | null });
-function setup(owner = "user") {
+function setup(owner = "user", cancelled = false) {
   const exam = { user_id: owner, id: examId, started_at: null as string | null, blueprint: { questionCount: 20 } };
   const questions = Array.from({ length: 20 }, question);
-  const rpc = vi.fn(async () => ({ data: { code: "ok", lease: runnerId, duration_minutes: 30,
+  const rpc = vi.fn(async () => cancelled ? { data: null, error: { code: "P0420" } } : ({ data: { code: "ok", lease: runnerId, duration_minutes: 30,
     deadlineAt: new Date(Date.now() + 1800000).toISOString() } }));
   auth.mockResolvedValue({ok:true,ctx:{ userId:"user", service:{ rpc,
     from(table: string) {
@@ -61,4 +61,12 @@ it("K042 · başka öğrencinin sınavı için başlatma yapılmaz", async () =>
   const { rpc } = setup("other");
   expect((await open()).status).toBe(404);
   expect(rpc).not.toHaveBeenCalled();
+});
+
+it("K042 · son kontrolden sonra iptal ilk oturumu açmaz", async () => {
+  const { rpc } = setup("user", true);
+  const response = await open();
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ code: "incomplete", error: expect.stringContaining("Süre başlamadı") });
+  expect(rpc).toHaveBeenCalledOnce();
 });

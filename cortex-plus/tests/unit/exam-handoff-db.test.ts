@@ -203,3 +203,33 @@ describe("9.4 gerçek SQL ile cihaz seçimi, son tarih ve tek değerlendirme", (
     expect((await step("claim", { ...scan, sequence: 2, answers: original })).answers).toEqual(late);
   });
 });
+
+it("K097 · #945 servis yazımı devralınmış taslağı değiştiremez, izinli kayıt ve inceleme sürer", async () => {
+  await db.exec("BEGIN");
+  try {
+    await db.exec(readFileSync("supabase/migrations/20261231021000_exam_first_start.sql", "utf8"));
+    await db.exec(`ALTER TABLE practice_exams ADD COLUMN blueprint jsonb;
+      GRANT SELECT, INSERT, UPDATE ON practice_exam_attempts TO service_role;
+      SET LOCAL ROLE service_role;
+      INSERT INTO practice_exam_attempts(exam_id,user_id,answers)
+        VALUES ('${exam}','${owner}','{"draft":"legacy"}');`);
+    const start = await step("start");
+    expect(start.answers).toEqual({ draft: "legacy" });
+    expect((await step("save", { lease: start.lease, sequence: 1, answers: original })).code).toBe("ok");
+    for (const stale of [
+      "UPDATE practice_exam_attempts SET answers='{}',flagged_ids=NULL",
+      "UPDATE practice_exam_attempts SET completed_at=now()",
+      `INSERT INTO practice_exam_attempts(exam_id,user_id,answers) VALUES ('${exam}','${owner}','{}')`,
+    ]) {
+      await db.exec("SAVEPOINT stale");
+      await expect(db.exec(stale)).rejects.toThrow("exam_handoff_required");
+      await db.exec("ROLLBACK TO SAVEPOINT stale");
+    }
+    expect((await db.query("SELECT answers FROM practice_exam_attempts")).rows).toEqual([{ answers: original }]);
+    const submitted = await step("claim", { lease: start.lease, sequence: 2, answers: original });
+    expect(await commit(submitted.token)).toBeTruthy();
+    await db.exec("UPDATE practice_exam_attempts SET analysis='review'");
+  } finally {
+    await db.exec("ROLLBACK");
+  }
+});
