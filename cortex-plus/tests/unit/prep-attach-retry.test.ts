@@ -18,7 +18,8 @@ it.each(["exam_prep_topics", "exam_preps"])("K036 · %s yazılamazsa kaynak ekle
     document_topic_page_links: [{ document_id: "d", topic_id: "math", page_number: 1 }],
   });
   const original = client.from.bind(client);
-  const failure = vi.spyOn(client, "from").mockImplementation((table: string) => {
+  const failure = vi.spyOn(client, "from").mockImplementation((table: unknown) => {
+    if (typeof table !== "string") throw new TypeError("table");
     const query = original(table);
     if (table === failed) {
       // Yazım sırasında artık satır bulunamıyor. Gerçek sorgunun kalan filtrelerini yine çalıştır.
