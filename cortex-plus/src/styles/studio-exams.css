@@ -420,7 +420,7 @@
   [data-cp-screen="45"].space-y-4 > .cs-pay-card > p:first-child,
   [data-cp-screen="50"] :is(.cp-node-result-stage[data-stage="next"], .cp-result-lines),
   [data-cp-screen="53"] .cx-result-card,
-  [data-cp-screen="56"] :is(.cp-cram-formula,.cp-cram-item--formula),
+  [data-cp-screen="56"] :is(.cp-cram-formula,.cp-cram-item--formula,.cp-cram-concept),
   [data-cp-screen="60"] .cp-school-item:first-child,
   [data-cp-screen="62"] .cx-v3-quote,
   [data-cp-screen="64"] fieldset legend {
@@ -697,6 +697,11 @@
   [data-cp-screen="56"][data-view="dark"] .cp-cram-page :is(.cp-cram-section,.cp-cram-formulas,.cp-cram-rules,.cp-cram-focus) {
     background: var(--c-surface-1);
     color: var(--c-text);
+  }
+  /* Only the concept card is on paper. Its footer and empty state sit on the Studio background. */
+  [data-cp-screen="56"][data-view="dark"]:is([data-filter="concepts"],[data-filter="important"]) .cp-cram-page {
+    --c-text: var(--v2-ink);
+    --c-text-muted: var(--v2-muted);
   }
   [data-cp-screen="56"][data-view="dark"] .cp-cram-page h2 { color: var(--c-text); }
   [data-cp-screen="56"][data-view="dark"] .cp-cram-page :is(.cp-cram-formula,.cp-cram-item--formula) {

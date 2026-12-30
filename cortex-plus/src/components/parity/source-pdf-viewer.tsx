@@ -55,7 +55,9 @@ export function SourcePdfViewer({
   page,
   onPageChange,
   citation,
+  exactPage,
 }: {
+  exactPage?: boolean;
   citation?: React.ReactNode;
   signedUrl: string;
   documentId?: string;
@@ -120,6 +122,10 @@ export function SourcePdfViewer({
         const pdf = await entry.promise;
         if (!alive) return;
         const target = Math.min(Math.max(1, Math.trunc(page) || 1), Math.max(1, pdf.numPages));
+        if (exactPage && target !== page) {
+          setError("Kaynak PDF sayfası doğrulanamadı.");
+          return;
+        }
         const pdfPage = await pdf.getPage(target);
         if (!alive) return;
         const host = hostRef.current;
@@ -153,7 +159,7 @@ export function SourcePdfViewer({
       alive = false;
       drawing.task?.cancel();
     };
-  }, [signedUrl, page]);
+  }, [signedUrl, page, exactPage]);
 
   const busy = !error && shownPage !== page;
   return (

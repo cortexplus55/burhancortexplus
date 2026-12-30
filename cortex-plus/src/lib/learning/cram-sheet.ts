@@ -1,3 +1,4 @@
+import type { LessonSourceMatch } from "./source-preview";
 import type { LessonBlock, LessonV3 } from "@/lib/learning/lesson-v3";
 import { hasFalseArithmetic } from "@/lib/learning/answer-key-consistency";
 import { readSourceCorrectionWarning, repeatsSourceError, type SourceCorrectionWarning } from "@/lib/learning/source-correction";
@@ -89,7 +90,7 @@ export const CRAM_LIMITS = {
   title: 70,
 } as const;
 
-export type CramItem = { kind: CramKind; title: string | null; text: string };
+export type CramItem = { kind: CramKind; title: string | null; text: string; source?: LessonSourceMatch };
 /**
  * Bölüm rozeti: `low` = ölçülmüş ve %75'in altında ("Zayıf · %X"), `wrongs` = başarısı yeterli ama açık
  * yanlışı / yanılgısı var ("Dikkat · N açık yanlış"). Yüzde yalnız `low`da yazılır (6 Kasım 2026: %100 ölçülen
@@ -134,7 +135,7 @@ export function cramSectionBadge(section: Pick<CramSection, "reason" | "percent"
 }
 
 /** Formül özetinin satırı: hangi konudan geldiği yazılır. */
-export type CramFormula = { topic: string; title: string | null; text: string };
+export type CramFormula = { topic: string; title: string | null; text: string; source?: LessonSourceMatch };
 
 /** Kâğıdın kapsamı (29 Kasım 2026): planlı konulardan kaçının dersi ya da sınav maddesi kâğıda girdi. */
 export type CramCoverage = { covered: number; total: number };
@@ -163,7 +164,11 @@ export type CramSheet = {
   empty: boolean;
 };
 
+export type CramConcept = CramItem & { id: string; topic: string };
+export type CramSourceResolver = (source: { file: string; page?: number }, item: CramItem) => LessonSourceMatch | undefined;
+
 export type CramSheetInput = {
+  resolveSource?: CramSourceResolver;
   /** Yolun sırasıyla konular; `key` derslerin ve maddelerin bağlandığı anahtar. */
   topics: readonly { key: string; label: string }[];
   /** Kayıtlı dersler (eskiden yeniye). `topicKey` yoksa ya da hiçbir konuya uymuyorsa dersin adıyla ayrı bölüm. */
@@ -453,11 +458,16 @@ function blockItems(block: LessonBlock, fallbackTitle: string): CramItem[] {
 }
 
 /** Bir dersin kâğıda girebilecek satırları (ekran sırasıyla) ve dersin "sık yapılan hata"sı. */
-export function collectLessonCram(lesson: LessonV3): CramItem[] {
+export function collectLessonCram(lesson: LessonV3, resolveSource?: CramSourceResolver): CramItem[] {
   const rows: CramItem[] = [];
   for (const screen of lesson.screens) {
     const fallback = clean(screen.concept) || clean(screen.heading);
-    for (const block of screen.blocks) rows.push(...blockItems(block, fallback));
+    for (const block of screen.blocks) {
+      for (const row of blockItems(block, fallback)) {
+        const source = screen.source && resolveSource?.(screen.source, row);
+        rows.push(source ? { ...row, source } : row);
+      }
+    }
   }
   if (lesson.commonMistake) {
     // Tek ön ek (29 Kasım 2026): satırın etiketi zaten "Sınav tuzağı"; "Sık yapılan hata: Sakın: Öğrenci …" çift ön
@@ -837,7 +847,7 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
         bucket.candidates.push(row);
       }
     }
-    for (const row of collectLessonCram(lesson)) {
+    for (const row of collectLessonCram(lesson, input.resolveSource)) {
       const fitted = fitItem(row);
       if (fitted && !wrong(`${fitted.title ?? ""} ${fitted.text}`)) bucket.candidates.push(fitted);
     }
@@ -905,7 +915,8 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
   const formulaDedup = dedupeFormulaCards(formulaPool);
   const summary = formulaDedup.kept.slice(0, CRAM_LIMITS.formulas);
   for (const card of summary) ledger.record(card.row);
-  const formulas: CramFormula[] = summary.map(({ topic, title, text }) => ({ topic, title, text }));
+  const formulas: CramFormula[] = summary.map(({ topic, title, text, row }) =>
+    ({ topic, title, text, ...(row.source ? { source: row.source } : {}) }));
   const summaryBuckets = new Set(summary.map((card) => card.bucket));
 
   // 3. Konu bölümleri: özette duran formül ve aynı bağıntıyı başka cümleyle yazan satır konu kartında ikinci kez çıkmaz;

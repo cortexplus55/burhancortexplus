@@ -965,3 +965,58 @@
 .cp-cram-sheet[data-view] .cp-cram-body:has(> :only-child) {
   column-count: 1;
 }
+
+/* Screen 56 uses the same paper as its formula cards. Print every selected row. */
+.cp-cram-concept { break-inside: avoid; min-width: 0; overflow-wrap: anywhere; }
+.cp-cram-concept h2 { margin-block: 6px; font: var(--t-title-m); }
+@media screen {
+  .cp-cram-sheet[data-view="dark"] .cp-cram-concepts {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 100%;
+    gap: 12px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+  .cp-cram-concept { padding: 14px; scroll-snap-align: start; }
+  .cp-cram-sheet[data-view="dark"] .cp-cram-concept {
+    --c-text: #1e1a39;
+    color: var(--c-text);
+    background-color: #fffaf0;
+    border-radius: var(--r-lg);
+  }
+  .cp-cram-tools, .cp-cram-tools > :is(a,button) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font: var(--t-label-13);
+    color: inherit;
+  }
+  .cp-cram-tools > :is(a,button) {
+    min-height: 44px;
+    padding: 6px 12px;
+    border-radius: var(--r-pill);
+    border: 1px solid currentColor;
+    text-decoration: none;
+  }
+  .cp-cram-tools > button[aria-pressed="true"] {
+    background: var(--v2-cta, var(--c-action));
+    color: var(--v2-on-primary, #fff);
+  }
+  .cp-cram-tools:last-child { margin-top: 12px; }
+  .cp-sor-root:has(.cp-cram-concepts .als-source-drawer) > .cp-sor-bottomnav { visibility: hidden; }
+  .cp-cram-concepts .als-source-drawer h2 { overflow-wrap: anywhere; min-width: 0; }
+}
+@media print {
+  .cp-cram-sheet .cp-cram-tools { display: none !important; }
+  .cp-cram-sheet:has(.cp-cram-concepts) {
+    background: #fff !important;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10mm;
+  }
+  .cp-cram-concept { margin-bottom: 4mm; }
+  .cp-cram-concept h2 { font-size: 10pt; }
+}

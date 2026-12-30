@@ -1,4 +1,6 @@
 import "server-only";
+import { cache } from "react";
+import { loadCramSources } from "./cram-concepts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readLessonV3, type LessonV3 } from "@/lib/learning/lesson-v3";
 import { prepDocumentIds } from "@/lib/learning/exam-coverage";
@@ -10,7 +12,7 @@ import { readableGap } from "@/lib/learning/prep-progress-view";
 import { createTopicIndex } from "@/lib/learning/topic-identity";
 import { loadSourceRules } from "@/lib/learning/source-rules";
 import { loadBoardCramNotes, type BoardCramNote } from "@/lib/board/store";
-import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
+import { loadPrepDocumentIds as readPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import {
   buildCramSheet,
   CRAM_LIMITS,
@@ -30,6 +32,8 @@ import {
 const LESSONS_PER_TOPIC = 3;
 const LESSON_ROWS = 60;
 const ANALYSIS_DOCS = 12;
+// Request-scoped only. The rules and page resolver need the same owner-checked document list.
+const loadPrepDocumentIds = cache(readPrepDocumentIds);
 
 type TopicRow = { id: string; label: string; documentTopicNodeId: string | null };
 
@@ -240,7 +244,10 @@ export async function loadCramSheet(
     if (gap.claim.trim()) weakSpots.push({ text: gap.claim, topic: gap.topicLabel ?? null });
   }
 
+  const resolveSource = await settle(async () =>
+    loadCramSources(service, input.userId, await loadPrepDocumentIds(service, input.prepId), lessons.map(row => row.lesson)), undefined);
   return buildCramSheet({
+    resolveSource,
     topics: topics.map((topic) => ({ key: topic.id, label: topic.label })),
     lessons: lessons.map(({ topicId, lesson }) => ({ topicKey: topicId ? index.rowFor(topicId)?.id ?? null : null, lesson })),
     examPoints,

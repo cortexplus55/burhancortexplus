@@ -6,6 +6,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { Copy, FileText, Moon, Share2 } from "lucide-react";
 import { OfflineSave } from "@/components/native/offline-study";
+import { CramConcepts, useCramStars, type CramStudy } from "./cram-concepts";
 import { CramPrintButton } from "@/components/parity/cram-print-button";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { UnicodeFormulaText } from "@/components/parity/unicode-formula";
@@ -30,6 +31,7 @@ import "@/styles/cram-sheet.css";
 import { EmojiLabel } from "@/components/ui/emoji-label";
 
 export type CramFilter = "all" | "formulas" | "traps" | "mistakes";
+type Selection = CramFilter | "concepts" | "important";
 type CramView = "dark" | "paper";
 
 /** Paylaşım: bağlantı hazırlığın imzalı davetidir (kâğıdın kendi adresi yalnız sahibine açık). */
@@ -80,6 +82,7 @@ export function CramSheetView({
   homeHref,
   preview = false,
   share = null,
+  study,
 }: {
   sheet: CramSheet;
   prepTitle: string;
@@ -91,11 +94,13 @@ export function CramSheetView({
    */
   preview?: boolean;
   share?: CramShare | null;
+  study?: CramStudy;
 }) {
   const Title = preview ? "h3" : "h1";
   const [printInvite, setPrintInvite] = useState(false);
   const [personalFor, setPersonalFor] = useState<CramSheet | null>(null);
-  const [chosenFilter, setFilter] = useState<CramFilter>("all");
+  const { stars, toggle } = useCramStars(study);
+  const [chosenFilter, setFilter] = useState<Selection>(study?.start ? (study.important ? "important" : "concepts") : "all");
   const [view, setView] = useState<CramView>("dark");
   const printPersonal = !preview && view === "paper" && personalFor === sheet;
   const showPersonal = view !== "paper" || printPersonal;
@@ -106,11 +111,18 @@ export function CramSheetView({
     counts.all -= sheet.weakSpots.length + sheet.sections.reduce((sum, section) =>
       sum + (isBoardNote(section) ? section.items.length : 0), 0);
   }
-  const filters = visibleCramFilters(counts);
+  const concepts = !preview && study?.scope ? study.concepts : [];
+  const important = concepts.filter(row => stars.has(row.id));
+  const filters: { id: Selection; label: string; count: number }[] =
+    visibleCramFilters(counts).map(item => ({ ...item, count: counts[item.id] }));
+  if (concepts.length) filters.splice(1, 0,
+    { id: "concepts", label: "Kavramlar", count: concepts.length },
+    { id: "important", label: "Önemliler", count: important.length });
   const showFilterRow = filters.length > 1;
   // Seçili süzgeç artık görünmüyorsa (kâğıt değişti, sayısı 0'a indi) kâğıdın tamamı gösterilir.
-  const filter: CramFilter = filters.some((item) => item.id === chosenFilter) ? chosenFilter : "all";
+  const filter: Selection = filters.some((item) => item.id === chosenFilter) ? chosenFilter : "all";
 
+  const selectedConcepts = filter === "concepts" ? concepts : filter === "important" ? important : null;
   const selectedSections = useMemo(() => {
     if (filter === "traps") {
       return sheet.sections
@@ -178,18 +190,21 @@ export function CramSheetView({
         ) : null}
         {sheet.empty || preview ? null : (
           <div className="cp-cram-actions">
-            <CramPrintButton />
-            <OfflineSave entry={{
-              kind: "summary",
-              title: prepTitle,
-              lines: [
-                ...(showFormulas ? formulas : []).map((row) => [row.topic, row.title, row.text].filter(Boolean).join(" · ")),
-                ...(showRules ? teacherRules : []),
-                ...selectedSections.flatMap((section) => section.items.map((item) =>
-                  [section.topic, item.title, item.text].filter(Boolean).join(" · "))),
-                ...(selectedSpots ? sheet.weakSpots : []).map((spot) => [spot.topic, spot.text].filter(Boolean).join(" · ")),
-              ],
-            }} />
+            {selectedConcepts?.length === 0 ? null : <>
+              <CramPrintButton />
+              <OfflineSave entry={{
+                kind: "summary",
+                title: prepTitle,
+                lines: [
+                  ...(selectedConcepts ?? []).map(row => [row.topic, row.title, row.text].filter(Boolean).join(" · ")),
+                  ...(showFormulas ? formulas : []).map((row) => [row.topic, row.title, row.text].filter(Boolean).join(" · ")),
+                  ...(showRules ? teacherRules : []),
+                  ...selectedSections.flatMap((section) => section.items.map((item) =>
+                    [section.topic, item.title, item.text].filter(Boolean).join(" · "))),
+                  ...(selectedSpots ? sheet.weakSpots : []).map((spot) => [spot.topic, spot.text].filter(Boolean).join(" · ")),
+                ],
+              }} />
+            </>}
             {share ? (
               <>
                 <ExternalAnchor href={share.whatsappHref} className="cp-cram-share">
@@ -228,7 +243,7 @@ export function CramSheetView({
                       onClick={() => { clearPrintChoices(); setFilter(item.id); }}
                     >
                       {item.label}
-                      <span className="cp-cram-chip-count">{counts[item.id]}</span>
+                      <span className="cp-cram-chip-count">{item.count}</span>
                     </button>
                   ))}
                 </div>
@@ -261,6 +276,8 @@ export function CramSheetView({
           )}
 
           <div className="cp-cram-page">
+            {selectedConcepts && study && <CramConcepts key={filter} study={study} rows={selectedConcepts} stars={stars}
+              important={filter === "important"} toggle={id => { clearPrintChoices(); toggle(id); }} />}
             {showPersonal && filter === "all" && sheet.focusTopics.length ? (
               <p className="cp-cram-focus" data-cram-personal="">
                 <strong>Önce bunlara bak: </strong>

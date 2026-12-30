@@ -20,6 +20,7 @@ type SourcePageProps = {
   page: number;
   fileName: string;
   compact?: boolean;
+  exactPdf?: boolean;
   citation?: Citation;
 };
 
@@ -45,7 +46,7 @@ export function SourcePageButton(props: SourcePageProps) {
   return <SourcePageSession key={JSON.stringify([props.documentId, props.page, props.citation?.start, props.citation?.end])} {...props} />;
 }
 
-function SourcePageSession({ documentId, page, fileName, compact = false, citation }: SourcePageProps) {
+function SourcePageSession({ documentId, page, fileName, compact = false, citation, exactPdf }: SourcePageProps) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +82,9 @@ function SourcePageSession({ documentId, page, fileName, compact = false, citati
         const res = await fetch(`/api/documents/${documentId}/page-preview?page=${page}`, options);
         const data = (await res.json()) as Preview;
         if (!res.ok || (data.page != null && data.page !== page)) throw new Error("source_page");
+        if (exactPdf && (data.page !== page || data.fileName !== fileName || data.kind !== "pdf" || !data.signedUrl)) {
+          throw new Error("source_mismatch");
+        }
         if (cancel.signal.aborted) return;
         // Önizleme metni 8 bin karakterde kesiliyor. Uzun sayfalarda alıntının
         // kaydedildiği metni aynı sahiplik kontrolünden geçen uçtan oku.
@@ -94,7 +98,7 @@ function SourcePageSession({ documentId, page, fileName, compact = false, citati
         }
         if (!cancel.signal.aborted) setPreview({ page, kind: data.kind, fileName: data.fileName ?? fileName, signedUrl: data.signedUrl ?? null, text });
       } catch {
-        if (!cancel.signal.aborted) setError("Kaynak sayfa açılamadı.");
+        if (!cancel.signal.aborted) setError(exactPdf ? "Kaynak PDF sayfası doğrulanamadı." : "Kaynak sayfa açılamadı.");
       } finally {
         if (!cancel.signal.aborted) setLoading(false);
       }
@@ -103,7 +107,7 @@ function SourcePageSession({ documentId, page, fileName, compact = false, citati
       cancel.abort();
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, documentId, page, fileName, quoteEnd]);
+  }, [open, documentId, page, fileName, quoteEnd, exactPdf]);
 
   const excerpt = citation && preview && (pdfPage ?? page) === page
     ? <SourceExcerpt citation={citation} source={preview.text} /> : null;
@@ -149,7 +153,7 @@ function SourcePageSession({ documentId, page, fileName, compact = false, citati
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="als-source-notes-image" src={preview.signedUrl} alt={fileName} />
             </> : preview?.signedUrl ? (
-              <SourcePdfViewer citation={excerpt} documentId={documentId} signedUrl={preview.signedUrl} page={pdfPage ?? preview.page} onPageChange={setPdfPage} />
+              <SourcePdfViewer exactPage={exactPdf} citation={excerpt} documentId={documentId} signedUrl={preview.signedUrl} page={pdfPage ?? preview.page} onPageChange={setPdfPage} />
             ) : null}
             {preview && !preview.signedUrl ? (
               <>{excerpt}<pre className="als-source-drawer-text">{preview.text ?? "Bu sayfanın metni yok."}</pre></>

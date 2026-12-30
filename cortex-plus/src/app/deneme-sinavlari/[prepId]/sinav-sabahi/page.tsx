@@ -15,6 +15,7 @@ import { whatsappShareHref } from "@/lib/learning/duel-share";
 import { qrSvgDataUri } from "@/lib/utils/qr-svg";
 import { shareCodeUrl } from "@/lib/learning/class-share";
 import { ensurePrepShareCode } from "@/lib/learning/prep-share-code";
+import { cramConcepts } from "@/lib/learning/cram-concepts";
 import { loadCramSheet } from "@/lib/learning/cram-sheet-load";
 
 export const metadata = { title: "Sınav sabahı kâğıdı" };
@@ -30,7 +31,10 @@ export const dynamic = "force-dynamic";
  * (`CRAM_SHEET_GENERATE`, `cram-sheet-unlock.ts`), sonra 0 Kredi; kâğıt büyümeye devam eder. Açılmamış hazırlıkta
  * kâğıt yüklenmez, yerine "Aç (3 Kredi)" kartı çizilir (ödeme `/api/learning/exam-prep/cram-sheet`).
  */
-export default async function CramSheetPage({ params }: { params: Promise<{ prepId: string }> }) {
+export default async function CramSheetPage({ params, searchParams }: {
+  params: Promise<{ prepId: string }>;
+  searchParams: Promise<{ kavram?: string; secim?: string }>;
+}) {
   const { prepId } = await params;
   const { supabase, user } = await requireStudentArea();
   const shell = await loadParityShellProps(supabase, user.id, user.email);
@@ -58,13 +62,18 @@ export default async function CramSheetPage({ params }: { params: Promise<{ prep
     userId: user.id,
     targetScore: typeof prep.target_score === "number" ? prep.target_score : null,
   });
+  const query = await searchParams;
+  const concepts = cramConcepts(sheet, user.id, prepId);
+  const start = concepts.find(item => item.id === query?.kavram)?.id;
   const prepTitle = prepTitleEarly;
   const examDay = formatDayLong((prep.exam_date as string | null) ?? null);
   const share = await cramShare(service, { prepId, userId: user.id, prepTitle });
 
   return (
     <ParitySorShell {...shell} chrome="focus" backHref={examPrepHomeHref(prepId)}>
-      <CramSheetView sheet={sheet} prepTitle={prepTitle} examDay={examDay} homeHref={examPrepHomeHref(prepId)} share={share} />
+      <CramSheetView key={[shell.account.draftScope, prepId, start, query?.secim].join(":")}
+        study={{ prepId, scope: shell.account.draftScope, concepts, start, important: query?.secim === "onemli" }}
+        sheet={sheet} prepTitle={prepTitle} examDay={examDay} homeHref={examPrepHomeHref(prepId)} share={share} />
     </ParitySorShell>
   );
 }
