@@ -13,7 +13,7 @@ import "@/styles/node-coach.css";
  * `q`: mesajın ait olduğu sorunun sırası (8 Kasım 2026). Eksikse ilk soru sayılır (eski oturum kayıtları).
  * `marker` eski sürümün ayraç satırıydı; artık yazılmıyor, okunursa gösterilmez.
  */
-export type CoachMessage = { role: "user" | "assistant" | "marker"; content: string; q?: number };
+export type CoachMessage = { role: "user" | "assistant" | "marker"; content: string; q?: number; teacher?: string };
 
 /** Hızlı istekler: öğrenci ne isteyeceğini yazmak zorunda kalmasın. İlk düğmenin adı testlerde ve ipucu sayımında. */
 export const COACH_ASKS = [
@@ -51,12 +51,14 @@ export function ExamNodeCoach({
   onMessagesChange,
   questionIndex,
   embedded = false,
+  teacherName = "Bilge",
 }: {
   /**
    * "Eğitmene Sor" çekmecesinin içinde (29 Kasım 2026): başlığı çekmece taşır; burada yalnız tek satırlık açıklama,
    * konuşma çekmecenin yüksekliğini doldurur, hızlı istekler ve yazma alanı altta.
    */
   embedded?: boolean;
+  teacherName?: string;
   prepId: string;
   returnPath: string;
   /**
@@ -193,7 +195,7 @@ export function ExamNodeCoach({
         <ol className="cp-exam-coach-log" ref={logRef} aria-live="polite">
           {thread.map((msg, index) => (
             <li key={`${msg.role}-${index}`} className={`cp-exam-coach-msg cp-exam-coach-msg--${msg.role}`}>
-              <em>{msg.role === "user" ? "Sen" : review ? "Bilge" : "Eğitmen"}</em>
+              <em>{msg.role === "user" ? "Sen" : review ? msg.teacher ?? teacherName : "Eğitmen"}</em>
               {msg.role === "assistant" ? (
                 <div className="cp-coach-bubble">
                   <Markdown content={msg.content} variant="parity" />

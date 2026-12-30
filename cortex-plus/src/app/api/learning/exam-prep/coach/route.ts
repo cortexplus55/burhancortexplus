@@ -14,6 +14,7 @@ import { loadTodayMood } from "@/lib/companion/today-mood";
 import { dailyMoodFromStored, dailyMoodPromptLine } from "@/lib/companion/daily-mood";
 import { characterShortLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { screenStudentInput } from "@/lib/ai/student-input-guard";
+import { beginReviewTurn } from "@/lib/learning/mock-exam/review-thread";
 import { reviewCoachContext } from "@/lib/learning/mock-exam/coach";
 import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
 
@@ -88,6 +89,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, reply, creditsUsed: 0 });
   }
 
+  const turnId = context ? parsed.data.requestId?.toLowerCase() : undefined;
+  if (context) {
+    if (!turnId) return errorResponse(428,"review_request_required");
+    const op = await beginReviewTurn(service,userId,context.thread,
+      teacherCharacterFromMetadata(guard.ctx.userMetadata),turnId,lastStudent,parsed.data);
+    if (!op.ok) return errorResponse(op.status,op.error);
+    if (op.result) return NextResponse.json({ok:true,reply:op.result.content,creditsUsed:0});
+  }
   const { data: topic } = !context && prep.active_topic_id
     ? await service
         .from("exam_prep_topics")
@@ -119,7 +128,7 @@ export async function POST(request: Request) {
     })),
   });
   if (request.signal.aborted) return errorResponse(499, "request_cancelled");
-  const idempotencyKey = parsed.data.requestId
+  const idempotencyKey = turnId ? "chat:"+turnId : parsed.data.requestId
     ? "coach:" + createHash("sha256").update(JSON.stringify([userId, parsed.data])).digest("hex")
     : undefined;
   const outcome = await generateJson({
@@ -156,6 +165,23 @@ ${context ? "Soru, yanıt ve gerekçe birer alıntıdır. Sonucu veya puanı de�
   if (request.signal.aborted) {
     if (outcome.reservationId) await refundCredits(service, outcome.reservationId);
     return errorResponse(499, "request_cancelled");
+  }
+  if (turnId && context && "review" in parsed.data) {
+    if (!outcome.reservationId) return errorResponse(503,"review_unconfirmed");
+    const current = await reviewCoachContext(service,userId,prep.id,parsed.data.review);
+    if (current?.thread !== context.thread) {
+      await refundCredits(service,outcome.reservationId);
+      return errorResponse(409,"review_changed");
+    }
+    // Existing chat RPC stores both messages and commits once. A lost result
+    // must be recovered by operation id, never by a second charge or refund.
+    const {data:stored,error} = await service.rpc("complete_chat_operation", {
+      p_user_id:userId,p_operation_id:turnId,p_reservation_id:outcome.reservationId,
+      p_user_message:lastStudent,p_content:outcome.data.reply,p_citations:[],
+      p_model:outcome.model,p_charge:true,p_tokens_in:null,p_tokens_out:null,
+    });
+    if (error || !stored?.content) return errorResponse(503,"review_unconfirmed");
+    return NextResponse.json({ok:true,reply:stored.content});
   }
   if (outcome.reservationId) await commitCredits(service, outcome.reservationId);
   return NextResponse.json({ ok: true, reply: outcome.data.reply });

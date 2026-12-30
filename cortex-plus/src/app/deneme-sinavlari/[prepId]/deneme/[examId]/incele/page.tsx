@@ -8,6 +8,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { parseExamAnalysis } from "@/lib/learning/exam-analysis";
+import { examThreadKey, loadReviewHistory, reviewKey } from "@/lib/learning/mock-exam/review-thread";
+import { teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { ExamQuestionReviewClient } from "@/components/parity/exam-question-review-client";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
@@ -169,6 +171,18 @@ export default async function ExamQuestionReviewPage({
     feedback: reviewFeedback(r.feedback),
   }));
 
+  // Scope saved explanations to the current completed review and its current
+  // key. Missing history must never stop a student from reading the exam.
+  const keys = new Map<string,string>();
+  const byId = new Map(reviewable.map(q=>[q.id,q]));
+  for (const r of reviews) {
+    const q = byId.get(r.question_id);
+    if (q && pending && !pending.has(q.id)) keys.set(reviewKey(r.id,q.id,q,r),r.id);
+  }
+  const threads = attempt.completed_at && keys.size
+    ? await loadReviewHistory(createServiceClient(),user.id,examThreadKey(user.id,prepId,examId,attempt.id),keys).catch(()=>null)
+    : null;
+
   // Kartlar isteğe bağlıdır. Kaynağı doğrulayamazsak inceleme kesilmesin.
   const cards = pending === null ? null : await reviewCards(supabase, user.id, prepId, reviewable, mappedReviews)
     .catch(() => null);
@@ -201,6 +215,8 @@ export default async function ExamQuestionReviewPage({
           score={attempt?.score != null ? Number(attempt.score) : null}
           excludedCount={excludedCount}
           questions={mappedQuestions}
+          coachHistory={threads}
+          teacherName={teacherCharacter(teacherCharacterFromMetadata(user.user_metadata)).name}
           reviews={mappedReviews.map(row => ({ ...row, savedCard: cards?.get(row.question_id) }))}
           reviewEnabled={reviewEnabled}
           initialOutOfTime={notes.outOfTime}

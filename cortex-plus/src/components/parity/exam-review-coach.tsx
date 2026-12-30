@@ -11,6 +11,9 @@ import { ExamNodeCoach, type CoachMessage } from "./exam-node-coach";
 import { RichBody } from "./lesson-rich-text";
 
 type Props = {
+  teacherName?: string;
+  initialReviews?: {id:string;keyFixed?:boolean}[];
+  restored?: Record<string,CoachMessage[]> | null;
   open: boolean;
   onClose: () => void;
   examId: string;
@@ -54,7 +57,7 @@ function Listen({ text }: { text: string }) {
   </>;
 }
 
-export default function ReviewCoach({ open, onClose, prepId, examId, number, question, review }: Props) {
+export default function ReviewCoach({ restored, initialReviews, teacherName="Bilge", open, onClose, prepId, examId, number, question, review }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [history, setHistory] = useState<Record<string, CoachMessage[]>>({});
   const visible = open && !!question && !!review && !review.pending;
@@ -67,7 +70,9 @@ export default function ReviewCoach({ open, onClose, prepId, examId, number, que
   if (!question || !review || review.pending || !number) return null;
   const answer = singleExamKey(question) ?? question.model_answer ?? question.correct_answer;
   const scope = JSON.stringify([review.id, question.id, !!review.keyFixed, answer]);
-  const messages = history[scope] ?? [];
+  const saved = initialReviews?.some(r=>r.id === review.id && !!r.keyFixed === !!review.keyFixed)
+    ? restored?.[review.id] : undefined;
+  const messages = history[scope] ?? saved ?? [];
   const last = messages.findLast(message => message.role === "assistant");
   const summary = [
     review.user_answer ? "Yanıtın " + review.user_answer : "Bu soruyu boş bıraktın.",
@@ -75,10 +80,10 @@ export default function ReviewCoach({ open, onClose, prepId, examId, number, que
   ].filter(Boolean).join("\n");
   const audio = last?.content || summary;
   return (
-    <dialog ref={dialog} className="er-tools er-teacher" aria-label={'Bilge · Soru ' + number}
+    <dialog ref={dialog} className="er-tools er-teacher" aria-label={teacherName+' · Soru ' + number}
       onClose={event => { if (!event.currentTarget.open) onClose(); }}>
       <div>
-        <header><h3>Bilge · Soru {number}</h3>
+        <header><h3>{teacherName} · Soru {number}</h3>
           <button type="button" aria-label="İncelemeye dön" onClick={() => dialog.current?.close()}>
             <X size={20} aria-hidden />
           </button>
@@ -96,15 +101,16 @@ export default function ReviewCoach({ open, onClose, prepId, examId, number, que
             {answer && <p>Doğru yanıt · <RichBody text={answer} inline /></p>}
             {review.explanation && review.explanation !== answer && <p><RichBody text={review.explanation} inline /></p>}
           </>}
-          <ExamNodeCoach embedded prepId={prepId} review={{ examId, reviewId: review.id, questionId: question.id }}
+          {restored === null ? <p role="alert">Önceki konuşmayı kontrol edemedim. Yeni mesajdan önce incelemeyi yenile.</p> :
+          <ExamNodeCoach embedded teacherName={teacherName} prepId={prepId} review={{ examId, reviewId: review.id, questionId: question.id }}
             returnPath={'/deneme-sinavlari/' + prepId + '/deneme/' + examId + '/incele'}
             messages={messages} questionIndex={0}
             onMessagesChange={change => setHistory(current => ({
-              ...current, [scope]: typeof change === "function" ? change(current[scope] ?? []) : change,
-            }))} />
+              ...current, [scope]: typeof change === "function" ? change(current[scope] ?? saved ?? []) : change,
+            }))} />}
         </section>
         <div className="er-coach-fee">
-          <span>Mesaj · {CREDIT_COSTS.chat_message} kredi</span>
+          <span>Yeni mesaj · {CREDIT_COSTS.chat_message} kredi</span>
           {visible && audio && <Listen key={audio} text={audio} />}
         </div>
       </div>

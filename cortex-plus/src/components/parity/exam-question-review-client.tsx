@@ -208,6 +208,8 @@ function OpenDetails({ review, question }: { review?: ReviewItem; question: Ques
 }
 
 type ReviewProps = {
+  coachHistory?: import("@/lib/learning/mock-exam/review-thread").ReviewHistory | null;
+  teacherName?: string;
   prepId: string;
   examId: string;
   examTitle: string;
@@ -225,7 +227,7 @@ type ReviewProps = {
 
 export function ExamQuestionReviewClient({
   prepId, examId, examTitle, score: initialScore, questions: initialQuestions,
-  reviews: initialReviews, initialFilter = "all", excludedCount = 0, initialOutOfTime = [], recommendationsReady = true, reviewEnabled = false, children,
+  coachHistory, teacherName, reviews: initialReviews, initialFilter = "all", excludedCount = 0, initialOutOfTime = [], recommendationsReady = true, reviewEnabled = false, children,
 }: ReviewProps) {
   const [score, setScore] = useState(initialScore);
   // A closed board stays mounted across question changes. This keeps late
@@ -253,7 +255,8 @@ export function ExamQuestionReviewClient({
   const planned = focus && plannedIds.has(focus.ids[0]);
   const proposing = Boolean(suggest && focus && !overview);
   const pending = reviews.some(row => row.pending);
-  const [preferredId, setPreferredId] = useState<string | null>(null);
+  const [preferredId, setPreferredId] = useState<string | null>(() =>
+    initialFilter === "all" ? initialReviews.find(r=>r.id === coachHistory?.latest)?.question_id ?? null : null);
   const reviewMap = useMemo(() => new Map(reviews.map((r) => [r.question_id, r])), [reviews]);
   const stats = useMemo(() =>
     verdictCounts(questions.map((q) => reviewVerdict(reviewMap.get(q.id)))), [questions, reviewMap]);
@@ -523,7 +526,8 @@ export function ExamQuestionReviewClient({
           )}
         </div>
         {coach !== undefined && <Suspense fallback={<p role="status">Tahta açılıyor…</p>}>
-          <ReviewCoach key={examId} prepId={prepId} examId={examId}
+          <ReviewCoach key={examId} prepId={prepId} examId={examId} teacherName={teacherName}
+            restored={coachHistory === null ? null : coachHistory?.turns} initialReviews={initialReviews}
             open={!!item && item.question.id === coach && !overview && !practiceIds && !proposing}
             question={item?.question} number={item?.displayNum} review={item?.review}
             onClose={() => setCoach(null)} />

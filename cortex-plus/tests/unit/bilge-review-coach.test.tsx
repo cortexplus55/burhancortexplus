@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ExamQuestionReviewClient } from "@/components/parity/exam-question-review-client";
 
@@ -28,7 +28,7 @@ function ask(root: HTMLElement, text: string) {
   fireEvent.change(within(root).getByRole("textbox"), { target: { value: text } });
   fireEvent.click(within(root).getByRole("button", { name: "Gönder" }));
 }
-it("K029 • üçüncü soruda sesli açıklama, dördüncüde boş tahta, geç gelen yanıt yalnız üçüncü soruda", async () => {
+beforeEach(() => {
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: { configurable:true, value(this: HTMLDialogElement) { this.open = true; } },
     close: { configurable:true, value(this: HTMLDialogElement) {
@@ -36,6 +36,8 @@ it("K029 • üçüncü soruda sesli açıklama, dördüncüde boş tahta, geç 
       this.dispatchEvent(new Event("close"));
     } },
   });
+});
+it("K029 • üçüncü soruda sesli açıklama, dördüncüde boş tahta, geç gelen yanıt yalnız üçüncü soruda", async () => {
   let release!: (value: Response) => void;
   const send = vi.fn().mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; }))
     .mockResolvedValueOnce(Response.json({ reply: "Dördüncü sorunun yanıtı." }));
@@ -72,4 +74,21 @@ it("K029 • üçüncü soruda sesli açıklama, dördüncüde boş tahta, geç 
   fireEvent.click(button("İncelemeye dön"));
   expect(audio.stop).toHaveBeenCalledOnce();
   expect(screen.getByRole("article", { name: "Soru 3" })).toBeTruthy();
+});
+
+it("K029 · geri açılış doğru soruyu ve öğretmeni getirir, kayıt okunurken yeniden üretmez", async () => {
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  const coachHistory = {latest:"rq2",turns:{rq2:[
+    {role:"user" as const,content:"Neden yükseliyor?"},
+    {role:"assistant" as const,content:"Önce iki değeri karşılaştır.",teacher:"Duru"},
+  ]}};
+  render(<ExamQuestionReviewClient prepId="prep" examId="exam" examTitle="Deneme" score={40}
+    teacherName="Duru" questions={questions} reviews={reviews} coachHistory={coachHistory} />);
+  fireEvent.click(button("Bilge’ye sor"));
+  fireEvent.click(button("Bilge ile tahtada çalış"));
+  const three = await screen.findByRole("dialog", {name:"Duru · Soru 3"});
+  expect(within(three).getByText("Neden yükseliyor?")).toBeTruthy();
+  expect(within(three).getByText("Önce iki değeri karşılaştır.")).toBeTruthy();
+  expect(send).not.toHaveBeenCalled();
 });

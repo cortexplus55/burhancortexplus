@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { unresolvedExamReports } from "./pending-reports";
+import { examThreadKey, reviewKey } from "./review-thread";
 import { isUsableExamQuestion, singleExamKey } from "./single-key";
 
 export type ReviewTarget = { examId: string; questionId: string; reviewId: string };
@@ -34,6 +35,7 @@ export async function reviewCoachContext(service: SupabaseClient, userId: string
     return reasons[index]?.slice(0, 700);
   };
   return {
+    thread: examThreadKey(userId,prepId,examId,attempt.id) + reviewKey(reviewId,questionId,question,review) + ":",
     topic: question.topic_label,
     search: question.question_text.slice(0, 1600),
     item: JSON.stringify({
