@@ -93,3 +93,37 @@ it("61 · sonuçtaki Devam et bağlantısı Testi bitir ile aynı konumda da ça
   fireEvent.click(link, { detail: 1, clientX: 215, clientY: 544 });
   expect(reached).toHaveBeenCalledOnce();
 });
+
+it("61 · bağlantı kesildiğinde aynı düğme yeniden gönderir, beklerken ikinci kez göndermez", async () => {
+  let confirm!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { confirm = resolve; });
+  const api = vi.fn().mockResolvedValueOnce(Response.json(start))
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockReturnValueOnce(pending);
+  vi.stubGlobal("fetch", api);
+  sessionStorage.setItem(key, JSON.stringify({ cursor: 2, picks: [[0], [1], [1]] }));
+  render(quiz);
+  await screen.findByText("Soru 3 / 3");
+  tap("Kontrol et");
+  const finish = screen.getByRole("button", { name: "Testi bitir" });
+  fireEvent.click(finish);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe("Bağlantı kesildi. Kayıt doğrulanamadı.");
+  expect(screen.getByRole("button", { name: "Tekrar dene" })).toBe(finish);
+  expect(finish.getAttribute("aria-describedby")).toBe(alert.id);
+  expect(document.activeElement).toBe(finish);
+  expect(finish.hasAttribute("aria-busy")).toBe(false);
+  expect(screen.queryByText("Kaydediliyor…")).toBeNull();
+  expect(sessionStorage.getItem(key)).not.toBeNull();
+
+  tap("Tekrar dene");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "Kaydediliyor…", busy: true }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(finish);
+  expect(api).toHaveBeenCalledTimes(3);
+  expect(api.mock.calls[2][1].body).toBe(api.mock.calls[1][1].body);
+  confirm(Response.json({ score: 2, total: 3 }));
+  await screen.findByText("2/3");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(sessionStorage.getItem(key)).toBeNull();
+});

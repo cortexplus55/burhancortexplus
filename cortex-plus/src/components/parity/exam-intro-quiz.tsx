@@ -101,6 +101,7 @@ export function ExamIntroQuiz({
   const progressKey = attemptId ? `cp:intro:${prepId}:${attemptId}` : null;
   const actionTap = useRef<{ index: number; at: number; x: number; y: number } | null>(null);
   const topic = useRef<HTMLParagraphElement>(null);
+  const resultScore = useRef<HTMLParagraphElement>(null);
 
   // Açıklama kapanınca aynı noktaya erteleme veya sonraki sorunun bir şıkkı
   // gelebilir. Yalnız geçişi yapan dokunuşun hemen arkasındaki eşini yut.
@@ -120,10 +121,12 @@ export function ExamIntroQuiz({
   }
 
   useEffect(() => {
-    if (index > 0 && topic.current && topic.current.getBoundingClientRect().top < 0) {
-      topic.current.scrollIntoView({ block: "nearest", behavior: "instant" });
+    // Büyük yazıda son sorudan kalan kaydırma, doğrulanmış puanı yukarıda bırakabilir.
+    const target = stage === "result" ? resultScore.current : index > 0 ? topic.current : null;
+    if (target && target.getBoundingClientRect().top < 0) {
+      target.scrollIntoView({ block: stage === "result" ? "center" : "nearest", behavior: "instant" });
     }
-  }, [index]);
+  }, [index, stage]);
 
   useEffect(() => {
     void start();
@@ -241,9 +244,7 @@ export function ExamIntroQuiz({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const message = data.error ?? "Kaydedilemedi.";
-        setFinishError(message);
-        toast.error(message);
+        setFinishError(data.error ?? "Kayıt doğrulanamadı.");
         return;
       }
       if (!Number.isInteger(data.score) || data.total !== questions.length || data.score < 0 || data.score > data.total) {
@@ -261,9 +262,8 @@ export function ExamIntroQuiz({
       }
       setStage("result");
     } catch {
-      const message = deadline.timedOut() ? INTRO_TIMEOUT_MESSAGE : "Bağlantı hatası.";
-      setFinishError(message);
-      toast.error(message);
+      // İstek ulaşmamış ya da yalnızca kayıt yanıtı kaybolmuş olabilir.
+      setFinishError(deadline.timedOut() ? "Süre doldu. Kayıt doğrulanamadı." : "Bağlantı kesildi. Kayıt doğrulanamadı.");
     } finally {
       deadline.clear();
       setLoading(false);
@@ -382,20 +382,8 @@ export function ExamIntroQuiz({
             onContinue={goNext}
             continueLabel={index + 1 < questions.length ? "İleri" : "Bitir"}
             disabled={loading}
+            finishError={finishError}
           />
-          {finishError ? (
-            <div role="alert" className="text-sm text-[var(--cp-muted)]">
-              <p>{finishError}</p>
-              <button
-                type="button"
-                className="cp-exam-continue cp-exam-continue--primary"
-                disabled={loading}
-                onClick={() => void finish(answers)}
-              >
-                Tekrar dene
-              </button>
-            </div>
-          ) : null}
           <button
             type="button"
             className="cp-exam-intro-defer"
@@ -414,7 +402,7 @@ export function ExamIntroQuiz({
             {mode === "diagnostic_v2" ? "Başlangıç düzeyi" : "Doğru cevaplar"}
           </p>
           <h2 className="exam-intro-heading">{displayTopic}</h2>
-          <p className="cp-exam-score-xl">
+          <p ref={resultScore} className="cp-exam-score-xl">
             {score.score}/{score.total}
           </p>
           {score.total > 0 ? (
