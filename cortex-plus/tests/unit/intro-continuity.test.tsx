@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { useLayoutEffect } from "react";
+import { ExamQuizPlay } from "@/components/parity/exam-quiz-play";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ExamIntroQuiz } from "@/components/parity/exam-intro-quiz";
@@ -126,4 +128,21 @@ it("61 · bağlantı kesildiğinde aynı düğme yeniden gönderir, beklerken ik
   await screen.findByText("2/3");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(sessionStorage.getItem(key)).toBeNull();
+});
+
+it("61 · geri yüklenen seçimi ilk anda kontrol etmek açıklamayı geri kapatmaz", () => {
+  const reveal = vi.fn();
+  const finish = vi.fn();
+  function Resume() {
+    // İlk dokunuşu düğme hazır olduktan hemen sonra, pasif etkilerden önce gönder.
+    useLayoutEffect(() => {
+      screen.getByRole("button", { name: "Kontrol et" }).click();
+    }, []);
+    return <ExamQuizPlay questions={questions} index={2} value={questions[2].options[1]}
+      onChange={vi.fn()} onContinue={finish} onReveal={reveal} continueLabel="Bitir" />;
+  }
+  render(<Resume />);
+  expect(reveal).toHaveBeenCalledOnce();
+  expect(finish).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Testi bitir" })).toBeTruthy();
 });

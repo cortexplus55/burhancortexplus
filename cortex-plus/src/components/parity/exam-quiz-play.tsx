@@ -1,7 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { multiPartialPercent, sameOptionSet, selectedOptions, type PublicQuizQuestion } from "@/lib/learning/exam-quiz";
@@ -101,14 +101,16 @@ export function ExamQuizPlay({
   const errorId = useId();
   const actionBar = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!retryMessage) return;
     // Kısa ekranlarda eylem çubuğu sabit değil. Mesaj ve düğme birlikte görünsün.
     actionBar.current?.scrollIntoView?.({ block: "center", behavior: "instant" });
     actionBar.current?.querySelector("button")?.focus({ preventScroll: true });
   }, [retryMessage]);
 
-  useEffect(() => {
+  // Soru değişimini ilk etkileşimden önce uygula. Geciken bir sıfırlama,
+  // geri yüklenen yanıttaki ilk “Kontrol et” dokunuşunu geri almamalı.
+  useLayoutEffect(() => {
     setRevealed(locked);
   }, [index, locked]);
 
