@@ -88,3 +88,36 @@ it("K029 · başka sorunun 241 yeni turu eski soruyu ilk sayfadan düşürmez", 
   expect(messages.in).toHaveBeenCalledWith("conversation_id",["q3"]);
   expect(saved.turns.r3.map(line=>line.content)).toEqual(["q3","Bu q3 yanıtı."]);
 });
+
+it("K029 · aynı soru ve sürümde 241 yeni turdan geriye, her seferinde en çok 120 işlem okur",async()=>{
+  const {db,operations,messages}=historyDb();
+  const or=vi.fn().mockReturnValue(operations);
+  Object.assign(operations,{or});
+  const records=Array.from({length:242},(_,i)=>{
+    const text="Öğrenci "+i;
+    const created_at = new Date(1700000000000+i).toISOString();
+    return {id:crypto.randomUUID(),created_at,assistant:{created_at},conversation_id:"c",
+      request_hash:prefix+version+":duru:"+chatRequestHash(text)+":"+i,
+      result:{conversationId:"c",content:"Yanıt "+i}};
+  }).reverse();
+  operations.limit.mockImplementation(async n=>{
+    const index=records.findIndex(r=>or.mock.calls.at(-1)?.[0]?.includes(r.id));
+    return {data:records.slice(index+1,index+1+n)};
+  });
+  messages.limit.mockImplementation(async n=>{
+    const times=messages.in.mock.calls.at(-1)![1] as string[];
+    return {data:records.flatMap((row,i)=>times.includes(row.created_at)
+      ? [{conversation_id:"c",content:"Öğrenci "+(241-i)}]:[]).slice(0,n)};
+  });
+  const first=await loadReviewHistory(db,"a",prefix,version,"r3");
+  const second=await loadReviewHistory(db,"a",prefix,version,"r3",first.older);
+  const third=await loadReviewHistory(db,"a",prefix,version,"r3",second.older);
+  expect(or).toHaveBeenCalledTimes(2);
+  expect(first.older?.beforeId).toBe(records[119].id);
+  expect(second.older?.beforeId).toBe(records[239].id);
+  expect(third.older).toBeUndefined();
+  expect([third,second,first].flatMap(page=>page.turns.r3.map(turn=>turn.content))).toEqual(
+    Array.from({length:242},(_,i)=>["Öğrenci "+i,"Yanıt "+i]).flat());
+  expect(operations.limit.mock.calls).toEqual([[120],[120],[120]]);
+  expect(messages.limit.mock.calls).toEqual([[240],[240],[240]]);
+});

@@ -87,6 +87,9 @@ export function ExamNodeCoach({
   const logRef = useRef<HTMLOListElement | null>(null);
   const thread = messages.filter((message) => message.role !== "marker" && questionOf(message) === questionIndex);
 
+  const reviewFirst = review ? thread[0] : undefined;
+  const previousPage = useRef<{scope:string;first?:CoachMessage;length:number} | null>(null);
+
   // Soru değişince yarım yazılmış mesaj da gider.
   useEffect(() => {
     active.current = scope;
@@ -98,7 +101,14 @@ export function ExamNodeCoach({
 
   useEffect(() => {
     const log = logRef.current;
+    const prior = previousPage.current;
+    previousPage.current = {scope,first:reviewFirst,length:thread.length};
     if (!log) return;
+    // Show the newly requested earlier turns, not the latest reply again.
+    if (reviewFirst && prior?.scope===scope && prior.first && prior.first!==reviewFirst && thread.length>prior.length) {
+      log.scrollTop = 0;
+      return;
+    }
     // Uzun açıklamanın ilk satırını göster. Kısa turda öğrenci sorusu da görünür kalır.
     const last = log.lastElementChild;
     if (!last || loading) {
@@ -107,7 +117,7 @@ export function ExamNodeCoach({
     }
     const offset = last.getBoundingClientRect().top - log.getBoundingClientRect().top;
     log.scrollTop = Math.min(log.scrollHeight - log.clientHeight, log.scrollTop + offset);
-  }, [thread.length, loading, scope]);
+  }, [thread.length, loading, scope, reviewFirst]);
 
   async function send(text: string) {
     const clean = text.trim();

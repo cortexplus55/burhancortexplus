@@ -67,3 +67,19 @@ it("ağ kesildiğinde yeni yazıyı korur ve klavye sözcük seçerken gönderme
   fireEvent.keyDown(input, { key: "Enter", isComposing: true });
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it("K029 · önceki sayfa açılınca en yeni mesajın altında kalmaz, taslak korunur", () => {
+  const latest: CoachMessage = {role:"assistant",content:"Son açıklama"};
+  const view = (messages:CoachMessage[]) => <ExamNodeCoach prepId="p" embedded
+    review={{examId:"e",reviewId:"r",questionId:"q"}} returnPath="/" questionIndex={0}
+    messages={messages} onMessagesChange={vi.fn()} />;
+  const {rerender} = render(view([latest]));
+  const log = screen.getByRole("list");
+  const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.change(input,{target:{value:"Bir de şunu soracağım"}});
+  Object.defineProperties(log,{scrollHeight:{value:500},clientHeight:{value:100}});
+  log.scrollTop=400;
+  rerender(view([{role:"user",content:"İlk soru"},latest]));
+  expect(log.scrollTop).toBe(0);
+  expect(input.value).toBe("Bir de şunu soracağım");
+});

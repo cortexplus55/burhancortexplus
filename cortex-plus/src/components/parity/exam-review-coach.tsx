@@ -72,6 +72,9 @@ export default function ReviewCoach({ versions, restored, initialReviews, teache
   const reviewId = review?.id, questionId = question?.id;
   const version = reviewId && versions?.[reviewId];
   const scope = JSON.stringify([reviewId, questionId, !!review?.keyFixed, answer, version]);
+  const [pages,setPages] = useState<Record<string,{before:string;beforeId:string}|undefined>>({});
+  const [loadingOlder,setLoadingOlder] = useState("");
+  const [olderError,setOlderError] = useState("");
   const [failure,setFailure] = useState("");
   const needsHistory = !!versions && history[scope] === undefined;
   const unchanged = initialReviews?.some(r=>r.id === reviewId && !!r.keyFixed === !!review?.keyFixed);
@@ -84,7 +87,10 @@ export default function ReviewCoach({ versions, restored, initialReviews, teache
       .then(async response=>{
         const data = response.ok && await response.json();
         if (!Array.isArray(data.turns)) throw new Error("review_history_unavailable");
-        if (!controller.signal.aborted) setHistory(current=>({...current,[scope]:data.turns}));
+        if (!controller.signal.aborted) {
+          setPages(current=>({...current,[scope]:data.older}));
+          setHistory(current=>({...current,[scope]:data.turns}));
+        }
       }).catch(()=>{ if (!controller.signal.aborted) setFailure(scope); });
     return ()=>controller.abort();
   },[visible,needsHistory,prepId,examId,reviewId,questionId,version,scope,unchanged]);
@@ -92,6 +98,21 @@ export default function ReviewCoach({ versions, restored, initialReviews, teache
   const saved = initialReviews?.some(r=>r.id === review.id && !!r.keyFixed === !!review.keyFixed)
     ? restored?.[review.id] : undefined;
   const messages = history[scope] ?? saved ?? [];
+  const previous = pages[scope];
+  async function loadOlder() {
+    if (!previous || !examId || !reviewId || !questionId || !version || loadingOlder) return;
+    setLoadingOlder(scope);
+    setOlderError("");
+    try {
+      const params = new URLSearchParams({prepId,examId,reviewId,questionId,version,...previous});
+      const result = await fetch("/api/learning/exam-prep/coach?"+params,{cache:"no-store"});
+      const data = result.ok && await result.json();
+      if (!Array.isArray(data.turns)) throw new Error("review_history_unavailable");
+      setPages(current=>({...current,[scope]:data.older}));
+      setHistory(current=>({...current,[scope]:[...data.turns,...(current[scope] ?? [])]}));
+    } catch { setOlderError(scope); }
+    finally { setLoadingOlder(""); }
+  }
   const last = messages.findLast(message => message.role === "assistant");
   const summary = [
     review.user_answer ? "Yanıtın " + review.user_answer : "Bu soruyu boş bıraktın.",
@@ -119,6 +140,12 @@ export default function ReviewCoach({ versions, restored, initialReviews, teache
           {!last && <>
             {answer && <p>Doğru yanıt · <RichBody text={answer} inline /></p>}
             {review.explanation && review.explanation !== answer && <p><RichBody text={review.explanation} inline /></p>}
+          </>}
+          {previous && unchanged && <>
+            <button type="button" className="min-h-11" onClick={()=>void loadOlder()} disabled={!!loadingOlder}>
+              {loadingOlder===scope ? "Yükleniyor…" : "Önceki mesajları göster"}
+            </button>
+            {olderError===scope && <p role="alert">Önceki mesajlar yüklenemedi. Tekrar deneyebilirsin.</p>}
           </>}
           {restored === null || (needsHistory && (failure === scope || !version || !unchanged)) ? <p role="alert">Önceki konuşmayı kontrol edemedim. Yeni mesajdan önce incelemeyi yenile.</p> :
           needsHistory ? <p role="status">Konuşman yükleniyor…</p> : <ExamNodeCoach embedded teacherName={teacherName} prepId={prepId} review={{ examId, reviewId: review.id, questionId: question.id }}

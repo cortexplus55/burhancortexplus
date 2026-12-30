@@ -17,10 +17,11 @@ export function reviewKey(reviewId:string, questionId:string, question:{
 }
 
 type Turn = {role:"user"|"assistant";content:string;teacher?:string};
-export type ReviewHistory = { turns:Record<string,Turn[]>; latest?:string; versions?:Record<string,string> };
+type Cursor = { before:string; beforeId:string };
+export type ReviewHistory = { older?:Cursor; turns:Record<string,Turn[]>; latest?:string; versions?:Record<string,string> };
 
 function savedTurns(db:SupabaseClient, userId:string, prefix:string) {
-  return db.from("chat_operations").select("request_hash,conversation_id,result,conversations!inner(user_id,deleted_at)")
+  return db.from("chat_operations").select("id,created_at,request_hash,conversation_id,result,conversations!inner(user_id,deleted_at),assistant:messages!chat_operations_message_id_fkey(created_at)")
     .eq("user_id",userId).eq("conversations.user_id",userId).is("conversations.deleted_at",null)
     .like("request_hash",prefix+"%").not("result","is",null).order("created_at",{ascending:false});
 }
@@ -38,16 +39,26 @@ export async function reviewIndex(db:SupabaseClient, userId:string, prefix:strin
 
 // Only assistant messages from completed operations and the matching student
 // lines are restored. Unrelated chat in the same conversation stays out.
-export async function loadReviewHistory(db:SupabaseClient, userId:string, prefix:string, version:string, reviewId:string):Promise<ReviewHistory> {
+export async function loadReviewHistory(db:SupabaseClient, userId:string, prefix:string, version:string, reviewId:string, cursor?:Cursor):Promise<ReviewHistory> {
   const history:ReviewHistory={turns:{}};
   const thread = prefix+version+":";
-  const {data,error}=await savedTurns(db,userId,thread).limit(120);
+  const page = savedTurns(db,userId,thread).order("id",{ascending:false});
+  // Both values come from the strict UUID/ISO validation in the GET route.
+  if (cursor) page.or(`created_at.lt.${cursor.before},and(created_at.eq.${cursor.before},id.lt.${cursor.beforeId})`);
+  const {data,error}=await page.limit(120);
   if (error || !data) throw new Error("review_history_unavailable");
   const rows=data.filter(row=>row.request_hash.startsWith(thread));
   if (!rows.length) return history;
-  const {data:lines,error:failed}=await db.from("messages").select("conversation_id,content")
+  const tail=rows.at(-1)!;
+  if (rows.length===120) history.older={before:tail.created_at,beforeId:tail.id};
+  // complete_chat_operation inserts the pair in one transaction (same now()).
+  // Restrict the student lookup to this page, even after 240 newer messages.
+  const stamps=rows.map(r=>(r.assistant as unknown as {created_at?:string}|null)?.created_at);
+  const students=db.from("messages").select("conversation_id,content")
     .eq("user_id",userId).eq("role","user").in("conversation_id",[...new Set(rows.map(r=>r.conversation_id))])
-    .order("created_at",{ascending:false}).limit(240);
+    .order("created_at",{ascending:false});
+  if (stamps.every((t):t is string=>!!t)) students.in("created_at",[...new Set(stamps)]);
+  const {data:lines,error:failed}=await students.limit(240);
   if (failed || !lines) throw new Error("review_messages_unavailable");
   const originals = new Map(lines.map(m=>[m.conversation_id+":"+hash(m.content),m.content]));
   for (const row of rows.reverse()) {

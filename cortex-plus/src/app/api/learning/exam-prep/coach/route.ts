@@ -50,15 +50,18 @@ export async function GET(request: Request) {
   const params = z.object({
     prepId:z.string().uuid(), examId:z.string().uuid(), questionId:z.string().uuid(), reviewId:z.string().uuid(),
     version:z.string().regex(/^[a-f0-9]{64}$/),
+    before:z.string().datetime({offset:true}).optional(),beforeId:z.string().uuid().optional(),
   }).strict().safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!params.success) return errorResponse(400,"invalid_input");
   const {service,userId} = guard.ctx;
-  const {prepId,version,...target} = params.data;
+  const {prepId,version,before,beforeId,...target} = params.data;
+  if (!!before!==!!beforeId) return errorResponse(400,"invalid_input");
   const context = await reviewCoachContext(service,userId,prepId,target);
   if (!context || context.version !== version) return errorResponse(409,"review_changed");
   try {
-    const {turns} = await loadReviewHistory(service,userId,context.prefix,version,target.reviewId);
-    return NextResponse.json({ turns:turns[target.reviewId] ?? [] },{headers:{"Cache-Control":"private, no-store"}});
+    const {turns,older} = await loadReviewHistory(service,userId,context.prefix,version,target.reviewId,
+      before && beforeId ? {before,beforeId} : undefined);
+    return NextResponse.json({ turns:turns[target.reviewId] ?? [],older },{headers:{"Cache-Control":"private, no-store"}});
   } catch {
     return errorResponse(503,"review_history_unavailable");
   }
