@@ -18,6 +18,8 @@ const THUMB_MAX_CHARS = 450_000;
 
 export type SavedSolution = {
   v: 1;
+  account?: string;
+  hintsFirst?: boolean;
   savedAt: number;
   phase: SolveDone;
   text: string;
@@ -39,7 +41,7 @@ export function saveActiveSolution(entry: Omit<SavedSolution, "v" | "savedAt">, 
   }
 }
 
-export function loadActiveSolution(prepId: string | null, now = Date.now()): SavedSolution | null {
+export function loadActiveSolution(prepId: string | null, now = Date.now(), account?: string): SavedSolution | null {
   let raw: string | null = null;
   try {
     raw = window.sessionStorage.getItem(SOLVE_SESSION_KEY);
@@ -49,6 +51,7 @@ export function loadActiveSolution(prepId: string | null, now = Date.now()): Sav
   if (!raw) return null;
   try {
     const saved = JSON.parse(raw) as Partial<SavedSolution>;
+    if (saved.account !== account) return null;
     if (saved.v !== 1 || typeof saved.savedAt !== "number" || now - saved.savedAt > SOLVE_SESSION_TTL_MS) return null;
     const phase = saved.phase;
     if (!phase || phase.kind !== "done" || !phase.solution || !Array.isArray(phase.solution.steps)) return null;
@@ -56,6 +59,7 @@ export function loadActiveSolution(prepId: string | null, now = Date.now()): Sav
     return {
       v: 1,
       savedAt: saved.savedAt,
+      account, hintsFirst: saved.hintsFirst === true,
       phase: { ...phase, verifying: false },
       text: typeof saved.text === "string" ? saved.text : "",
       image: typeof saved.image === "string" && saved.image.startsWith("data:image/") ? saved.image : null,

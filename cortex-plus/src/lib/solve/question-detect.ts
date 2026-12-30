@@ -16,8 +16,8 @@ import { MULTI_SOLVE_MAX } from "@/lib/solve/multi-question";
   Fotoğraftaki soruların sayımı (3 Aralık 2026, Merkezi Kredi; Burhan: "kredi düşmeden önce soru sayısını ve toplam
   krediyi göster, onay al"). Soru başına 2 Kredi olduğu için çözücü çağrılmadan önce kaç soru olduğu bilinmeli.
 
-  Tek görsel okuma, düşük düşünme, yalnız numara listesi; soru ÇÖZÜLMEZ. Öğrenciden 0 Kredi; gider kullanım kaydına
-  `SOLVE_DETECT` koduyla yazılır. Sayım düşerse (çağrı hatası, bozuk JSON) null döner: çağıran fotoğrafı doğrudan
+  Tek görsel okuma, düşük düşünme, numara listesi ve istenirse tek soru metni; soru ÇÖZÜLMEZ. Öğrenciden 0 Kredi; gider kullanım kaydına
+  `SOLVE_DETECT` koduyla yazılır. Sayım düşerse (çağrı hatası, bozuk JSON) null döner. Önizlemesiz istemci fotoğrafı doğrudan
   çözücüye verir (1. soru, 2 Kredi) ve çözücünün `otherQuestions` listesi kalanları yine kredisiyle teklif eder.
 */
 
@@ -29,12 +29,12 @@ export const DETECT_SYSTEM =
   "Sırayı sayfadaki okuma sırasıyla ver. Görselde hiç soru okunamıyorsa readable=false. " +
   'Yalnız JSON: {"readable":true,"questions":["1","2"]}';
 
-export type QuestionDetection = { readable: boolean; numbers: string[] };
+export type QuestionDetection = { readable: boolean; numbers: string[]; readback?: string };
 
 /** Model çıktısını okur: numaralar sırayla, yinelenen ve sayı olmayan atılır, en çok `MULTI_SOLVE_MAX`. */
 export function parseDetection(raw: unknown): QuestionDetection | null {
   if (!raw || typeof raw !== "object") return null;
-  const row = raw as { readable?: unknown; questions?: unknown };
+  const row = raw as { readable?: unknown; questions?: unknown; readback?: unknown };
   if (!Array.isArray(row.questions) && row.readable !== false) return null;
   const seen = new Set<string>();
   const numbers: string[] = [];
@@ -45,7 +45,9 @@ export function parseDetection(raw: unknown): QuestionDetection | null {
     numbers.push(n);
   }
   const readable = row.readable !== false && numbers.length > 0;
-  return { readable, numbers: readable ? numbers.slice(0, MULTI_SOLVE_MAX) : [] };
+  const copy = typeof row.readback === "string" ? row.readback.trim() : "";
+  return { readable, numbers: readable ? numbers.slice(0, MULTI_SOLVE_MAX) : [],
+    ...(readable && numbers.length === 1 && copy && copy.length <= 1800 && {readback:copy}) };
 }
 
 export type DetectInput = {
@@ -54,6 +56,7 @@ export type DetectInput = {
   imageDataUrl: string;
   /** Öğrencinin notu (varsa okumaya yardım eder; soru seçmez). */
   note?: string;
+  preview?: boolean;
   /** Testler sahte istemci verir. */
   client?: Pick<OpenAI, "chat">;
 };
@@ -71,7 +74,8 @@ export async function detectQuestions(input: DetectInput): Promise<QuestionDetec
       ...fastTier(fast),
       ...reasoningEffortFor(model, "low"),
       messages: [
-        { role: "system", content: DETECT_SYSTEM },
+        { role: "system", content: input.preview ? DETECT_SYSTEM +
+          ' Tek soru varsa aynı JSON nesnesine "readback" ekle. Bu alanda yalnız basılı soru kökünü, sayıları, işaretleri ve varsa seçenekleri aynen aktar. Çözüm, el yazısı yanıt, ipucu veya yorum ekleme. Soru kökü kesikse readable=false.' : DETECT_SYSTEM },
         {
           role: "user",
           content: [

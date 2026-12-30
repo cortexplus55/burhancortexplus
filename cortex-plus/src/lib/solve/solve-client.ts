@@ -73,6 +73,8 @@ export type SolveRequest = {
   text?: string;
   /** Sohbetten: çözüm bu sohbete kaydedilir (yoksa yeni sohbet açılır). */
   toChat?: boolean;
+  savePhoto?: boolean;
+  account?: string;
   conversationId?: string;
   /** Hazırlıktan: sunucu tekrar listesine eklenebilir soru için imzalı belirteç gönderir. */
   review?: boolean;
@@ -162,6 +164,8 @@ export async function requestSolve(request: SolveRequest, onEvent: (event: Solve
   }
   if (request.text?.trim()) form.append("text", request.text.trim());
   form.append("operationId", request.operationId ?? crypto.randomUUID());
+  if (request.account) form.append("account",request.account);
+  if (request.savePhoto) form.append("savePhoto","1");
   if (request.toChat) form.append("chat", "1");
   if (request.conversationId) form.append("conversationId", request.conversationId);
   if (request.review) form.append("review", "1");
@@ -235,7 +239,7 @@ export type SolveRefused = {
 
 export type SolveDetectResult =
   /** Sayıldı: numaralar sayfadaki sırayla (tek soruda tek eleman). */
-  | { kind: "count"; numbers: string[] }
+  | { kind: "count"; numbers: string[]; readback?: string }
   /** Sayılamadı (çağrı düştü, okunamadı, ağ): fotoğraf doğrudan çözücüye gider. */
   | { kind: "unknown" }
   | SolveRefused;
@@ -258,6 +262,8 @@ function refusedFrom(status: number, payload: Record<string, unknown>, fallback:
  * getirilemezse ya da sunucu fotoğrafı reddederse "refused"; sayım düşerse "unknown" (çağıran doğrudan çözer).
  */
 export async function detectSolveQuestions(request: {
+  preview?: boolean;
+  account?: string;
   file?: File | null;
   documentId?: string;
   text?: string;
@@ -277,6 +283,8 @@ export async function detectSolveQuestions(request: {
     return { kind: "unknown" };
   }
   if (request.text?.trim()) form.append("text", request.text.trim());
+  if (request.preview) form.append("preview", "1");
+  if (request.account) form.append("account", request.account);
   let response: Response;
   try {
     response = await fetch("/api/ai/solve/detect", { method: "POST", body: form, signal: request.signal });
@@ -290,9 +298,16 @@ export async function detectSolveQuestions(request: {
   if (response.status === 400 || response.status === 402 || response.status === 422) {
     return refusedFrom(response.status, payload, SOLVE_TEXT_TOO_SHORT);
   }
+  if (request.preview && response.status === 409 && payload.code === "account_changed") {
+    return {kind:"refused",status:409,code:"account_changed",message:"Hesap değişti. Yenileyip kendi hesabınla devam et."};
+  }
+  if (request.preview && response.ok && payload.state === "unreadable") {
+    return {kind:"refused",status:422,code:"unreadable",message:"Soru okunamadı. Sayfanın tamamını iyi ışıkta, net şekilde yeniden çek. Kredi kullanılmadı."};
+  }
   if (!response.ok || payload.state !== "ready" || !Array.isArray(payload.numbers)) return { kind: "unknown" };
   const numbers = (payload.numbers as unknown[]).map((item) => String(item)).filter((item) => /^\d{1,2}$/.test(item));
-  return numbers.length ? { kind: "count", numbers } : { kind: "unknown" };
+  const copy = request.preview && numbers.length === 1 && typeof payload.readback === "string" ? payload.readback.trim() : "";
+  return numbers.length ? { kind: "count", numbers, ...(copy && copy.length <= 1800 && {readback:copy}) } : { kind: "unknown" };
 }
 
 export type SolveBatchResult = { kind: "charged"; charged: number } | SolveRefused;

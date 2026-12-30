@@ -75,6 +75,7 @@ import { StartHub } from "@/components/parity/start-hub";
 import { SubjectModal } from "@/components/parity/subject-modal";
 import { UploadModal } from "@/components/parity/upload-modal";
 import { MathKeyboard } from "@/components/parity/math-keyboard";
+import { takeQuestion } from "@/lib/solve/solve-handoff";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { HOME_SEND_EVENT, HOME_START_EVENT, HOME_VOICE_EVENT, TUTOR_HISTORY_EVENT, type HomeSendDetail, type TutorHistoryDetail } from "@/lib/ui/home-events";
 import { MessageActions, type Rating } from "@/components/chat/message-actions";
@@ -975,7 +976,7 @@ function ChatPanelSession({
   useEffect(() => {
     if (initialMessages.length > 0 || initialStudyPrompt) return;
     try {
-      const pending = sessionStorage.getItem("cortex-entry-prompt");
+      const pending = takeQuestion("teacher", shellAccount?.draftScope)?.text ?? sessionStorage.getItem("cortex-entry-prompt");
       if (pending?.trim()) {
         setInput(pending.trim());
         sessionStorage.removeItem("cortex-entry-prompt");
@@ -996,7 +997,7 @@ function ChatPanelSession({
     } catch {
       /* ignore */
     }
-  }, [initialMessages.length, initialStudyPrompt]);
+  }, [initialMessages.length, initialStudyPrompt, shellAccount?.draftScope]);
 
   const isParity = variant === "parity";
   const isMinimalSor = isParity && composerMode === "minimal";

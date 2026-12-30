@@ -7,6 +7,7 @@ import { Send, X } from "lucide-react";
 import { BoardPlayer } from "@/components/board/board-player";
 import { BoardNotebook } from "@/components/board/board-notebook";
 import { primeBoardAudio } from "@/lib/board/audio-loader";
+import { takeQuestion } from "@/lib/solve/solve-handoff";
 import { BOARD_COPY, BOARD_SOLUTION_KEY, boardCredits } from "@/lib/board/copy";
 import { exportBoardImage } from "@/lib/board/export";
 import type { BoardModel } from "@/lib/board/model";
@@ -140,6 +141,15 @@ function BoardSession({
   const startedRef = useRef(false);
   const solutionRef = useRef<string | null | undefined>(undefined);
   const busyRef = useRef(false);
+  const [original, setOriginal] = useState(initialQuestion);
+  useEffect(() => {
+    if (!fromSolution || !account || initialQuestion) return;
+    const entry = takeQuestion("board", account, prepId);
+    if (!entry) return;
+    setOriginal(entry.text.slice(0,400));
+    solutionRef.current = entry.solution?.slice(0,4000) ?? null;
+    setDraft(entry.text.slice(0,400));
+  }, [fromSolution, account, prepId, initialQuestion]);
 
   const start = useCallback(
     async (question: string, previousId?: string, recover?: BoardIntent) => {
@@ -147,8 +157,8 @@ function BoardSession({
       if ((!recover && text.length < 2) || busyRef.current) return;
       // The solve card opens a draft. A changed question must not inherit the old answer.
       if (!recover && fromSolution) {
-        if (solutionRef.current === undefined) solutionRef.current = readSolution();
-        if (text !== initialQuestion.trim()) solutionRef.current = null;
+        if (solutionRef.current === undefined) solutionRef.current = initialQuestion ? readSolution() : null;
+        if (text !== original.trim()) solutionRef.current = null;
       }
       if (!recover && !previousId && confirmPrice) approvedPrice.current = price;
       const known = readBoardIntent(intentKey);
@@ -203,7 +213,7 @@ function BoardSession({
           const notFound = response.status === 404 && payload?.code === "board_not_found";
           // Çözüm sekme kapandığında kaybolabilir. Varsa yalnız bellekte tut,
           // böylece ücret onayında kontrol edilen içerik değişmez.
-          if (notFound && fromSolution && solutionRef.current === undefined) solutionRef.current = readSolution();
+          if (notFound && fromSolution && solutionRef.current === undefined) solutionRef.current = initialQuestion ? readSolution() : null;
           const missing = notFound ? { checkedAt, solution: solutionRef.current } : undefined;
           setView({ kind: "compose", shortfall: false, missing, message: [missing ? BOARD_COPY.missing : BOARD_COPY.pending, walletLine(payload?.balance)].filter(Boolean).join(" ") });
           return;
@@ -259,7 +269,7 @@ function BoardSession({
         busyRef.current = false;
       }
     },
-    [account, confirmPrice, endpoint, fromSolution, initialQuestion, intentKey, last, prepId, price],
+    [account, confirmPrice, endpoint, fromSolution, initialQuestion, original, intentKey, last, prepId, price],
   );
 
   useEffect(() => {
@@ -327,7 +337,7 @@ function BoardSession({
 
   const missing = view.kind === "compose" ? view.missing : undefined;
   const retryBlocked = !!last && !!missing && boardRetryPending(last, missing.checkedAt, draft,
-    draft.trim() === initialQuestion.trim() ? missing.solution : null);
+    draft.trim() === original.trim() ? missing.solution : null);
   const pending = !!last && !last.delivered && view.kind === "compose" && (!missing || retryBlocked);
   const submit = (event: FormEvent) => {
     event.preventDefault();
