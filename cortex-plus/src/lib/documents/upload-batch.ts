@@ -87,3 +87,43 @@ export function inSelectionOrder<M extends { id: string; fileName: string }>(
     .map((item) => item.material);
   return [...kept, ...added];
 }
+
+/** Yalnız aynı seçimdeki birebir kopyalar. Sürüm ve benzerlik denetimi sunucuda kalır.
+ * Büyük dosyaları telefonda bütünüyle belleğe alma. Okuma hatasında dosyayı eleme. */
+async function sameBytes(a: File, b: File): Promise<boolean> {
+  const chunk = 512 * 1024;
+  try {
+    for (let offset = 0; offset < a.size; offset += chunk) {
+      const end = Math.min(offset + chunk, a.size);
+      const [left, right] = await Promise.all([a, b].map(file => file.slice(offset, end).arrayBuffer()));
+      if (left.byteLength !== end - offset || right.byteLength !== end - offset) return false;
+      const x = new Uint8Array(left);
+      const y = new Uint8Array(right);
+      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function uniqueSelection(files: readonly File[]): Promise<File[]> {
+  const groups = new Map<string, File[]>();
+  const selected: File[] = [];
+  for (const file of files) {
+    const key = [file.type, file.name.split(".").pop()?.toLowerCase(), file.size].join(":");
+    const candidates = groups.get(key) ?? [];
+    let duplicate = false;
+    for (const other of candidates) {
+      if (file.size > 0 && await sameBytes(other, file)) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (duplicate) continue;
+    candidates.push(file);
+    groups.set(key, candidates);
+    selected.push(file);
+  }
+  return selected;
+}

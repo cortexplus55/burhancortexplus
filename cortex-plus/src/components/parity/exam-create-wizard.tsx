@@ -83,7 +83,7 @@ import {
   readPendingDocProcesses,
   writePendingDocProcess,
 } from "@/lib/documents/pending-doc-process";
-import { PARALLEL_UPLOADS, createLimiter, inSelectionOrder, runPool, type PoolOutcome } from "@/lib/documents/upload-batch";
+import { PARALLEL_UPLOADS, createLimiter, inSelectionOrder, runPool, uniqueSelection, type PoolOutcome } from "@/lib/documents/upload-batch";
 import {
   useDocumentLimits,
   useStudentShellAccount,
@@ -1624,21 +1624,23 @@ export function ExamCreateWizard({
 
   async function takeFiles(list: FileList | File[] | undefined, repair?: WizardMaterial) {
     // Belge sayısında ürün sınırı yok (31 Ekim 2026): seçilen her dosya alınır; hak dolunca durulur.
-    const batch = list ? [...list] : [];
-    if (!batch.length) return;
-    if (repair?.issue && (batch.length !== repair.issue.pages.length || batch.some(file => !file.type.startsWith("image/")))) {
+    const picked = list ? [...list] : [];
+    if (!picked.length) return;
+    if (repair?.issue && (picked.length !== repair.issue.pages.length || picked.some(file => !file.type.startsWith("image/")))) {
       toast.error(`Lütfen sırayla ${repair.issue.pages.length} sayfa fotoğrafı seç.`);
       return;
     }
-    const existing = new Set(materialsRef.current.map((material) => material.id));
-    const pdfs = batch.filter(isPdfFile);
-    for (const pdf of pdfs) pendingPdfs.current.add(pdf);
-    quietUploadRef.current = batch.length > 1;
-    // Tarama anı yalnız görsel: yükleme hemen aşağıda, anı beklemeden başlar.
-    setScanBatch({ files: fileFindings(batch), before: [...existing] });
-    scan.play();
     setUploading(true);
+    const pdfs = picked.filter(isPdfFile);
+    for (const pdf of pdfs) pendingPdfs.current.add(pdf);
     try {
+      // Onarımda her fotoğraf seçilen sayfa sırasına karşılık gelir.
+      const batch = repair?.issue || picked.length === 1 ? picked : await uniqueSelection(picked);
+      if (picked.length > batch.length) toast.info("Aynı dosyanın kopyaları bir kez yüklenir.");
+      const existing = new Set(materialsRef.current.map((material) => material.id));
+      quietUploadRef.current = batch.length > 1;
+      setScanBatch({ files: fileFindings(batch), before: [...existing] });
+      scan.play();
       // Aynı adlı bir başka yükleme, eksik sayfaların yerini alamaz.
       const repairIds = new Set<string>();
       const result = await upload.run(batch, repair?.issue ? { onDocument: id => repairIds.add(id) } : undefined);
