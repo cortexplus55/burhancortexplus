@@ -5,7 +5,7 @@
  */
 
 import { ratioVerdict, type RatioIssue } from "./ratio-reasoning";
-import { requestsSkip } from "./turn-intent";
+import { lessonRequest } from "./turn-intent";
 import { explainEvidence, needsClarification, followUp, partialFollowUp, correctionMessage, type AnswerRubric } from "./response-evidence";
 import { decimalKey, parseNumberResponse, supportedReason, unitKey } from "./number-response";
 import { z } from "zod";
@@ -454,8 +454,13 @@ export function gradeSectionCheck(
 
   const clarify = (message: string): GradeCheckResult => ({ correct: false, unmeasured: true, message });
   const text = typeof answer.text === "string" ? answer.text.trim() : "";
-  if ((check.type === "numerical" || check.type === "explain") && requestsSkip(text)) {
-    return { ...clarify("Bunu puanlamadım. Hazır olduğunda kaldığın yerden devam edebilirsin."), clarification: "skip" };
+  if (check.type === "numerical" || check.type === "explain") {
+    const request = lessonRequest(text);
+    if (request === "repeat") return clarify(check.prompt);
+    if (request === "pause") return clarify("Düşünebilirsin. Bu adımı puanlamadım.");
+    if (request === "listen" || request === "skip") {
+      return { ...clarify("Bunu puanlamadım. Hazır olduğunda kaldığın yerden devam edebilirsin."), clarification: "skip" };
+    }
   }
   // Açıklamanın belirsizliği, sorunun kendi ölçütleriyle explainEvidence içinde değerlendirilir.
   if (check.type === "numerical" && needsClarification(text)) {

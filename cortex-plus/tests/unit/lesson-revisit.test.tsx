@@ -242,3 +242,18 @@ it("K014 • gerekçeli örnekten sonraki ikinci yanlış dersi kilitlemez ve il
   await waitFor(() => expect(onFinish).toHaveBeenCalledWith([2], { 2: { pick: 1 } }, { 2: { pick: 1 } }));
   expect(grade).toHaveBeenCalledTimes(2);
 });
+
+it.each(["Devam et", "Sadece dinlemek istiyorum."])(
+  "K013 • kayıtlı LessonV3 yazılı isteği de puansız geçer • %s", async request => {
+    const onFinish = vi.fn(), onRevisit = vi.fn(), grade = vi.fn();
+    const written: PublicLessonV3 = { ...lesson, screens: [...lesson.screens.slice(0, 2),
+      { ...group, blocks: [{ type: "check", check: { type: "explain", prompt } }] }] };
+    render(<ExamLessonSteps lesson={written} gradeCheck={grade} onFinish={onFinish} onRevisit={onRevisit} onClose={vi.fn()} />);
+    for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+    fireEvent.change(screen.getByLabelText("Kendi cümlen"), { target: { value: request } });
+    fireEvent.click(screen.getByText("Yanıtı kontrol et"));
+    await waitFor(() => expect(onFinish).toHaveBeenCalledWith([], {}, {}));
+    expect(grade).not.toHaveBeenCalled();
+    expect(onRevisit).toHaveBeenCalledWith([]);
+  },
+);

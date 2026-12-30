@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { lightAnswers, lightContext, lightFeedback } from "./light-role";
+import { lightAnswers, lightContext, lightFeedback, lightRetry } from "./light-role";
+import { methodHint } from "../response-evidence";
 import { ratioFeedback, type RatioIssue } from "../ratio-reasoning";
 import { gradeSectionCheck } from "@/lib/learning/lesson-play";
 import { sectionCheckSchema } from "@/lib/learning/teaching-standards";
@@ -103,7 +104,9 @@ function guidance(p: Practice, phase: PracticeView["phase"], state: Checkpoint, 
       goal === "compare" ? "Karşılaştırma için önce temel ayrımı tanıyalım." : "Önce sayfadaki ana fikri birlikte anlayalım.",
     example: "Şimdi fikrin nasıl kullanıldığını görelim.",
     apply: "İstersen kendi başına dene. Geçersen yanıt kaydetmeyiz.",
-    repair: state.supportRequested ? "Yardım istedin. Farklı bir yoldan bakalım." : "Karışan noktayı farklı bir yoldan inceleyelim.",
+    repair: state.supportRequested
+      ? methodHint(p.apply.check.prompt, p.apply.check.type === "numerical" ? "numerical" : "explain") ?? "Yardım istedin. Farklı bir yoldan bakalım."
+      : "Karışan noktayı farklı bir yoldan inceleyelim.",
     retry: "Yeni bir örnekle neyin netleştiğini görebilirsin.",
     result: state.deferred ? "Uygulamayı erteledin. Bu adım ölçülmedi." :
       (state.answers.retry ?? state.answers.apply)?.correct ? "Bu örneği çözdün. Şimdi başka bir konu seçebilirsin." :
@@ -134,10 +137,16 @@ export function view(p: Practice, state: Checkpoint, now: number): PracticeView 
   const last = answers[step];
   // Keep the later keys out of the shared help material. Reveal only the explanation
   // belonging to a measured miss, after that specific question has closed.
+  const secondMiss = step === "retry" && answers.apply?.correct === false && last?.correct === false;
   const coaching = !question && last?.correct === false && last.ratioIssue
-    ? ratioFeedback(p[step].check.prompt, last.ratioIssue) : undefined;
-  const light = !question && last?.correct === false && last.lightIssue != null && lightContext(p, p[step])
-    ? lightFeedback[last.lightIssue] : undefined;
+    ? ratioFeedback(p[step].check.prompt, last.ratioIssue, secondMiss) : undefined;
+  // Old lessons use one criterion. New pages carry an authored repair per role.
+  // Never introduce the analogy for a different source with the same point index.
+  const role = last?.lightIssue != null && lightContext(p, p[step]) ? last.lightIssue :
+    p.conceptId === "light-as-energy" && last?.point != null && p.repairs[last.point]?.text === lightFeedback[last.point]
+      ? last.point : undefined;
+  const light = !question && last?.correct === false && role != null
+    ? (secondMiss ? lightRetry : lightFeedback)[role] : undefined;
   const feedback = light ?? (coaching ? coaching.message + " " + coaching.explanation : !question && last?.correct === false && p[step].feedbackFromSource
     ? p[step].check.explanation : undefined);
   const repair = phase === "repair" && state.supportRequested ? p.repairs[0] :

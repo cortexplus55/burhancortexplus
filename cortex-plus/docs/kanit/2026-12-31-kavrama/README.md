@@ -1,0 +1,31 @@
+# Öğrencinin kendi cümlesiyle yanıtı · 31 Aralık 2026 TSİ
+
+İlk ölçüm [8af5536c](https://github.com/cortexplus55/burhancortexplus/commit/8af5536c909884ab87ec9dd611e1f497afc304d4) üzerinde yapıldı. Sağ sütun bu klasörü ekleyen adayın aynı öğrenci rotasıdır. Canlıya çıkılmadı.
+
+| 360 px · aynı girdi | Önce | Sonra |
+|---|---|---|
+| K013 · “Mavi daha uzun olduğu için 2:3” | [Doğru sayıp dersi kapattı](once-Oran-reason-gerekce-360.png) | [Sıranın gerekçesini istedi](sonra-Oran-reason-gerekce-360.png). [“2:3 çünkü kırmızı önce”](Oran-reason-net-360.png) bağımsız doğru sayıldı. |
+| K013 · “Bilmiyorum” | [Yanıt anlaşılmadı](once-Fotosentez-help-yardim-360.png) | [İpucu ve farklı açıklama](sonra-Fotosentez-help-yardim-360.png). [Yeni durumda doğru](Fotosentez-help-destek-360.png) yalnız destek sonrası sayıldı. |
+| K051 · “Test istemiyorum” | [Soru açık kaldı](once-Oran-test-test-360.png) | [Ölçmeden bitirdi](sonra-Oran-test-test-360.png). “Atla”, “Sadece dinlemek istiyorum” ve “Devam et” de aynı yolu kullandı. |
+| K014 · İki kez “Su enerji sağlar” | [İlk örnekteki fırını yineledi](once-Not-double-ikinci-360.png) | [İlk yanlışta fırın](Not-double-yanlis-360.png), [ikincide güneş panelli araba](sonra-Not-double-ikinci-360.png), [ertesi gün su bitkisi](Not-double-yarin-360.png). |
+
+## Kaynak ile öğretmen örneği
+
+- [MEB 6. sınıf matematik, Elazığ, PDF s. 11, soru 16 II](https://cdn.eba.gov.tr/icerik/2020/12/odsgm/6_3_mat_elazig.pdf#page=11) için yerel tek sayfalık kopya kullanıldı. [Kısa anlatım](Oran-reason-ders-360.png) ve [çözüm](Oran-reason-ornek-360.png) önce 7 sarıyı, sonra 2 turuncuyu alıyor. Beş pembe karşılaştırmaya girmiyor. Kırmızı ve mavi uzunluklar, kediler ve köpekler, [kalem ve silgiler](Oran-double-ikinci-390.png) öğretmenin aynı sıra kuralını uyguladığı yeni örnekler.
+- [MEB OGM Biyoloji, s. 69](https://ogmmateryal.eba.gov.tr/panel/upload/pdf/xaxc3yplqnl.pdf#page=69) için ışık enerjisi ve fotosentez şemasından sınırlı aktarım kullanıldı. [Kısa anlatım](Fotosentez-help-ders-360.png) ışığın enerji sağladığını, [sera örneği](Fotosentez-help-ornek-360.png) su ile karbondioksitin ham madde olduğunu ayırıyor. Sera benzetmesi öğretmene ait. [Çelişkili gerekçeye](Fotosentez-paraphrase-celiski-390.png) doğru puanı verilmedi. [“Bitki ışığı enerji kaynağı olarak kullanır”](Fotosentez-paraphrase-ozgun-390.png) kaynak kuralı ve soru ışığın rolüyle eşleştiğinde kabul edildi.
+- Bu iki yüklemede bağlantı yerel kopyanın 1. sayfasını açıyor. Yalnız izole eğitim kontrolü için kullanıldı. MEB dosyaları dağıtılmıyor. Ders metni ve anahtarı önceden incelenerek yerel dosya özetiyle eşlendi. Bu işlem otomatik sayfa tanıma veya model kalitesi kanıtı sağlamaz.
+- Ayrı olarak depodaki [üç sayfalık eğitim notu](../../../tests/fixtures/feature-audit/Biyoloji-Fotosentez-ve-Solunum.pdf) değiştirilmeden Not.pdf adıyla yüklendi. İlk sayfanın metni ve denklemi yerel okuyucudan geçti. Önceden yazılmış sınırlı konu kuralı burada da aynı yanıtları ayırdı. Rastgele PDF desteği ölçülmedi.
+
+## Öğrenci yolu ve ölçüm sınırı
+
+1. 17 ayrı Chromium profilinde yerel Next uygulamasında **Öğretmen → Yeni → Sınavsız öğren → PDF ile öğren → Derse başla** kullanıldı. Kaynak bağlantısından dönen baytlar yüklemeyle eşleşti. Tarih ve hedef puan boş kaldı. İkinci yapay öğrenci ilkinin belgesini istediğinde HTTP 404 aldı. Oturum, cüzdan ve PostgREST taklit edildi. Yerel kayıtlar öğrenciye göre ayrı dosyalarda tutuldu.
+2. Örnekten sonra tek isteğe bağlı yanıt alanı geldi. “Emin değilim” ve “Soruyu tekrar et” için yeni istek çıkmadı. Konu dışı “Bugün hava nasıl?” puan almadı. Dikte taklidi “Test istemiyorum” metnini önce yazdı, öğrencinin dokunuşuyla gönderdi. Mikrofon izni reddedilince yazılı ders kullanılabildi. Başlangıçta “Örnekten sonra soru sorma” seçilirse cihaz sesi taklidi ve örnekten sonra soru açılmadan bitirildi.
+3. Bir dakikalık sanal beklemede ek işlem yoktu. Yazılı derslerde sentetik bakiye 100 kaldı, kredi yazımı 0. Kayıttan önce çevrimdışı kalınca taslak yenilemede geri geldi. Kayıttan sonra yanıtı düşürünce aynı istek kimliğiyle tek sonuç ve toplam üç kayıt kaldı. Oran ve biyolojide iki hata sonrası 24 saatten 1 ms önce sonuç, tam 24 saatte farklı ve ipucusuz uygulama açıldı. Zaman yerel test saatidir.
+4. K012 için ayrıca 390 px [Aras ile duraklama](Aras-paused.png), [Bas Konuş ile araya girme](Aras-talk.png), [aynı tahtaya dönüş](Aras-full.png) denendi. Onay öncesi mikrofon açılmadı. Bir açılış, bir konuşma, bir kapanış gözlendi. Ses sinyali, tanıma, öğretmen metni ve dakikası 15 kredi olarak sunulan ses oturumu taklittir. Düşünme süresinden ayrı tutuldu.
+5. [Anlatım](konu-360-dark-125.png), [örnek](ornek-430-light-125.png) ve [kavrama](kavrama-390-dark-125.png) için 360, 390 ve 430 px, iki tema ve %100 ile %125 yazıda 36 düzen ölçümü yapıldı. [Mevcut kontrol](../../../tests/local/lesson-design.mjs) yatay taşma, yazı ailesi ve defter düzenini sınadı. Kaydedilen adımlarda en fazla iki görünür ana eylem vardı. İlk iki PDF’nin anlatım ve örnek ekranları 360 px'de önceki dört PNG ile bayt düzeyinde aynıydı. Görsel eşik ve referanslar değiştirilmedi.
+
+## Tekrar denetimi
+
+- 15 olumsuz örnek ilk kodda başarısız oldu. Düzeltme sonrası 43 dosyada 871 yerel test geçti. [Yazılı ve dikteyle geçiş](../../../tests/unit/general-lesson-ui.test.tsx), [oran ve yanlış gerekçe](../../../tests/unit/own-words-lesson.test.ts), [kaynak ve yeniden anlatım](../../../tests/unit/general-answer-evidence.test.ts), [sözlü tur](../../../tests/unit/exam-voice-turn.test.ts), [eski ders](../../../tests/unit/lesson-revisit.test.tsx) ve [ders adımları](../../../tests/unit/general-lesson.test.ts) depoda.
+- Tarayıcı deneyi [öğrenci koşucusu](../../../tests/local/student-route.mjs) ve [yükleme yolu](../../../tests/local/upload-route.mjs) temelinde, dış erişim kapalı geçici kopyada yapıldı. İlk koşulardan birinde test istemcisinin belge kontrol bağlantısı kapandı. Belge kontrolünü ayrı HTTP bağlantısında yeniden ölçtük. Uygulamanın zaman aşımı ve tekrar ayarları değişmedi.
+- K012, K013 ve K051 kısmi kalıyor. Gerçek öğretmenin serbest yorumu, mikrofon, fiziksel telefon, gerçek kredi dökümü ve sağlayıcı faturası ölçülmedi. Üretim hesabı kullanılmadı. K014'ün önceki örnek kabulü genişletilmedi.

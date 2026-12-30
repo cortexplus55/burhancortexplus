@@ -102,3 +102,30 @@ describe("sözlü veya yazılı iki ayrı iddia",()=>{
     expect(grade(item,text)).toMatchObject({unmeasured:true,correct:false});
   });
 });
+
+it.each(["Mavi daha uzun olduğu için 2:3", "2:3, mavi daha uzun", "2 çünkü mavi daha uzun", "2:3 çünkü büyük olan önce gelir"])(
+  "K013 • %s doğru sayıyı verse de sırayı açıklamıyor", text => {
+    const verdict = grade(first, text);
+    expect(verdict).toMatchObject({ correct: false, unmeasured: true, clarification: "partial" });
+    expect(verdict.message).toContain("sıra");
+    expect(verdict).not.toHaveProperty("answer");
+    expect(grade(first, "2:3 çünkü kırmızı önce").correct).toBe(true);
+    const lesson = { sections: [{ check: first }] } as Parameters<typeof scoreLessonFromAnswers>[0];
+    expect(scoreLessonFromAnswers(lesson, { lessonAnswers: { 0: { text } } })).toMatchObject({ total: 0, score: 0 });
+  },
+);
+
+it("K014 • ikinci kez sıra karışırsa örnek değişir ve ilk tur saklanır", () => {
+  const again = check("Mor 10 cm, sarı 15 cm. Morun sarıya oranında birinci terim kaçtır?", "2");
+  const p = { file: "not.pdf", page: 1, upload: {}, general: {}, concept: "Oran", apply: { check: first },
+    repairs: [{ text: "Sıraya dikkat." }], retry: { check: again }, transfer: { check: last } } as unknown as Practice;
+  const fail = advance(p, { phase: "apply", revision: 2, answers: {} },
+    { action: "submit", text: "3:2, mavi daha uzun", requestId: "1", revision: 2 }, 1) as Checkpoint;
+  const next = advance(p, fail, { action: "next", requestId: "2", revision: 3 }, 2) as Checkpoint;
+  const done = advance(p, next, { action: "submit", text: "3:2, sarı daha uzun", requestId: "3", revision: 4 }, 3) as Checkpoint;
+  expect(view(p, fail, 1).feedback).toContain("kedi");
+  expect(view(p, done, 3)).toMatchObject({ phase: "result", outcomes: { apply: false, retry: false }, evidence: "none" });
+  expect(view(p, done, 3).feedback).toMatch(/sarı.*kalem/iu);
+  expect(view(p, done, 3).feedback).not.toContain("kedi");
+  expect(view(p, done, 3 + DAY).prompt).toBe(whole);
+});

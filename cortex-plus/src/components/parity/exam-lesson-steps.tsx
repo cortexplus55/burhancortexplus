@@ -69,6 +69,7 @@ import type {
   LessonCheckAnswer,
   PublicSectionCheck,
 } from "@/lib/learning/lesson-play";
+import { requestsSkip } from "@/lib/learning/turn-intent";
 import { gradeSectionCheck, planLine, publicLessonV2Schema } from "@/lib/learning/lesson-play";
 import type { PublicLessonBlock, PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
 import {
@@ -1730,6 +1731,7 @@ export function ExamLessonSteps({
 
   async function submitCheck(answer: LessonCheckAnswer) {
     if (!check || revealed || grading || pendingGrade.current) return;
+    if (canSkip && answer.text && requestsSkip(answer.text)) return next();
     const sectionIndex =
       step.kind === "section"
         ? step.sectionIndex

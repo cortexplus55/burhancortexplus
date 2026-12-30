@@ -251,3 +251,13 @@ it("sözlüde üç yanıttan sonraki yardım isteği dördüncü cevap olamaz", 
   }
   expect(h.model.mock.calls[2][0].turnLines.join(" ")).toContain("tek somut ipucu");
 });
+
+it.each(["Test istemiyorum", "Sadece dinlemek istiyorum", "Emin değilim."])(
+  "K013 • %s yanıt veya yeni bir soru değildir", async content => {
+    const res = await submit([prompt, { role: "user", content }]);
+    expect(await res.json()).toMatchObject({ pause: true, creditsUsed: 0 });
+    expect(h.reserve).not.toHaveBeenCalled();
+    expect(h.model).not.toHaveBeenCalled();
+    expect(h.commit).not.toHaveBeenCalled();
+  },
+);

@@ -106,3 +106,13 @@ it("farklı veya eksik kaynakta ışıkla ilgili varsayım yapmaz", () => {
     expect(advance(sample, question, { ...submit, text }, t)).toBe("unclear");
   }
 });
+
+it("K013 • kayıtlı dersin sorusu ve notu ışığın görevini doğruluyorsa eş anlamlı yanıtı tanır", () => {
+  const text = "Bitki ışığı enerji kaynağı olarak kullanır.";
+  expect(act(question, text).answers.apply?.correct).toBe(true);
+  const submit = { action: "submit" as const, text, requestId: randomUUID(), revision: question.revision };
+  for (const variant of [{ prompt: "Suyun fotosentezdeki rolü nedir?" }, { explanation: "Bu bilgi notlarda yer almıyor." }]) {
+    const apply = { ...sample.apply, check: { ...sample.apply.check, ...variant } };
+    expect(advance({ ...sample, apply }, question, submit, t)).toBe("unclear");
+  }
+});

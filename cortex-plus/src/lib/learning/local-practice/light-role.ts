@@ -17,12 +17,15 @@ export const lightAnswers = {
 };
 
 export const oven = "Bir fırında un malzemedir. Fırını çalıştıran elektrik ise enerji verir. Bitkide su ve karbondioksit malzeme, ışık enerji kaynağıdır.";
-export const lightFeedback = [
+const leads = [
   "",
   "Su besinin yapımına katılır. Enerjiyi ışık verir. ",
   "Karbondioksit besinin yapımına katılır. Enerji ışıktan gelir. ",
   "Işık şekerin yapımına enerji verir. Şekerin maddesi su ve karbondioksitten gelir. ",
-].map(lead => lead + oven);
+];
+export const lightFeedback = leads.map(lead => lead + oven);
+export const lightRetry = leads.map(lead => lead +
+  "Bir oyuncak arabayı güneş paneliyle çalıştırdığını düşün. Işık arabaya güç verir ama tekerleğin parçası olmaz. Bitki de ışığın enerjisini kullanarak su ve karbondioksitten besin üretir.");
 
 // A previous one-criterion rubric can be supplemented only if its explanation
 // and its own teaching notes establish both sides of the contrast. The authored

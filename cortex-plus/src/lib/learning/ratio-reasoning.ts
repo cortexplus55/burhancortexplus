@@ -38,7 +38,7 @@ function problem(prompt: string): Problem | undefined {
 
 // All output is reconstructed from the question and a bounded tag. The student's
 // sentence is never stored in the local checkpoint or echoed into rich text.
-export function ratioFeedback(prompt: string, issue: RatioIssue) {
+export function ratioFeedback(prompt: string, issue: RatioIssue, retry = false) {
   const p = problem(prompt);
   if (!p) return;
   const { first, other, left, right, whole } = p;
@@ -52,6 +52,12 @@ export function ratioFeedback(prompt: string, issue: RatioIssue) {
   const explain = "Önce " + first.name + " " + first.value + " " + p.unit + ", sonra " + target + " " + second + " " + p.unit +
     ". " + first.value + ":" + second + (first.value === left ? "." : " sadeleşince " + left + ":" + right + ".");
   // A labelled analogy, not a statement about the student's source or a future check.
+  if (retry) {
+    const next = whole || issue === "usedTotal"
+      ? "Bir rafta 2 roman ve 5 öykü kitabı var. Romanları öykü kitaplarıyla karşılaştırırsan 2:5, tüm kitaplarla karşılaştırırsan 2:7 yazarsın."
+      : "3 kalem ve 8 silgi için önce iki kutuya kalem ve silgi yaz. Altlarına sayıları koyunca 3:8 çıkar. Kutuları ters çevirirsen artık silgilerin kalemlere oranını, 8:3’ü bulursun.";
+    return { message, explanation: explain + " " + next };
+  }
   const example = whole || issue === "usedTotal"
     ? "Başka bir örnek düşün. 3 elma ve 4 armut varsa elma/armut 3:4, elma/tümü 3:7 olur."
     : "Başka bir örnek düşün. 4 kedi ve 7 köpek var. Kedi/köpek 4:7, köpek/kedi 7:4 olur. İlk sayıyı sorudaki sıra belirler.";
@@ -146,6 +152,14 @@ export function ratioVerdict(prompt: string, key: string, text: string) {
   } else {
     const length = first.value !== other.value && (observed || observations.includes(reason));
     if (observed && reason) return uncertain;
+    // A true observation about length doesn't explain which term comes first.
+    // Ask for the ordering rule without storing a miss or supplying the key.
+    if (correct && (length || /^(?:büyük|uzun|küçük|kısa) olan (?:önce gelir|önce yazılır)$/u.test(reason))) {
+      return {
+        ...clarify("Sonucu buldun. Uzunluk tek başına sırayı belirlemez. Soruda hangi renk önce isteniyor? Gerekçeni de ekleyebilirsin."),
+        clarification: "partial" as const,
+      };
+    }
     const d = first.value / left;
     const supported = [first.name + " önce", "önce " + first.name, "önce " + first.name + " geliyor",
       "ikisini de " + d + " ile sadeleştirdim", "her ikisini de " + d + " ile sadeleştirdim",

@@ -1,4 +1,5 @@
 import { readTeacherDialogue, type DialogueTurn } from "@/lib/teacher/dialogue-turn";
+import { lessonRequest } from "./turn-intent";
 import { voiceCommand } from "@/lib/tutor/realtime/voice-command";
 
 type Line = { role: "assistant" | "user"; content: string };
@@ -39,6 +40,10 @@ export function qaContinue(text: string) {
 /** A navigation command or request for help is never evidence of a correct answer. */
 export function qaAction(text: string | undefined, dialogue?: DialogueTurn | null): Action {
   if (text == null) return "ask";
+  const request = lessonRequest(text);
+  // Do not buy a model turn or follow a refusal with yet another question.
+  if (request === "listen" || request === "pause") return "pause";
+  if (request === "repeat") return "repeat";
   const line = politeCommand(commandWords(text));
   if (!/[\p{L}\p{N}]/u.test(text)) return "repeat";
   const playback = voiceCommand(text);

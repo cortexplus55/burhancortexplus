@@ -1,7 +1,7 @@
 import { compactClaims } from "./compact-claims";
 import { provesPolarityPair } from "./meaning-polarity";
 import { statementForms } from "./statement-forms";
-import { requestsSkip } from "./turn-intent";
+import { lessonRequest } from "./turn-intent";
 import { localEquivalent, trendMatches } from "./meaning-local";
 import { safeApproval, provesDerivation } from "./meaning-guard";
 
@@ -26,7 +26,7 @@ export function partialFollowUp(prompt: string, student: string, criteriaCount: 
 }
 
 export function asksForSupport(text: string): boolean {
-  if (requestsSkip(text)) return true;
+  if (lessonRequest(text)) return true;
   const s = normalize(text);
   return /[?？]/u.test(s) ||
     /(?:^|\s)(?:bilmiyorum|anlamadım|anlamıyorum|anlayamadım|anlayamıyorum|tekrar açıkla|bana anlat|açıklar mısın|tekrar anlat|nasıl başlarım|nereden başlayayım|çözemedim|yapamadım|yardımcı olur musun|çözümü söyleme|cevabı verme|cevabı söyleme|anlatır mısın|yardım|ipucu|pas geç|emin değilim|hatırlamıyorum|help|[iı] don't (?:know|understand)|[iı] do not (?:know|understand)|please explain|(?:mı|mi|mu|mü)(?:dır|dir|dur|dür|sın|sin|sun|sün)?)(?=$|[\s.!,:])/u.test(s);
@@ -112,6 +112,12 @@ const hasDenial = (tokens: string[]) => tokens.some(w =>
 export function methodHint(prompt: string, type: "explain" | "numerical" = "explain"): string | undefined {
   const q = prompt.slice(0, 600).normalize("NFC").toLowerCase().replace(/i\u0307/gu, "i")
     .replace(/[’‘]/gu, "'").replace(/\s+/gu, " ");
+  if (/fotosentez/u.test(q) && /ışığ|ışık|lamba/u.test(q) && /görev|ne sağlar|rolü/u.test(q)) {
+    return "İki bitkinin de suyu ve havası var. Yalnız birini karanlıkta bıraktığında ne eksik kalır? Malzeme ile onu dönüştürmek için gerekeni ayır.";
+  }
+  if (/oranı/u.test(q) && /(?:ilk|birinci) (?:sayı|terim)/u.test(q)) {
+    return "Sayıları şimdilik kapat. Sorudaki iki adı okuduğun sırayla yaz. Sonra her adın altına kendi sayısını koy.";
+  }
   if (/(?:gerekli|zorunlu|necessary)/u.test(q) && /(?:yeterli|yeter mi|sufficient)/u.test(q)) {
     return "Her kare dikdörtgendir. Peki her dikdörtgen kare mi? Sen de koşulun iki yönünü ayrı dene.";
   }
@@ -278,6 +284,16 @@ function variants(point: string, explanation: string, prompt: string): string[][
     if (clause.length > p.length && !hasDenial(clause) && clause.includes("için") &&
         isPhrase(clause, clause.length - p.length, p) && clause.indexOf("için") === 2) {
       options.push([clause[0], ...p]);
+    }
+  }
+  // Hem kaynakta hem soruda ışığın enerji veren taraf olduğu açık olmalı.
+  // "Enerji sağlar" tek başına hangi öznenin kastedildiğini kanıtlamaz.
+  if (p.length === 3 && p[0] === "ışık" && p[1] === "enerji" && /^(?:sağlar|verir)$/u.test(p[2]) &&
+      /^(?:fotosentezde ışığın|(?:güneş )?(?:ışığın|ışığının|lambanın) (?:fotosentezdeki|besin üretimindeki)|ışık fotosentez için) (?:görevi (?:ne|nedir)|rolünü (?:tek cümleyle )?açıkla|ne sağlar)$/u.test(question.join(" "))) {
+    options.push(["enerji", "kaynağı", "ışıktır"]);
+    for (const verb of ["kullanır", "kullanıyor"]) options.push(["bitki", "ışığı", "enerji", "kaynağı", "olarak", verb]);
+    for (const verb of ["verir", "sağlar", "veriyor", "sağlıyor"]) {
+      options.push(["ışık", "bitkiye", "enerji", verb], ["fotosentez", "için", "enerji", verb]);
     }
   }
   // "X, Y sağlar" ve "Y'yi X'ten alır" aynı yönlü ilişkiyi anlatır.
