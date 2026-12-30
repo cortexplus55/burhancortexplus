@@ -154,8 +154,11 @@ describe("test içi eğitmen", async () => {
     expect(route).toContain("systemAddendum: curriculum ? undefined : COACH_SOURCE_RULE");
     expect(route).toContain("reviewerAddendum: curriculum ? undefined : SOURCE_NUMBER_PRIORITY");
     expect(route).toMatch(/\$\{sources \?/);
-    // Next.js rota dosyası yalnız POST dışa aktarır.
-    expect(route.match(/^export /gm)).toHaveLength(1);
+    // K029: yalnız soru geçmişini okuma ve mevcut eğitmen isteği.
+    expect(route.match(/^export .+$/gm)).toEqual([
+      "export async function GET(request: Request) {",
+      "export async function POST(request: Request) {",
+    ]);
     const generate = read("src/lib/ai/generate.ts");
     expect(generate).toContain("${params.schemaHint}${params.systemAddendum ? `\\n${params.systemAddendum}` : \"\"}");
   });

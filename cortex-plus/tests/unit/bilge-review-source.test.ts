@@ -98,3 +98,25 @@ it("K029 · eski yanıt sürümüyle konuşma okunamaz, yeni ücret oluşmaz", a
   expect(db.rpcCalls).toEqual([]);
   expect(h.model).not.toHaveBeenCalled();
 });
+
+it("K029 · geçerli geçmiş okuması yalnız kendi soru sürümünü okur, model ya da kredi işlemi başlatmaz", async () => {
+  const { GET } = await import("@/app/api/learning/exam-prep/coach/route");
+  const { reviewKey, examThreadKey } = await import("@/lib/learning/mock-exam/review-thread");
+  const db = setup();
+  const version = reviewKey(review.reviewId,review.questionId,{
+    question_text:"Hız nasıl değişir?",options:["Artar","Azalır"],correct_answer:"Artar",
+  },{user_answer:"Azalır"});
+  const params = new URLSearchParams({prepId,...review,version});
+  const response = await GET(new Request("https://local.test/?"+params));
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(await response.json()).toEqual({turns:[]});
+  const read = db.calls.find(call=>call.table==="chat_operations")!;
+  expect(has(read,"eq","user_id","student")).toBe(true);
+  expect(has(read,"like","request_hash",examThreadKey("student",prepId,review.examId,"last")+version+":%")).toBe(true);
+  expect(has(read,"limit",120)).toBe(true);
+  expect(db.calls.every(call=>call.op==="select")).toBe(true);
+  expect(db.rpcCalls).toEqual([]);
+  expect(h.model).not.toHaveBeenCalled();
+  expect(h.commit).not.toHaveBeenCalled();
+});
