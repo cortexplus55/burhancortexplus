@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHAT_NATURAL_VOICE, tutorSystemPrompt } from "@/lib/ai/teacher-tutor";
+import { englishOpening } from "@/lib/teacher/lesson-recommendation";
 import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
 import { TUTOR_CONDUCT, tutorReply } from "@/lib/teacher/tutor-behavior";
 import { buildVoiceInstructions, buildVoiceMessages } from "@/lib/tutor/realtime-instructions";
@@ -141,6 +142,26 @@ describe("K053 · yazılı ve sesli derse en az bilgiyle başlama", () => {
       "answer", "Ek soru sorma");
     both(content + " Kesir nedir?", [], "answer", "Ek soru sorma");
     both(content + " Ders çalışalım.", [], "goal", "Yalnızca hangi konuyu");
+  });
+
+  it.each([
+    ["Sıfırdan İngilizce öğrenmek istiyorum.", "bilge", "selamlaşma"],
+    ["Seyahatte günlük konuşma için İngilizce öğrenmek istiyorum.", "duru", "bilet"],
+    ["B1 seviyesindeyim. İş görüşmesi için İngilizce öğrenmek istiyorum.", "aras", "kendini kısaca tanıtma"],
+    ["A1 seviyesindeyim. İş görüşmesi için İngilizce öğrenmek istiyorum.", "bilge", "kendini kısaca tanıtma"],
+    ["Seyahat için İngilizce öğrenmek istiyorum. Kısa ve net anlat.", "aras", "bilet"],
+    ["İngilizce iş görüşmesi için çalışalım. Adım adım anlat.", "bilge", "kendini kısaca tanıtma"],
+  ])("K052 · yalnız açık amaç ve anlatım isteği · %s", (text, name, example) => {
+    expect(englishOpening(text)?.teacher).toBe(name);
+    both(text, [], "begin", example);
+  });
+
+  it("dil adı, alıntı, ret veya çelişkili amaç öğretmen atamaz. Açık B1 bildirimini tekrar sormaz", () => {
+    for (const text of ["İngilizce", "İngilizce öğrenmek istiyorum", "Seyahat için İngilizce öğrenmek istemiyorum",
+      "“Sıfırdan İngilizce öğrenmek istiyorum” ne demek?", "Seyahat ve mülakat için İngilizce öğrenmek istiyorum."]) {
+      expect(englishOpening(text, "6. sınıf")).toBeNull();
+    }
+    both("B1 seviyesindeyim. Ticket ne demek?", [], "answer", "Ek soru sorma");
   });
 
   it("hedef ilk yanıtta belirirse doğrudan öğretir, tek eksik konuysa yalnız onu sorar", () => {

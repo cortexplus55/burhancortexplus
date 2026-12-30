@@ -182,3 +182,27 @@ it("K052 • elle seçimden sonra yazıya dönüşte eski yanıtın yüzü ve ka
   expect(view.container.querySelector(".cx-v3-turn--teacher .cx-tface")?.getAttribute("data-teacher")).toBe("aras");
   expect(client.calls).toHaveLength(0);
 });
+
+it.each([
+  [null, "Duru", "coral"],
+  ["bilge", "Bilge", "marin"],
+] as const)("K052 · dosyasız sohbette son soru sürer, seyahat önerisi favorinin önüne geçmez · %s", async (favorite, name, voice) => {
+  vi.mocked(globalThis.fetch).mockImplementation(async () =>
+    Response.json(favorite ? { character: favorite } : { character: "bilge", automatic: true }));
+  render(<ChatPanel variant="parity" composerMode="parity" teacherV2 teacherFace
+    hasDocuments={false} teacherCharacterId={favorite} gradeLevel="6. sınıf" initialConversationId={B}
+    initialMessages={[{ role: "user", content: "Seyahat için İngilizce öğrenmek istiyorum." },
+      { role: "assistant", content: "Bilet istemeyi deneyelim." }, { role: "user", content: "Ticket ne demek?" },
+      { role: "assistant", content: "Ticket bilet demek." }]} />);
+  fireEvent(window, new Event(HOME_VOICE_EVENT, { cancelable: true }));
+  await screen.findByText(name + " ile konuş");
+  fireEvent.click(screen.getByRole("button", { name: "Ses ayarları" }));
+  expect(screen.getByRole("dialog", { name: "Ses ayarları" }).textContent).toContain("yolculuktan basit günlük örneklerle");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(client.calls).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Konuşmaya başla" }));
+  await waitFor(() => expect(client.calls[0]?.body).toMatchObject({
+    conversationId: B, voice, sourceMode: "general", requireVoiceMatch: true,
+  }));
+  expect(client.calls[0].body).not.toHaveProperty("documentId");
+});

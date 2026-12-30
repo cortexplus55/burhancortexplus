@@ -1,3 +1,4 @@
+import { englishOpening } from "./lesson-recommendation";
 import { requestsSkip } from "../learning/turn-intent";
 
 // A cue changes how the tutor helps, never the truth of a claim. History stays
@@ -76,7 +77,7 @@ function lastChoice(prior: string[], yes: RegExp, no: RegExp) {
 
 // Yalnız öğrencinin kendisi için bildirdiği düzeyi tanı. Kaynak, sınıf adı
 // veya öğretmenin tahmini öğrencinin düzeyi yerine geçmez.
-const level = /\b(?:(?:[1-9]|1[0-2]) sinif(?:tayim| ogrencisiyim)|(?:baslangic|orta|ileri) (?:seviyesindeyim|duzeyindeyim))\b/u;
+const level = /\b(?:(?:[1-9]|1[0-2]) sinif(?:tayim| ogrencisiyim)|(?:baslangic|orta|ileri|[abc][12]) (?:seviyesindeyim|duzeyindeyim))\b/u;
 const study = /^(?:hocam |ben )?(?:ders calis(?:mak istiyorum|alim|abilir miyiz)|bir seyler ogrenmek istiyorum|derse baslayalim)$/u;
 const setupQuestion = /^(?:peki |tamam )?(?:hangi (?:konu\w*|ders\w*|siniftasin|seviyedesin|duzeydesin)|ne calis\w*|kacinci siniftasin)\b/u;
 
@@ -148,7 +149,8 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   const boardChoice = choice(text, board, excludeBoard);
   const declineBoard = boardChoice === false;
   const onBoard = boardChoice === true;
-  const start = currentTask || onBoard || oneStep ? null : lessonStart(text, recent, prior, knownLevel);
+  const opening = currentTask || onBoard || oneStep ? null : englishOpening(request);
+  const start = currentTask || onBoard || oneStep ? null : opening ? "begin" : lessonStart(text, recent, prior, knownLevel);
   let cue: Cue;
   if (pause.test(text)) {
     // "Bir saniye" ölçülen sürenin cevabı da olabilir.
@@ -193,6 +195,7 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
       : offerNext
         ? "Önce temel fikri ve nedenini açıkla. Tek somut örneğin ardından konunun içinden bir sonraki adımı öner."
         : guidance[cue],
+    cue === "begin" && opening ? opening.example + " Okul sınıfından dil düzeyi çıkarma." : "",
     cue === "hint" && misunderstanding.test(text) ? guidance.repair : "",
     cue === "hint" && onBoard && medium === "voice"
       ? "Tahta kartı destekleniyorsa ve kart hakkın varsa tahta kartında yalnız ipucunu göster. Çözümü ve sonucu gizle." : "",

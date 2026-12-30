@@ -45,7 +45,7 @@ import {
   type ChatAction,
   type ChatMaterialIndex,
 } from "@/lib/ai/chat-material-link";
-import { lessonRecommendation, tutorGrade, tutorGradeLine } from "@/lib/teacher/lesson-recommendation";
+import { englishOpening, lessonRecommendation, tutorGrade, tutorGradeLine } from "@/lib/teacher/lesson-recommendation";
 import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
 import { extractFollowUps, followUpMarker } from "@/lib/teacher/follow-ups";
 import { LIVE_TUTOR_MARKUP, liveTutorTurn, settleFollowUps, tutorFirstName, type TutorGaps } from "@/lib/teacher/live-tutor";
@@ -582,7 +582,18 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     const title = documentAttached ? evidence[0]?.documentName
       : rest.prepId ? (await examContextEarly)?.prepTitle
       : rest.contextPrepId ? (await materialIndexEarly?.catch(() => null))?.preps.find(p => p.id === rest.contextPrepId)?.title : null;
-    const characterId = preferred ?? lessonRecommendation(title, grade)?.teacher ?? teacherCharacterFromMetadata(guard.ctx.userMetadata);
+    let recommended = lessonRecommendation(title, grade);
+    if (!preferred && !documentAttached && !rest.prepId && !rest.contextPrepId && !imageUrl) {
+      // İlk amaç sabit kalır. Modelin 16 satırlık penceresi kayınca yalnız bu
+      // sohbetteki ilk öğrenci metnini oku, geçmişi modele tekrar ekleme.
+      const rows = (await historyEarly)?.data ?? [];
+      const first = rest.conversationId && rows.length >= 16
+        ? (await service.from("messages").select("content").eq("conversation_id", rest.conversationId)
+            .eq("user_id", userId).eq("role", "user").order("created_at").limit(1)).data?.[0]?.content
+        : rows.findLast(row => row.role === "user")?.content ?? message;
+      recommended = englishOpening(first, grade);
+    }
+    const characterId = preferred ?? recommended?.teacher ?? teacherCharacterFromMetadata(guard.ctx.userMetadata);
     const direct = imageUrl || explicitCrisisSignal(message) ? null : tutorReply({
       text: message, character: characterId,
       previous: typeof previous?.content === "string" ? previous.content : undefined,

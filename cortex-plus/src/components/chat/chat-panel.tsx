@@ -172,7 +172,7 @@ import { rememberDailyMood } from "@/lib/companion/daily-mood-store";
 import { V3SequenceOffer } from "@/components/chat/teacher-v3/teacher-v3-cards";
 import { TeacherV3Messages, type V3LocalCard } from "@/components/chat/teacher-v3/teacher-v3-messages";
 import { TeacherFace, TeacherIdentity } from "@/components/chat/teacher-v3/teacher-face";
-import { lessonRecommendation } from "@/lib/teacher/lesson-recommendation";
+import { englishOpening, lessonRecommendation } from "@/lib/teacher/lesson-recommendation";
 import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { V3_COMPOSER_PLACEHOLDER } from "@/components/chat/teacher-v3/teacher-v3-composer";
 import type { PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
@@ -761,8 +761,11 @@ function ChatPanelSession({
   const resetPdfSource = useRef(false);
   const introDocumentId = useRef(initialPdfIntro ? initialDocumentId : undefined);
   const activeDocumentTitle = useRef(initialDocumentTitle);
-  const teacherCharacterInfo = teacherCharacter(savedTeacher ?? teacherCharacterId ??
-    lessonRecommendation(useDocuments && activeDocumentId.current ? activeDocumentTitle.current : selectedPrepTitle, gradeLevel)?.teacher);
+  const firstRequest = messages.find(item => item.role === "user" && !item.local)?.content;
+  const suggestion = useDocuments && activeDocumentId.current || selectedPrepId
+    ? lessonRecommendation(useDocuments && activeDocumentId.current ? activeDocumentTitle.current : selectedPrepTitle, gradeLevel)
+    : englishOpening(firstRequest, gradeLevel);
+  const teacherCharacterInfo = teacherCharacter(savedTeacher ?? teacherCharacterId ?? suggestion?.teacher);
   function teacherSaved(id: TeacherCharacterId) {
     // Mevcut mesajları yeni öğretmene mal etme. Görüşmenin kendi sesi oturum sonuna kadar sabittir.
     if (teacherFace) setMessages(current => current.map(item =>
@@ -2365,10 +2368,15 @@ function ChatPanelSession({
         if (maskSourceLabels) assistant = dropSourceLabels(assistant);
         return assistant;
       };
+      // İlk istek ve yeni ek, bu gönderimi başlatan çizimde henüz görünmez.
+      const replySuggestion = requestDocumentId && useDocuments
+        ? lessonRecommendation(activeDocumentTitle.current, gradeLevel)
+        : !firstRequest && !selectedPrepId && !requestDocumentId ? englishOpening(prefixed, gradeLevel) : suggestion;
+      const replyTeacher = teacherCharacter(savedTeacher ?? teacherCharacterId ?? replySuggestion?.teacher).id;
       let thoughtMs: number | undefined;
       const renderReply = (content: string, id?: string, pdfSource?: string) => {
         if (thoughtMs == null && content.trim()) thoughtMs = Date.now() - startedAt;
-        const fields = v3 ? { teacherId: teacherCharacterInfo.id, streamed: true, ...(thoughtMs != null ? { thoughtMs } : {}) } : {};
+        const fields = v3 ? { teacherId: replyTeacher, streamed: true, ...(thoughtMs != null ? { thoughtMs } : {}) } : {};
         setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content, id, pdfSource, ...fields }]);
       };
       const result = await readChatReply(res, controller.signal, (draft) => {
@@ -2814,7 +2822,7 @@ function ChatPanelSession({
       contextPrepId: selectedPrepId,
       contextTitle: selectedPrepTitle,
       documentId: useDocuments ? activeDocumentId.current : undefined,
-      documentTitle: activeDocumentTitle.current,
+      documentTitle: activeDocumentId.current === initialDocumentId ? initialDocumentTitle : undefined,
       documentsOnly: useDocuments && documentsOnly,
     }));
   }
@@ -3552,6 +3560,7 @@ function ChatPanelSession({
                   gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}
                   gradeLevel={gradeLevel}
+                  contextSuggestion={suggestion}
                   onTeacherSaved={teacherSaved}
                   onSessionTeacher={(id) => { sessionTeacher.current = id; }}
                   {...liveSource}

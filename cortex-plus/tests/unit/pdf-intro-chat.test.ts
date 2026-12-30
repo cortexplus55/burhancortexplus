@@ -331,3 +331,31 @@ it.each([
   expect(reserve).toHaveBeenCalledTimes(1);
   expect(rpc).toHaveBeenCalledTimes(1);
 });
+
+it.each([0, 2, 18])("K052 · dosyasız İngilizce isteği %i satır geçmişle aynı hesapta ve aynı öğretmende kalır", async count => {
+  const conversationId = "55555555-5555-4555-8555-555555555556";
+  const start = "Seyahat için İngilizce öğrenmek istiyorum.";
+  const row = { user_id: userId, conversation_id: conversationId, role: "user", content: start, created_at: 0 };
+  const { client } = makeFakeDb({
+    profiles: [{ id: userId, grade_level: "6. sınıf" }],
+    conversations: [{ id: conversationId, user_id: userId, deleted_at: null }],
+    messages: [
+      { ...row, created_at: -2, user_id: "other", content: "İş görüşmesi için İngilizce öğrenmek istiyorum." },
+      { ...row, created_at: -1, conversation_id: id, content: "Sıfırdan İngilizce öğrenmek istiyorum." },
+      ...Array.from({ length: count }, (_, i) => ({ ...row, role: i % 2 ? "assistant" : "user",
+        content: i ? "Bir örnek." : start, created_at: i })),
+    ],
+  });
+  const rpc = vi.fn(async (_name, input) => ({ data: { content: input.p_content, citations: input.p_citations, creditsUsed: 1, model: "test" }, error: null }));
+  auth.mockResolvedValue({ ok: true, ctx: { userId, service: { ...client, rpc } } });
+  reserve.mockResolvedValue({ ok: true, reservationId: "hold" });
+  draft.mockResolvedValue({ text: "Ticket, bilet demek.", tokensIn: 10, tokensOut: 5 });
+  const res = await chat({ message: count ? "Ticket ne demek?" : start, imageDocumentId: undefined, useDocuments: false,
+    conversationId: count ? conversationId : undefined });
+  expect(res.status, await res.text()).toBe(200);
+  const messages = draft.mock.calls[0][1].messages;
+  expect(messages[0].content).toContain("Öğretmen adın Duru.");
+  expect(messages[0].content).toContain(count ? "İlk cümlede doğrudan yanıtla" : "yolculukta bilet sorma");
+  if (count > 16) expect(JSON.stringify(messages)).not.toContain(start);
+  expect(reserve).toHaveBeenCalledTimes(1);
+});

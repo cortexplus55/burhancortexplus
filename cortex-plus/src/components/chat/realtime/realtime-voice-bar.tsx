@@ -103,6 +103,7 @@ export type RealtimeVoiceBarProps = {
   sourceMode?: VoiceSourceMode;
   sourceLabel?: string | null;
   gradeLevel?: string | null;
+  contextSuggestion?: ReturnType<typeof lessonRecommendation>;
   onTeacherSaved?: (id: TeacherCharacterId) => void;
   onSessionTeacher?: (id: TeacherCharacterId) => void;
   teacherFace?: boolean;
@@ -256,8 +257,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [notice, setNotice] = useState<string | null>(null);
   // Ses ayarları bu tarayıcıda (4 Aralık 2026); ses bir sonraki görüşmede, hız ve bas-konuş hemen geçerli.
   const [prefs, setPrefs] = useState<VoicePrefs>(() => readVoicePrefs());
-  const [suggestion] = useState(() => props.confirmStart && props.sourceMode !== "general"
-    ? lessonRecommendation(props.sourceLabel, props.gradeLevel)?.teacher : undefined);
+  const [suggestion] = useState(() => {
+    if (!props.confirmStart) return undefined;
+    return props.contextSuggestion?.teacher ?? (props.sourceMode === "general" ? undefined
+      : lessonRecommendation(props.sourceLabel, props.gradeLevel)?.teacher);
+  });
   const choiceRequest = useRef(0);
   const [selection, setSelection] = useState<"pending" | "ready" | "failed">("pending");
   const [selectionNote, setSelectionNote] = useState<string | null>(null);
@@ -400,6 +404,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const settings = props.lessonVoice ? null : (
     <RealtimeVoiceSettings
       gradeLevel={props.gradeLevel}
+      contextSuggestion={props.contextSuggestion}
       lessonTitle={props.sourceMode === "general" ? null : props.sourceLabel}
       voice={prefs.voice}
       sessionVoice={tutor.status === "idle" ? prefs.voice : sessionVoice}
