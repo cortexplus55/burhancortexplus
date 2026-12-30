@@ -176,10 +176,11 @@ export async function checkReviewCards({ browser, base, api, fixture, activate }
       assert.equal(await page.locator("summary time").getAttribute("datetime"), next);
       await button("Soruya dön").tap();
       const copy = structuredClone(history);
-      const post = body => page.evaluate(async ([url, payload]) => {
-        const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const post = (body, date = day(0)) => page.evaluate(async ([url, payload, date]) => {
+        const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(date && { "X-Card-Review-Day": date }) }, body: JSON.stringify(payload) });
         return [r.status, await r.json()];
-      }, [endpoint, body]);
+      }, [endpoint, body, date]);
+      assert.equal((await post(requests[0], ""))[0], 428);
       assert.deepEqual(await post({ ...requests[0], knew: !knew }), [200, { dueOn: next }]);
       const other = owners[1 - i];
       assert.equal((await post({ ...requests[0], cardId: other.card.id, setId: other.set.id }))[0], 404);

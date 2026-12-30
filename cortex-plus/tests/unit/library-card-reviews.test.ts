@@ -13,7 +13,7 @@ const id = (n:number) => "00000000-0000-4000-8000-00000000000" + n;
 const user = id(1), setId = id(2), cardId = id(3), examId = id(4), documentId = id(5);
 const cardKey = "studio:" + setId + ":" + cardId;
 const answer = {setId,cardId,examId,knew:false};
-function post(data: unknown, day?: string) {
+function post(data: unknown, day = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0,10)) {
   return POST(new Request("https://study.invalid/api/learning/flashcards/review",{
     method:"POST",headers:day ? {"X-Card-Review-Day":day} : {},body:JSON.stringify(data),
   }));
@@ -118,4 +118,24 @@ it("K050 · doğrulanamayan eski güne, geleceğe ve geçmiş sınava yanıt yaz
   expect(db.row()).toBeNull();
   expect((await post({...answer,examId:null},"2026-12-31")).status).toBe(200);
   expect(db.row()).toMatchObject({last_rating:"missed",lapses:1});
+});
+
+it("K050 · günü taşımayan aynı gövde yeni yanıt sayılmaz, açık yenileme gerekir", async () => {
+  const db = setup();
+  vi.setSystemTime(new Date("2026-12-29T20:58:00Z"));
+  const input = {...answer,examId:null};
+  expect((await post(input,"2026-12-29")).status).toBe(200);
+  const once = db.row();
+  vi.setSystemTime(new Date("2026-12-29T21:02:00Z"));
+  const retry = await post(input, "");
+  expect(retry.status).toBe(428);
+  expect(await retry.json()).toMatchObject({code:"review_day_required"});
+  expect(db.row()).toEqual(once);
+  expect((await post(input, "")).status).toBe(428);
+  expect((await post(input, "2026-12-29")).status).toBe(200);
+  expect(db.row()).toEqual(once);
+  expect((await post(input, "2026-12-30")).status).toBe(200);
+  expect(db.row()).toMatchObject({lapses:2});
+  expect(db.calls.filter(c=>c.op!=="select").map(c=>c.op)).toEqual(["insert","update"]);
+  expect(db.rpcCalls).toEqual([]);
 });

@@ -54,7 +54,7 @@ export async function libraryPlans(db: SupabaseClient, userId: string, sets: Set
 }
 
 export async function recordLibraryRating(
-  db: SupabaseClient, userId: string, input: LibraryRating, now = new Date(), requestedDay: string | null = null,
+  db: SupabaseClient, userId: string, input: LibraryRating, now: Date, requestedDay: string,
 ) {
   const unavailable = { ok:false, status:503 } as const;
   const missing = { ok:false, status:404 } as const;
@@ -75,11 +75,11 @@ export async function recordLibraryRating(
   // same deck cannot turn a miss into a success on the same Istanbul day.
   const today = istanbulDay(now);
   // A lost response may arrive on a later day. The client day is only a
-  // precondition, never a timestamp to write. Older clients omit the header.
-  if (prior?.last_reviewed_at && istanbulDay(new Date(prior.last_reviewed_at)) === (requestedDay ?? today)) {
+  // precondition, never a timestamp to write.
+  if (prior?.last_reviewed_at && istanbulDay(new Date(prior.last_reviewed_at)) === requestedDay) {
     return { ok:true, dueOn:istanbulDay(new Date(prior.due_at)) } as const;
   }
-  if ((requestedDay && requestedDay !== today) || (exam?.data && exam.data.exam_date <= today)) {
+  if (requestedDay !== today || (exam?.data && exam.data.exam_date <= today)) {
     return { ok:false, status:409 } as const;
   }
   const state = prior ? {

@@ -313,7 +313,7 @@ export function FlashcardLibrary({ decks, today: initialDay = istanbulDay(), onE
       const res = await fetch("/api/learning/flashcards/review", {
         method:"POST", headers:{"Content-Type":"application/json", "X-Card-Review-Day":day}, body:JSON.stringify(input),
       });
-      if (res.status === 409) return change("stale");
+      if (res.status === 409 || res.status === 428) return change("stale");
       if (!res.ok) throw new Error();
       const result = await res.json();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(result?.dueOn)) throw new Error();
@@ -384,7 +384,7 @@ export function FlashcardLibrary({ decks, today: initialDay = istanbulDay(), onE
         {plan && <div className="grid gap-2 text-sm text-[var(--cs-text)]">
           {current.some(row=>row.status === "saving") && <p role="status">Tekrar tarihi kaydediliyor…</p>}
           {current.some(row=>row.status === "stale") && <div role="alert">
-            <p>Gün veya sınav tarihi değişti. Önceki yanıt yeni bir tekrar olarak kaydedilmedi.</p>
+            <p>Tekrar tarihi doğrulanamadı. Önceki yanıt yeni bir tekrar olarak kaydedilmedi.</p>
             <button type="button" className="min-h-11 font-semibold" onClick={() => window.location.reload()}>Takvimi yenile</button>
           </div>}
           {failed.length > 0 && <div role="alert">
