@@ -5,6 +5,12 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261230073000_podcast_closed_request
+-- Önce tüm Stüdyo podcast yazımlarını durdurun ve geciken istekleri tüketin.
+-- Uygulamayı geri alırken korumayı tutun. Tetikleyiciyi de kaldırmak zorunluysa
+-- yalnız supabase/rollback/20261230073000_podcast_closed_request.sql dosyasını kullanın.
+-- 61. kontrol yeniden geçmeden yazımları açmayın.
+
 -- ── 20261230021500_board_retry_guard
 -- Önce yeni tahta üretimini durdurun. Bu bölüm yalnız yeni ayırma işlevini kapatır.
 -- Eski sürümlerin ikinci kesinti yapmasını önleyen denetimi ve geçmiş kayıtları koruyun.
