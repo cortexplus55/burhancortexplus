@@ -1,4 +1,5 @@
 import { expect, test, type FileChooser, type Page } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
 
 /*
   Anlar, uygulamanın içi, C işleri (13 Kasım 2026, ürün sahibinin kararı).
@@ -173,12 +174,18 @@ test.describe("anlar C", { tag: ["@public"] }, () => {
     await expect(page.getByRole("heading", { name: "Çalışma materyalini ekle" })).toBeVisible({ timeout: 30_000 });
     await settled(page);
     const zone = page.locator(".apw-drop");
+    // K009 birebir kopyaları yüklemez. İki dosyalı ilerleme için eş boyutta iki farklı ders sayfası.
+    const files = await Promise.all(["A", "B"].map(async (topic) => {
+      const pdf = await PDFDocument.create({ updateMetadata: false });
+      pdf.addPage().drawText("Matematik - Konu " + topic);
+      const buffer = Buffer.from(await pdf.save({ useObjectStreams: false }));
+      return { name: topic.toLowerCase() + ".pdf", mimeType: "application/pdf", buffer };
+    }));
+    expect(files[0]!.buffer.length).toBe(files[1]!.buffer.length);
+    expect(files[0]!.buffer.equals(files[1]!.buffer)).toBe(false);
     await watchMoment(page, ".apw-drop");
-    await zone.locator("input[type=file]").setInputFiles([
-      { name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1000, 1) },
-      { name: "b.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1000, 1) },
-    ]);
-    await expect(zone).toContainText("dosya hazır");
+    await zone.locator("input[type=file]").setInputFiles(files);
+    await expect(zone).toContainText("0/2 dosya hazır");
     const m = await moment(page);
     expect(m.starts).toBe(0);
   });
