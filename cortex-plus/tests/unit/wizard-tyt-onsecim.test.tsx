@@ -167,6 +167,7 @@ it("3.8 · notu olmayan 10. sınıf fizik öğrencisi öneriyi daraltınca son p
   const focus = screen.queryByRole("button",{name:"Devam et"});
   if (focus) fireEvent.click(focus);
   const start = await screen.findByRole("button",{name:"Hadi öğrenmeye başlayalım"},{timeout:2500});
+  expect(document.getElementById(start.getAttribute("aria-describedby")!)?.textContent).toContain("Belgesiz ders planı · 2 Kredi");
   fireEvent.click(start);
   const created = () => vi.mocked(globalThis.fetch).mock.calls.filter(([url])=>String(url).endsWith("/exam-prep/create"));
   await waitFor(()=>expect(created()).toHaveLength(1));

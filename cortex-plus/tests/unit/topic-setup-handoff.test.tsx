@@ -59,3 +59,16 @@ describe("konudan kurulum: sihirbazın seçimleri taşınır", () => {
     expect(read("src/components/parity/exam-create-chat.tsx")).toContain("if (topicOnly && draftOwner === currentDraftOwner()) void dropExamWizardDraft();");
   });
 });
+
+it("K036 · belgesiz sohbet önerisinde okul kaynağı iddiası yoktur, plan bedeli başlamadan görünür", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(
+    url.endsWith("/intake") ? {
+      reply: "Konuları kontrol et.", draft: { title: "Lineer Cebir", examType: "Üniversite", topics: ["Matrisler", "Özdeğerler"] },
+      days: 7, preview: [{ dayIndex: 1, sortOrder: 1, kind: "lesson", title: "Matrisler" }],
+    } : { documents: [] },
+  )));
+  render(<ExamCreateChat topicOnly autoStart initialPrompt="Lineer cebir çalışmak istiyorum." initialExamDate="2027-01-01" />);
+  expect(await screen.findByText(/Genel içerik önerisi.*Okulunun programı doğrulanmadı/)).toBeTruthy();
+  expect(screen.getByPlaceholderText("Sınavında ne var söyle")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "7 günlük planını başlat · 2 Kredi" })).toBeTruthy();
+});

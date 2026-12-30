@@ -1,5 +1,6 @@
 "use client";
 
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioScreen } from "@/lib/studio-screen";
 import { uploadPreviewLine, type UploadPageKinds } from "@/lib/billing/upload-preview";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -1935,6 +1936,7 @@ export function ExamCreateWizard({
 
   const gaps = unconfirmedGaps(materials, acceptedGaps);
   const repair = gaps[0];
+  const showPlanPrice = curriculumRef && !documentIds.length && !repair && !rangeAsk && !upload.photoQuality;
   const planShortcut = !repair && !planning && !!examDate && offerPlan(step, readyFor, documentKey, topics.length, mapRetry);
   const schoolLevel = levelForExamLabel(subject);
   const schoolSuggestion = !examTrack && !materials.length &&
@@ -2656,7 +2658,9 @@ export function ExamCreateWizard({
           <h1>
             {topics.length ? "Konuları düzenle" : "Konuları birlikte yazalım"}
           </h1>
-          <TeacherSay>Materyalinden bu konuları çıkardım. Yanlış olanı değiştir, eksik olanı ekle; yol bu sırayla kurulur.</TeacherSay>
+          <TeacherSay>{curriculumRef
+            ? "Bu konular resmî müfredattan geliyor. Öğretmeninin belirlediği kapsama göre listeyi düzenleyebilirsin."
+            : "Materyalinden bu konuları çıkardım. Yanlış olanı değiştir, eksik olanı ekle; yol bu sırayla kurulur."}</TeacherSay>
           {intakeAlert ? (
             <div
               className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-50"
@@ -2868,9 +2872,15 @@ export function ExamCreateWizard({
           <button type="button" className="apw-link" onClick={() => setStep("topics")}>
             {WIZARD_COPY.editTopics}
           </button>
+          {showPlanPrice && (
+            <p className="apw-drop-hint" id={tracksId + "-plan-price"}>
+              Belgesiz ders planı · {creditLabel(CREDIT_COSTS.roadmap_without_document)}
+            </p>
+          )}
           <button
             type="button"
             className="apw-cta"
+            aria-describedby={showPlanPrice ? tracksId + "-plan-price" : undefined}
             disabled={starting || !topics.length}
             onClick={() => void startPlan()}
           >

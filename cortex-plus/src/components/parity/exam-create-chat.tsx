@@ -1,5 +1,6 @@
 "use client";
 
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { currentDraftOwner, DRAFT_OWNER_HEADER, dropExamWizardDraft } from "@/lib/learning/exam-wizard-draft";
@@ -312,6 +313,9 @@ export function ExamCreateChat({
         ))}
       </div>
 
+      {draft.topics.length > 0 && !documentId && (
+        <p className="cp-exam-source-note">Genel içerik önerisi. Okulunun programı doğrulanmadı. Konuları değiştirmek için aşağıya yazabilirsin.</p>
+      )}
       {draft.topics.length ? (
         <ol className="cp-topic-numbered-list">
           {draft.topics.map((topic, index) => (
@@ -488,6 +492,7 @@ export function ExamCreateChat({
             onClick={() => void startPlan()}
           >
             {starting ? "Kuruluyor…" : `${days} günlük planını başlat`}
+            {!starting && !documentId && ` · ${creditLabel(CREDIT_COSTS.roadmap_without_document)}`}
           </button>
         </div>
       ) : null}

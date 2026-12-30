@@ -16,7 +16,7 @@ import { topicMatchKey, type TopicSourceRef } from "@/lib/learning/topic-merge";
 import { EXTRA_TOPIC_PREFIX, matchUnit, type UnitCandidate } from "@/lib/content-pool/attach-match";
 import { poolUnitForTopic } from "@/lib/content-pool/serve";
 import { isUnitTopicRow, nodesUseUnits, parseSubtopics } from "@/lib/learning/unit-topic-row";
-import { mergeSubtopics } from "@/lib/learning/topic-consolidation";
+import { mergeSubtopics, mergeUnitSourceRefs } from "@/lib/learning/topic-consolidation";
 import { unitSourcesOf } from "@/lib/learning/exam-schedule-v2";
 import { parseUnitSources } from "@/lib/learning/teaching-standards";
 
@@ -194,11 +194,13 @@ export async function attachDocumentsToPrep(
   // Ana ünite satırı (Faz 10) alt başlıklarıyla; sütun yoksa (göç uygulanmadı) eski seçimler sırayla.
   const topicRows = await loadAttachTopicRows(service, prepId);
 
-  const { data: nodeRows } = await service
+  const { data: nodeRows, error: nodeError } = await service
     .from("exam_prep_nodes")
     .select("id, title, sort_order, status, kind, day_index, session_meta")
     .eq("exam_prep_id", prepId)
     .order("sort_order");
+
+  if (!topicRows || nodeError || !nodeRows) return { ok: false, status: 500, code: "generation_failed" };
 
   // Ana ünite modelli hazırlık (Faz 10): satırlarda alt başlık ya da düğümlerde ünite alanı. Eski hazırlık eski kuralla.
   const unitModel = (topicRows ?? []).some((row) => isUnitTopicRow(row)) || nodesUseUnits(nodeRows ?? []);
@@ -304,24 +306,14 @@ export async function attachDocumentsToPrep(
     units: unitModel && loaded.mainUnits === true,
   });
 
-  await service
-    .from("exam_preps")
-    .update({
-      source_document_ids: plan.sourceDocumentIds,
-      document_id: plan.sourceDocumentIds[0] ?? null,
-    })
-    .eq("id", prepId)
-    .eq("user_id", userId);
-
   for (const topic of plan.topicUpdates) {
     const write = await service
       .from("exam_prep_topics")
       .update({ source_refs: topic.sourceRefs, contradictions: topic.contradictions })
       .eq("id", topic.id)
-      .eq("exam_prep_id", prepId);
-    if (write.error && !missingColumn(write.error)) {
-      console.error("add-source topic update", write.error.message);
-    }
+      .eq("exam_prep_id", prepId)
+      .select("id").maybeSingle();
+    if (write.error || !write.data) return { ok: false, status: 500, code: "generation_failed" };
     if (topic.subtopics?.length) {
       // Alt başlıklar ayrı: sütun yoksa (göç uygulanmadı) kaynaklar yine yazılmış olur.
       const subWrite = await service
@@ -341,16 +333,30 @@ export async function attachDocumentsToPrep(
           .eq("id", update.id)
           .eq("exam_prep_id", prepId)
           .neq("status", "done");
-        if (nodeWrite.error) console.error("add-source unit node", nodeWrite.error.message);
+        if (nodeWrite.error) return { ok: false, status: 500, code: "generation_failed" };
       }
     }
   }
   for (const [topicId, sources] of unitLinks) {
     const row = (topicRows ?? []).find((r) => r.id === topicId);
-    const merged = [...asSources((row as { source_refs?: unknown } | undefined)?.source_refs), ...sources];
-    const write = await service.from("exam_prep_topics").update({ source_refs: merged }).eq("id", topicId).eq("exam_prep_id", prepId);
-    if (write.error && !missingColumn(write.error)) console.error("add-source unit link", write.error.message);
+    const merged = mergeUnitSourceRefs(asSources(row?.source_refs), sources);
+    const write = await service.from("exam_prep_topics").update({ source_refs: merged })
+      .eq("id", topicId).eq("exam_prep_id", prepId).select("id").maybeSingle();
+    if (write.error || !write.data) return { ok: false, status: 500, code: "generation_failed" };
   }
+  // "already" kararı bu listeye bağlıdır. Konu kaynağı yazılamadıysa
+  // belgenin yeniden bağlanmasını engelleyecek bir başarı kaydı bırakma.
+  const linked = await service
+    .from("exam_preps")
+    .update({
+      source_document_ids: plan.sourceDocumentIds,
+      document_id: plan.sourceDocumentIds[0] ?? null,
+    })
+    .eq("id", prepId)
+    .eq("user_id", userId)
+    .select("id").maybeSingle();
+  if (linked.error || !linked.data) return { ok: false, status: 500, code: "generation_failed" };
+
   for (const topic of plan.topicSortUpdates) {
     await service
       .from("exam_prep_topics")
