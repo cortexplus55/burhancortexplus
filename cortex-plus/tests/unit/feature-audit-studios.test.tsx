@@ -275,6 +275,33 @@ describe("yazılı deneme aracı belgeden", () => {
   bütün sesi bekleyip ~3,5 dk sonra açıldı. Ses artık akışla gelir; ilk satır gelince oynatıcı açılır.
 */
 describe("podcast aracı sesi akışla alır", () => {
+  it("stüdyo belirsiz yanıtta yalnız durumu sorar, iade doğrulanınca yeni ücret için bekler", async () => {
+    const calls: Array<{ id: string; check: string | null; price?: number }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (!init?.body) return Response.json({ price: 30, total: 30 });
+      const { clientRequestId: id, approvedCredits: price } = JSON.parse(String(init.body));
+      calls.push({ id, price, check: new Headers(init.headers).get("X-Podcast-Check") });
+      if (calls.length === 1) throw new Error("offline");
+      return Response.json({ code: "operation_refunded", settlement: "refunded", refunded: true, clientRequestId: id }, { status: 409 });
+    }));
+    const { PodcastStudio } = await import("@/components/learning/studio/podcast-studio");
+    render(<PodcastStudio creditCost={15} documents={[{ id: "d1", fileName: "Biyoloji.pdf", topics: ["Fotosentez"] }]} initialDocumentId="d1" />);
+    const submit = async (name: RegExp) => {
+      fireEvent.click(await screen.findByRole("button", { name: "Belgenin tamamı" }));
+      fireEvent.click(screen.getByRole("button", { name }));
+    };
+    await submit(/Yayını hazırla/);
+    await submit(/Yayını hazırla/);
+    await screen.findByRole("button", { name: /Yeni yayın hazırla · 30 Kredi/ });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ id: calls[0].id, check: "1" });
+    await submit(/Yeni yayın hazırla · 30 Kredi/);
+    await screen.findByRole("button", { name: /Yeni yayın hazırla · 30 Kredi/ });
+    expect(calls[2]).toMatchObject({ check: null, price: 30 });
+    expect(calls[2].id).not.toBe(calls[0].id);
+    vi.unstubAllGlobals();
+  });
+
   it("ilk satırın sesi gelince oynatıcı açılır; geri kalanı gelirken bunu söyler", async () => {
     const chapters = [
       { title: "Sözleşmenin kurulması", lines: [{ speaker: "ada", text: "Sözleşme iki iradenin uyuşmasıdır." }, { speaker: "kerem", text: "Öneri ve kabul gerekir." }] },

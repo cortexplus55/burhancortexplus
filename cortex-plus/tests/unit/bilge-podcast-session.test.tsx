@@ -121,3 +121,59 @@ it("K066 · tek soru için üst sınır ve son bakiye yanıt istenmeden görün�
   expect(screen.getByText(/En fazla 1 Kredi/).textContent).toContain("Bakiye 7 Kredi · İşlem sonrası 6 Kredi");
   expect(api).not.toHaveBeenCalled();
 });
+
+it("K048 · iade sonrası konular ve fiyat yeniden okunur, yalnız ikinci onay yeni kimlikle gönderilir", async () => {
+  const requests: Record<string, unknown>[] = [];
+  let quotes = 0;
+  const api = vi.fn(async (_url: string, req: RequestInit) => {
+    if (req.method !== "POST") {
+      quotes += 1;
+      return Response.json({ total: 60, price: quotes === 1 ? 15 : 30,
+        weakTopics: [quotes === 1 ? "Fotosentez" : "Solunum"] });
+    }
+    requests.push(JSON.parse(String(req.body)));
+    if (requests.length === 1) return Response.json({ code: "operation_refunded", refunded: true,
+      settlement: "refunded", clientRequestId: initial }, { status: 409 });
+    return Response.json({ ...ready, source: { kind: "document", documentId: pdf } });
+  });
+  vi.stubGlobal("fetch", api);
+  render(<FocusOffer />);
+  fireEvent.click(await screen.findByText("Podcast hazırla · 15 Kredi"));
+  expect(await screen.findByText(/Kredin iade edildi/)).toBeTruthy();
+  expect(screen.queryByText(/Aynı isteği/)).toBeNull();
+  fireEvent.click(screen.getByText("Konuları ve ücreti kontrol et"));
+  await screen.findByText("Solunum");
+  expect(requests).toHaveLength(1);
+  const confirm = screen.getByText("Yeni podcast hazırla · 30 Kredi");
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  await screen.findByRole("link");
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toMatchObject({ clientRequestId: initial, approvedCredits: 15, weakTopics: ["Fotosentez"] });
+  expect(requests[1]).toMatchObject({ clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    approvedCredits: 30, weakTopics: ["Solunum"], documentId: pdf });
+  expect(requests[1].clientRequestId).not.toBe(initial);
+});
+
+it("K048 · kayıp yanıt ve başka girişimin iadesi yalnız aynı kimlikle durum sorgular", async () => {
+  const posts: RequestInit[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, req: RequestInit) => {
+    if (req.method !== "POST") return Response.json({ total: 60, price: 30 });
+    posts.push(req);
+    if (posts.length === 1) throw new Error("offline");
+    if (posts.length === 2) return Response.json({ code: "operation_refunded", refunded: true,
+      settlement: "refunded", clientRequestId: pdf }, { status: 409 });
+    return Response.json({ ...ready, cached: true, creditsSpent: 0 });
+  }));
+  const page = render(<Panel />);
+  fireEvent.click(await screen.findByText("Podcast hazırla · 30 Kredi"));
+  for (let i = 0; i < 2; i++) {
+    await screen.findByText(/Kayıt doğrulanamadı/);
+    page.rerender(<Panel voice={i === 0} />);
+    expect(screen.queryByText(/Kredin iade edildi/)).toBeNull();
+    fireEvent.click(screen.getByText("Aynı isteği tekrar dene · 0 Kredi"));
+  }
+  await screen.findByRole("link");
+  expect(posts.map(p => new Headers(p.headers).get("X-Podcast-Check"))).toEqual([null, "1", "1"]);
+  expect(new Set(posts.map(p => p.body)).size).toBe(1);
+});

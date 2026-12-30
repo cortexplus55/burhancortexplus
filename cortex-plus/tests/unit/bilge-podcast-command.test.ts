@@ -7,7 +7,7 @@ import { makeFakeDb } from "./helpers/fake-supabase";
 const h = vi.hoisted(() => ({ guard: vi.fn(), run: vi.fn(), source: vi.fn(), wallet: vi.fn() }));
 vi.mock("@/lib/api/guards", () => ({
   withUser: h.guard,
-  errorResponse: (status: number, code: string) => Response.json({ code }, { status }),
+  errorResponse: (status: number, code: string, extra = {}) => Response.json({ code, ...extra }, { status }),
 }));
 vi.mock("@/lib/credits/service", () => ({ readCreditWallet: h.wallet }));
 vi.mock("@/lib/credits/tariff", () => ({ creditTariff: async () => "v2" }));
@@ -97,4 +97,61 @@ it("kimliksiz fiyat onayını reddeder, eski kaydın teyitli teslimini ücretsiz
   db.reservations()[0].idempotency_key = "studio-podcast:" + userId + ":" + saved.podcastId;
   expect(await (await post()).json()).toMatchObject({ cached: true, creditsSpent: 0, podcastId: saved.podcastId });
   expect(h.run).toHaveBeenCalledTimes(1);
+});
+
+it("K048 · kapalı girişim ancak sahibinin defterinde tam iade varsa yeni onaya döner", async () => {
+  const id = randomUUID();
+  const key = "studio-podcast:request:" + userId + ":" + input.clientRequestId;
+  const row = { user_id: userId, action_code: "PODCAST_GENERATE", id, status: "pending",
+    idempotency_key: key, ledger_key: "deneme", amount: 30 };
+  db.db.tables.credit_reservations.push(row);
+  const entry = { user_id: userId, idempotency_key: "refund:deneme", entry_type: "refund", delta: 30 };
+  const pending = async () => {
+    const response = await post();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: "operation_pending" });
+  };
+  db.db.tables.credit_ledger = [entry];
+  await pending();
+  row.status = "refunded";
+  for (const invalid of [[], [{ ...entry, delta: 29 }], [{ ...entry, user_id: randomUUID() }],
+    [{ ...entry, entry_type: "gift" }], [{ ...entry, idempotency_key: "refund:farklı" }]]) {
+    db.db.tables.credit_ledger = invalid;
+    await pending();
+  }
+  db.db.tables.credit_ledger = [entry];
+  for (let i = 0; i < 2; i++) {
+    const response = await post();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "operation_refunded", settlement: "refunded",
+      refunded: true, clientRequestId: input.clientRequestId });
+  }
+  expect(h.run).not.toHaveBeenCalled();
+  expect(h.source).not.toHaveBeenCalled();
+  expect((await post({ clientRequestId: randomUUID() })).status).toBe(200);
+  expect(h.run).toHaveBeenCalledOnce();
+  expect(db.reservations()[0]).toEqual(row);
+});
+
+it("K048 · yanıt kaybından sonraki kontrol kayıt bulamazsa üretim veya tahsilat başlatmaz", async () => {
+  const response = await POST(new Request(url, { method: "POST", headers: { "X-Podcast-Check": "1" },
+    body: JSON.stringify(input) }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ code: "operation_pending" });
+  expect(h.run).not.toHaveBeenCalled();
+  expect(h.source).not.toHaveBeenCalled();
+});
+
+it("K048 · kesinleşmesi kesilen yazılı bölümü iade sonrasında teslim etmez veya yeniden ücretlendirmez", async () => {
+  h.run.mockImplementationOnce(async (_, opts) => {
+    await opts.saveEpisode({ title: "Kuvvetler", chapters: [{ title: "Üs", lines: [] }] });
+    return { ok: false, status: 503, error: "generation_failed", settlement: "refunded" };
+  });
+  for (let i = 0; i < 2; i++) {
+    const response = await post();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: "operation_pending" });
+  }
+  expect(h.run).toHaveBeenCalledOnce();
+  expect(db.db.tables.podcasts).toHaveLength(1);
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { isPodcastRefund } from "@/lib/learning/podcast-retry";
+
 import Link from "next/link";
 import { OperationCost } from "@/components/credits/operation-cost";
 import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
@@ -11,14 +13,14 @@ import { resolveDeckTopic, type PodcastCommand } from "@/lib/tutor/deck-intent";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
 
 type Quote = { price: number; total: number; weakTopics?: string[] };
-type Phase = "quote" | "ready" | "running" | "failed" | "unavailable" | "saved" | "no-focus" | "focus-changed";
+type Phase = "quote" | "ready" | "running" | "failed" | "refunded" | "unavailable" | "saved" | "no-focus" | "focus-changed";
 
-type Snapshot = { phase: Phase; quote: Quote | null; saved: string };
+type Snapshot = { phase: Phase; quote: Quote | null; saved: string; attemptId?: string };
 
 // Teklif, sesli görüşmeden sohbete ve küçültülmüş derse taşınır. Tek
 // işlemi ChatPanel tutar. Pencere değişse de bekleyen istek aynı kalır.
 function newSession(operationId: string | undefined) {
-  let state: Snapshot = { phase: "quote", quote: null, saved: "" };
+  let state: Snapshot = { phase: "quote", quote: null, saved: "", attemptId: operationId };
   const watchers = new Set<() => void>();
   let fetching = false;
   return {
@@ -71,7 +73,7 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
   onStart: () => void;
   session: ReturnType<typeof newSession>;
 }) {
-  const { phase, quote, saved } = useSyncExternalStore(session.subscribe, session.get, session.get);
+  const { phase, quote, saved, attemptId } = useSyncExternalStore(session.subscribe, session.get, session.get);
   const topic = command.pdf ? "Seçili PDF" : resolveDeckTopic(command, request.history);
   const format = PODCAST_FORMAT_OPTIONS.find(option => option.id === command.length);
   const valid = session.operationId === request.operationId && Boolean(request.documentId) === command.pdf && Boolean(topic && topic.length >= 3);
@@ -83,17 +85,26 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
   async function start() {
     if (!quote || Boolean(command.weakFocus) !== Boolean(quote.weakTopics) ||
         phase !== session.get().phase || (phase !== "ready" && phase !== "failed")) return;
-    session.update({ phase: "running" });
+    // Oturum kimliği pencere değişiminde sabittir. Yeni ücretli kimlik yalnız açık onayla oluşur.
+    if (session.get().quote !== quote || (phase === "failed" && !attemptId)) return;
+    const clientRequestId = attemptId ?? crypto.randomUUID();
+    session.update({ phase: "running", attemptId: clientRequestId });
     onStart();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 310000);
     try {
       const res = await fetch("/api/learning/podcast/generate", {
-        method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
+        method: "POST", signal: controller.signal, headers: {
+          "Content-Type": "application/json", ...(phase === "failed" ? { "X-Podcast-Check": "1" } : {}),
+        },
         body: JSON.stringify({ topic, documentId: request.documentId, length: command.length,
-          clientRequestId: request.operationId, approvedCredits: quote.price, weakTopics: quote.weakTopics }),
+          clientRequestId, approvedCredits: quote.price, weakTopics: quote.weakTopics }),
       });
       const data = await res.json();
+      if (isPodcastRefund(res.status, data, clientRequestId)) {
+        session.update({ phase: "refunded", quote: null, attemptId: undefined });
+        return;
+      }
       if (!res.ok && command.weakFocus && (data?.code === "focus_changed" || data?.code === "document_not_ready")) {
         session.update({ phase: "focus-changed", quote: null });
         return;
@@ -123,7 +134,8 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
       {phase === "no-focus" ? <p role="status">Bu PDF ile eşleşen açık yanlış bulamadım. Kredi harcanmadı.</p> : null}
       {phase === "focus-changed" ? <p role="status">Konular değişti veya sayfalar doğrulanamadı. Kredi harcanmadı.</p> : null}
       {phase === "running" ? <p role="status">Podcast hazırlanıyor… Derse devam edebilirsin.</p> : null}
-      {phase === "failed" ? <p role="status">Kayıt doğrulanamadı. Aynı işlemi tekrar kontrol edebilirsin.</p> : null}
+      {phase === "refunded" ? <p role="status">Kredin iade edildi. Yeni bir podcast için ücretini tekrar onaylaman gerekir.</p> : null}
+      {phase === "failed" ? <p role="status">Kayıt doğrulanamadı. Yalnızca işlem durumu kontrol edilir, yeni ücret alınmaz.</p> : null}
       {phase === "ready" && quote ? (
         <>
           <OperationCost price={quote.price} balance={quote.total} />
@@ -131,14 +143,14 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
         </>
       ) : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-        {phase === "unavailable" || phase === "focus-changed" ? (
+        {phase === "unavailable" || phase === "focus-changed" || phase === "refunded" ? (
           <button type="button" className="cx-deck-retry" onClick={() => session.update({ phase: "quote" })}>
             {command.weakFocus ? "Konuları ve ücreti kontrol et" : "Ücreti tekrar kontrol et"}
           </button>
         ) : null}
         {(phase === "ready" || phase === "failed") && quote ? (
           <button type="button" className="cx-deck-retry" disabled={phase === "ready" && quote.total < quote.price} onClick={() => void start()}>
-            {phase === "failed" ? "Aynı isteği tekrar dene" : quote.total < quote.price ? "Kredi yetersiz" : "Podcast hazırla"} · {quote.price} Kredi
+            {phase === "failed" ? "Aynı isteği tekrar dene" : quote.total < quote.price ? "Kredi yetersiz" : attemptId ? "Podcast hazırla" : "Yeni podcast hazırla"} · {phase === "failed" ? creditLabel(CREDIT_COSTS.reopen) : creditLabel(quote.price)}
           </button>
         ) : null}
         {phase === "saved" ? <Link className="cx-deck-retry" href={saved}>Kayıtlı podcast’i aç · {creditLabel(CREDIT_COSTS.reopen)}</Link> : null}

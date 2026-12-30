@@ -61,6 +61,31 @@ async def check_board_writers(sql, user):
           "first_debits=1 distinct_refunded=1 net_credits=5", flush=True)
 
 
+async def check_podcast_writers(sql, user):
+    """A delayed writer can have passed the route check before the refund."""
+    key = f"studio-podcast:request:{user}:{uuid.uuid4()}"
+    reserve = f"public.credit_reserve_amount('{user}','PODCAST_GENERATE',15,'{key}')"
+    calls = await asyncio.gather(*(sql("SELECT " + reserve) for _ in range(2)))
+    rid = uuid.UUID(calls[0][0])
+    if calls[0] != calls[1]:
+        raise RuntimeError("Aynı podcast birden çok kez ayrıldı.")
+    await sql(f"SELECT public.credit_refund('{rid}')")
+    delayed = f"""DO $$ BEGIN
+      PERFORM {reserve};
+      RAISE EXCEPTION 'refunded podcast reopened';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM <> 'podcast_request_closed' THEN RAISE; END IF;
+    END $$"""
+    await asyncio.gather(sql(delayed), sql(delayed))
+    result = await sql(f"""SELECT r.status, r.attempt, w.bonus_topup_credits,
+      (SELECT count(*) FROM public.credit_ledger WHERE user_id='{user}' AND action_code='PODCAST_GENERATE')
+      FROM public.credit_reservations r JOIN public.credit_wallets w USING(user_id)
+      WHERE r.user_id='{user}' AND r.id='{rid}' AND r.idempotency_key='{key}'""")
+    if result != ["refunded|1|20|2"]:
+        raise RuntimeError("İadeden sonra podcast anahtarı, bakiye veya defter değişti.")
+    print("podcast_trial simultaneous=2 delayed=2 debits=1 refunds=1 net_credits=0", flush=True)
+
+
 async def main():
     if (os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("DB_URL") != URL
             or os.getenv("VERCEL_ENV") or os.getenv("CP_FRESH_DB") != "1"):
@@ -131,6 +156,7 @@ async def main():
                   elapsed_ms=round((time.monotonic()-start)*1000),
                   charged=n-n//5, refunded=n//5, double_charges=0)), flush=True)
         await check_board_writers(sql, ids[-1])
+        await check_podcast_writers(sql, ids[-5])
         # K069 / 10.6. Sağlayıcı çağrısı yok. Üç farklı siparişte bağımsız
         # bağlantılar aynı ödemeyi yazmaya çalışır. Yalnız biri teslim etmeli.
         for i, channel in enumerate(("PAYTR", "PLAY_STORE", "APP_STORE")):

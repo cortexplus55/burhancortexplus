@@ -45,6 +45,8 @@ export async function postJsonWithRetry<T extends Record<string, unknown> = Reco
   url: string,
   body: () => unknown,
   options: {
+    /** Belirsiz 5xx sonrası yeniden üretim yerine yalnız durum sorgulanabilsin. */
+    attemptHeaders?: (afterFailure: boolean) => Record<string, string>;
     delayMs?: number;
     busyDelayMs?: number;
     busyRetries?: number;
@@ -53,10 +55,10 @@ export async function postJsonWithRetry<T extends Record<string, unknown> = Reco
     signal?: AbortSignal;
   } = {},
 ): Promise<{ res: Response; data: T; retried: boolean }> {
-  const once = async () => {
+  const once = async (afterFailure = false) => {
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...options.attemptHeaders?.(afterFailure) },
       body: JSON.stringify(body()),
       ...(options.signal ? { signal: options.signal } : {}),
     });
@@ -74,6 +76,6 @@ export async function postJsonWithRetry<T extends Record<string, unknown> = Reco
     return { ...first, retried: false };
   }
   await new Promise((resolve) => setTimeout(resolve, options.delayMs ?? AUTO_RETRY_DELAY_MS));
-  const second = await once();
+  const second = await once(true);
   return { ...second, retried: true };
 }

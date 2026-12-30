@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { estimateLabel } from "@/lib/credits/config";
+import { isPodcastRefund, podcastRetryPrice } from "@/lib/learning/podcast-retry";
 import { DEFAULT_PODCAST_LENGTH } from "@/lib/learning/podcast-formats";
 import {
   announceInsufficientCredits,
@@ -38,6 +39,7 @@ type State =
  */
 export function ChatStudioProductionCard({ target, context }: { target: StudioPodcastTarget; context: string }) {
   const [state, setState] = useState<State>({ kind: "idle" });
+  const [retryPrice, setRetryPrice] = useState<number>();
   const alive = useRef(true);
   const requestId = useRef<string | null>(null);
   useEffect(() => {
@@ -50,11 +52,12 @@ export function ChatStudioProductionCard({ target, context }: { target: StudioPo
   async function start() {
     setState({ kind: "running" });
     try {
+      const checkOnly = state.kind === "failed" && !state.refunded;
       requestId.current ??= crypto.randomUUID();
       const res = await fetch("/api/learning/podcast/generate", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...studioPodcastBody(target, DEFAULT_PODCAST_LENGTH), clientRequestId: requestId.current }),
+        headers: { "content-type": "application/json", ...(checkOnly ? { "X-Podcast-Check": "1" } : {}) },
+        body: JSON.stringify({ ...studioPodcastBody(target, DEFAULT_PODCAST_LENGTH), clientRequestId: requestId.current, approvedCredits: retryPrice }),
       });
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!alive.current) return;
@@ -68,7 +71,17 @@ export function ChatStudioProductionCard({ target, context }: { target: StudioPo
         const podcastId = typeof body.podcastId === "string" ? body.podcastId : null;
         return setState({ kind: "ready", href: studioPodcastReadyHref(podcastId) });
       }
-      setState({ kind: "failed", refunded: body.refunded === true });
+      const closed = isPodcastRefund(res.status, body, requestId.current);
+      if (closed || (retryPrice !== undefined && body.code === "price_changed")) {
+        const price = await podcastRetryPrice();
+        if (!alive.current) return;
+        if (price !== undefined) {
+          if (closed) requestId.current = null;
+          setRetryPrice(price);
+          return setState(closed ? { kind: "failed", refunded: true } : { kind: "idle" });
+        }
+      }
+      setState({ kind: "failed" });
     } catch {
       if (alive.current) setState({ kind: "failed" });
     }
@@ -92,7 +105,7 @@ export function ChatStudioProductionCard({ target, context }: { target: StudioPo
       </ul>
       {state.kind === "idle" ? (
         <button type="button" className="cxm-flow-primary" onClick={() => void start()}>
-          {productionCreateLabel("podcast")}
+          {retryPrice === undefined ? productionCreateLabel("podcast") : "Oluştur · " + retryPrice + " Kredi"}
         </button>
       ) : null}
       {state.kind === "running" ? (
@@ -112,7 +125,7 @@ export function ChatStudioProductionCard({ target, context }: { target: StudioPo
             {state.refunded ? PRODUCTION_FAILED : "Podcast açılamadı. Kredi durumunu işlem geçmişinden kontrol edebilirsin."}
           </p>
           <button type="button" className="cxm-flow-more" onClick={() => void start()}>
-            Yeniden dene
+            {state.refunded ? "Yeni podcast oluştur · " + retryPrice + " Kredi" : "Yeniden dene"}
           </button>
         </>
       ) : null}

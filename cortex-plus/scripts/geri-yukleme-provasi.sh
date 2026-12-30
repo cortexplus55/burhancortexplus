@@ -347,6 +347,7 @@ echo "Göç sonrası doğrulama dosyası: bütün satırlar tamam."
 
 if [ "${PROVA_GERI_AL:-0}" = "1" ]; then
   adim "Geri alma provası (bekleyen göçler sondan başa)"
+  sql -f supabase/rollback/20261230073000_podcast_closed_request.sql
   sql -f supabase/rollback/20261229094100_store_pending_amount.sql
   sql -f supabase/rollback/20261229094000_stale_board_refund.sql
   sql -f supabase/rollback/20261228235000_question_report_reward.sql

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { podcastRetryPrice } from "@/lib/learning/podcast-retry";
 import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { useEffect, useRef, useState } from "react";
@@ -146,7 +147,8 @@ export function PodcastStudio({
   const openedSavedRef = useRef(false);
   const mountedRef = useRef(true);
   const pausedWaitingRef = useRef<number | null>(null);
-  const pendingScript = useRef<{ spec: string; id: string } | null>(null);
+  const [retryPrice, setRetryPrice] = useState<number>();
+  const pendingScript = useRef<{ spec: string; id: string; checkOnly?: boolean } | null>(null);
   /*
     Ses akışla gelir (19 Ekim 2026): önce bütün sesi bekliyordu, 5 dakikalık diyalogda senaryo 37 sn
     sürerken oynatıcı ~3,5 dk sonra açıldı. Şimdi ilk satırın sesi gelince açılır; çalarken sıradaki
@@ -445,19 +447,31 @@ export function PodcastStudio({
     };
     const spec = JSON.stringify(request);
     if (pendingScript.current?.spec !== spec) pendingScript.current = { spec, id: crypto.randomUUID() };
-    const clientRequestId = pendingScript.current.id;
+    const attempt = pendingScript.current;
+    const { id: clientRequestId, checkOnly } = attempt;
+    attempt.checkOnly = true;
     const script = await postStudio<{
       title?: string;
       tagline?: string;
       chapters?: unknown[];
       podcastId?: string | null;
       source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
-    }>("/api/learning/podcast/generate", { ...request, clientRequestId });
+    }>("/api/learning/podcast/generate", { ...request, clientRequestId, approvedCredits: retryPrice }, { checkOnly });
 
     if ("paywall" in script) {
+      attempt.checkOnly = false;
       openPaywall();
       setPhase("entry");
       return;
+    }
+    if (!script.ok && pendingScript.current?.id === clientRequestId &&
+        ((script.refunded && script.code === "operation_refunded") || (retryPrice !== undefined && script.code === "price_changed"))) {
+      const price = await podcastRetryPrice();
+      if (price !== undefined && pendingScript.current?.id === clientRequestId) {
+        if (script.refunded) pendingScript.current = null;
+        else attempt.checkOnly = false;
+        setRetryPrice(price);
+      }
     }
     if (!script.ok || !script.data.chapters?.length) {
       toast.error(
@@ -472,6 +486,7 @@ export function PodcastStudio({
     }
     if (pendingScript.current?.id === clientRequestId) pendingScript.current = null;
 
+    setRetryPrice(undefined);
     setNotice(sourceNotice(script.data.source));
     const normalized = normalizeChapters(script.data.chapters);
     if (!normalized.length) {
@@ -677,7 +692,7 @@ export function PodcastStudio({
               </p>
             }
             placeholder={sourceDocument ? "Örn. Belgenin tamamı ya da bir bölüm" : "Örn. Hücre bölünmesi"}
-            submitLabel="Yayını hazırla"
+            submitLabel={retryPrice === undefined ? "Yayını hazırla" : "Yeni yayın hazırla · " + creditLabel(retryPrice)}
             creditCost={creditCost}
             initialTopic={initialTopic}
             suggestions={documentSuggestions(sourceDocument)}

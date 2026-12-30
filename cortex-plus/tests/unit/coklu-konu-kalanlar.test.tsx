@@ -258,6 +258,28 @@ describe("sohbette birden çok konulu podcast kartı", () => {
     vi.unstubAllGlobals();
   });
 
+  it("podcast kartında iade sonrası yeni fiyatı onaylamadan ikinci POST gitmez", async () => {
+    const { ChatStudioProductionCard } = await import("@/components/mobile/chat-studio-production-card");
+    const ids: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (!init?.body) return Response.json({ price: 30, total: 30 });
+      const body = JSON.parse(String(init.body));
+      ids.push(body.clientRequestId);
+      return ids.length === 1
+        ? Response.json({ code: "operation_refunded", settlement: "refunded", refunded: true, clientRequestId: ids[0] }, { status: 409 })
+        : Response.json({ chapters: [{ title: "Giriş" }], podcastId: "pod-2" });
+    }));
+    render(<ChatStudioProductionCard target={studioProductionTarget(href)!} context="Biyoloji · 2 konu" />);
+    fireEvent.click(screen.getByRole("button", { name: "Oluştur · 15 Kredi" }));
+    const confirm = await screen.findByRole("button", { name: "Yeni podcast oluştur · 30 Kredi" });
+    expect(ids).toHaveLength(1);
+    fireEvent.click(confirm);
+    expect(await screen.findByRole("link", { name: "Hazır · Aç (0 Kredi)" })).toBeTruthy();
+    expect(new Set(ids).size).toBe(2);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body))).toMatchObject({ approvedCredits: 30 });
+    vi.unstubAllGlobals();
+  });
+
   it("kredi yetmezse tek 'Yetersiz Kredi' penceresi; belirsiz hatada iade varsayılmadan yeniden dene", async () => {
     const { ChatStudioProductionCard } = await import("@/components/mobile/chat-studio-production-card");
     const seen: unknown[] = [];
