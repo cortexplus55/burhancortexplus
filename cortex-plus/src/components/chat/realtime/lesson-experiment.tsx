@@ -1,5 +1,6 @@
 "use client";
 
+import { ExternalAnchor } from "@/components/ui/external-anchor";
 import { CellCube } from "./cell-cube";
 import { useLightLab } from "./light-lab";
 
@@ -75,8 +76,7 @@ export function LessonExperiment({ kind, onPoint, draft, onSave }: {
     {toggle}
     <p>{spec.constant} · {spec.formula}</p>
     {kind === "interest" && <p>Her 1 puanlık artış, yıllık faize 10 TL ekler.{" "}
-      <a className="underline" href="https://acikders.ankara.edu.tr/pluginfile.php/9319/mod_resource/content/2/Faiz%20Hesaplar%C4%B1%201.pdf#page=5"
-        target="_blank" rel="noopener noreferrer">Ankara Üniversitesi · Basit faiz, s. 5</a>
+      <ExternalAnchor className="underline" href="https://acikders.ankara.edu.tr/pluginfile.php/9319/mod_resource/content/2/Faiz%20Hesaplar%C4%B1%201.pdf#page=5">Ankara Üniversitesi · Basit faiz, s. 5</ExternalAnchor>
     </p>}
     {!started && <label>{spec.variable} iki katına çıkarsa {spec.result.toLocaleLowerCase("tr")} ne olur?
       <select aria-label="İsteğe bağlı tahmin" value={prediction} onChange={event => {
