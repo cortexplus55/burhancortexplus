@@ -287,7 +287,15 @@ satir(sira, goc, kontrol, tamam, deger) AS (
          AND strpos(p.prosrc, 'podcast_update_required') > 0
          AND strpos(pg_get_triggerdef(t.oid), 'PODCAST_GENERATE') > 0
          AND strpos(pg_get_triggerdef(t.oid), '~~ ''studio-podcast:%''') > 0
-         AND strpos(pg_get_triggerdef(t.oid), '!~~ ''studio-podcast:request:%''') > 0), NULL)
+         AND strpos(pg_get_triggerdef(t.oid), '!~~ ''studio-podcast:request:%''') > 0), NULL),
+  (63, 'study_position', 'iki konum alanı isteğe bağlı, defter içeriği yalnız sunucuya açık',
+     (SELECT count(*) FROM tablo WHERE ad IN ('board_lessons','podcasts')) = 2
+       AND (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public'
+         AND table_name IN ('board_lessons','podcasts') AND column_name = 'study_position'
+         AND data_type = 'jsonb' AND is_nullable = 'YES' AND column_default IS NULL) = 2
+       AND has_table_privilege('service_role',to_regclass('public.board_lessons'),'SELECT')
+       AND NOT has_table_privilege('authenticated',to_regclass('public.board_lessons'),'SELECT')
+       AND NOT has_table_privilege('anon',to_regclass('public.board_lessons'),'SELECT'), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

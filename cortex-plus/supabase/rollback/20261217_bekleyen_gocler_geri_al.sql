@@ -5,6 +5,11 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261230172000_study_position
+-- Uygulama geri dönerken iki isteğe bağlı sütunu da koruyun. Boş prova kopyasında
+-- supabase/rollback/20261230172000_study_position.sql çalışır. Öğrencinin açıkça
+-- kaydettiği bir konum veya silme sürümü varsa işlem veri kaybını önlemek için durur.
+
 -- ── 20261230121000_podcast_legacy_writer
 -- Arayüz geri dönüşünde 62. koruma yerinde kalır. Eski yazıcıyı açmayın.
 -- Yalnız yazıcısız prova kopyasında supabase/rollback/20261230121000_podcast_legacy_writer.sql kullanılır.
