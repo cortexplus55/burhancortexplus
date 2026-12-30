@@ -959,6 +959,11 @@ export async function teacherLessonPipeline(
   }
 }
 
+/** Yalnız isteği tamamlayan model ve sunucunun bildirdiği işlem sınıfı fiyatlandırılır. */
+export function lessonUsageModel(model: string, servedTier?: string | null) {
+  return servedTier === "fast" || servedTier === "priority" ? `${model}-fast` : model;
+}
+
 /**
  * OpenAI çağrısı: yazar akışla ve düşük düşünmeyle, tek sefer. Öğrenci beklerken hızlı işlem.
  * Yerel ölçüm betiği de bunu kullanır: canlıyla aynı ayar.
@@ -1156,7 +1161,7 @@ async function runTeacherLessonInner(
   const record = async (usage: OpenAI.CompletionUsage | null | undefined, servedTier: string | null | undefined,
     response?: string, failed?: boolean, servedModel = model) => {
     // Hızlı işlemin fiyatı ayrı satırda (ai_model_prices: "<model>-fast"); düşürülen istek normal fiyattır.
-    const billed = servedTier === "fast" || servedTier === "priority" ? `${servedModel}-fast` : servedModel;
+    const billed = lessonUsageModel(servedModel, servedTier);
     await recordUsage(service, {
       userId: input.userId,
       actionCode: charge ? input.actionCode : "LESSON_PREFETCH",

@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { createLessonIo, runTeacherLesson } from "@/lib/learning/teacher-lesson-run";
+import { createLessonIo, lessonUsageModel, runTeacherLesson } from "@/lib/learning/teacher-lesson-run";
 import { POST as lesson } from "@/app/api/learning/exam-prep/node/route";
 import { POST as speak } from "@/app/api/tutor/tts/route";
 import { openaiClient, providerQuotaLive, resetProviderQuotaLiveForTests } from "@/lib/ai/openai-client";
@@ -204,4 +204,12 @@ it("eşzamanlı iki yazım ters sırada tamamlandığında model etiketleri kar�
     { response: "second", failed: false, model: LIVE_MODELS.strong },
     { response: "first", failed: false, model: LIVE_MODELS.content },
   ]);
+});
+
+it("fiyat satırı yanıtı veren model ve gerçekleşen hız sınıfını kullanır", () => {
+  expect(lessonUsageModel(LIVE_MODELS.content, "fast")).toBe(LIVE_MODELS.content + "-fast");
+  expect(lessonUsageModel(LIVE_MODELS.content, "priority")).toBe(LIVE_MODELS.content + "-fast");
+  expect(lessonUsageModel(LIVE_MODELS.content, "default")).toBe(LIVE_MODELS.content);
+  expect(lessonUsageModel(LIVE_MODELS.strong, null)).toBe(LIVE_MODELS.strong);
+  expect(lessonUsageModel(LIVE_MODELS.strong)).toBe(LIVE_MODELS.strong);
 });
