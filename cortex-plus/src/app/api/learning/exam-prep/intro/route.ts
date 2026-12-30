@@ -116,15 +116,30 @@ export async function POST(request: Request) {
   }
 
   if (prep.intro_completed_at) {
-    const { data: summary } = await service
+    // Teslimden sonra yanıt kaybolduysa aynı denemenin kesin puanını oku.
+    // İkinci istekteki cevaplarla yeniden notlama veya düzey yazımı yapma.
+    const retryId = action === "complete" ? parsed.data.attemptId : undefined;
+    let result: { score: number; total: number } | undefined;
+    if (retryId) {
+      const { data: saved, error } = await service.from("exam_prep_intro_attempts")
+        .select("score, total")
+        .eq("id", retryId).eq("user_id", userId).eq("exam_prep_id", prepId)
+        .eq("topic_id", prep.active_topic_id).eq("status", "completed").maybeSingle();
+      if (error) return errorResponse(503, "save_failed");
+      if (!saved || saved.score == null || !saved.total) return errorResponse(409, "invalid_input");
+      result = { score: saved.score, total: saved.total };
+    }
+    const summaryQuery = service
       .from("exam_prep_diagnostic_summaries")
       .select("starting_level_label, overall_measured, evidence, topic_results")
-      .eq("exam_prep_id", prepId)
-      .maybeSingle();
+      .eq("exam_prep_id", prepId).eq("user_id", userId);
+    if (retryId) summaryQuery.eq("intro_attempt_id", retryId);
+    const { data: summary } = await summaryQuery.maybeSingle();
     return NextResponse.json({
       ok: true,
       done: true,
       nextHref,
+      ...(result && { ...result, mode: summary ? "diagnostic_v2" : "legacy" }),
       diagnostic: summary
         ? {
             startingLevelLabel: summary.starting_level_label,
