@@ -292,3 +292,34 @@ it.each([true, false])("K051 · telefonda PDF onayı doğrudan düzenlenebilir �
   expect(typed[0]).not.toHaveProperty("contextPrepId");
   expect(typed[0]).not.toHaveProperty("welcomeAnswer");
 });
+
+it("K005/K008 · ilk plandan eklenen hazır PDF onaylanınca taslak gizlenmez, diğer sınava bağlanmaz", async () => {
+  native = true;
+  const { samplePrompt } = await import("@/lib/platform/guest-plan-transfer");
+  const request = samplePrompt("sample-v1:genel::rank");
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+  const previous = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation((url, options) =>
+    String(url) === "/api/documents/preflight" ? Promise.resolve(Response.json({completedPdf:true})) : previous(url, options));
+  const {container} = render(panel({
+    generalUpload:"teacher", initialMessages:[], initialConversationId:undefined, initialStudyPrompt:request,
+    mobileHome:<div>Önceki sınav</div>, homeCockpit:<div>Başka bir hazırlık</div>,
+  }));
+  await act(async () => dispatchComposerAttach({type:"remote",doc:{documentId:PDF,fileName:"Matris.pdf"}}));
+  const box = container.querySelector("textarea")!;
+  expect(box.value).toBe(request);
+  fireEvent.keyDown(box,{key:"Enter"});
+  fireEvent.click(await screen.findByText("Sınavsız öğren"));
+  fireEvent.click(await screen.findByText("PDF’yi kontrol et"));
+  await waitFor(() => expect(screen.queryByRole("dialog",{name:"Ders yolunu seç"})).toBeNull());
+  expect(container.querySelector(".cxm-home-stage, .cx-home-stage")).toBeNull();
+  expect(typed).toHaveLength(0);
+  const draft = screen.getByRole("textbox") as HTMLTextAreaElement;
+  expect(draft.value).toBe(request);
+  await act(async () => { fireEvent.keyDown(draft,{key:"Enter"}); });
+  expect(typed).toHaveLength(1);
+  expect(typed[0]).toMatchObject({message:request,imageDocumentId:PDF,pdfIntro:true,useDocuments:true});
+  expect(typed[0]).not.toHaveProperty("contextPrepId");
+  expect(typed[0]).not.toHaveProperty("welcomeAnswer");
+});

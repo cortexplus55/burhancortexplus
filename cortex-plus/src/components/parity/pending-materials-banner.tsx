@@ -268,15 +268,27 @@ export function PendingMaterialsBanner({ prepId, initialPending }: { prepId: str
     setBusy(true);
     try {
       const list = items.filter((item) => failedNames.includes(item.fileName));
+      // Son bekleyeni öğrenci kaldırırsa boş liste artık teslim kanıtı değildir.
+      if (list.length === items.length) hadItems.current = false;
       for (const item of list) {
-        await fetch("/api/learning/exam-prep/pending-materials", {
+        const result = await fetch("/api/learning/exam-prep/pending-materials", {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prepId, documentId: item.documentId }),
         }).catch(() => undefined);
+        if (!result?.ok) {
+          setLine("Kaldırma işlemini doğrulayamadım. Tekrar deneyebilirsin.");
+          return;
+        }
       }
+      const remaining = await load();
+      if (!remaining || !alive.current) return;
       setFailedNames([]);
-      setItems((await load()) ?? []);
+      setItems(remaining);
+      if (!remaining.length) {
+        setPhase("idle");
+        return;
+      }
       setPhase("working");
       void kick();
     } finally {

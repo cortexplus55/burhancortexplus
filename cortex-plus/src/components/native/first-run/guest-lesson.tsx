@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import type { FirstRunAnswers } from "@/lib/platform/first-run";
-import { GUEST_SOUND_KEY, allowedSample, guestSubjects, previewLesson, rememberGuest, SAMPLES, type GuestDraft, type SampleId } from "@/lib/platform/guest-lesson";
+import { GUEST_SOUND_KEY, allowedSample, guestExampleSeed, guestSubjects, previewLesson, rememberGuest, SAMPLES, type GuestDraft, type SampleId } from "@/lib/platform/guest-lesson";
 import { notePreview } from "@/lib/platform/sample-continuity";
 import { studioScreen } from "@/lib/studio-screen";
+import { GuestGoalInput } from "./guest-goal-input";
+import { matchGuestSubject } from "@/lib/platform/guest-goal";
 import { FirstLessonPreview } from "./first-lesson-preview";
 
 type Props = {
@@ -12,6 +14,7 @@ type Props = {
   closing: boolean;
   resume: GuestDraft | null;
   preferred?: SampleId;
+  unmatchedTopic?: boolean;
   onSave: (draft: GuestDraft) => void;
 };
 
@@ -20,16 +23,18 @@ function audioPreference() {
   catch { return false; }
 }
 
-export function GuestLesson({ answers, closing, resume, preferred, onSave }: Props) {
+export function GuestLesson({ answers, closing, resume, preferred, unmatchedTopic, onSave }: Props) {
   const { goal, detail } = resume ?? answers;
   const subjects = guestSubjects({ goal, detail });
-  const chosen = preferred && allowedSample(subjects, preferred) ? preferred : undefined;
+  const chosen = preferred && allowedSample(subjects, preferred, goal === "genel") ? preferred : undefined;
+  // An unsupported topic must not silently start the one remaining subject's default lesson.
+  const showMismatch = unmatchedTopic && (goal === "genel" || subjects.length === 1);
   const [sample, setSample] = useState<SampleId>(resume?.sample ?? chosen ?? subjects[0]);
   const [stage, setStage] = useState<"subject" | "sound" | "lesson" | "plan">(
-    resume ? "plan" : !chosen && subjects.length > 1 ? "subject" : "sound",
+    resume ? "plan" : !chosen && (subjects.length > 1 || showMismatch) ? "subject" : "sound",
   );
   const [audio, setAudio] = useState(audioPreference);
-  const [seed] = useState(() => Math.floor(Math.random() * 0x100000000));
+  const [seed] = useState(guestExampleSeed);
   const lesson = previewLesson(sample, seed);
 
   function select(id: SampleId) {
@@ -53,10 +58,17 @@ export function GuestLesson({ answers, closing, resume, preferred, onSave }: Pro
       <div className="mono">{stage === "plan" ? "İlk çalışma planın" : "Bilge · Ücretsiz örnek · 30 sn"}</div>
       {stage === "subject" ? <>
         <h2>{goal === "genel" ? "Ne öğrenmek istersin?" : "En çok hangi derste zorlanıyorsun?"}</h2>
+        {showMismatch && <small role="status">Bu konu için doğrulanmış bir örnek bulamadım. Başka bir örnek seçebilirsin.</small>}
         <div className="fr-guest-choices">
-          {subjects.map(id => <button type="button" className="opt" key={id} onClick={() => select(id)}>{SAMPLES[id].subject}</button>)}
+          {subjects.map(id => <button type="button" className="opt" key={id} onClick={() => select(id)}>{showMismatch && subjects.length === 1 ? SAMPLES[id].topic : SAMPLES[id].subject}</button>)}
         </div>
-        <button type="button" className="lk" onClick={() => select(subjects[0])}>Bilge seçsin</button>
+        {subjects.length > 1 && <button type="button" className="lk" onClick={() => select(subjects[0])}>Bilge seçsin</button>}
+        {goal === "genel" && <GuestGoalInput topic onChoose={text => {
+          const id = matchGuestSubject(text, subjects, true);
+          if (!id) return false;
+          select(id);
+          return true;
+        }} />}
       </> : stage === "sound" ? <>
         <h2>{lesson.topic}</h2>
         <p>Cihazının Türkçe sesiyle dinleyebilir ya da yazıyla ilerleyebilirsin.</p>

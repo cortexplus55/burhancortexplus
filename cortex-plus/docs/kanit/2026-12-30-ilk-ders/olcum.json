@@ -1,0 +1,216 @@
+{
+  "scope": "Chromium, yerel gerçek ekranlar, yapay hesap ve servis. Ölçüler CSS pikseli. over = iç genişlik farkı. cta = ana düğme sayısı. min = zemin ile metin arasındaki en düşük kontrast.",
+  "preview": {
+    "360-light-100": {
+      "over": 0,
+      "top": 495.90625,
+      "bottom": 718,
+      "height": 50.3125,
+      "cta": 1,
+      "viewport": 740
+    },
+    "360-light-125": {
+      "over": 0,
+      "top": 495.90625,
+      "bottom": 718,
+      "height": 50.3125,
+      "cta": 1,
+      "viewport": 740
+    },
+    "360-light-200": {
+      "over": 0,
+      "top": 495.90625,
+      "bottom": 718,
+      "height": 50.3125,
+      "cta": 1,
+      "viewport": 740
+    },
+    "360-dark-100": {
+      "over": 0,
+      "top": 494.90625,
+      "bottom": 718,
+      "height": 50.3125,
+      "cta": 1,
+      "viewport": 740
+    },
+    "360-dark-125": {
+      "over": 0,
+      "top": 494.90625,
+      "bottom": 718,
+      "height": 50.3125,
+      "cta": 1,
+      "viewport": 740
+    },
+    "360-dark-200": {
+      "over": 0,
+      "top": 494.90625,
+      "bottom": 718,
+      "height": 50.3125,
+      "cta": 1,
+      "viewport": 740
+    },
+    "390-light-100": {
+      "over": 0,
+      "top": 592.140625,
+      "bottom": 822,
+      "height": 56,
+      "cta": 1,
+      "viewport": 844
+    },
+    "390-light-125": {
+      "over": 0,
+      "top": 592.140625,
+      "bottom": 822,
+      "height": 56,
+      "cta": 1,
+      "viewport": 844
+    },
+    "390-light-200": {
+      "over": 0,
+      "top": 592.140625,
+      "bottom": 822,
+      "height": 56,
+      "cta": 1,
+      "viewport": 844
+    },
+    "390-dark-100": {
+      "over": 0,
+      "top": 591.140625,
+      "bottom": 822,
+      "height": 56,
+      "cta": 1,
+      "viewport": 844
+    },
+    "390-dark-125": {
+      "over": 0,
+      "top": 591.140625,
+      "bottom": 822,
+      "height": 56,
+      "cta": 1,
+      "viewport": 844
+    },
+    "390-dark-200": {
+      "over": 0,
+      "top": 591.140625,
+      "bottom": 822,
+      "height": 56,
+      "cta": 1,
+      "viewport": 844
+    },
+    "430-light-100": {
+      "over": 0,
+      "top": 678.390625,
+      "bottom": 910,
+      "height": 56,
+      "cta": 1,
+      "viewport": 932
+    },
+    "430-light-125": {
+      "over": 0,
+      "top": 678.390625,
+      "bottom": 910,
+      "height": 56,
+      "cta": 1,
+      "viewport": 932
+    },
+    "430-light-200": {
+      "over": 0,
+      "top": 678.390625,
+      "bottom": 910,
+      "height": 56,
+      "cta": 1,
+      "viewport": 932
+    },
+    "430-dark-100": {
+      "over": 0,
+      "top": 677.390625,
+      "bottom": 910,
+      "height": 56,
+      "cta": 1,
+      "viewport": 932
+    },
+    "430-dark-125": {
+      "over": 0,
+      "top": 677.390625,
+      "bottom": 910,
+      "height": 56,
+      "cta": 1,
+      "viewport": 932
+    },
+    "430-dark-200": {
+      "over": 0,
+      "top": 677.390625,
+      "bottom": 910,
+      "height": 56,
+      "cta": 1,
+      "viewport": 932
+    }
+  },
+  "plan": {
+    "secim-360": {
+      "bg": "rgb(241, 244, 249)",
+      "colors": [
+        "rgb(11, 18, 32)",
+        "rgb(71, 85, 105)"
+      ],
+      "min": 6.873424195005415,
+      "buttons": [
+        44,
+        44
+      ],
+      "over": 0
+    },
+    "secim-390": {
+      "bg": "rgb(15, 15, 18)",
+      "colors": [
+        "rgb(255, 255, 255)",
+        "rgb(154, 154, 164)"
+      ],
+      "min": 6.863932605991114,
+      "buttons": [
+        44,
+        44
+      ],
+      "over": 0
+    },
+    "ayri-390": {
+      "bg": "rgb(255, 255, 255)",
+      "colors": [
+        "rgb(32, 29, 57)",
+        "rgb(94, 89, 116)"
+      ],
+      "min": 6.651718370016581,
+      "buttons": [
+        44,
+        44
+      ],
+      "over": 0
+    },
+    "secim-430": {
+      "bg": "rgb(241, 244, 249)",
+      "colors": [
+        "rgb(11, 18, 32)",
+        "rgb(71, 85, 105)"
+      ],
+      "min": 6.873424195005415,
+      "buttons": [
+        48.25,
+        48.25
+      ],
+      "over": 0
+    },
+    "ayri-430": {
+      "bg": "rgb(255, 255, 255)",
+      "colors": [
+        "rgb(32, 29, 57)",
+        "rgb(94, 89, 116)"
+      ],
+      "min": 6.651718370016581,
+      "buttons": [
+        48.25,
+        48.25
+      ],
+      "over": 0
+    }
+  }
+}

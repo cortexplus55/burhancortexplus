@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { missingRelation } from "@/lib/learning/missing-column";
-import { loadNotificationPreferences } from "@/lib/notifications/preferences";
+import { loadNotificationPreferences, loadPreferencesMap } from "@/lib/notifications/preferences";
 import { pushConfigured, sendPushToUsers } from "@/lib/notifications/push";
 
 /**
@@ -72,6 +72,26 @@ function rowOf(input: NotifyInput) {
     action_url: safeActionUrl(input.actionUrl),
     dedupe_key: input.dedupeKey ? input.dedupeKey.slice(0, 200) : null,
   };
+}
+
+/**
+ * Çalışma sayfasından ayrılan öğrenci için ilk hazırlığın kalıcı çan kaydı.
+ * Eğitim tercihi ve K062 kotası geçerli. Eski anahtarsız tabloya veya ayrıca
+ * telefon gönderimine düşme. Bildirim sorunu dosyayı yeniden işleme nedeni değil.
+ */
+export async function recordFirstMaterialsReady(service: SupabaseClient, userId: string, prepId: string) {
+  try {
+    const preferences = (await loadPreferencesMap(service, [userId]))?.get(userId);
+    if (!preferences?.inAppNotifications || preferences.legacy) return;
+    await insertKeyed(service, [rowOf({
+      userId, kind: "study_reminder", title: "Çalışma planın hazır",
+      body: "Kalan sayfaların işlendi. Planını açıp kaldığın yerden devam edebilirsin.",
+      actionUrl: "/deneme-sinavlari/" + encodeURIComponent(prepId),
+      dedupeKey: "first_materials_ready:" + prepId,
+    })]);
+  } catch {
+    console.error("first_materials_notice_failed");
+  }
 }
 
 /** Tek bildirim. Öğrenci uygulama içi bildirimi kapattıysa (hesap bildirimleri hariç) yazılmaz. Hiçbir zaman atmaz. */

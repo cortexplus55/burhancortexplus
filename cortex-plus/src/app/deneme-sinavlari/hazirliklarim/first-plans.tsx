@@ -22,7 +22,7 @@ export function FirstPlan({ id, title, tasks, status }: { id: string; title: str
     } catch { setError(true); }
     finally { setBusy(false); }
   }
-  return <section id={`plan-${id}`} className="cp-exam-active-card my-3">
+  return <section id={`plan-${id}`} className="cp-exam-active-card cp-sample-plan my-3">
     <p className="text-sm text-[var(--cp-muted)]">İlk çalışma planım · {items.filter(t => t.completed).length} / {items.length}</p>
     <h2 className="cp-exam-active-title">{title}</h2>
     {items.map(task => <label className="flex min-h-11 items-center gap-3" key={task.id}>

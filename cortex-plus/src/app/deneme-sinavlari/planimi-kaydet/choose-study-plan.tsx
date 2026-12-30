@@ -46,7 +46,7 @@ export function ChooseStudyPlan({ owner, plans, failed }: { owner: string; plans
     }
   }
   return <div className="cp-exam-page">
-    <section className="cp-exam-active-card">
+    <section className="cp-exam-active-card cp-sample-plan">
       <h1 className="cp-exam-active-title">{old ? "Hangi planla devam edelim?" : "İlk çalışma planın"}</h1>
       {failed ? <>
         <p role="alert">Mevcut hazırlıklarına ulaşılamadı. Taslağın korunuyor.</p>

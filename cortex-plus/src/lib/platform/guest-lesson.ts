@@ -51,6 +51,19 @@ const prepared = {
     options: ["went", "go", "goes"], answer: 0,
     hint: "Yesterday, geçmiş zamanı işaret ediyor.", explanation: "Yesterday I went to school. Geçmiş zamanda go yerine went kullandık.",
   },
+  future: {
+    subject: "İngilizce", topic: "Gelecek zaman", minutes: 5,
+    follow: ["Bir tahminde bulun", "Will ile soru sor"],
+    lines: [
+      "Yarın için bir tahmin yapalım. İngilizcede tahminimizi will ile anlatabiliriz. Will’den sonra fiilin yalın biçimi gelir.",
+      "Bence yarın yağmur yağacak derken I think it will rain tomorrow deriz. Will’den sonra rains yerine rain kullandık.",
+      "Arkadaşının yarın arayacağını tahmin ediyorsun. Will’den sonra hangi sözcük gelir?",
+    ],
+    notes: ["will + fiil", "It will rain.", "She will … me."],
+    options: ["calls", "call", "called"], answer: 1,
+    hint: "She calls deriz. Ama will varsa fiile s veya geçmiş zaman eki ekleme.",
+    explanation: "She will call me tomorrow. Will’den sonra call yalın kaldı.",
+  },
   stats: {
     subject: "İstatistik", topic: "Ortanca değer", minutes: 6,
     follow: ["Çift sayıda veriyi sırala", "Ortalama ile karşılaştır"],
@@ -86,13 +99,32 @@ export function guestSubjects({ goal, detail }: Pick<FirstRunAnswers, "goal" | "
   return ["math", "physics", "english"];
 }
 
-export function allowedSample(subjects: SampleId[], id: SampleId) {
+export function allowedSample(subjects: SampleId[], id: SampleId, general = false) {
+  if (id === "rank") return general;
+  if (id === "future") return subjects.includes("english");
   return subjects.includes(id) || (subjects.includes("math") && (id === "fraction" || id === "ratio"));
 }
 
 export function previewLesson(id: SampleId, seed: number): Sample {
-  if (id === "fraction" || id === "ratio") return arithmeticExample(id, seed);
+  if (id === "fraction" || id === "ratio" || id === "rank") return arithmeticExample(id, seed);
   return prepared[id];
+}
+
+// One small random number for the free examples, never the chosen topic or the transcript.
+// A replay after closing the sheet or the tab keeps the board, hint and answer together.
+export function guestExampleSeed() {
+  const key = "cp.guest.seed.1";
+  const now = Date.now();
+  const next = Math.floor(Math.random() * 256);
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw && raw.length < 80) {
+      const [seed, at] = raw.split(":").map(Number);
+      if (Number.isInteger(seed) && seed >= 0 && seed < 256 && at <= now && now - at < GUEST_TTL) return seed;
+    }
+    localStorage.setItem(key, next + ":" + now);
+  } catch { /* Storage is optional. Generation stays local. */ }
+  return next;
 }
 
 export function readGuest(raw: string | null, now: number): GuestDraft | null {
@@ -102,7 +134,7 @@ export function readGuest(raw: string | null, now: number): GuestDraft | null {
     if (!Number.isSafeInteger(at) || at > now || now - at >= GUEST_TTL) return null;
     if (!GOALS.some(g => g.id === goal)) return null;
     if (goal === "genel" ? detail !== "" : !goalDetail(goal, detail)) return null;
-    if (!allowedSample(guestSubjects({ goal, detail }), sample)) return null;
+    if (!allowedSample(guestSubjects({ goal, detail }), sample, goal === "genel")) return null;
     return { goal, detail, sample };
   } catch { return null; }
 }

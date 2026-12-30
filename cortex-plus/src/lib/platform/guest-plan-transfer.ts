@@ -127,5 +127,5 @@ export function samplePrompt(key: unknown) {
   const draft = typeof key === "string" ? parseSampleStatus(key) : null;
   if (draft?.goal !== "genel") return "";
   const sample = SAMPLES[draft.sample];
-  return sample.subject + " dersinde “" + sample.topic + "” konusunu bir örnekle anlat.";
+  return "Sınavsız öğrenmek istiyorum. " + sample.subject + " dersinde “" + sample.topic + "” konusunu bir örnekle anlat.";
 }

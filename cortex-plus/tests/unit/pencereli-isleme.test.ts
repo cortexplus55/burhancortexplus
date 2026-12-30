@@ -364,3 +364,36 @@ describe("K010 · ekrandan bağımsız belge işçisi", () => {
     },
   );
 });
+
+describe("K010 · çalışma ekranı kapalıyken uygulama içi bitiş", () => {
+  it("yarıda kalan iş, aynı anda iki devam ve geri dönüş yalnız bir hesap bildirimi bırakır", async () => {
+    const world = seed({ total: 80, readThrough: 12, head: true });
+    const clock = { t: 0 };
+    wire(world, clock);
+    const work = { userId: USER, prepId: PREP, now: () => clock.t };
+    const notices = () => world.db.tables.in_app_notifications ?? [];
+    expect((await advancePendingMaterials(world.service, { ...work, budgetMs: 1 })).state).toBe("deadline");
+    expect(notices()).toHaveLength(0);
+    const both = await Promise.all([advancePendingMaterials(world.service, work), advancePendingMaterials(world.service, work)]);
+    expect(both.map(x => x.state).sort()).toEqual(["busy","done"]);
+    await advancePendingMaterials(world.service, work);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toMatchObject({ user_id: USER, action_url: "/deneme-sinavlari/" + PREP,
+      dedupe_key: "first_materials_ready:" + PREP, kind: "study_reminder" });
+    expect(JSON.stringify(notices())).not.toContain("Tarih Kitabı");
+    expect(vi.mocked(commitDocumentCredits).mock.calls.filter(([, , id]) => id === BOOK)).toHaveLength(1);
+  });
+
+  it.each(["muted", "deleted", "failed", "waiting"])("%s durumunda hazır mesajı yazılmaz", async mode => {
+    const world = seed({ total: 80, readThrough: 12, head: true });
+    const clock = { t: 0 };
+    wire(world, clock);
+    const book = world.db.tables.documents[0];
+    if (mode === "muted") world.db.tables.user_notification_preferences = [{ user_id: USER, in_app_notifications: false }];
+    if (mode === "deleted") book.deleted_at = new Date().toISOString();
+    if (mode === "failed") book.status = "failed";
+    if (mode === "waiting") book.status = "pending";
+    await runChain(world, clock);
+    expect(world.db.tables.in_app_notifications ?? []).toHaveLength(0);
+  });
+});

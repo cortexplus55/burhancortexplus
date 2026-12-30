@@ -243,6 +243,7 @@ export function NativeFirstRun({ onClose, initialGuest = false }: { onClose: () 
   // U1 (bayrak ui.v2.ilkdeneyim, genel): beş adım; sonra doğrudan "Planını kaydet". Yapılandırma gelmeden 12 adım.
   const [guided, setGuided] = useState(initialGuest);
   const [examBranch, setExamBranch] = useState<"exam" | "school" | "central">("exam");
+  const [unmatchedTopic, setUnmatchedTopic] = useState(false);
   const [preferred, setPreferred] = useState<GuestTarget["sample"]>();
   const [moreSignup, setMoreSignup] = useState(false);
   const [draft, setDraft] = useState<GuestDraft | null>(() => initialGuest ? resumeGuest() : null);
@@ -991,7 +992,7 @@ export function NativeFirstRun({ onClose, initialGuest = false }: { onClose: () 
 
   let screen: ReactNode = null;
 
-  function chooseTarget({ goal, detail, sample }: GuestTarget) {
+  function chooseTarget({ goal, detail, sample }: GuestTarget, fromText = false) {
     if (busy.current) return;
     void triggerHaptic("light");
     finishPlanTransfer();
@@ -999,6 +1000,7 @@ export function NativeFirstRun({ onClose, initialGuest = false }: { onClose: () 
     setResume(false);
     setSaveApproved(false);
     setMoreSignup(false);
+    setUnmatchedTopic(fromText && !sample);
     setPreferred(sample);
     setAnswers({ ...EMPTY_ANSWERS, goal, detail });
     if (goal === "genel" || detail) openSheet("preview");
@@ -1031,7 +1033,7 @@ export function NativeFirstRun({ onClose, initialGuest = false }: { onClose: () 
           {!sheetOpen && <GuestGoalInput onChoose={text => {
             const target = parseGuestGoal(text);
             if (!target) return false;
-            chooseTarget(target);
+            chooseTarget(target, true);
             return true;
           }} />}
         </> : examBranch === "school" ? <>
@@ -1892,7 +1894,7 @@ export function NativeFirstRun({ onClose, initialGuest = false }: { onClose: () 
                 <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
                   <Icon name="cross" size={16} width={2.4} />
                 </button>
-                {guided ? <GuestLesson answers={answers} preferred={preferred} closing={ui.sheetOut || ui.leaving || checkingAccount} resume={resume ? draft : null}
+                {guided ? <GuestLesson answers={answers} preferred={preferred} unmatchedTopic={unmatchedTopic} closing={ui.sheetOut || ui.leaving || checkingAccount} resume={resume ? draft : null}
                   onSave={next => void saveGuestPlan(next)} /> : <FirstLessonPreview closing={ui.sheetOut || ui.leaving} onContinue={() => {
                   patch({ sheet: "" });
                   forward();

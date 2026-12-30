@@ -416,3 +416,60 @@ it("K001 · kesintide beklemeyi sınırlar ve mevcut hesap girişini açık tuta
   expect(await screen.findByRole("button", { name: /Hemen Başla/ }, { timeout: 5000 })).toBeTruthy();
   expect(screen.getByRole("button", { name: /Giriş yap/i })).toBeTruthy();
 });
+
+it("sınavsız konu · eşleşmeyen metni düzelt, tek örneği beklet ve kapatıp ücretsiz tekrar dinle", async () => {
+  guided = true;
+  await act(async () => { render(<NativeFirstRun onClose={vi.fn()} />); });
+  tap("Bir konuyu öğrenmek istiyorum");
+  const enter = (phrase: string) => {
+    fireEvent.change(screen.getByLabelText("Ya da konunu anlat"), { target:{value:phrase} });
+    tap("Örneği aç");
+  };
+  enter("Matematikte türev öğrenmek istiyorum");
+  expect(screen.getByText(/doğrulanmış bir örnek bulamadım/)).toBeTruthy();
+  expect(screen.queryByText("Yüzde hesabı")).toBeNull();
+  const phrase = "Matrisin rankını öğrenmek istiyorum";
+  enter(phrase);
+  tap("Sesli başla");
+  await waitFor(() => expect(spoken).toHaveLength(1));
+  end(0);
+  await waitFor(() => expect(spoken).toHaveLength(2));
+  const firstExample = spoken[1].text;
+  end(1);
+  await waitFor(() => expect(spoken).toHaveLength(3));
+  end(2);
+  tap("Kapat");
+  await waitFor(() => expect(screen.queryByRole("dialog", {name:"Örnek ders"})).toBeNull());
+  tap("Bir konuyu öğrenmek istiyorum");
+  enter(phrase);
+  tap("Sesli başla");
+  await waitFor(() => expect(spoken).toHaveLength(4));
+  end(3);
+  await waitFor(() => expect(spoken[4].text).toBe(firstExample));
+  end(4);
+  await waitFor(() => expect(spoken[5].text).toBe(spoken[2].text));
+  end(5);
+  const count = spoken[5].text.match(/[1-9]/g)!.length;
+  tap(String(count === 1 ? 2 : 1));
+  expect(screen.getByText(/Değerleri toplama/)).toBeTruthy();
+  tap(String(count));
+  expect(screen.getByText(/Doğru!/)).toBeTruthy();
+  tap("Planımı gör");
+  expect(screen.getByText("Matrisin rankı")).toBeTruthy();
+  expect(JSON.stringify([localStorage,sessionStorage])).not.toContain(phrase);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("tek ders seçeneği de olsa desteklenmeyen zaman için öğrenci seçmeden plana geçmez", async () => {
+  guided = true;
+  await act(async () => { render(<NativeFirstRun onClose={vi.fn()} />); });
+  tap("Bir sınava hazırlanıyorum");
+  fireEvent.change(screen.getByLabelText("Ya da hedefini anlat"), { target:{value:"YDS için İngilizce şimdiki zaman"} });
+  tap("Hedefimle devam et");
+  expect(await screen.findByText(/doğrulanmış bir örnek bulamadım/)).toBeTruthy();
+  expect(screen.queryByText("Sessiz başla")).toBeNull();
+  expect(screen.queryByText("Planımı gör")).toBeNull();
+  tap("Geçmiş zaman");
+  expect(screen.getByText("Sessiz başla")).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
+});

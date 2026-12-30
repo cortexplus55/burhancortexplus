@@ -1,3 +1,4 @@
+import { noExamRequested } from "@/lib/teacher/lesson-path";
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -113,6 +114,7 @@ describe("K008 · planı koruyarak derse başlama", () => {
     expect(href.pathname).toBe("/ogretmen");
     expect(href.searchParams.get("gonder")).toBe(kind);
     expect(samplePrompt(href.searchParams.get("ilk"))).toContain("Geçmiş zaman");
+    expect(noExamRequested(samplePrompt(href.searchParams.get("ilk")))).toBe(true);
     expect(sampleSetup(href.searchParams.get("ilk"),mode)).toBeNull();
     expect(samplePrompt(href.searchParams.get("ilk") + ":yabancı")).toBe("");
     expect(samplePrompt("sample-v1:genel::kullanıcı")).toBe("");

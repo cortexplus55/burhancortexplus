@@ -191,3 +191,19 @@ it("K010 · geçersiz yanıtta bekler, aynı anda iki yoklama tek bitiş bildiri
   expect(screen.queryByText(/Kalan tüm sayfalar/)).toBeNull();
   expect(refresh).toHaveBeenCalledTimes(1);
 });
+
+it("K010 · son bozuk belgeyi kaldırmak başarı bildirimi sayılmaz", async () => {
+  vi.useFakeTimers();
+  let removed = false;
+  mockFetch(({url, method}) => {
+    if (url === ADVANCE) return {status:200,body:{state:"failed",failed:{fileName:"bozuk.pdf",retryable:false}}};
+    if (method === "DELETE") removed = true;
+    return {status:200,body:{materials:removed ? [] : [material({fileName:"bozuk.pdf", status:"failed"})]}};
+  });
+  render(<PendingMaterialsBanner prepId={PREP} initialPending={1} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  fireEvent.click(screen.getByText("Okunamayanları kaldır"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(4500); });
+  expect(removed).toBe(true);
+  expect(screen.queryByText(/Kalan tüm sayfalar/)).toBeNull();
+});

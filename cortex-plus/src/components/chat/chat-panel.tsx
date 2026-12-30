@@ -2174,7 +2174,7 @@ function ChatPanelSession({
       setDocumentUnavailable(false);
     }
     // Mobil karşılama öğrenme tarzı sormaz. “Fotosentez” gibi yalın konu adını da normal ders isteği olarak gönder.
-    const welcomeAnswer = v3 && (options?.welcomeAnswer ?? (!nativeApp && !(pdfStudyDraft && introDocumentId.current) && messages.length > 0 && messages.every((item) => item.local)));
+    const welcomeAnswer = v3 && (options?.welcomeAnswer ?? (!nativeApp && !introDocumentId.current && messages.length > 0 && messages.every((item) => item.local)));
     if (v3) stopSpeaking();
     // Belgeyle konuşurken ders etiketi eklenmez: konu belgeden belli.
     const prefixed =
@@ -3211,6 +3211,9 @@ function ChatPanelSession({
       setDocumentUnavailable(false);
       clearPending();
       setLessonAttachment(null);
+      // Dosya önizlemesi kapanınca mobil ana ekran taslağı tekrar gizlemesin.
+      // İlk dersin yerel selamı yalnız boş sohbette açılır. Gönderim öğrenciye ait.
+      if (!messages.length && !prepId && !examChrome) openWelcome();
       typedRef.current = null;
       setInput(value => !value.trim() ? GENERAL_PDF_PROMPT : noExamRequested(value) ? value : "Sınavsız öğrenmek istiyorum. " + value);
       requestAnimationFrame(() => composerRef.current?.focus());

@@ -20,6 +20,7 @@ import { clearDocumentWaitMarkers, runCourseMapRound } from "@/lib/documents/pdf
 import { fastAllowedFor } from "@/lib/learning/fast-access";
 import { attachDocumentsToPrep } from "@/lib/learning/prep-attach";
 import { clearPendingMaterials, listPendingMaterials } from "@/lib/learning/pending-materials";
+import { recordFirstMaterialsReady } from "@/lib/notifications/in-app";
 import { prepSourceDocumentIds } from "@/lib/learning/prep-source";
 
 /*
@@ -267,6 +268,7 @@ export async function advancePendingMaterials(
     const fast = await fastAllowedFor(service, input.userId).catch(() => false);
     const materials = await listPendingMaterials(service, { prepId: input.prepId, userId: input.userId });
     if (!materials) return { ...result, state: "failed" };
+    let allAttached = materials.length > 0;
     for (const material of materials) {
       if (material.status === "pending") {
         // Yüklemesi yarım belge: öbürleri onu beklemez ama sıra bozulmasın diye burada durulur.
@@ -283,10 +285,22 @@ export async function advancePendingMaterials(
         timeLeft,
         result,
       });
+      if (outcome === "removed") {
+        allAttached = false;
+        continue;
+      }
       if (outcome !== "done") {
         result.state = outcome;
         return result;
       }
+    }
+    if (allAttached) {
+      // Yeni eklenen veya silinemeyen bir bekleyen satır, boş bir ilk okuma
+      // ya da bağlantı hatası tamamlanma kanıtı değildir.
+      const { count, error } = await service.from("exam_prep_pending_materials")
+        .select("document_id", { count: "exact", head: true })
+        .eq("prep_id", input.prepId).eq("user_id", input.userId);
+      if (!error && count === 0) await recordFirstMaterialsReady(service, input.userId, input.prepId);
     }
     result.state = "done";
     return result;
@@ -308,7 +322,7 @@ async function advanceDocument(
     timeLeft: () => number;
     result: AdvanceResult;
   },
-): Promise<Exclude<AdvanceState, "busy">> {
+): Promise<Exclude<AdvanceState, "busy"> | "removed"> {
   const { userId, prepId, documentId } = ctx;
   // Kapanıştaki atamaları TypeScript daraltmasın diye kutuda.
   const run: { reading: Promise<void> | null; readFailure: { code: string; retryable: boolean } | null } = {
@@ -397,7 +411,7 @@ async function advanceDocument(
       if (state === "unavailable") return fail(null, "processing_failed", true);
       if (!state) {
         await clearPendingMaterials(service, { prepId, userId, documentIds: [documentId] });
-        return "done";
+        return "removed";
       }
       // Eski yoldan (bütün belge) eklenmiş: yapılacak bir şey yok.
       if (sources.includes(documentId)) {

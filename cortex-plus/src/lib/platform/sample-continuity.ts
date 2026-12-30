@@ -30,6 +30,11 @@ export function bindPreview(draft: GuestDraft, owner: string) {
 
 export type ExampleLink = { connection: string; example: string };
 const examples: Record<SampleId, ExampleLink & { topics: string[] }> = {
+  rank: {
+    topics:["matrisin rankı", "matris rankı"],
+    connection:"Pozitif tekil değerleri saymıştın. Şimdi eşit olan iki değeri düşün.",
+    example:"Tekil değerler 5, 5 ve 0 ise iki ayrı pozitif değer sayılır. Rank 2 olur.",
+  },
   ratio: {
     topics:["doğru orantı", "oran ve orantı", "oran orantı"],
     connection:"Tarifte kişi başına düşeni buldun. Şimdi aynı yolu birim fiyat için deneyelim.",
@@ -54,6 +59,11 @@ const examples: Record<SampleId, ExampleLink & { topics: string[] }> = {
     topics:["geçmiş zaman", "simple past", "simple past tense", "past simple", "ingilizce geçmiş zaman"],
     connection:"Örnekte “go” fiilinin geçmişini buldun, bu kez “eat” fiiline bakalım.",
     example:"I eat an apple every day. → Yesterday I ate an apple.",
+  },
+  future: {
+    topics:["gelecek zaman", "simple future", "future simple", "ingilizce gelecek zaman"],
+    connection:"Tahmininde will’den sonra yalın fiil kullandın. Şimdi bir soru soralım.",
+    example:"She will call. → Will she call? Will başa gelir, call yine yalın kalır.",
   },
   stats: {
     topics:["ortanca değer", "medyan", "medyan (ortanca)"],
@@ -80,7 +90,7 @@ export function takeExample(owner: string, topic?: string | null, subject?: stri
     const line = examples[hint.sample as SampleId];
     const label = normalize(topic);
     if (!line.topics.includes(label)) return null;
-    if (label === "geçmiş zaman" && !/ingilizce|english|yds/.test(normalize(subject))) return null;
+    if ((label === "geçmiş zaman" || label === "gelecek zaman") && !/ingilizce|english|yds/.test(normalize(subject))) return null;
     return { connection: line.connection, example:line.example };
   } catch { return null; }
 }
