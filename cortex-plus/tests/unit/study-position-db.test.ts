@@ -32,3 +32,24 @@ it("yalnız doğru sürüm ilerler, silme sonrası gecikmiş ilk yazım çalış
     }
   } finally { await db.close(); }
 }, 120_000);
+
+it("izole geri yükleme genel okuma iznini özel tahta tablosuna taşımaz", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`CREATE ROLE anon;
+      CREATE ROLE authenticated;
+      CREATE ROLE service_role;
+      CREATE TABLE public.board_lessons (id int PRIMARY KEY);
+      CREATE TABLE public.podcasts (id int PRIMARY KEY);`);
+    const rehearsal = readFileSync("scripts/geri-yukleme-provasi.sh","utf8");
+    const grants = rehearsal.match(/GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;[\s\S]*?GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;/);
+    expect(grants).not.toBeNull();
+    await db.exec(grants![0]);
+    await db.exec(migration("migrations"));
+    const privileges = await db.query(`SELECT
+      has_table_privilege('anon','public.board_lessons','SELECT') AS visitor,
+      has_table_privilege('authenticated','public.board_lessons','SELECT') AS student,
+      has_table_privilege('service_role','public.board_lessons','SELECT') AS service`);
+    expect(privileges.rows).toEqual([{visitor:false,student:false,service:true}]);
+  } finally { await db.close(); }
+}, 120_000);

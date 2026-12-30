@@ -5,7 +5,9 @@
 
 - **K029**. Dördüncü sorudaki 241 yeni turdan sonra üçüncü soru [önceden boştu](kanit/2026-12-30-cihaz/q3-once.png). Soru sürümüne göre sınırlı okumayla [aynı konuşma döndü](kanit/2026-12-30-cihaz/q3-sonra.png). Değişen anahtar ve diğer hesap eski yanıta erişemedi.
 - **K057 ve K082**. Sekme izni hesap kaydı başlatmadı. Açık hesap kaydıyla iki cihaz arasında aynı ders, adım, kalem, yazı ve öğretmen işareti taşındı. Geç yazım 409, iptal edilen oturum 403, geçerli oturum 200 aldı. Kayıt varken şema geri alma durdu.
-- **9.4**. Cihaz değişiminde denemenin bitiş zamanı ve iki cevap korundu. Aynı teslim aynı kimliği döndürdü. Stüdyo podcast satırı sessiz açıldı. Dokuz devirde yeni kredi hareketi yoktu. Toplam 15 tarayıcı senaryosu ve 400 yerel test geçti. Donanım, gerçek kimlik ve ses testi ile #945 teslim belirsizliği açık.
+- **9.4**. Cihaz değişiminde denemenin bitiş zamanı ve iki cevap korundu. Aynı teslim aynı kimliği döndürdü. Stüdyo podcast satırı sessiz açıldı. Dokuz devirde yeni kredi hareketi yoktu. Toplam 15 tarayıcı senaryosu ve 401 yerel test geçti. Donanım, gerçek kimlik ve ses testi ile #945 teslim belirsizliği açık.
+
+- **Geri yükleme provası**. [İlk kontrolde](https://github.com/cortexplus55/burhancortexplus/actions/runs/52805115207/job/163452251453) genel okuma izni yalnız sunucuya ait tahta tablosunu da kapsadı. PostgreSQL 17'de yeniden üretildi. İzole prova betiği tablonun asıl izinlerini koruyunca 63. kontrol geçti. Bu bulgu canlı erişim veya veri ifşası kanıtı değildir.
 
 ## 30 Aralık · Kart kaydı, fotoğraflı soru ve öğretmene geri dönüş
 

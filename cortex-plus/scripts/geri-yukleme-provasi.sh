@@ -141,6 +141,9 @@ sql <<'SQL'
 SET client_min_messages = error;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+-- --no-privileges kaynağın bu istisnasını taşımaz. 20261211170000_tahta_dersleri
+-- uyarınca kişisel tahta ve defter satırlarına yalnız sunucu erişebilir.
+REVOKE ALL ON public.board_lessons FROM PUBLIC, anon, authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.is_admin(uuid) FROM PUBLIC, anon;
