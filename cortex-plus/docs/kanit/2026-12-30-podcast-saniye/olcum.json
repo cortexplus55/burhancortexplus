@@ -1,0 +1,187 @@
+[
+  {
+    "source": 7.069196,
+    "playing": 0,
+    "rate": 1,
+    "seekable": 1,
+    "width": "360",
+    "theme": "light",
+    "font": "16px",
+    "ms": null,
+    "player": "oldseconds2"
+  },
+  {
+    "width": "360",
+    "theme": "light",
+    "font": "16px",
+    "source": 7.199923,
+    "ms": 7200,
+    "playing": 7.2,
+    "rate": 1,
+    "seekable": 1,
+    "balance": 100,
+    "player": "studiofinal"
+  },
+  {
+    "width": "390",
+    "theme": "dark",
+    "font": "20px",
+    "source": 7.101271,
+    "ms": 7101,
+    "playing": 7.101,
+    "rate": 1.25,
+    "seekable": 1,
+    "balance": 100,
+    "player": "studiofinal"
+  },
+  {
+    "width": "430",
+    "theme": "light",
+    "font": "16px",
+    "source": 7.10106,
+    "ms": 7101,
+    "playing": 7.101,
+    "rate": 1,
+    "seekable": 1,
+    "balance": 100,
+    "player": "studiofinal"
+  },
+  {
+    "width": "360",
+    "theme": "dark",
+    "font": "16px",
+    "source": 7.10358,
+    "ms": 7104,
+    "playing": 7.104,
+    "rate": 1,
+    "seekable": 1,
+    "balance": 100,
+    "player": "studiofinal"
+  },
+  {
+    "width": "390",
+    "theme": "light",
+    "font": "20px",
+    "source": 7.108445,
+    "ms": 7108,
+    "playing": 7.108798,
+    "rate": 1.25,
+    "seekable": 1,
+    "balance": 100,
+    "player": "studiofinal"
+  },
+  {
+    "width": "430",
+    "theme": "dark",
+    "font": "16px",
+    "source": 7.120557,
+    "ms": 7121,
+    "playing": 7.121,
+    "rate": 1,
+    "seekable": 1,
+    "balance": 100,
+    "player": "studiofinal"
+  },
+  {
+    "width": "360",
+    "theme": "light",
+    "font": "16px",
+    "source": 7.10622,
+    "ms": 7106,
+    "playing": 7.106,
+    "rate": 1,
+    "seekable": 1,
+    "resume": [
+      7.218231,
+      7.217892,
+      0.0
+    ],
+    "balance": 100,
+    "player": "prepfinal"
+  },
+  {
+    "width": "390",
+    "theme": "dark",
+    "font": "20px",
+    "source": 7.066719,
+    "ms": 7066,
+    "playing": 7.066,
+    "rate": 1,
+    "seekable": 1,
+    "resume": [
+      7.273362,
+      7.273024,
+      0.003506
+    ],
+    "balance": 100,
+    "player": "prepfinal"
+  },
+  {
+    "width": "430",
+    "theme": "light",
+    "font": "16px",
+    "source": 7.069071,
+    "ms": 7069,
+    "playing": 7.070118,
+    "rate": 1,
+    "seekable": 1,
+    "resume": [
+      7.306864,
+      7.30665,
+      0.001784
+    ],
+    "balance": 100,
+    "player": "prepfinal"
+  },
+  {
+    "width": "360",
+    "theme": "dark",
+    "font": "16px",
+    "source": 7.060792,
+    "ms": 7061,
+    "playing": 7.061,
+    "rate": 1,
+    "seekable": 1,
+    "resume": [
+      7.194325,
+      7.194161,
+      0.0
+    ],
+    "balance": 100,
+    "player": "prepfinal"
+  },
+  {
+    "width": "390",
+    "theme": "light",
+    "font": "20px",
+    "source": 7.339999,
+    "ms": 7337,
+    "playing": 7.337,
+    "rate": 1,
+    "seekable": 1,
+    "resume": [
+      7.400935,
+      7.400786,
+      0.0
+    ],
+    "balance": 100,
+    "player": "prepfinal"
+  },
+  {
+    "width": "430",
+    "theme": "dark",
+    "font": "16px",
+    "source": 7.065074,
+    "ms": 7065,
+    "playing": 7.065,
+    "rate": 1,
+    "seekable": 1,
+    "resume": [
+      7.110097,
+      7.111666,
+      0.0
+    ],
+    "balance": 100,
+    "player": "prepfinal"
+  }
+]
