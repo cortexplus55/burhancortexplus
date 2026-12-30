@@ -144,3 +144,26 @@ it("K059 · kenar uzunluğuyla birlikte izdüşüm karesel büyür ve tüm ölç
     expect(observe("cell",edge).result).toBeCloseTo((6*edge**2)/(edge**3));
   }
 });
+
+it("K054 · basit faiz örneğinde oran oynar, anapara ve vade sabit, grafik ve metin tutarlı", () => {
+  const onPoint = vi.fn();
+  expect(experimentFor("Faiz artarsa ne olur?", "", "")).toBe("interest");
+  expect(experimentFor("Basit faiz", "", "")).toBe("interest");
+  for (const q of ["Politika faizi artarsa ne olur?", "Bileşik faizi göster", "Güncel faiz oranı kaç?", "Faiz artarsa enflasyon ne olur?"]) {
+    expect(experimentFor(q, "Basit faiz", "f(x)=x²")).toBeNull();
+  }
+  render(<LessonExperiment kind="interest" onPoint={onPoint}/>);
+  expect(screen.getByRole("link").getAttribute("href")).toMatch(/^https:\/\/acikders\.ankara\.edu\.tr\/.*#page=5$/);
+  expect(screen.getByText(/1.000 TL · 1 yıl · Tek ödeme · Vergi ve masraf yok/)).toBeTruthy();
+  for (const rate of [1,9,12]) {
+    fireEvent.change(screen.getByLabelText("Yıllık oran"), {target:{value:String(rate)}});
+    const result = observe("interest", rate);
+    expect(result.result).toBe(10 * rate);
+    expect(result.before).toBe(40);
+    expect(onPoint).toHaveBeenLastCalledWith(result.summary);
+    expect(screen.getByRole("img",{ name:new RegExp("Yıllık oran %"+rate+" iken bir yıllık faiz "+10*rate+" TL") })).toBeTruthy();
+  }
+  expect(() => observe("interest",13)).toThrow();
+  fireEvent.click(screen.getByText("Hafif görünüm"));
+  expect(screen.getByText(/40 TL → 120 TL/)).toBeTruthy();
+});

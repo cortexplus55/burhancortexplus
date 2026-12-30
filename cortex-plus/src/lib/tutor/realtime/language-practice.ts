@@ -1,3 +1,5 @@
+import { simpleInterestExample } from "@/lib/lab/lesson-experiment";
+
 const hints = ["Anahtar kelimeler", "Cümleyi başlat", "Cümleyi seslendir"] as const;
 const instructions = [
   "Yalnız iki veya üç anahtar kelime ver. Anlamlarını kısaca Türkçe söyle ve öğrencinin cümleyi kurmasını bekle.",
@@ -41,6 +43,7 @@ function requestedHelp(text: string, step: number) {
 
 function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
   let active = false;
+  let paused = false;
   let step = 0;
   let defer = false;
   let closing = false;
@@ -52,6 +55,7 @@ function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
     if (turn.role !== "user" || turn.final === false || turn.interrupted || turn.uncertain) continue;
     closing = false;
     const text = turn.text.normalize("NFC").toLocaleLowerCase("tr").trim().replace(/ıngiliz/gu,"ingiliz").replace(/[.!?…]+$/u, "").trim();
+    if (/(?:pratiği (?:bırak|bitir|özetle)|pratiğini bitir)/u.test(text)) paused = false;
     if (active && /^(?:(?:dil |konuşma )?pratiği bitir|dil pratiğini bitir|pratiği özetle)$/u.test(text)) {
       active = false;
       closing = true;
@@ -62,11 +66,15 @@ function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
       /serbest (?:sohbet|konuş)/u.test(text) ? "Serbest sohbet" : null;
     if (/(?:pratiği|pratik|diyaloğu|diyalog|rolü) (?:yapma(?:yalım)?|(?:yapmak |canlandırmak )?istemiyorum)(?!\p{L})/u.test(text)) {
       active = false;
+      paused = false;
       continue;
     }
     if (/(?:dil pratiği|konuşma pratiği|(?:ingilizce|almanca|fransızca|ispanyolca) (?:konuşalım|prati[kğ]|diyalo[gğ])|rol (?:yapalım|canlandır))/u.test(text) ||
         (lang && role && /diyalo[gğ]|rolü|canlandır|konuşalım|prati[kğ]/u.test(text))) {
-      if (!active) {
+      // A subject detour is reversible only on an explicit same-language return.
+      // A new session, a different language or an actual stop starts fresh.
+      const resume = paused && language === lang && /pratiğine (?:geri )?dön$/u.test(text);
+      if (!active && !resume) {
         choices?.clear();
         choices?.set("start", i);
         defer = false;
@@ -74,11 +82,17 @@ function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
         scene = null;
         language = null;
       }
+      if (resume) choices?.set("resume", i);
+      paused = false;
       active = true;
       step = 0;
     }
-    const newLesson = /(?:^|\s)(?:matematik|fizik|kimya|biyoloji|python|javascript|html|css|fonksiyon|kuvvet|hücre|sarkaç|eğik atış|kalb|gezegen|tutulma|berlin)\p{L}*.{0,48} (?:anlat|çalış|çöz|göster|öğret|aç|geç)(?:alım|elim|abilir misin|ebilir misin|sana|ir misin|ar mısın)?$/u.test(text);
-    if (newLesson || /(?:pratiği (?:bitir|bırak)|ders[eia] (?:geri )?dön|konu değiştir|başka konu)/u.test(text)) active = false;
+    const newLesson = /(?:^|\s)(?:matematik|fizik|kimya|biyoloji|python|javascript|html|css|fonksiyon|kuvvet|hücre|sarka[çc]|eğik atış|kalb|gezegen|tutulma|berlin)\p{L}*.{0,48} (?:anlat|çalış|çöz|göster|öğret|aç|geç)(?:alım|elim|abilir misin|ebilir misin|sana|ir misin|ar mısın)?$/u.test(text);
+    if (newLesson || simpleInterestExample(text)) {
+      if (active) paused = true;
+      active = false;
+    }
+    if (/(?:pratiği (?:bitir|bırak)|ders[eia] (?:geri )?dön|konu değiştir|başka konu)/u.test(text)) active = false;
     if (!active) continue;
     if (role && /geç|prati[kğ]|rol|canlandır|diyalo[gğ]|konuşalım/u.test(text)) {
       scene = role;

@@ -8,6 +8,25 @@ import { experiments, observe, type Experiment } from "@/lib/lab/lesson-experime
 
 function Model({kind,value}:{kind:Experiment;value:number}) {
   const ink = "var(--call-ink-blue,#7160ca)";
+  if (kind === "interest") {
+    const point = observe(kind, value);
+    const x = 40 + value * 18;
+    const y = 94 - point.result * 0.6;
+    return <svg viewBox="0 0 280 134" className="max-h-40 w-full" role="img"
+      aria-label={`Yıllık oran %${value} iken bir yıllık faiz ${point.label}. Her puan 10 TL.`}>
+      <path d="M40 18V94H265" stroke="currentColor" fill="none"/>
+      <path d="M40 94L256 22" stroke={ink} strokeWidth={2.5}/>
+      <path d={`M40 ${y}H${x}V94`} stroke="currentColor" strokeDasharray="3 3" fill="none"/>
+      <circle cx={x} cy={y} r="5" fill={ink}/>
+      <g fill="currentColor" fontSize="13">
+        <text x="4" y="13">Faiz (TL)</text><text x="262" y="130" textAnchor="end">Yıllık oran (%)</text>
+        {[0,4,8,12].map(rate => <g key={rate}>
+          <text x={40+18*rate} y="110" textAnchor="middle">{rate}</text>
+          <text x="34" y={98-6*rate} textAnchor="end">{rate*10}</text>
+        </g>)}
+      </g>
+    </svg>;
+  }
   if (kind === "quadratic") return <svg viewBox="0 0 280 118" aria-hidden="true" className="max-h-40 w-full">
     <path d="M18 6V100H264" stroke="currentColor" fill="none"/>
     <path d="M18 100Q129 100 240 10" fill="none" stroke={ink} strokeWidth={2.5}/>
@@ -48,12 +67,17 @@ export function LessonExperiment({ kind, onPoint, draft, onSave }: {
   const [started, setStarted] = useState(Boolean(saved));
   const output = observe(kind, value);
   const previous = observe(kind, spec.base);
+  const inputLabel = kind === "interest" ? "%" + value : value + " " + spec.unit;
   const changed = value !== spec.base;
   const feedback = !prediction ? "" : (prediction === (output.result > previous.result ? "up" : "down")
     ? "Tahminin tuttu. " : "Sonuç tahmininden farklı. ");
   return <div className="cx-lab-experiment">
     {toggle}
     <p>{spec.constant} · {spec.formula}</p>
+    {kind === "interest" && <p>Her 1 puanlık artış, yıllık faize 10 TL ekler.{" "}
+      <a className="underline" href="https://acikders.ankara.edu.tr/pluginfile.php/9319/mod_resource/content/2/Faiz%20Hesaplar%C4%B1%201.pdf#page=5"
+        target="_blank" rel="noopener noreferrer">Ankara Üniversitesi · Basit faiz, s. 5</a>
+    </p>}
     {!started && <label>{spec.variable} iki katına çıkarsa {spec.result.toLocaleLowerCase("tr")} ne olur?
       <select aria-label="İsteğe bağlı tahmin" value={prediction} onChange={event => {
         setPrediction(event.target.value);
@@ -78,8 +102,8 @@ export function LessonExperiment({ kind, onPoint, draft, onSave }: {
         <b>{row.label}</b>
       </div>)}
     </div>}
-    <label>{spec.variable} · {value} {spec.unit}
-      <input type="range" aria-label={spec.variable} aria-valuetext={value + " " + spec.unit + " · " + spec.result + " " + output.label} min={1} max={spec.max} step="1" value={value}
+    <label>{spec.variable} · {inputLabel}
+      <input type="range" aria-label={spec.variable} aria-valuetext={inputLabel + " · " + spec.result + " " + output.label} min={1} max={spec.max} step="1" value={value}
         onChange={event => {
           const next = Number(event.target.value);
           setPrediction("");

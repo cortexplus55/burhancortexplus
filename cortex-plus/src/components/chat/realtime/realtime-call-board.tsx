@@ -17,7 +17,7 @@ import { planetLabFor } from "@/lib/lab/planet-lab";
 import { asksProjectile } from "@/lib/lab/projectile";
 import type { Flight } from "./projectile-lab";
 import type { Swing } from "./pendulum-lab";
-import { experimentFor } from "@/lib/lab/lesson-experiment";
+import { explanationOnly, experimentFor } from "@/lib/lab/lesson-experiment";
 import { LessonExperiment, type ExperimentDraft } from "./lesson-experiment";
 import { hasLessonVisual, LessonVisual } from "./lesson-visual";
 import { BoardFigure } from "@/components/chat/realtime/board-figure";
@@ -76,16 +76,19 @@ function ScopedBoard({ scope, prepId, lessonAttemptId, board, onPoint, onLeaveSt
   const match = card?.match;
   const matchId = useId();
   const panelId = useId();
-  const topic = question + " " + title;
-  const canExplore = process.env.NEXT_PUBLIC_BILGE_LABS === "on" && board.complete !== false && onPoint &&
+  // A prior card can outlive the question. Never pick an unrelated lab from
+  // its title while the student is asking about interest rates.
+  const subject = /faiz/iu.test(question) ? "" : title;
+  const topic = question + " " + subject;
+  const canExplore = !explanationOnly(question) && process.env.NEXT_PUBLIC_BILGE_LABS === "on" && board.complete !== false && onPoint &&
     !/cevabı (?:verme|söyleme)|ipucu|ben çözeyim/u.test(topic.toLocaleLowerCase("tr"));
   const experiment = canExplore ? experimentFor(question, title, card?.body ?? "") : null;
   const code = canExplore && codeFor(topic);
   const projectile = canExplore && asksProjectile(topic);
   const pendulum = canExplore && asksPendulum(topic);
-  const space = canExplore && planetLabFor(question,title);
+  const space = canExplore && planetLabFor(question,subject);
   const heart = canExplore && heartLabFor(topic);
-  const history = canExplore && historyLabFor(question,title);
+  const history = canExplore && historyLabFor(question,subject);
   const lab = code || projectile || pendulum || space || heart || history || experiment;
   const kind: LabKind | null = code ? null : projectile ? "projectile" : pendulum ? "pendulum" : history ? null : heart ? "heart" : space ? "sky" : experiment;
   const [review, setReview] = useState<LabKind|null>(null);

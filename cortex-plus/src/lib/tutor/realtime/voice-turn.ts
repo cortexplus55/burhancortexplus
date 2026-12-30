@@ -7,7 +7,7 @@ import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./
 import { readBoardCommand } from "./board-command";
 import { practiceExample } from "./practice-examples";
 import { voiceCommand } from "./voice-command";
-import { correctLessonTerm, voiceFocus } from "./voice-topic";
+import { correctLessonTerm, newStudioRequest, voiceFocus } from "./voice-topic";
 import { smallCalculation } from "./small-calculation";
 import { stepArithmeticIssues } from "@/lib/solve/step-arithmetic";
 import { isMicrophoneQuestion } from "@/lib/tutor/realtime/live-board";
@@ -590,7 +590,7 @@ export async function runVoiceTurn(
       .catch(() => undefined);
   };
   const focus = voiceFocus(userText, [...input.seedHistory, ...input.history]);
-  if (input.pointedStep && focus.changed) input = { ...input, pointedStep: undefined };
+  if (input.pointedStep && (focus.changed || (!uncertain.length && newStudioRequest(userText)))) input = { ...input, pointedStep: undefined };
   const plan = planGrounding({ text: userText, uncertain });
   const { source } = input;
   const askedForNotes = plan.documents;

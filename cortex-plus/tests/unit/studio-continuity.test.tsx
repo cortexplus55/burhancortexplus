@@ -295,3 +295,51 @@ it("K059 ve 7.10 · gökyüzü ile kalpte isteğe bağlı tahminden tek tekrar a
   click("Derse devam et");click("İki süre eşit");
   expect(readLab(scope,"sky")?.review).toBe(false);
 });
+
+it("K054 · gerçek kaydırıcı seçiliyken yeni ders açılır, devamda gözlem kalır, sözlü isteğe deney dayatılmaz", () => {
+  let state = { lines: EMPTY_CALL_LINES, userIds: [] as string[] };
+  const ask = (text:string, selected?:string) => {
+    const id = state.userIds.length + 1;
+    state = applyCallUpdate(state.lines,{role:"user",id:"u"+id,text,final:true},state.userIds,selected);
+    state = applyCallUpdate(state.lines,{role:"assistant",id:"a"+id,text:"Örneğe bakalım.",final:true},state.userIds);
+  };
+  ask("Fonksiyonu anlat");
+  const selection = observe("quadratic", 6).summary;
+  ask("Burayı anlat", selection);
+  expect(state.lines.focus?.step).toBe(selection);
+  ask("Kuvveti anlat", selection);
+  expect(state.lines.focus).toBeFalsy();
+  expect(state.lines.pinned).toBeFalsy();
+  ask("Eğik atışı anlat");
+  ask("Sarkaç deneyini göster","Eğik atış. 49°.");
+  expect(state.lines.pinned).toBeFalsy();
+  ask("Eğik atışı anlat","Basit sarkaç. İp 100 cm.");
+  expect(state.lines.pinned).toBeFalsy();
+  const ui=render(show("Kuvveti sadece anlat, deney istemiyorum"));
+  expect(screen.queryByRole("slider")).toBeNull();
+  ui.rerender(show("Faiz artarsa ne olur?"));
+  change("Yıllık oran","9");
+  ui.rerender(show("Hücreyi anlat"));
+  change("Kenar","4");
+  ui.rerender(show("Faiz artarsa ne olur?"));
+  expect(value("Yıllık oran")).toBe("9");
+  expect(needsReview({kind:"interest",value:8,prediction:"up"},false)).toBe(false);
+  expect(needsReview({kind:"interest",value:8,prediction:"same"},false)).toBe(true);
+  owner.draftScope="other";
+  ui.rerender(show("Faiz artarsa ne olur?"));
+  expect(value("Yıllık oran")).toBe("4");
+  const speech=(text:string)=>({role:"user" as const,text});
+  expect(languagePractice([speech("İngilizce havalimanı diyaloğu yapalım"),speech("Faiz artarsa ne olur?")])?.active).toBeFalsy();
+});
+
+it("K054 · eski sarkaç kartı faiz sorusuna deney seçemez, politika sorusuna borç modeli açılmaz", () => {
+  function stale(question:string) {
+    return <RealtimeCallBoard board={{question,spoken:"Örneğe bakalım.",complete:true,automatic:true,key:question,
+      card:{id:"stale",kind:"concept",title:"Basit sarkaç",body:"Sarkacın periyodu"}}}
+      prepId="lesson" onPoint={vi.fn()} open toggleRef={null} waiting={false} onToggle={vi.fn()}/>;
+  }
+  const ui=render(stale("Faiz artarsa ne olur?"));
+  expect(value("Yıllık oran")).toBe("4");
+  ui.rerender(stale("Politika faizi artarsa enflasyon ne olur?"));
+  expect(screen.queryByRole("slider")).toBeNull();
+});

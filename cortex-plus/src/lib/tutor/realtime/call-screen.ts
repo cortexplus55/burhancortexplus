@@ -1,4 +1,4 @@
-import { voiceFocus } from "./voice-topic";
+import { newStudioRequest, voiceFocus } from "./voice-topic";
 import { readBoardCommand } from "./board-command";
 import { boardSignLine, REPHRASE_LINE } from "./lesson-point";
 import { changePage, visibleLesson, type BoardPages } from "./board-pages";
@@ -114,7 +114,7 @@ export function applyCallUpdate(lines: CallLines, update: TranscriptUpdate, user
       const prior = index < 0 ? lines : { ...lines, recent: lines.recent?.slice(0, index) };
       const lesson = visibleLesson(prior, prior.currentCard ?? null);
       const changed = lesson && voiceFocus(update.text, [{ role: "user", text: lesson.question }]).changed;
-      const step = !update.uncertain && lesson && !changed && !readBoardCommand(update.text) && (selected ||
+      const step = !update.uncertain && lesson && !changed && !newStudioRequest(update.text) && !readBoardCommand(update.text) && (selected ||
         (update.text === REPHRASE_LINE && lines.focus?.step) ||
         boardSignLine(update.text, lesson, lesson.card ? boardItems(lesson.card) : []));
       const page = changePage(prior, update);

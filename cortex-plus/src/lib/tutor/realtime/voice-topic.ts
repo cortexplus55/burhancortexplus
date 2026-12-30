@@ -1,3 +1,4 @@
+import { explanationOnly, simpleInterestExample } from "@/lib/lab/lesson-experiment";
 import type { VoiceHistoryTurn } from "../realtime-instructions";
 
 /** Apply after echo/noise filtering, to completed speech only. Never reword a
@@ -14,6 +15,16 @@ export function correctLessonTerm(text: string): string {
   if (prefix && !prefix.split(" ").every(word => /^(?:bilge|hocam|bana|şimdi|lütfen|peki|matematikte|biraz|kısaca|tahtada|şu)$/u.test(word))) return text;
   if (suffix && !/^(?:(?:bana|konusunu|kısaca|biraz|tahtada|lütfen|ne demek|nedir|nelerdir|nasıl hesaplanır|açıkla|anlat|öğret|anlatır mısın|öğretir misin|açıklar mısın|üslü)(?: |$))+$/u.test(suffix)) return text;
   return text.replace(phrase, part => (part.startsWith("Ü") ? "Üslü " : "üslü ") + part.slice(part.search(/\s/u)).trim());
+}
+
+// A slider leaves a selected observation. A fresh, explicit activity must
+// release it in both the local notebook and the voice request, without
+// filtering documents or treating a reference to the observation as a switch.
+export function newStudioRequest(text: string) {
+  const cue = text.trim().toLocaleLowerCase("tr").replace(/[.!?…]+$/u, "").trim();
+  if (/^(?:bu |bunu |burayı |burada |şu |şunu )/u.test(cue)) return false;
+  return explanationOnly(cue) || simpleInterestExample(cue) ||
+    /^(?:(?:bilge|hocam|şimdi|bana)[ ,]+)*(?:fonksiyon|kuvvet|hücre|eğik atış|sarka[çc]|python|javascript|html|css|ingilizce|almanca|fransızca|ispanyolca)\p{L}*(?: [\p{L}]+){0,5} (?:anlat|göster|öğret|çalışalım|yapalım|geçelim|dön)$/u.test(cue);
 }
 
 // High-precision signals only. A subject label is never sent to the model.

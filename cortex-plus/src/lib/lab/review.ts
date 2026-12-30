@@ -13,6 +13,7 @@ export type LabWork =
 export const labQuestions = {
   heart: { question:"Akciğer atardamarına kanı hangi odacık pompalar?", choices:["Sağ karıncık","Sol karıncık"], answer:0, clue:"Vücuttan dönen kan önce kalbin sağ tarafına gelir." },
   sky: { question:"Eksen eğikliği sıfırsa 40° kuzeyde aralık ve haziran gündüzleri nasıl değişir?", choices:["Haziran daha uzun","İki süre eşit"], answer:1, clue:"Işınların yıl içindeki geliş açısını düşün." },
+  interest: { question: "1.000 TL borcun yıllık basit faizi %6 ise bir yıllık faiz kaç TL?", choices:["60 TL","1.060 TL"], answer:0, clue:"Ana parayı geri ödemekle yalnız faiz tutarını ayır." },
   quadratic: { question: "f(x) = x² ise f(3) kaçtır?", choices:["6","9"], answer:1, clue:"3 sayısını kendisiyle çarp." },
   light: { question: "Dik gelen ışıkta noktasal kaynağa uzaklık üç katına çıkarsa aydınlanma ne olur?", choices:["Üçte birine iner","Dokuzda birine iner"], answer:1, clue:"Uzaklığın karesi paydada." },
   circuit: { question: "12 V gerilim altında 3 Ω dirençten geçen akım kaç amper?", choices:["4","36"], answer:0, clue:"Gerilimi dirence böl." },
@@ -92,7 +93,7 @@ export function needsReview(work: LabWork, previous: boolean) {
   if (work.kind==="heart") return work.prediction!=="aorta";
   if (work.kind==="sky") return work.prediction!=="12";
   if (work.kind === "projectile") return work.prediction !== "same";
-  if (work.kind === "pendulum" || work.kind === "quadratic") return work.prediction !== "up";
+  if (work.kind === "pendulum" || work.kind === "quadratic" || work.kind === "interest") return work.prediction !== "up";
   return work.prediction !== "down";
 }
 

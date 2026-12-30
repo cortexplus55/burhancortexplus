@@ -266,3 +266,11 @@ it("4.7 • ilk cümledeki virgül ayrı bir örnek sayılmaz", async () => {
   const result = await turn("Yoğunluğu anlat.", core + " " + probe, { source: generalVoice });
   expect(result.speech.join(" ")).toBe(core);
 });
+
+it("K054 · yeni deney isteği eski ölçümü sesli turda taşımıyor, burayı anlat ifadesi ölçümü koruyor", async () => {
+  const input = { pointedStep:"Kare fonksiyonu x = 6, sonuç 36", history:[{role:"user" as const,text:"Fonksiyonu anlat"}] };
+  const follow = await turn("Burayı anlat", "Altının karesi otuz altıdır.", input);
+  expect(JSON.stringify(follow.messages)).toContain(input.pointedStep);
+  const change = await turn("Kuvveti anlat", "Kuvvet bir cismin hızını değiştirebilir.", input);
+  expect(JSON.stringify(change.messages)).not.toContain(input.pointedStep);
+});

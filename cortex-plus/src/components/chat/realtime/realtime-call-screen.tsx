@@ -142,6 +142,11 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const lastBottom = useRef<number | null>(null);
+  function followTranscript(node: HTMLDivElement) {
+    node.scrollTop = node.scrollHeight;
+    lastBottom.current = node.scrollTop;
+  }
   // Altyazı ile döküm aynı sözleri gösterir. İkisinin kaydırma konumu bağımsızdır.
   const savedScroll = useRef(0);
   const toggleBoard = () => {
@@ -154,13 +159,14 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   useLayoutEffect(() => {
     const node = transcript.current;
     if (!node) return;
-    node.scrollTop = open || following.current ? node.scrollHeight : savedScroll.current;
-  }, [lines, open, card, sound, tutor.answerPreview, tutor.hearingPreview]);
+    if (open || following.current) followTranscript(node);
+    else node.scrollTop = savedScroll.current;
+  }, [lines, open, away, card, sound, tutor.answerPreview, tutor.hearingPreview]);
   useEffect(() => {
     const node = transcript.current;
     if (!node || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (open || following.current) node.scrollTop = node.scrollHeight;
+      if (open || following.current) followTranscript(node);
     });
     observer.observe(node);
     return () => observer.disconnect();
@@ -317,6 +323,13 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           onScroll={(event) => {
             if (open) return;
             const node = event.currentTarget;
+            // Practice controls change the available height before ResizeObserver.
+            // The same scrollTop at the old bottom is layout, not a student scrolling up.
+            if (following.current && node.scrollTop === lastBottom.current &&
+              node.scrollHeight - node.clientHeight > node.scrollTop + 1) {
+              followTranscript(node);
+              return;
+            }
             savedScroll.current = node.scrollTop;
             following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 12;
             setAway(!following.current);
@@ -426,7 +439,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             savedScroll.current = 0;
             following.current = true;
             setAway(false);
-            if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+            if (transcript.current) followTranscript(transcript.current);
           }}>Son mesaja dön</button>
         ) : !open && !welcome && live && mode !== "thinking" && lines.teacher?.text ? (
           <div className="cx-call-chips" role="group" aria-label="Hızlı istekler">

@@ -81,3 +81,14 @@ it("7.3 · başka dildeki sohbeti İngilizce düzeltme örneğiyle yönlendirmez
     expect(response?.instruction).not.toContain("I’m bored");
   }
 });
+
+it("K054 · ara verilen pratiğe açık dönüşte rol ve seviye kalır, bitirilen veya farklı dildeki seçim taşınmaz", () => {
+  const history = [start,user("Restoran rolüne geç"),user("A2 seviyesinde konuşalım"),user("Düzeltmeleri sona bırak")];
+  const resume = user("İngilizce pratiğine dön");
+  const pause = user("Faiz artarsa ne olur?");
+  expect(languagePractice([...history,pause])).toBeNull();
+  expect(languagePractice([...history,pause,resume])).toMatchObject({active:true,scene:"Restoran",level:"A2",defer:true});
+  for (const next of [[pause,user("Almanca pratiğine dön")],[pause,start],[user("Pratiği bitir"),pause,resume],[pause,user("Pratik yapmak istemiyorum"),resume]]) {
+    expect(languagePractice([...history,...next])).toMatchObject({scene:null,level:"",defer:false});
+  }
+});
