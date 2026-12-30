@@ -167,3 +167,32 @@ it("4.8 · kararsız doğru için ertesi gün yeni soru gelir, gerekçe yanıt v
   expect(db.tables.exam_prep_node_attempts[0].score).toBe(1);
   expect(reservations()).toHaveLength(0);
 });
+
+it("K017 · derste gösterilmeyen çözüm aynı kavram ve sayfadaysa ilk turda önce o açılır", async () => {
+  const { client, db, reservations } = await setup();
+  const source = { file: "Konu.pdf", page: 2 };
+  const extra = {
+    concept: topicLabel, ...source, prompt: "On beşin bölenleri hangileridir?",
+    solution: "Bir ve kendisi dışında üçe ve beşe bölündüğü için asal değildir.",
+  };
+  function lessonWith(saved: typeof extra) {
+    db.tables.exam_prep_node_attempts[0].payload = {
+      type: "lesson", lesson: { format: 3, title: topicLabel, screens: [
+        { heading: topicLabel, source, blocks: [{ type: "example", example }] },
+        { heading: topicLabel, source, blocks: [{ type: "check", check: { ...first, repairExample: saved } }] },
+        { heading: topicLabel, source, blocks: [{ type: "check", check: second }] },
+      ] },
+    };
+  }
+  lessonWith(extra);
+  const round = await loadTargetedReviewItems(client, target);
+  expect(round.repair?.example).toEqual({ prompt: extra.prompt, solution: extra.solution });
+  expect(round.repair?.count).toBe(2);
+  for (const invalid of [{ page: 3 }, { file: "Başka.pdf" }, { concept: "Çarpanlar" },
+    { prompt: second.prompt }, { prompt: first.review.prompt }, { prompt: example.prompt }]) {
+    lessonWith({ ...extra, ...invalid });
+    expect((await loadTargetedReviewItems(client, target)).repair?.example).toEqual(example);
+  }
+  expect(reservations()).toHaveLength(0);
+  expect(db.tables.wallets[0].credits).toBe(12);
+});

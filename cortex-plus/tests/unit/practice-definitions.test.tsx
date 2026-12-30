@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { PracticeTools } from "@/components/chat/realtime/practice-tools";
 import { clearWords, readWords, rememberWords } from "@/lib/lab/practice-words";
 import { languagePractice } from "@/lib/tutor/realtime/language-practice";
+import { practiceExample } from "@/lib/tutor/realtime/practice-examples";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 
 const owner = vi.hoisted(() => ({ draftScope: "student" }));
@@ -17,6 +18,40 @@ afterEach(() => {
 });
 
 const reply = 'İngilizce “cloud”, Türkçede “bulut” demek. İngilizce "rain", Türkçede "yağmur" demek.';
+
+it("K055 ve 7.2 · havalimanı, restoran, üçer ipucu ve serbest konuşma aynı kartları çoğaltmaz", () => {
+  vi.stubEnv("NEXT_PUBLIC_BILGE_LABS", "on");
+  const lines: TranscriptUpdate[] = [];
+  const ui = render(<></>);
+  const send = vi.fn();
+  const next = (text: string, answer?: string) => {
+    const sample = practiceExample(lines, text, true);
+    const response = answer ?? sample?.map(row => row.text).join(" ");
+    if (!response) throw new Error("Diyalog adımı bulunamadı");
+    const id = lines.length;
+    lines.push({ role: "user", text, final: true, id: "u" + id },
+      { role: "assistant", text: response, final: true, id: "a" + id });
+    const practice = languagePractice(lines)!;
+    ui.rerender(<PracticeTools lines={[...lines]} practice={practice} send={send} />);
+    return { sample, practice };
+  };
+  for (const [command, scene] of [
+    ["İngilizce havalimanı diyaloğu yapalım.", "Havalimanı"],
+    ["Restoran rolüne geç", "Restoran"],
+  ]) {
+    expect(next(command).practice.scene).toBe(scene);
+    next("Türkçe ipucu ver.");
+    next("Bir ipucu daha.");
+    expect(next("Biraz daha yardım et.").sample?.map(part => part.speed)).toEqual([0.9, 1]);
+  }
+  expect(readWords("student").map(item => item.front).sort()).toEqual(["bread", "passport", "soup", "ticket"]);
+  expect(next("Serbest sohbete geç", "What should we discuss?").practice.scene).toBe("Serbest sohbet");
+  next("Hava durumuyla ilgili iki kelime öğret.", reply);
+  next("Tekrar et.", reply);
+  expect(readWords("student").map(item => item.front).sort()).toEqual(["bread", "cloud", "passport", "rain", "soup", "ticket"]);
+  expect(send).not.toHaveBeenCalled();
+  expect(readWords("other")).toHaveLength(0);
+});
 
 it("K055 · serbest konuşmada yalnız son kesin öğretmen yanıtından iki kart çıkarır", () => {
   vi.stubEnv("NEXT_PUBLIC_BILGE_LABS", "on");

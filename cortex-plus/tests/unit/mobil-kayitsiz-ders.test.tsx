@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NativeFirstRunGate } from "@/components/native/native-first-run-gate";
 import { NativeFirstRun } from "@/components/native/first-run/native-first-run";
 import { runNativeBackHandler } from "@/lib/platform/native-back-intercept";
 import { planTransfer, PLAN_TRANSFER_PATH } from "@/lib/platform/guest-plan-transfer";
@@ -12,9 +13,10 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/kayit", useRouter: () =
 vi.mock("@/components/native/first-run/first-run-fonts", () => ({ FIRST_RUN_FONT_CLASS: "" }));
 vi.mock("@/lib/platform/native", () => ({ getNativePlatform: () => os, isNativeApp: () => true, triggerHaptic: vi.fn() }));
 vi.mock("@/lib/platform/first-run-metric", () => ({ reportFirstRunStep: vi.fn() }));
+let waitConfig: Promise<void> | undefined;
 let guided = false;
 let os = "android";
-vi.mock("@/lib/platform/mobile-config-client", () => ({ loadMobileConfig: async () => ({ firstRunShort: true, guestLesson: guided, nativeOAuth: guided, providers: { apple: true, google: true } }) }));
+vi.mock("@/lib/platform/mobile-config-client", () => ({ loadMobileConfig: async () => { await waitConfig; return { firstRunShort: true, guestLesson: guided, nativeOAuth: guided, providers: { apple: true, google: true } }; } }));
 vi.mock("@/lib/supabase/client", () => ({createClient:() => ({auth})}));
 vi.mock("@/lib/auth/finish-signup", () => ({ completeSignupWithRetry: vi.fn() }));
 
@@ -54,6 +56,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  waitConfig = undefined;
   guided = false;
   os = "android";
   cleanup();
@@ -382,4 +385,34 @@ describe("3.1 · mevcut hesap ve planı kaydeden misafir", () => {
     expect(firstRunSeen()).toBe(false);
     expect(planTransfer()).toBeNull();
   });
+});
+
+it("K001 · temiz açılışta ayar gecikince ilk dokunuşu eski kayıt akışı alamaz", async () => {
+  guided = true;
+  let ready = () => {};
+  waitConfig = new Promise<void>(resolve => { ready = resolve; });
+  await act(async () => { render(<NativeFirstRunGate />); });
+  expect(screen.queryByRole("button", { name: /Hemen Başla/ })).toBeNull();
+  expect(screen.queryByLabelText("Adın")).toBeNull();
+  await act(async () => { ready(); await waitConfig; });
+  fireEvent.click(await screen.findByRole("button", { name:"Bir sınava hazırlanıyorum" }));
+  tap("Merkezî sınav");
+  tap("YKS");
+  tap("Matematik");
+  tap("Sessiz başla");
+  tap("Örneği göster");
+  tap("Şimdi ben deneyeyim");
+  tap("24");
+  expect(screen.getByText(/Doğru!/)).toBeTruthy();
+  expect(auth.getSession).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText("Adın")).toBeNull();
+  tap("Planımı gör");
+  expect(screen.getByText(/İki indirimi karşılaştır/)).toBeTruthy();
+});
+
+it("K001 · kesintide beklemeyi sınırlar ve mevcut hesap girişini açık tutar", async () => {
+  waitConfig = new Promise<void>(() => {});
+  render(<NativeFirstRunGate />);
+  expect(await screen.findByRole("button", { name: /Hemen Başla/ }, { timeout: 5000 })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Giriş yap/i })).toBeTruthy();
 });

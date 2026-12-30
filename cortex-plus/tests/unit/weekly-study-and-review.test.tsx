@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { buildExamScheduleV2, redistributeRemainingSchedule, scheduleSessionsToNodeDrafts, type ScheduleSession } from "@/lib/learning/exam-schedule-v2";
 import { fitStudySlots, studyAvailabilitySchema, type StudyAvailability } from "@/lib/learning/study-availability";
 import { buildDailyPlanItems } from "@/lib/adaptive/daily-planner";
@@ -148,4 +148,64 @@ it("K034 · süre seçimi üretim başlatmaz, gizleme tercihi yalnız ilgili sı
   mount("other");
   expect(screen.getByText("30 dk")).toBeTruthy();
   expect(post).not.toHaveBeenCalled();
+});
+
+it("K040 · kayıttan dönünce ikinci yenileme biten işi çoğaltmaz, yorgunluk yalnız o güne uygulanır", () => {
+  const original = buildExamScheduleV2(input);
+  const first = original.sessions[0]!;
+  const settings = {
+    ...input, fromDate: new Date("2026-12-16T10:15:00+03:00"), daysToExam: 5, completed: [first],
+    availability: { ...availability, lightDay: { date: "2026-12-16", minutes: 5 as const } },
+  };
+  const saved = JSON.stringify(redistributeRemainingSchedule({ ...settings, previous: original }));
+  const refreshed = redistributeRemainingSchedule({ ...settings, previous: JSON.parse(saved) });
+  expect(refreshed.sessions.filter(s => s.calendarDate === first.calendarDate)).toEqual([first]);
+  expect(refreshed.slots?.map(slot => slot.minutes)).toEqual([5, 30, 30, 60]);
+  for (const slot of refreshed.slots!) {
+    const day = refreshed.sessions.filter(s => !s.outsideWindow && s.calendarDate === slot.date);
+    expect(day.reduce((sum, s) => sum + s.durationMinutes, 0)).toBeLessThanOrEqual(slot.minutes);
+  }
+  const latest = JSON.stringify(refreshed);
+  const readDay = (planDate: string) => buildDailyPlanItems({ ...daily, planDate, schedule: JSON.parse(latest) });
+  expect(readDay("2026-12-16").estimatedMinutes).toBeLessThanOrEqual(5);
+  expect(readDay("2026-12-17").estimatedMinutes).toBeGreaterThan(5);
+  expect(readDay("2026-12-20").items).toEqual([]);
+});
+
+it("K034 · açık kalan kartta geçersiz süreler ve sınav başlayınca kart kendiliğinden kalkar", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(review.checkedAt);
+  try {
+    const cardAt = (now: number) => {
+      const window = expressWindow(review.examDate, new Date(now), { examTime: "10:00" });
+      return window && <PrepExpressCard prepId="p" active={false} {...window} review={{ ...review, checkedAt: now }} />;
+    };
+    const tickAt = (now: number) => {
+      vi.setSystemTime(now - 1000);
+      act(() => { vi.advanceTimersByTime(1000); });
+    };
+    const view = render(cardAt(review.checkedAt - 7_200_000));
+    expect(screen.queryByTestId("prep-express-card")).toBeNull();
+    view.rerender(cardAt(review.checkedAt));
+    for (const minutes of REVIEW_BUDGETS) {
+      fireEvent.click(screen.getByText(minutes + " dk"));
+      const steps = screen.getAllByRole("listitem");
+      expect(steps).toHaveLength(4);
+      expect(steps.reduce((sum, step) => sum + Number.parseInt(step.textContent!, 10), 0)).toBe(minutes);
+    }
+    tickAt(review.startsAt - 29 * 60_000);
+    expect(screen.queryByText("60 dk")).toBeNull();
+    expect(screen.queryByText("30 dk")).toBeNull();
+    expect(screen.queryByRole("list")).toBeNull();
+    fireEvent.click(screen.getByText("10 dk"));
+    expect(screen.getByRole("list")).toBeTruthy();
+    tickAt(review.startsAt - 9 * 60_000);
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByText("10 dk")).toBeNull();
+    tickAt(review.startsAt);
+    expect(screen.queryByTestId("prep-express-card")).toBeNull();
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });

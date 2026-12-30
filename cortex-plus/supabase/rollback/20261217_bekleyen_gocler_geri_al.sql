@@ -11,11 +11,11 @@ DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız
 -- Yeniden açmak için uyumlu sürümü yükleyip bu göçün yetki adımını ve doğrulamayı çalıştırın.
 -- Hesap kapsamı geri alınmışsa o bölüm işlevi zaten kapatır. #945'e dönmek için
 -- 20261230021500_board_retry_guard göçünü tekrar uygulayın ve 60. kontrolü sınayın.
-DO $ BEGIN
+DO $rollback_board$ BEGIN
   IF to_regprocedure('public.credit_reserve_board_v2(uuid,integer,text)') IS NOT NULL THEN
     REVOKE EXECUTE ON FUNCTION public.credit_reserve_board_v2(uuid, integer, text) FROM service_role;
   END IF;
-END $;
+END $rollback_board$;
 
 -- ── 20261229103500_realtime_fallback_prices
 -- Önceki uygulama da bu satırları okuyabilir. Gider geçmişi eksilmesin diye

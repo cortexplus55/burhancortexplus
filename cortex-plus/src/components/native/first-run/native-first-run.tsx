@@ -232,7 +232,7 @@ function Typed({ text, count }: { text: string; count: number }) {
   );
 }
 
-export function NativeFirstRun({ onClose }: { onClose: () => void }) {
+export function NativeFirstRun({ onClose, initialGuest = false }: { onClose: () => void; initialGuest?: boolean }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/";
   const [answers, setAnswers] = useState<FirstRunAnswers>(EMPTY_ANSWERS);
@@ -241,11 +241,11 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [oauthProviders, setOauthProviders] = useState<SocialProvider[]>([]);
   const [appleNative, setAppleNative] = useState(false);
   // U1 (bayrak ui.v2.ilkdeneyim, genel): beş adım; sonra doğrudan "Planını kaydet". Yapılandırma gelmeden 12 adım.
-  const [guided, setGuided] = useState(false);
+  const [guided, setGuided] = useState(initialGuest);
   const [examBranch, setExamBranch] = useState<"exam" | "school" | "central">("exam");
   const [preferred, setPreferred] = useState<GuestTarget["sample"]>();
   const [moreSignup, setMoreSignup] = useState(false);
-  const [draft, setDraft] = useState<GuestDraft | null>(null);
+  const [draft, setDraft] = useState<GuestDraft | null>(() => initialGuest ? resumeGuest() : null);
   const [resume, setResume] = useState(false);
   const [saveApproved, setSaveApproved] = useState(false);
   const savingPlan = useRef<symbol | null>(null);

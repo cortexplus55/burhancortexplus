@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LibrarySearch } from "@/components/parity/library-search";
+import { StudentShellProvider } from "@/lib/student/student-shell-context";
+import type { StudentAccountContext } from "@/lib/student/account-context";
+import { groupLibrary } from "@/lib/learning/library";
 import { ExamPodcastPlayer } from "@/components/parity/exam-podcast-player";
 import { PodcastContinuity, PodcastMini } from "@/components/parity/podcast-continuity";
 
+vi.mock("@/components/native/offline-study", () => ({ OfflineOpen: () => null }));
+vi.mock("@/components/parity/source-page-drawer", () => ({ SourcePageButton: () => null }));
 vi.mock("next/navigation", () => ({ usePathname: () => location.pathname }));
 vi.mock("@/components/markdown", () => ({ Markdown: ({ content }: { content: string }) => <p>{content}</p> }));
 
@@ -227,4 +233,52 @@ it.each(["devam", "saniye", "Bilge", "duraklat"])("K047 · geç gelen bölüme a
     release();
     Reflect.deleteProperty(navigator, "mediaSession");
   }
+});
+
+it("K046 · tazyik araması, sabit ve klasör korunurken podcast 89. saniyeden sürer", async () => {
+  const account = { draftScope: "owner" } as StudentAccountContext;
+  const scopedPlayer = <StudentShellProvider account={account}>{full}</StudentShellProvider>;
+  const first = render(scopedPlayer);
+  await playing();
+  await act(async () => fireEvent.change(screen.getByRole("slider"), { target: { value: "89000" } }));
+  fireEvent.click(button("Duraklat"));
+  first.unmount();
+  const duration = "prep:topic:5";
+  expect(localStorage.getItem("cp-pod-pos:owner:" + duration)).toBe("89000");
+  const courses = [{ id:"prep", name:"Fizik", last:"2026-12-01" }, { id:"other", name:"Kimya", last:"2026-12-02" }];
+  const entries = [
+    { key:"recording", courseId:"prep", type:"Podcast", title:"Atmosfer basıncı", href:origin, source:"Atmosfer", resumeKey:duration },
+    { key:"test", courseId:"other", type:"Soru", title:"Gaz basıncı", href:"/soru", source:"Kimya" },
+    { key:"note", courseId:"other", type:"Not", title:"Özel not", href:"/not", source:"Basınç" },
+  ];
+  const search = vi.fn(async (path:string) => {
+    const q = new URL(path,"https://local.invalid").searchParams.get("q") ?? "";
+    return Response.json({ groups: groupLibrary(courses, entries, q, false, !q) });
+  });
+  vi.stubGlobal("fetch", search);
+  const library = <StudentShellProvider account={account}><LibrarySearch /></StudentShellProvider>;
+  const view = render(library);
+  fireEvent.change(screen.getByRole("searchbox"), { target:{value:"tazyik"} });
+  const topic = await screen.findByRole("heading",{ name:"Basınç · 2 ders · 3 içerik" });
+  expect(topic).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Sabitle · Atmosfer basıncı"));
+  fireEvent.click(screen.getByLabelText("Klasör · Gaz basıncı"));
+  fireEvent.change(screen.getByLabelText("Klasör adı"),{ target:{value:"Yarın"} });
+  fireEvent.click(button("Kaydet"));
+  view.unmount();
+  const reopened = render(library);
+  const folders = screen.getByLabelText("Sabitlenenler ve klasörler");
+  fireEvent.change(folders,{target:{value:"folder:Yarın"}});
+  expect((await screen.findByRole("link",{name:/Gaz basıncı/})).getAttribute("href")).toBe("/soru");
+  fireEvent.change(folders,{target:{value:"pinned"}});
+  const play = await screen.findByRole("link",{name:/Atmosfer basıncı.*1:29/});
+  expect(play.getAttribute("href")).toBe(origin);
+  reopened.unmount();
+  vi.stubGlobal("fetch",post);
+  render(scopedPlayer);
+  await waitFor(()=>expect(screen.getByRole("slider")).toHaveProperty("value","89000"));
+  fireEvent.click(button("Oynat"));
+  await playing();
+  expect(elements.at(-1)?.currentTime).toBeCloseTo(4);
+  expect(post.mock.calls.every(([url]) => !url.includes("credits"))).toBe(true);
 });

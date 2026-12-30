@@ -105,3 +105,63 @@ it("K055 · durdurma, özel bağlam, kaynak, denetim ve kredi kapıları önce g
   expect(refused.speech).toEqual([]);
   expect((await say("Yardım et",[start,teacher("Where do you live?")])).model).toHaveBeenCalledTimes(1);
 });
+
+it("K056 ve 7.3 · tek konuşmada anlam, küçük dil bilgisi, telaffuz tekrarı ve belirsiz sözü ayırır", async () => {
+  const turns = [start, teacher("May I see your passport and ticket, please?")];
+  const next = async (text: string, speed = 1) => {
+    const result = await say(text, turns, { speed });
+    expect(result.model).not.toHaveBeenCalled();
+    expect(result.phases).toEqual(["check", "deliver"]);
+    turns.push(user(text), teacher(result.reply));
+    return result;
+  };
+  expect((await next(sentence, 1.15)).speech.at(-1)).toEqual({ text: "I’m bored.", speed: 1.15 });
+  const minor = await next("I has a ticket.");
+  expect(minor.reply).not.toMatch(/have|düzelt|yanlış/iu);
+  const repeat = await next("Ticket kelimesini iki kez yanlış telaffuz ettim.");
+  expect(repeat.speech).toEqual([{ text: "Ticket.", speed: 0.9 }, { text: "Ticket.", speed: 1 }]);
+  const uncertain = await say("I has a passport.", turns, { uncertain: ["has"] });
+  expect(uncertain.events.some(e => e.t === "speech_check")).toBe(true);
+  expect(uncertain.speech).toEqual([]);
+  const low = await say("I has a passport.", turns, { confidence: 0.4 });
+  expect(low.reply).toContain("tekrar");
+  turns.push(user("I has a passport."), teacher(low.reply));
+  await next("I has a ticket.");
+  const summary = await next("Pratiği bitir.");
+  expect(summary.reply).toContain("I’m bored.");
+  expect(summary.reply.match(/I have a ticket\./g)).toHaveLength(1);
+  expect(summary.reply).not.toMatch(/passport|puan|telaffuz hatası/iu);
+  expect(summary.events.filter(e => e.t === "audio")).toHaveLength(summary.speech.length);
+});
+
+it("K056 · ertelemeyi korur, kesilmiş veya önceki alıştırmadaki sözü özete taşımaz", async () => {
+  const earlier = await say(sentence, [start]);
+  const turns = [start, user(sentence), teacher(earlier.reply), user("Pratiği bitir"), teacher("Bitti."),
+    user("İngilizce restoran diyaloğu yapalım."), user("Düzeltmeleri sona bırak")];
+  const minor = await say("I has a reservation.", turns);
+  expect(minor.reply).not.toContain("I have");
+  turns.push(user("I has a reservation."), teacher(minor.reply));
+  const pronunciation = "Soup kelimesini yine yanlış telaffuz ettim.";
+  const later = await say(pronunciation, turns);
+  expect(later.reply).not.toContain("Soup");
+  const full = [...turns, user(pronunciation), teacher(later.reply)];
+  const summarise = await say("Pratiği özetle.", full);
+  expect(summarise.reply).toContain("I have a reservation.");
+  expect(summarise.speech.slice(-2)).toEqual([{ text: "Soup.", speed: 0.9 }, { text: "Soup.", speed: 1 }]);
+  expect(summarise.reply).not.toContain("bored");
+  const interrupted = await say("Pratiği bitir.", [...turns.slice(0, -1), teacher(minor.reply.slice(0, 3))]);
+  expect(interrupted.reply).not.toContain("I have a reservation.");
+  expect((await say("Pratiği bitir.", turns, { confidence: 0.45 })).reply).not.toContain("reservation");
+});
+
+it("K056 · başka dil, olumsuzlama ve doğrulanmayan telaffuz kişisel hata sayılmaz", async () => {
+  for (const text of ["I have a ticket.", "I has a ticket demedim.", "Ticket nasıl okunur?",
+    "Ticket kelimesini yanlış telaffuz ettim mi?", "I has a ticket. Doğrusu ne?"]) {
+    expect((await say(text, [start])).model).toHaveBeenCalledOnce();
+  }
+  const german = user("Almanca havalimanı diyaloğu yapalım.");
+  expect((await say("I has a ticket.", [german])).model).toHaveBeenCalledOnce();
+  expect((await say("I has a ticket.", [start], { screen: "Güvenli yanıt." })).reply).toBe("Güvenli yanıt.");
+  const refused = await say("I has a ticket.", [start], { refuse: true });
+  expect(refused.speech).toEqual([]);
+});

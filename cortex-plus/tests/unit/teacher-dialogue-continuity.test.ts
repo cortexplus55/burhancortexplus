@@ -116,3 +116,54 @@ it("ders etiketi, duraklatma, ipucu ve geçiş isteğini gölgelemez", () => {
   expect(readTeacherDialogue("[Biyoloji] 12", [])).toBeNull();
   expect(readTeacherDialogue("[0, 1] aralığında dur.", [])).toBeNull();
 });
+
+describe("K053 · yazılı ve sesli derse en az bilgiyle başlama", () => {
+  const opener = { role: "user", content: "Ders çalışmak istiyorum." } as const;
+  const topic = { role: "assistant", content: "Hangi konuyu çalışmak istersin?" } as const;
+  const grade = { role: "user", content: "6. sınıftayım." } as const;
+  const second = { role: "assistant", content: "Hangi dersi çalışalım?" } as const;
+  type Turn = { role: "assistant" | "user"; content: string };
+
+  function both(text: string, turns: Turn[], cue: string, instruction: string) {
+    const chat = readTeacherDialogue(text, turns);
+    expect(chat?.cue).toBe(cue);
+    expect(chat?.instruction).toContain(instruction);
+    const voice = buildVoiceMessages({
+      instructions: "Ders", userText: text, seedHistory: [],
+      history: turns.map(({ role, content }) => ({ role, text: content })),
+    });
+    expect(voice[0]!.content).toContain(instruction);
+    expect(voice.filter(turn => turn.role === "system")).toHaveLength(1);
+  }
+
+  it.each(["6. sınıftayım.", "Başlangıç seviyesindeyim."])("bilinen düzeyi yeniden sormaz · %s", content => {
+    both("Kesir nedir?", [{ role: "user", content }, { role: "assistant", content: "Dinliyorum." }],
+      "answer", "Ek soru sorma");
+    both(content + " Kesir nedir?", [], "answer", "Ek soru sorma");
+    both(content + " Ders çalışalım.", [], "goal", "Yalnızca hangi konuyu");
+  });
+
+  it("hedef ilk yanıtta belirirse doğrudan öğretir, tek eksik konuysa yalnız onu sorar", () => {
+    both(opener.content, [], "goal", "Yalnızca hangi konuyu");
+    both("Kesirlerde toplama.", [opener, topic], "begin", "Derse şimdi başla");
+    both(grade.content, [opener, topic], "goal", "Yalnızca hangi konuyu");
+    both("Oran ve orantı.", [opener, topic, grade, second], "begin", "Derse şimdi başla");
+    both("Bilmiyorum.", [opener, topic, grade, second], "begin", "Derse şimdi başla");
+    both(opener.content, [opener, topic, opener, second], "begin", "Derse şimdi başla");
+  });
+
+  it("farklı sıradaki önceki soruları da sayar, olmayan bir yanıtı varsaymaz", () => {
+    const level = { role: "assistant", content: "Hangi sınıftasın?" } as const;
+    both("Kesirler.", [opener, level, grade, topic], "begin", "Derse şimdi başla");
+    expect(readTeacherDialogue("Kesirler.", [opener, { ...topic, role: "user" }])).toBeNull();
+    expect(readTeacherDialogue("12", [opener, { ...topic, content: "6 × 2 kaç?" }])).toBeNull();
+    expect(readTeacherDialogue("12", [opener, topic], "text", true)).toBeNull();
+    expect(readTeacherDialogue("Kesirler.", [{ ...opener, role: "assistant" }, topic])).toBeNull();
+    expect(readTeacherDialogue("Kesirler.", [topic])).toBeNull();
+    expect(readTeacherDialogue("Dur.", [opener, topic, grade, second])?.cue).toBe("pause");
+    expect(readTeacherDialogue("Yalnızca ipucu.", [opener, topic])?.cue).toBe("hint");
+    const uncertain = buildVoiceMessages({ instructions: "Ders", seedHistory: [], userText: "Kesirler.",
+      history: [opener, topic, grade, second].map(({ role, content }) => ({ role, text: content })), uncertain: ["Kesirler"] });
+    expect(uncertain[0]!.content).not.toContain("Derse şimdi başla");
+  });
+});

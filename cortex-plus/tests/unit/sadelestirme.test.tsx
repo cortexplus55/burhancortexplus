@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ExamPrepHome, type HomeNode } from "@/components/parity/exam-prep-home";
+import { gradeSectionCheck } from "@/lib/learning/lesson-play";
+import { sealLessonV3ForPlay } from "@/lib/learning/lesson-play-v3";
+import { lessonRevisit, markRevisit, readyLessonAfter } from "@/lib/learning/lesson-revisit";
+import { readLessonV3, screenCheck } from "@/lib/learning/lesson-v3";
 import { ResultScreen } from "@/components/parity/exam-node/result";
 import type { NodeLifecycle } from "@/components/parity/exam-node/use-node-lifecycle";
 import { ExamNodeSession } from "@/components/parity/exam-node-session";
@@ -222,6 +226,38 @@ describe("ders bitiş kartı", () => {
         reason: "Pay, seçilen parça sayısıdır." },
     ],
   };
+
+  it("K016 · iki cevabın notu ders sonundaki kısa tekrarı belirler, hazır ders açık kalır", () => {
+    const lesson = readLessonV3({
+      format: 3, title: "Kesirler",
+      screens: ["Payda", "Pay"].map((heading, index) => ({
+        heading, blocks: [{ type: "check", check: {
+          type: "mcq", prompt: index ? "Pay neyi gösterir?" : "Payda neyi gösterir?",
+          options: ["Seçilen parçalar", "Toplam eş parça", "Bütün sayısı", "Etiket"],
+          answerIndex: index ? 0 : 1,
+          explanation: index ? "Pay, seçilen parça sayısıdır." : "Payda, bütünün kaç eş parçaya ayrıldığını gösterir.",
+        } }],
+      })),
+    })!;
+    const marks = lesson.screens.reduce((prior, section, index) => {
+      const check = screenCheck(section)!;
+      return markRevisit(prior, index, check.prompt, gradeSectionCheck(check, { pick: 0 }), false);
+    }, {});
+    const sealed = sealLessonV3ForPlay(lesson);
+    expect(JSON.stringify(sealed)).not.toContain("answerIndex");
+    const items = lessonRevisit(sealed, marks);
+    expect(items.map(item => [item.title, item.status])).toEqual([["Payda", "review"], ["Pay", "correct"]]);
+    const readyLessonId = readyLessonAfter([
+      { id: "n1", kind: "lesson", status: "done", sortOrder: 1 },
+      { id: "n2", kind: "lesson", status: "ready", sortOrder: 2 },
+    ], "n1");
+    render(<ResultScreen life={life({ ...lessonResult, readyLessonId, lessonRevisitItems: items })} />);
+    fireEvent.click(screen.getByRole("button", { name: /Eksiklerimi pekiştir.*2 dk/ }));
+    expect(screen.getByText("Payda neyi gösterir?")).toBeTruthy();
+    expect(screen.queryByText("Pay neyi gösterir?")).toBeNull();
+    expect(screen.getByRole("link", { name: "Sonraki ders" }).getAttribute("href")).toBe(lessonResult.nextHref);
+    expect(screen.getByText(/Sınavla bitir/).closest("details")?.open).toBe(false);
+  });
 
   it("K016 · ölçülen iki kavram ayrılır, ücretsiz kısa tekrar ve sonraki ders birbirini zorunlu kılmaz", () => {
     const request = vi.fn();

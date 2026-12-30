@@ -4,6 +4,7 @@ import { useEffect, useState, type ComponentType } from "react";
 import { usePathname } from "next/navigation";
 import { FIRST_RUN_PATHS } from "@/lib/platform/first-run";
 import { firstRunSeen } from "@/lib/platform/first-run-storage";
+import { loadMobileConfig } from "@/lib/platform/mobile-config-client";
 import { isNativeApp } from "@/lib/platform/native";
 import { afterPaint, holdSplash, releaseSplash } from "@/lib/platform/native-splash";
 
@@ -19,7 +20,8 @@ const SPLASH_KEY = "first-run";
  */
 export function NativeFirstRunGate() {
   const pathname = usePathname() ?? "/";
-  const [Flow, setFlow] = useState<ComponentType<{ onClose: () => void }> | null>(null);
+  const [Flow, setFlow] = useState<ComponentType<{ onClose: () => void; initialGuest?: boolean }> | null>(null);
+  const [initialGuest, setInitialGuest] = useState(false);
   const [closed, setClosed] = useState(false);
 
   useEffect(() => {
@@ -30,14 +32,29 @@ export function NativeFirstRunGate() {
     }
     let active = true;
     holdSplash(SPLASH_KEY);
-    void import("@/components/native/first-run/native-first-run")
-      .then((module) => {
+    // Parça ve ayarı aynı anda iste. Ayar gecikirse eski kayıt adımı ilk
+    // dokunuşu yakalamasın. Ağ yoksa yerel açılışın 4 saniyesini tüketme.
+    let timer: ReturnType<typeof setTimeout>;
+    const defaults = new Promise<null>(resolve => {
+      timer = setTimeout(() => resolve(null), 1500);
+    });
+    void Promise.all([
+      import("@/components/native/first-run/native-first-run"),
+      Promise.race([loadMobileConfig().catch(() => null), defaults]),
+    ]).then(([module, config]) => {
+        clearTimeout(timer);
+        if (!active) return;
+        setInitialGuest(config?.guestLesson === true);
         // Etki yeniden koştuysa (geliştirmede iki kez) tutma yeni koşunundur; bırakmayı ilk kare yapar.
-        if (active) setFlow(() => module.NativeFirstRun);
+        setFlow(() => module.NativeFirstRun);
       })
-      .catch(() => releaseSplash(SPLASH_KEY));
+      .catch(() => {
+        clearTimeout(timer);
+        if (active) releaseSplash(SPLASH_KEY);
+      });
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [pathname, closed, Flow]);
 
@@ -47,5 +64,5 @@ export function NativeFirstRunGate() {
   }, [Flow]);
 
   if (!Flow || closed) return null;
-  return <Flow onClose={() => setClosed(true)} />;
+  return <Flow initialGuest={initialGuest} onClose={() => setClosed(true)} />;
 }

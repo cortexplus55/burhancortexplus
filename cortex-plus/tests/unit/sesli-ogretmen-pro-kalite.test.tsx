@@ -53,7 +53,7 @@ import {
   MIC_CONSTRAINTS,
   normalizeSpeed,
 } from "@/lib/tutor/realtime/use-realtime-tutor";
-import { makeVoiceClient } from "./helpers/voice-client";
+import { makeVoiceClient, speechReply } from "./helpers/voice-client";
 import { buildVoiceInstructions, VOICE_MAIN_INSTRUCTION_LINES } from "@/lib/tutor/realtime-instructions";
 import { TOPIC_FREEDOM_RULE } from "@/lib/teacher/topic-freedom";
 import { LISTENING_REPAIR_RULE } from "@/lib/teacher/listening-repair";
@@ -316,6 +316,56 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
     fireEvent.keyDown(document, { key:"Escape" });
     expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!).voice).toBe("marin");
     expect(view.calls.filter(call => call.url.endsWith("/realtime-session"))).toHaveLength(1);
+  });
+
+  it.each([
+    ["6. sınıf matematik · oran", "Aras", "aras", "cedar", "Oranı sadeleştirir misin?", "İki sayıyı da üçe böldük."],
+    ["11. sınıf tarih · kaynaklar", "Duru", "duru", "coral", "İki kaynağın farkı ne?", "İkinci belge daha sonra yazılmış."],
+  ])("K052 · %s önerisinin örneği ve elle seçim son soruyu ve ilerlemeyi korur", async (topic, name, id, voice, question, answer) => {
+    writeVoicePrefs({ voice: "marin", speed: 1, pushToTalk: false });
+    const samples: string[] = [];
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(async function (this: HTMLMediaElement) {
+      samples.push(this.getAttribute("src") ?? "");
+    });
+    const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const save = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ ok: true }));
+    try {
+      const view = makeVoiceClient({ turn: ({ kind }) => kind === "speech" ? speechReply(question, answer) : undefined });
+      const conversationId = "33333333-3333-4333-8333-333333333333";
+      render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps}
+        conversationId={conversationId} sourceMode="mixed" sourceLabel={topic} prepId="p" />);
+      await connected(view);
+      expect(view.calls[0]!.body).toMatchObject({ conversationId, voice: "marin" });
+      act(() => view.say());
+      await waitFor(() => expect(view.sink.plays.length).toBe(2));
+      await flush(20);
+      act(() => view.sink.end());
+      await flush(500);
+      fireEvent.click(screen.getByRole("button", { name: VOICE_SETTINGS_LABEL }));
+      expect(samples).toHaveLength(0);
+      fireEvent.click(screen.getByRole("button", { name: name + ": sesini dinle" }));
+      expect(samples).toEqual(["/ornek/ogretmen-" + id + ".mp3"]);
+      expect(screen.getByRole("radio", { name: /^Bilge/ }).getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(screen.getByRole("radio", { name: new RegExp("^" + name) }));
+      await waitFor(() => expect(save).toHaveBeenCalledWith("/api/teacher/character",
+        expect.objectContaining({ method: "PATCH", body: JSON.stringify({ character: id }) })));
+      expect(screen.getByText(NEXT_CALL_NOTE)).toBeTruthy();
+      expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!).voice).toBe(voice);
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(pause).toHaveBeenCalled();
+      act(() => view.say());
+      await waitFor(() => expect(view.turns().filter(turn => turn.kind === "speech")).toHaveLength(2));
+      expect(view.turns()[2]!.history.slice(-2)).toEqual([
+        { role: "user", text: question },
+        { role: "assistant", text: answer },
+      ]);
+      expect(view.calls.filter(call => call.url.endsWith("/realtime-session"))).toHaveLength(1);
+    } finally {
+      cleanup();
+      play.mockRestore();
+      pause.mockRestore();
+      save.mockRestore();
+    }
   });
 
   it("kayıtlı ses ve hız yeni görüşmeye gider; hız görüşme sürerken sonraki sözün seslendirmesine gider; ses sonraki görüşmede", async () => {

@@ -117,12 +117,22 @@ export default async function KredilerPage() {
       : null;
   const ledger = ledgerRead.error ? null : await studentLedger(service, user.id, (ledgerRead.data ?? []) as LedgerRow[]);
 
+  const billing = (
+    <nav className="cx-credit-actions" aria-label="Ödeme ve abonelik">
+      <Link className="cx-credit-btn cx-glass" href="/odemeler">Makbuzlar ve web aboneliği</Link>
+      {shell.account?.isPremium && !shell.account?.isAdmin ? (
+        <Link className="cx-credit-btn cx-glass" href="/ayarlar#kullanim">Mağaza aboneliğini yönet</Link>
+      ) : null}
+    </nav>
+  );
+
   // K2 (bayrak ui.v2.kullanim; kabuk okudu): tek çubuk, dönemin dökümü, kazanılan krediler; paketler en altta.
   if (shell.usage) {
     const usage = await loadUsageView(service, user.id, summary);
     return (
       <ParitySorShell {...shell} account={shell.account ? { ...shell.account, credits: usage.summary ?? shell.account.credits } : shell.account}>
         <PageShell studioId={129} width="read" title="Kredi & Kullanım" lead="Kredini nereye harcadığını ve ne kadar kaldığını burada görürsün.">
+          {billing}
           <UsagePageBody
             forecast={forecast}
             summary={usage.summary}
@@ -145,6 +155,7 @@ export default async function KredilerPage() {
         lead="Kalan kredini, işlem ücretlerini ve son harcamalarını burada görebilirsin."
       >
         <div className="cx-credit-page">
+          {billing}
           <CreditUsageBody summary={summary} forecast={forecast} ledger={ledger} ledgerStatus={ledger ? "ready" : "error"} headingLevel="h2" />
           {/* Davet: iki tarafa Ek Kredi (kredi kazanmanın yolu). */}
           {unlimited ? null : (

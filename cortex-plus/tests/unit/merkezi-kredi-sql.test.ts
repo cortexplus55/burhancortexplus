@@ -251,6 +251,28 @@ describe("merkezi kredi göçü (PGlite)", () => {
     expect(preview).toMatchObject({ ok: false, error: "INSUFFICIENT_CREDITS" });
   });
 
+  it("tahta geri dönüşü iki şemada tekrar çalışır, eski istemci krediye ulaşmaz", async () => {
+    const rollback = read("supabase/rollback/20261217_bekleyen_gocler_geri_al.sql")
+      .split("-- ── 20261230021500_board_retry_guard")[1].split("-- ── ")[0];
+    const endpoint = "public.credit_reserve_board_v2(uuid,integer,text)";
+    const allowed = async () => (await db.query<{active:boolean}>(
+      "SELECT has_function_privilege('service_role', $1::text, 'EXECUTE') AS active", [endpoint])).rows[0].active;
+    await db.exec("BEGIN");
+    try {
+      await db.exec(migration("20261228200000_credit_reservation_scope").replace(/^(BEGIN|COMMIT);/gm, ""));
+      expect(await allowed()).toBe(true);
+      await db.exec(rollback);
+      await db.exec(rollback);
+      expect(await allowed()).toBe(false);
+      await db.exec("DROP FUNCTION " + endpoint);
+      await db.exec(rollback);
+      await expect(db.query("SELECT credit_reserve_amount($1,'BOARD_LESSON_GENERATE',5,'old')",
+        [reserver])).rejects.toThrow("board_update_required");
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
+
   it("K079 · birlikte açılan kart ve önerme için kopma ve tekrar sonrasında iki benzersiz kesinti", async () => {
     const student = "11110000-0000-4000-8000-000000000099";
     await db.query("INSERT INTO credit_wallets(user_id,bonus_topup_credits) VALUES ($1,20)", [student]);

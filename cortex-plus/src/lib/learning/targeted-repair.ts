@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ADAPTIVE_LEARNING_FLAG, isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { examPrepPreviousSetHref } from "./exam-prep-hrefs";
 import { recordedGrade } from "./lesson-play";
-import { lessonStem, repairExamples } from "./lesson-repair";
+import { freshRepairExample, lessonStem, repairExamples } from "./lesson-repair";
 import { readLessonV3, screenCheck, screenConcept } from "./lesson-v3";
 import { reviewDueOn, type ReviewItemRow, type ServedReviewItem } from "./review-items";
 
@@ -64,7 +64,10 @@ export async function prepareRepairRound(service: SupabaseClient, input: {
   });
   const front = pair ? [first.item, pair.item] : [first.item];
   const excluded = [check.prompt, ...front.map(item => item.prompt)];
-  const [example] = repairExamples(lesson, first.index, excluded, grade, answer.pick);
+  const fresh = freshRepairExample(lesson, first.index, grade);
+  const example = fresh && !excluded.some(prompt => lessonStem(prompt) === lessonStem(fresh.prompt) ||
+    lessonStem(prompt) === lessonStem(fresh.solution))
+    ? fresh : repairExamples(lesson, first.index, excluded, grade, answer.pick)[0];
   if (!example) return null;
   const chosen = new Set(front.map(item => item.id));
   return {

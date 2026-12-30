@@ -114,6 +114,18 @@ describe("kullanım görünümü (saf)", () => {
     expect(breakdown[0]!.label).toMatch(/Podcast/);
   });
 
+  it("K070 · aynı özellikte önceki dönemin iadesini bugünkü harcamadan düşmez", () => {
+    const row = { created_at: "2026-12-28T08:00:00Z", feature_key: "podcast" };
+    const debit = { ...row, id: "a", entry_type: "debit", delta: -30, idempotency_key: "a" };
+    const refund = { ...row, id: "r", entry_type: "refund", delta: 30, idempotency_key: "refund:a" };
+    const prior = { ...refund, id: "old", idempotency_key: "refund:old", created_at: "2026-12-28T09:00:00Z" };
+    expect(usageBreakdown([prior, debit])).toEqual([{ label: "Podcast", count: 1, credits: 30 }]);
+    expect(usageBreakdown([refund, debit])).toEqual([]);
+    expect(usageBreakdown([debit, refund])).toEqual([]);
+    expect(usageBreakdown([debit, { ...refund, delta: 5, feature_key: null }]))
+      .toEqual([{ label: "Podcast", count: 1, credits: 25 }]);
+  });
+
   it("hoş geldin ve davet kredileri ayrı satırda", () => {
     const earned = earnedRows([
       { id: "a", created_at: "2026-12-01T10:00:00Z", entry_type: "welcome_grant", delta: 25 },

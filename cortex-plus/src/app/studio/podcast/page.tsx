@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { PodcastStudio } from "@/components/learning/studio/podcast-studio";
 import { readStudioTopics, topicsDisplayLabel } from "@/lib/learning/studio-topics";
 import { getCreditCost } from "@/lib/credits/rules";
@@ -18,7 +19,7 @@ export default async function PodcastStudioPage({
 
   const [creditCost, documents, { data: library }, saved] = await Promise.all([
     getCreditCost("PODCAST_GENERATE"),
-    loadCompletedDocumentOptions(supabase, user.id),
+    loadCompletedDocumentOptions(supabase, user.id, undefined, params.documentId),
     supabase
       .from("podcasts")
       .select("id, title, topic, created_at")
@@ -47,6 +48,7 @@ export default async function PodcastStudioPage({
       }
     : null;
 
+  if (params.documentId && !initialDocumentId && !params.podcastId) notFound();
   const initialTopics = readStudioTopics(params.topics);
   return (
     <PodcastStudio

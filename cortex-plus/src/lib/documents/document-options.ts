@@ -15,21 +15,30 @@ export async function loadCompletedDocumentOptions(
   supabase: SupabaseClient,
   userId: string,
   limit = 12,
+  requestedId?: string,
 ): Promise<DocumentOption[]> {
-  const { data } = await supabase
+  const available = () => supabase
     .from("documents")
     .select("id, file_name")
     .eq("user_id", userId)
     .is("deleted_at", null)
     .eq("status", "completed")
     // Hızlı başlatmanın gizli baş kopyası seçilmez: ana belge tamamını taşır (document-head.ts).
-    .is("part_of", null)
+    .is("part_of", null);
+  const { data } = await available()
     .order("created_at", { ascending: false })
     .limit(limit);
   const documents = (data ?? []).map((d) => ({
     id: d.id as string,
     fileName: (d.file_name as string) || "Belge",
   }));
+  // Eski bir PDF de doğrudan açılabilmeli. Aynı sahiplik ve görünürlük
+  // süzgeçlerini uygula, son belgeler arasındaysa yeni sorgu çalıştırma.
+  if (typeof requestedId === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestedId)
+      && !documents.some(d => d.id === requestedId)) {
+    const { data: selected } = await available().eq("id", requestedId).maybeSingle();
+    if (selected) documents.unshift({ id: selected.id as string, fileName: (selected.file_name as string) || "Belge" });
+  }
   if (!documents.length) return [];
 
   const { data: nodes } = await supabase

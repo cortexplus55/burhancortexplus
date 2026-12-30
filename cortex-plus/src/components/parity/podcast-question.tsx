@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { OperationCost } from "@/components/credits/operation-cost";
 import { Markdown } from "@/components/markdown";
 import { duringChat, readChatReply } from "@/lib/chat/read-chat-reply";
 import { CREDIT_COSTS } from "@/lib/credits/config";
@@ -65,6 +66,7 @@ export function PodcastQuestion({ sentence, chapter }: { sentence: string; chapt
           {error ? <p role="alert">{error === "credits"
             ? <>Kredin yetmedi. <Link href="/krediler">Kredilerimi gör</Link></>
             : "Yanıt alınamadı. Aynı soruyu yeniden deneyebilirsin."}</p> : null}
+          <OperationCost price={CREDIT_COSTS.chat_message} />
           <button className="cp-pod-script-btn" type="submit" disabled={asking}>
             {asking ? "Bilge yanıtlıyor…" : `Açıkla · ${CREDIT_COSTS.chat_message} Kredi`}
           </button>

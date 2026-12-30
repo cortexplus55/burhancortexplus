@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { OperationCost } from "@/components/credits/operation-cost";
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { PODCAST_FORMAT_OPTIONS, podcastMinutesLabel } from "@/lib/learning/podcast-formats";
 import { normalizeChapters } from "@/lib/learning/podcast-script";
@@ -122,7 +124,12 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
       {phase === "focus-changed" ? <p role="status">Konular değişti veya sayfalar doğrulanamadı. Kredi harcanmadı.</p> : null}
       {phase === "running" ? <p role="status">Podcast hazırlanıyor… Derse devam edebilirsin.</p> : null}
       {phase === "failed" ? <p role="status">Kayıt doğrulanamadı. Aynı işlemi tekrar kontrol edebilirsin.</p> : null}
-      {phase === "ready" && quote ? <p>Bakiye {quote.total} Kredi · İşlem sonrası {Math.max(0, quote.total - quote.price)} Kredi</p> : null}
+      {phase === "ready" && quote ? (
+        <>
+          <OperationCost price={quote.price} balance={quote.total} />
+          <p>Ses dahil, tek seferlik ücret. Tekrar dinleme {creditLabel(CREDIT_COSTS.reopen)}.</p>
+        </>
+      ) : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         {phase === "unavailable" || phase === "focus-changed" ? (
           <button type="button" className="cx-deck-retry" onClick={() => session.update({ phase: "quote" })}>
@@ -134,7 +141,7 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
             {phase === "failed" ? "Aynı isteği tekrar dene" : quote.total < quote.price ? "Kredi yetersiz" : "Podcast hazırla"} · {quote.price} Kredi
           </button>
         ) : null}
-        {phase === "saved" ? <Link className="cx-deck-retry" href={saved}>Kayıtlı podcast’i aç</Link> : null}
+        {phase === "saved" ? <Link className="cx-deck-retry" href={saved}>Kayıtlı podcast’i aç · {creditLabel(CREDIT_COSTS.reopen)}</Link> : null}
         {phase !== "running" ? <button type="button" className="min-h-11 px-2" onClick={close}>
           {phase === "saved" || phase === "failed" ? "Derse dön" : "Vazgeç"}
         </button> : null}

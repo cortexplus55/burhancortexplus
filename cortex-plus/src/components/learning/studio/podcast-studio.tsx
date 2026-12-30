@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
@@ -608,7 +609,7 @@ export function PodcastStudio({
                     <Link href={`/studio/podcast?podcastId=${item.id}`} className="ls-chapter">
                       <span>{item.title}</span>
                       <em className="ls-credit" style={{ fontStyle: "normal" }}>
-                        dinle
+                        Dinle · {creditLabel(CREDIT_COSTS.reopen)}
                       </em>
                     </Link>
                   </li>
@@ -767,7 +768,7 @@ export function PodcastStudio({
           tool="podcast"
           topic={topic}
           title="Yayın bitti."
-          lead="Bölümleri tekrar açabilir veya yeni bir konu isteyebilirsin. Bu bölüm kütüphanende duruyor."
+          lead={`Tekrar dinleme ${creditLabel(CREDIT_COSTS.reopen)}. Bu bölüm kütüphanende duruyor.`}
           onAgain={() => {
             setIndex(0);
             setPhase("play");

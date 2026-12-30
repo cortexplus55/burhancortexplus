@@ -117,6 +117,61 @@ describe("K008 · planı koruyarak derse başlama", () => {
     expect(samplePrompt(href.searchParams.get("ilk") + ":yabancı")).toBe("");
     expect(samplePrompt("sample-v1:genel::kullanıcı")).toBe("");
   });
+  it.each(["Ders notlarımı yükle", "Notum olmadan başla"])("K008 · %s kaydı teslimden sonra koparsa sunucu aynı planı açar", async label => {
+    const lesson: GuestDraft = { goal:"okul", detail:"s10", sample:"physics" };
+    rememberGuest(lesson);
+    approvePlanTransfer(lesson);
+    const intent = planTransfer(owner)!;
+    const expected = samplePlan(lesson);
+    const plans = new Map<string, Record<string, unknown>>();
+    const tasks: { plan_id: string; title:string; sort_order:number }[] = [];
+    const service = { from(table:string) {
+      if (table === "study_plan_tasks") return {
+        async insert(batch:typeof tasks) { tasks.push(...batch); return {error:null}; },
+      };
+      expect(table).toBe("study_plans");
+      const where: Record<string,unknown> = {};
+      return {
+        async insert(data:{id:string}) {
+          if (plans.has(data.id)) return {error:{code:"23505"}};
+          plans.set(data.id,data);
+          return {error:null};
+        },
+        select() { return this; },
+        eq(key:string,value:unknown) { where[key] = value; return this; },
+        async maybeSingle() {
+          const row = plans.get(String(where.id));
+          const found = row && Object.entries(where).every(([key,v])=>row[key]===v);
+          return { data:found ? { id:where.id, study_plan_tasks:tasks.filter(t=>t.plan_id===where.id) } : null };
+        },
+      };
+    }};
+    guard.mockResolvedValue({ok:true,ctx:{userId:owner,service}});
+    let lost = true;
+    const post = vi.fn(async (path:string,init:RequestInit) => {
+      const result = await POST(new Request("http://localhost"+path,init));
+      if (lost) { lost=false; throw new Error("response_lost"); }
+      return result;
+    });
+    vi.stubGlobal("fetch",post);
+    const first = render(<ChooseStudyPlan owner={owner} failed={false} plans={[]} />);
+    fireEvent.click(screen.getByRole("button",{name:label}));
+    await screen.findByRole("alert");
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(plans.size).toBe(1);
+    expect(planTransfer(owner)?.id).toBe(intent.id);
+    first.unmount();
+    render(<ChooseStudyPlan owner={owner} failed={false} plans={[]} />);
+    fireEvent.click(screen.getByRole("button",{name:label}));
+    await waitFor(()=>expect(nav.replace).toHaveBeenCalledTimes(1));
+    expect(plans.size).toBe(1);
+    expect(plans.get(intent.id)).toMatchObject({ user_id:owner, title:expected.title, status:expected.status });
+    expect(tasks).toEqual(expected.tasks.map((title,sort_order)=>({title,sort_order,plan_id:intent.id})));
+    expect(nav.replace).toHaveBeenCalledWith(sampleStartHref(lesson, label==="Ders notlarımı yükle" ? "notlar":"hazir"));
+    expect(planTransfer(owner)).toBeNull();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
   it("hatalı kayıt yanıtında taslak ve iki seçenek korunur", async () => {
     approvePlanTransfer(draft);
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({planId:crypto.randomUUID()})));
