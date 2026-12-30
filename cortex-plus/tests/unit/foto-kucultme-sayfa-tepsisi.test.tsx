@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -21,7 +22,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/deneme-sinavlari/olustur",
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn() }) }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn(), info: vi.fn() }) }));
 vi.mock("@/lib/student/student-shell-context", () => ({
   useStudentShellAccount: () => ({ audience: "free" }),
   useDocumentLimits: () => ({ isAdmin: false }),
@@ -451,7 +452,9 @@ describe("kurulumun materyal adımında sayfa tepsisi", () => {
     expect(zone.contains(camera)).toBe(false);
 
     const input = zone.querySelector("input[type=file]") as HTMLInputElement;
-    fireEvent.change(input, { target: { files: [photo("s1.jpg", 10), photo("s2.jpg", 10), photo("s3.jpg", 10)] } });
+    // Sıra denemesinde boyut aynı ama içerik farklı. Dört sıfır dolu dosya birebir kopya olur.
+    const page = (n: number) => new File([new Uint8Array(10).fill(n)], `s${n}.jpg`, { type: "image/jpeg" });
+    fireEvent.change(input, { target: { files: [page(1), page(2), page(3)] } });
     const tray = await screen.findByRole("region", { name: "Ders notu sayfaları" });
     expect(within(tray).getAllByRole("listitem")).toHaveLength(3);
     // Yükleme yok, tarama anı yok, "Devam et" yok: ekranın tek ana düğmesi tepsinin yüklemesi.
@@ -461,7 +464,7 @@ describe("kurulumun materyal adımında sayfa tepsisi", () => {
     expect(screen.queryByRole("button", { name: /^Devam et/ })).toBeNull();
 
     // Kamerayla bir sayfa daha.
-    fireEvent.change(camera, { target: { files: [photo("s4.jpg", 10)] } });
+    fireEvent.change(camera, { target: { files: [page(4)] } });
     await waitFor(() => expect(within(tray).getAllByRole("listitem")).toHaveLength(4));
     fireEvent.click(within(tray).getByRole("button", { name: "4. sayfayı önceye taşı" }));
     fireEvent.click(within(tray).getByRole("button", { name: "1. sayfayı kaldır" }));
@@ -469,6 +472,18 @@ describe("kurulumun materyal adımında sayfa tepsisi", () => {
 
     await waitFor(() => expect(prepared).toEqual(["s2.jpg", "s4.jpg", "s3.jpg"]));
     expect(screen.queryByRole("region", { name: "Ders notu sayfaları" })).toBeNull();
+  });
+
+  it("tepside farklı adla tekrar seçilen aynı fotoğraf yalnız bir kez gönderilir", async () => {
+    seedMaterialStep();
+    const { container } = render(<ExamCreateWizard onUseChat={() => undefined} gradeLevel="11. sınıf" />);
+    await screen.findByRole("heading", { name: "Çalışma materyalini ekle" });
+    const input = container.querySelector(".apw-drop input[type=file]") as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [photo("not.jpg", 10), photo("kopya.jpg", 10)] } });
+    const tray = await screen.findByRole("region", { name: "Ders notu sayfaları" });
+    fireEvent.click(within(tray).getByRole("button", { name: "Sayfaları yükle (2)" }));
+    await waitFor(() => expect(prepared).toEqual(["not.jpg"]));
+    expect(toast.info).toHaveBeenCalledWith("Aynı dosyanın kopyaları bir kez yüklenir.");
   });
 
   it("belge içeren seçim bugünkü gibi hemen yüklenir (tepsi açılmaz)", async () => {
