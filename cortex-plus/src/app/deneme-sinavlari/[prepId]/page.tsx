@@ -949,7 +949,7 @@ export default async function ExamPrepDetailPage({
         documentName={sourceDoc?.file_name ?? null}
         topicsDone={topicsMeter.done}
         topicCount={topicsMeter.total}
-        programme={matchingProgramme(prep.exam_type, topicLabels)}
+        programme={matchingProgramme(prep.exam_type, topicLabels, prep.learning_preferences)}
         topicLabels={prepTopics.map((topic) => topic.label)}
         topicOptions={prepTopics
           .filter((topic) => topic.id && topic.label)

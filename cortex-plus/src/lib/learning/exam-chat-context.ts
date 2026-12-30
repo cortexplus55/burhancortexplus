@@ -1,3 +1,4 @@
+import { examTermsHint } from "@/lib/learning/exam-terms";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readLessonV2 } from "@/lib/learning/lesson-v3";
@@ -251,6 +252,8 @@ export async function loadExamChatContext(
   const lines: string[] = [
     `Öğrenci "${prepTitle}" hazırlığının içinden yazıyor.`,
   ];
+  const terms = examTermsHint(prep.learning_preferences);
+  if (terms) lines.push(terms);
   if (daysLeft !== null) {
     lines.push(
       daysLeft >= 0

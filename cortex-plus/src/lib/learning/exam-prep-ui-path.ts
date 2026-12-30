@@ -80,6 +80,7 @@ export type LearningPreferencesView = {
    */
   modalities?: Exclude<StudyModality, "auto">[];
   language?: "tr" | "en";
+  examTermLanguage?: "en";
   /** TYT, AYT, KPSS… Ders adından ayrı. */
   examTrack?: "tyt" | "ayt" | "yks" | "kpss" | "tus" | "lgs" | "ales" | "uni" | "dus" | "yds" | "dgs";
   /**
@@ -166,6 +167,7 @@ export function parseLearningPreferences(raw: unknown): LearningPreferencesView 
     modality,
     modalities,
     language,
+    ...(language === "tr" && o.examTermLanguage === "en" && { examTermLanguage: "en" as const }),
     examTrack,
     ...(examTime ? { examTime } : {}),
     ...(examPlace ? { examPlace } : {}),

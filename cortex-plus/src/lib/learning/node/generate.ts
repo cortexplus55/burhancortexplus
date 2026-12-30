@@ -1,3 +1,4 @@
+import { examTermsHint } from "@/lib/learning/exam-terms";
 /** Türe göre içerik üretimi: her tür kendi modülündeki öğretmen motoruna gider. */
 import "server-only";
 import type { LessonQuizContext } from "@/lib/learning/lesson-quiz-context";
@@ -435,7 +436,7 @@ export function preferencePromptHint(raw: unknown): string {
   // Bu metni öğrenci yazıyor: veri olarak sunuluyor, talimat olarak değil.
   // Dersin neyi anlatacağını kaynak belirler, bu not yalnızca nasıl
   // anlatılacağına dair bir tercihtir.
-  parts.push(studentLanguageLine(prepLanguage(o)));
+  parts.push(examTermsHint(o) || studentLanguageLine(prepLanguage(o)));
   const notes = typeof o.notes === "string" ? o.notes.trim().slice(0, 400) : "";
   if (notes) {
     parts.push(

@@ -731,3 +731,23 @@ describe("yol etkinliği rotası: start × tür", () => {
     expect(await run(seed("qa", {}, { premium: true }), { prepId: PREP, nodeId: NODE, action: "start" })).toMatchSnapshot();
   });
 });
+
+it.each(["lesson","quiz"] as const)("K036 · Ege başlatma yolunda tercih öğretime ulaşır · %s", async kind => {
+  const tables = seed(kind);
+  Object.assign(tables.exam_preps![0]!, {
+    title: "Introduction to Macroeconomics", exam_type: "Ege 1303002512018",
+    document_id: null, source_document_ids: [],
+    learning_preferences: {language:"tr",examTermLanguage:"en"},
+  });
+  tables.documents = [];
+  Object.assign(tables.exam_prep_topics![0]!, {label:"Milli gelir hesabı",document_topic_node_id:null,source_refs:[]});
+  tables.exam_prep_nodes![0]!.session_meta = { topicTitle:"Milli gelir hesabı" };
+  let learner = "";
+  h.engines[kind === "lesson" ? "runTeacherLesson" : "runTeacherQuiz"] = async input => {
+    learner = String(input.learnerLine);
+    return { ok:false, status:503, error:"generation_failed", reasons:["test"] };
+  };
+  await run(tables, { prepId:PREP, nodeId:NODE, action:"start", clientRequestId:REQ, lessonFormat:3 });
+  expect(learner).toContain("Sınav terimlerini İngilizce ver, anlamlarını ve konuyu Türkçe açıkla");
+  expect(learner).toContain("resmî metni gibi sunma");
+});

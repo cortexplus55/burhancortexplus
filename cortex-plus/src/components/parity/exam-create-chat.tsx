@@ -258,9 +258,12 @@ export function ExamCreateChat({
                 dailyMinutes,
                 studyDays,
                 hardTopics,
-                learningPreferences: { style: prefStyle, pace: prefPace },
               }
             : {}),
+          learningPreferences: intakeMode === "v2" || draft.university?.englishTerms ? {
+            ...(intakeMode === "v2" && { style: prefStyle, pace: prefPace }),
+            ...(draft.university?.englishTerms && { language: "tr", examTermLanguage: "en" }),
+          } : undefined,
         }),
       });
       const payload = await res.json().catch(() => ({}));

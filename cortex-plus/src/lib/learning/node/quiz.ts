@@ -1,3 +1,4 @@
+import { examTermsHint } from "@/lib/learning/exam-terms";
 /** Konu testi ve tuzak testi (zayıf nokta): öğretmen test motoru. */
 import "server-only";
 import { loadOfficialOutcome } from "@/lib/curriculum/prep-outcome";
@@ -113,7 +114,10 @@ export async function teacherQuizPayload(
     pages: scoped.pages,
     ...(scopeLine ? { brief: scopeLine } : {}),
     count,
-    learnerLine: withStationContext(sessionSignalsPrompt(input.familiarity, input.mood), input.stationContext),
+    learnerLine: withStationContext(
+      [sessionSignalsPrompt(input.familiarity, input.mood), examTermsHint(input.learningPreferences)].filter(Boolean).join("\n"),
+      input.stationContext,
+    ),
     ...(input.stationContext ? { delimitSource: true } : {}),
     examPoints: input.examPoints,
     runningHeaders: edges,

@@ -79,6 +79,7 @@ const prefsSchema = z
       .optional(),
     modalities: z.array(z.enum(["reading", "listening", "watching", "practice"])).max(4).optional(),
     language: z.enum(["tr", "en"]).optional(),
+    examTermLanguage: z.literal("en").optional(),
     examGoal: z.object({
       exam: z.enum(["lgs", "kpss", "ales", "dgs", "yds", "tus", "dus"]),
       value: z.number(),

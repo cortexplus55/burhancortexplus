@@ -1,3 +1,4 @@
+import { examTermsHint } from "@/lib/learning/exam-terms";
 /** Ders: öğretmen ders motoru, bölüm omurgası ve sıradaki konular. */
 import "server-only";
 import { after } from "next/server";
@@ -205,7 +206,7 @@ export async function teacherLessonPayload(
     upcomingTopics: Array.isArray(input.upcomingTopics) ? input.upcomingTopics : [],
     // A4 (bayrak prep_station_context): bağlam paketi öğrenci satırının sonuna; köprü cümlesi önceki konu alanına.
     learnerLine: withStationContext(
-      [sessionSignalsPrompt(input.familiarity, input.mood), studentMemoryBlock(await memoryEarly, { topicLabel: input.topicLabel })]
+      [sessionSignalsPrompt(input.familiarity, input.mood), examTermsHint(input.learningPreferences), studentMemoryBlock(await memoryEarly, { topicLabel: input.topicLabel })]
         .filter(Boolean)
         .join("\n"),
       input.stationContext,
