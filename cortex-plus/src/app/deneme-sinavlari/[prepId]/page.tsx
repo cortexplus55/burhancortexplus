@@ -1,3 +1,4 @@
+import { matchingProgramme } from "@/lib/curriculum/university-courses";
 import { practiceRoot } from "@/lib/learning/local-practice/gate";
 import { generalLessonEntry } from "@/lib/learning/local-practice/server";
 import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
@@ -948,6 +949,7 @@ export default async function ExamPrepDetailPage({
         documentName={sourceDoc?.file_name ?? null}
         topicsDone={topicsMeter.done}
         topicCount={topicsMeter.total}
+        programme={matchingProgramme(prep.exam_type, topicLabels)}
         topicLabels={prepTopics.map((topic) => topic.label)}
         topicOptions={prepTopics
           .filter((topic) => topic.id && topic.label)

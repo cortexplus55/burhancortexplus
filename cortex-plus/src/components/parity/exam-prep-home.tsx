@@ -1,5 +1,8 @@
 "use client";
 
+import { ProgrammeNote } from "./programme-note";
+import type { ProgrammeSource } from "@/lib/curriculum/university-courses";
+
 import { LabReviewList } from "@/components/chat/realtime/lab-review";
 import { studioScreen } from "@/lib/studio-screen";
 import { TWIN_EXAM_PLAIN_LABEL } from "@/lib/learning/mock-exam/past-questions";
@@ -408,6 +411,7 @@ export function ExamPrepHome({
   documentName = null,
   topicsDone = 0,
   topicCount = 0,
+  programme,
   topicLabels = [],
   topicOptions = [],
   materials = [],
@@ -523,6 +527,7 @@ export function ExamPrepHome({
   topicsDone?: number;
   topicCount?: number;
   /** Beceri ağacı. Konu düzenleme burada yok; o yalnızca kurulum sihirbazında. */
+  programme?: ProgrammeSource | null;
   topicLabels?: string[];
   /** Podcast rotasının konu kimliği. Etiket listesinden ayrıdır. Belgeli hazırlıkta ikinci kimlik de (düğümler onu taşır). */
   topicOptions?: { id: string; label: string; documentTopicNodeId?: string | null }[];
@@ -1105,7 +1110,10 @@ export function ExamPrepHome({
         {documentId ? null : officialNote ? (
           <p className="cp-exam-source-note" data-testid="official-source-note">{officialNote}</p>
         ) : (
-          <p className="cp-exam-source-note">{TOPIC_ONLY_NOTICE}</p>
+          programme ? <>
+            <ProgrammeNote source={programme} />
+            <p className="cp-exam-source-note">Program yalnızca konu başlıkları için kullanıldı. Anlatım genel bilgiye dayanır.</p>
+          </> : <p className="cp-exam-source-note">{TOPIC_ONLY_NOTICE}</p>
         )}
       </header>
       </aside>
@@ -1606,6 +1614,7 @@ export function ExamPrepHome({
 
             {optionsPane === "kaynaklar" ? (
               <div className="cp-prep-sheet-pane">
+                {programme && <ProgrammeNote source={programme} />}
                 <MaterialsList materials={materials} />
                 <PrepMaterialAdder prepId={prepId} count={materials.length} />
                 {/* Konu haritası belgenin kendisine ait; yenilemek için oraya

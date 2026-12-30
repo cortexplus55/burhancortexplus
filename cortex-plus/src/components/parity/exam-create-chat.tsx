@@ -1,5 +1,8 @@
 "use client";
 
+import { ProgrammeNote } from "./programme-note";
+import type { ProgrammeSource } from "@/lib/curriculum/university-courses";
+
 import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,7 +16,7 @@ import { FREE_PREP_LIMIT_CODE, FREE_PREP_LIMIT_MESSAGE } from "@/lib/billing/fre
 import { subjectSuggestions } from "@/lib/learning/subjects";
 import { DEFAULT_FAMILIARITY, FAMILIARITY_OPTIONS, type Familiarity } from "@/lib/learning/session-signals";
 
-type Draft = { title: string; examType: string; topics: string[] };
+type Draft = { university?: ProgrammeSource; title: string; examType: string; topics: string[] };
 type ChatMsg = { role: "user" | "assistant"; content: string };
 
 const WEEKDAYS: { id: number; label: string }[] = [
@@ -314,7 +317,10 @@ export function ExamCreateChat({
       </div>
 
       {draft.topics.length > 0 && !documentId && (
-        <p className="cp-exam-source-note">Genel içerik önerisi. Okulunun programı doğrulanmadı. Konuları değiştirmek için aşağıya yazabilirsin.</p>
+        draft.university ? <>
+          <ProgrammeNote source={draft.university} />
+          <p className="cp-exam-source-note">Ders anlatımı genel bilgiye dayanır. Konuları değiştirmek için aşağıya yazabilirsin.</p>
+        </> : <p className="cp-exam-source-note">Genel içerik önerisi. Okulunun programı doğrulanmadı. Konuları değiştirmek için aşağıya yazabilirsin.</p>
       )}
       {draft.topics.length ? (
         <ol className="cp-topic-numbered-list">
