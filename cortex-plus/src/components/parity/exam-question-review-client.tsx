@@ -527,7 +527,7 @@ export function ExamQuestionReviewClient({
         </div>
         {coach !== undefined && <Suspense fallback={<p role="status">Tahta açılıyor…</p>}>
           <ReviewCoach key={examId} prepId={prepId} examId={examId} teacherName={teacherName}
-            restored={coachHistory === null ? null : coachHistory?.turns} initialReviews={initialReviews}
+            versions={coachHistory?.versions} restored={coachHistory === null ? null : coachHistory?.turns} initialReviews={initialReviews}
             open={!!item && item.question.id === coach && !overview && !practiceIds && !proposing}
             question={item?.question} number={item?.displayNum} review={item?.review}
             onClose={() => setCoach(null)} />

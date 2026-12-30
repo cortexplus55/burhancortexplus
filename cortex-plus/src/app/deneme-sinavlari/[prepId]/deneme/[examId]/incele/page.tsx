@@ -8,7 +8,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { parseExamAnalysis } from "@/lib/learning/exam-analysis";
-import { examThreadKey, loadReviewHistory, reviewKey } from "@/lib/learning/mock-exam/review-thread";
+import { examThreadKey, reviewIndex, reviewKey } from "@/lib/learning/mock-exam/review-thread";
 import { teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { ExamQuestionReviewClient } from "@/components/parity/exam-question-review-client";
 import { requireStudentArea } from "@/lib/auth/session";
@@ -180,7 +180,7 @@ export default async function ExamQuestionReviewPage({
     if (q && pending && !pending.has(q.id)) keys.set(reviewKey(r.id,q.id,q,r),r.id);
   }
   const threads = attempt.completed_at && keys.size
-    ? await loadReviewHistory(createServiceClient(),user.id,examThreadKey(user.id,prepId,examId,attempt.id),keys).catch(()=>null)
+    ? await reviewIndex(createServiceClient(),user.id,examThreadKey(user.id,prepId,examId,attempt.id),keys).catch(()=>null)
     : null;
 
   // Kartlar isteğe bağlıdır. Kaynağı doğrulayamazsak inceleme kesilmesin.

@@ -50,7 +50,10 @@ function historyDb() {
 
 it("K029 · yalnız eşleşen, tamamlanmış ve silinmemiş konuşma döner", async () => {
   const {db,operations,messages} = historyDb();
-  const saved = await loadReviewHistory(db, "a", prefix, new Map([[version,"r3"]]));
+  const saved = await loadReviewHistory(db, "a", prefix, version,"r3");
+  expect(operations.like).toHaveBeenCalledWith("request_hash",prefix+version+":%");
+  expect(operations.limit).toHaveBeenCalledWith(120);
+  expect(messages.limit).toHaveBeenCalledWith(240);
   expect(operations.eq).toHaveBeenCalledWith("user_id","a");
   expect(operations.eq).toHaveBeenCalledWith("conversations.user_id","a");
   expect(operations.is).toHaveBeenCalledWith("conversations.deleted_at",null);
@@ -65,5 +68,23 @@ it("K029 · yalnız eşleşen, tamamlanmış ve silinmemiş konuşma döner", as
 it("K029 · geçmiş ulaşılmazsa boş sohbet gibi sunulmaz", async () => {
   const {db,messages} = historyDb();
   messages.limit.mockResolvedValue({error:{code:"offline"}});
-  await expect(loadReviewHistory(db,"a",prefix,new Map([[version,"r3"]]))).rejects.toThrow("review_messages_unavailable");
+  await expect(loadReviewHistory(db,"a",prefix,version,"r3")).rejects.toThrow("review_messages_unavailable");
+});
+
+it("K029 · başka sorunun 241 yeni turu eski soruyu ilk sayfadan düşürmez", async () => {
+  const {db,operations,messages} = historyDb();
+  const make = (key:string, id:string) => ({
+    conversation_id:id, result:{conversationId:id,content:"Bu "+id+" yanıtı."},
+    request_hash:prefix+key+":duru:"+chatRequestHash(id)+":hash",
+  });
+  const rows = [...Array.from({length:241},()=>make("other","q4")),make(version,"q3")];
+  operations.limit.mockImplementation(async n=>({
+    data:rows.filter(r=>r.request_hash.startsWith(operations.like.mock.calls[0][1].slice(0,-1))).slice(0,n),
+  }));
+  messages.limit.mockImplementation(async n=>({
+    data:rows.flatMap(({conversation_id:id})=>messages.in.mock.calls[0][1].includes(id)?[{conversation_id:id,content:id}]:[]).slice(0,n),
+  }));
+  const saved = await loadReviewHistory(db,"a",prefix,version,"r3");
+  expect(messages.in).toHaveBeenCalledWith("conversation_id",["q3"]);
+  expect(saved.turns.r3.map(line=>line.content)).toEqual(["q3","Bu q3 yanıtı."]);
 });

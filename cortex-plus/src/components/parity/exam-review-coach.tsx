@@ -13,6 +13,7 @@ import { RichBody } from "./lesson-rich-text";
 type Props = {
   teacherName?: string;
   initialReviews?: {id:string;keyFixed?:boolean}[];
+  versions?: Record<string,string>;
   restored?: Record<string,CoachMessage[]> | null;
   open: boolean;
   onClose: () => void;
@@ -57,7 +58,7 @@ function Listen({ text }: { text: string }) {
   </>;
 }
 
-export default function ReviewCoach({ restored, initialReviews, teacherName="Bilge", open, onClose, prepId, examId, number, question, review }: Props) {
+export default function ReviewCoach({ versions, restored, initialReviews, teacherName="Bilge", open, onClose, prepId, examId, number, question, review }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [history, setHistory] = useState<Record<string, CoachMessage[]>>({});
   const visible = open && !!question && !!review && !review.pending;
@@ -67,9 +68,27 @@ export default function ReviewCoach({ restored, initialReviews, teacherName="Bil
     if (visible && !node.open) node.showModal();
     if (!visible && node.open) node.close();
   }, [visible, review?.id]);
+  const answer = question && (singleExamKey(question) ?? question.model_answer ?? question.correct_answer);
+  const reviewId = review?.id, questionId = question?.id;
+  const version = reviewId && versions?.[reviewId];
+  const scope = JSON.stringify([reviewId, questionId, !!review?.keyFixed, answer, version]);
+  const [failure,setFailure] = useState("");
+  const needsHistory = !!versions && history[scope] === undefined;
+  const unchanged = initialReviews?.some(r=>r.id === reviewId && !!r.keyFixed === !!review?.keyFixed);
+  useEffect(()=>{
+    if (!visible || !needsHistory || !reviewId || !questionId || !version || !unchanged) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({prepId,examId,reviewId,questionId,version});
+    setFailure("");
+    void fetch("/api/learning/exam-prep/coach?"+params,{cache:"no-store",signal:controller.signal})
+      .then(async response=>{
+        const data = response.ok && await response.json();
+        if (!Array.isArray(data.turns)) throw new Error("review_history_unavailable");
+        if (!controller.signal.aborted) setHistory(current=>({...current,[scope]:data.turns}));
+      }).catch(()=>{ if (!controller.signal.aborted) setFailure(scope); });
+    return ()=>controller.abort();
+  },[visible,needsHistory,prepId,examId,reviewId,questionId,version,scope,unchanged]);
   if (!question || !review || review.pending || !number) return null;
-  const answer = singleExamKey(question) ?? question.model_answer ?? question.correct_answer;
-  const scope = JSON.stringify([review.id, question.id, !!review.keyFixed, answer]);
   const saved = initialReviews?.some(r=>r.id === review.id && !!r.keyFixed === !!review.keyFixed)
     ? restored?.[review.id] : undefined;
   const messages = history[scope] ?? saved ?? [];
@@ -101,8 +120,8 @@ export default function ReviewCoach({ restored, initialReviews, teacherName="Bil
             {answer && <p>Doğru yanıt · <RichBody text={answer} inline /></p>}
             {review.explanation && review.explanation !== answer && <p><RichBody text={review.explanation} inline /></p>}
           </>}
-          {restored === null ? <p role="alert">Önceki konuşmayı kontrol edemedim. Yeni mesajdan önce incelemeyi yenile.</p> :
-          <ExamNodeCoach embedded teacherName={teacherName} prepId={prepId} review={{ examId, reviewId: review.id, questionId: question.id }}
+          {restored === null || (needsHistory && (failure === scope || !version || !unchanged)) ? <p role="alert">Önceki konuşmayı kontrol edemedim. Yeni mesajdan önce incelemeyi yenile.</p> :
+          needsHistory ? <p role="status">Konuşman yükleniyor…</p> : <ExamNodeCoach embedded teacherName={teacherName} prepId={prepId} review={{ examId, reviewId: review.id, questionId: question.id }}
             returnPath={'/deneme-sinavlari/' + prepId + '/deneme/' + examId + '/incele'}
             messages={messages} questionIndex={0}
             onMessagesChange={change => setHistory(current => ({

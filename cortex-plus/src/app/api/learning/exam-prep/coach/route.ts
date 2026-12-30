@@ -14,7 +14,7 @@ import { loadTodayMood } from "@/lib/companion/today-mood";
 import { dailyMoodFromStored, dailyMoodPromptLine } from "@/lib/companion/daily-mood";
 import { characterShortLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { screenStudentInput } from "@/lib/ai/student-input-guard";
-import { beginReviewTurn } from "@/lib/learning/mock-exam/review-thread";
+import { beginReviewTurn, loadReviewHistory } from "@/lib/learning/mock-exam/review-thread";
 import { reviewCoachContext } from "@/lib/learning/mock-exam/coach";
 import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
 
@@ -43,6 +43,26 @@ const replySchema = z.object({
   reply: z.string().min(8).max(2200).refine(value => value.trim().length >= 8),
 });
 
+
+export async function GET(request: Request) {
+  const guard = await withUser(request, { scope:"exam-review-history", limit:90 });
+  if (!guard.ok) return guard.response;
+  const params = z.object({
+    prepId:z.string().uuid(), examId:z.string().uuid(), questionId:z.string().uuid(), reviewId:z.string().uuid(),
+    version:z.string().regex(/^[a-f0-9]{64}$/),
+  }).strict().safeParse(Object.fromEntries(new URL(request.url).searchParams));
+  if (!params.success) return errorResponse(400,"invalid_input");
+  const {service,userId} = guard.ctx;
+  const {prepId,version,...target} = params.data;
+  const context = await reviewCoachContext(service,userId,prepId,target);
+  if (!context || context.version !== version) return errorResponse(409,"review_changed");
+  try {
+    const {turns} = await loadReviewHistory(service,userId,context.prefix,version,target.reviewId);
+    return NextResponse.json({ turns:turns[target.reviewId] ?? [] },{headers:{"Cache-Control":"private, no-store"}});
+  } catch {
+    return errorResponse(503,"review_history_unavailable");
+  }
+}
 
 export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "exam-prep-coach", limit: 20 });

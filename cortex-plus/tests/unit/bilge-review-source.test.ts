@@ -88,3 +88,13 @@ it("K029 • yalnız sunucunun inceleme kaydını ve aynı öğrenciye ait soruy
     p_user_message:"Benim seçtiğim neden yanlış?",p_content:"Açıklama.",p_charge:true,
   })}]);
 });
+
+it("K029 · eski yanıt sürümüyle konuşma okunamaz, yeni ücret oluşmaz", async () => {
+  const {GET} = await import("@/app/api/learning/exam-prep/coach/route");
+  const db = setup();
+  const response = await GET(new Request("https://local.test/?"+new URLSearchParams({prepId,...review,version:"a".repeat(64)})));
+  expect(response.status).toBe(409);
+  expect(db.calls.some(call=>call.table==="chat_operations")).toBe(false);
+  expect(db.rpcCalls).toEqual([]);
+  expect(h.model).not.toHaveBeenCalled();
+});

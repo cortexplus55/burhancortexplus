@@ -34,8 +34,10 @@ export async function reviewCoachContext(service: SupabaseClient, userId: string
     const index = question.options.findIndex((o: string) => o.trim() === value.trim());
     return reasons[index]?.slice(0, 700);
   };
+  const prefix = examThreadKey(userId,prepId,examId,attempt.id);
+  const version = reviewKey(reviewId,questionId,question,review);
   return {
-    thread: examThreadKey(userId,prepId,examId,attempt.id) + reviewKey(reviewId,questionId,question,review) + ":",
+    prefix, version, thread: prefix + version + ":",
     topic: question.topic_label,
     search: question.question_text.slice(0, 1600),
     item: JSON.stringify({

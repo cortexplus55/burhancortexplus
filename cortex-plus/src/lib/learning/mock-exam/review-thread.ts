@@ -17,7 +17,7 @@ export function reviewKey(reviewId:string, questionId:string, question:{
 }
 
 type Turn = {role:"user"|"assistant";content:string;teacher?:string};
-export type ReviewHistory = { turns:Record<string,Turn[]>; latest?:string };
+export type ReviewHistory = { turns:Record<string,Turn[]>; latest?:string; versions?:Record<string,string> };
 
 function savedTurns(db:SupabaseClient, userId:string, prefix:string) {
   return db.from("chat_operations").select("request_hash,conversation_id,result,conversations!inner(user_id,deleted_at)")
@@ -25,13 +25,25 @@ function savedTurns(db:SupabaseClient, userId:string, prefix:string) {
     .like("request_hash",prefix+"%").not("result","is",null).order("created_at",{ascending:false});
 }
 
+// The initial page needs the last question, never a window of the entire
+// exam's messages. The opening dialog reads only that question's own version.
+export async function reviewIndex(db:SupabaseClient, userId:string, prefix:string, keys:Map<string,string>):Promise<ReviewHistory> {
+  const {data,error} = await db.from("chat_operations").select("request_hash,conversations!inner(user_id,deleted_at)")
+    .eq("user_id",userId).eq("conversations.user_id",userId).is("conversations.deleted_at",null)
+    .like("request_hash",prefix+"%").not("result","is",null).order("created_at",{ascending:false}).limit(1);
+  if (error || !data) throw new Error("review_history_unavailable");
+  const version = data[0]?.request_hash.slice(prefix.length).split(":")[0];
+  return { turns:{}, latest:keys.get(version), versions:Object.fromEntries(Array.from(keys,([key,id])=>[id,key])) };
+}
+
 // Only assistant messages from completed operations and the matching student
 // lines are restored. Unrelated chat in the same conversation stays out.
-export async function loadReviewHistory(db:SupabaseClient, userId:string, prefix:string, keys:Map<string,string>):Promise<ReviewHistory> {
+export async function loadReviewHistory(db:SupabaseClient, userId:string, prefix:string, version:string, reviewId:string):Promise<ReviewHistory> {
   const history:ReviewHistory={turns:{}};
-  const {data,error}=await savedTurns(db,userId,prefix).limit(120);
+  const thread = prefix+version+":";
+  const {data,error}=await savedTurns(db,userId,thread).limit(120);
   if (error || !data) throw new Error("review_history_unavailable");
-  const rows=data.filter(row=>row.request_hash.startsWith(prefix) && keys.has(row.request_hash.slice(prefix.length).split(":")[0]));
+  const rows=data.filter(row=>row.request_hash.startsWith(thread));
   if (!rows.length) return history;
   const {data:lines,error:failed}=await db.from("messages").select("conversation_id,content")
     .eq("user_id",userId).eq("role","user").in("conversation_id",[...new Set(rows.map(r=>r.conversation_id))])
@@ -39,14 +51,15 @@ export async function loadReviewHistory(db:SupabaseClient, userId:string, prefix
   if (failed || !lines) throw new Error("review_messages_unavailable");
   const originals = new Map(lines.map(m=>[m.conversation_id+":"+hash(m.content),m.content]));
   for (const row of rows.reverse()) {
-    const [version,teacher,student] = row.request_hash.slice(prefix.length).split(":");
-    const id = keys.get(version);
+    const [teacher,student] = row.request_hash.slice(thread.length).split(":");
+    const id = reviewId;
     const text = originals.get(row.conversation_id+":"+student);
     if (!id || !text || row.result?.conversationId !== row.conversation_id || typeof row.result?.content !== "string") continue;
     const turns = history.turns[id] ??= [];
     turns.push({role:"user",content:text},{role:"assistant",content:row.result.content,teacher:teacherCharacter(teacher).name});
     history.latest=id;
   }
+  if (!history.latest) throw new Error("review_messages_unavailable");
   return history;
 }
 
