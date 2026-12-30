@@ -233,3 +233,21 @@ it("K050 · son kaydırmanın ardından click gelmese de Bir tur daha çalışı
   swipe(button("Bir tur daha"), 82);
   expect(button("Kartı cevaba çevir")).toBeTruthy();
 });
+
+it("K050 · gece yarısını geçen başarısız yanıt aynı güne aittir, gün değişmişse yeni yanıt sayılmaz", async()=>{
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(new Date("2026-12-29T20:59:58Z"));
+  const save = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(Response.json({code:"review_day_changed"},{status:409}));
+  vi.stubGlobal("fetch",save);
+  render(<FlashcardLibrary decks={[{...decks[0],plan:{exams:[],suggested:"",dates:{"1":"2026-12-29"},incomplete:false}}]} />);
+  fireEvent.click(screen.getByRole("button",{name:"Kartı cevaba çevir"}));
+  fireEvent.click(screen.getByRole("button",{name:"Hatırladım"}));
+  await screen.findByRole("alert");
+  vi.setSystemTime(new Date("2026-12-29T21:00:02Z"));
+  fireEvent(window,new Event("pageshow"));
+  fireEvent.click(screen.getByText("Kaydı yeniden dene"));
+  await screen.findByText(/Önceki yanıt yeni bir tekrar olarak kaydedilmedi/);
+  expect(save.mock.calls.map(([,init])=>new Headers(init.headers).get("X-Card-Review-Day"))).toEqual(["2026-12-29","2026-12-29"]);
+  expect(screen.queryByText("Kaydı yeniden dene")).toBeNull();
+  expect(screen.getByRole("button",{name:"Takvimi yenile"})).toBeTruthy();
+});

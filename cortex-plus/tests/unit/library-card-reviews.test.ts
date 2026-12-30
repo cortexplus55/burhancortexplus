@@ -13,9 +13,9 @@ const id = (n:number) => "00000000-0000-4000-8000-00000000000" + n;
 const user = id(1), setId = id(2), cardId = id(3), examId = id(4), documentId = id(5);
 const cardKey = "studio:" + setId + ":" + cardId;
 const answer = {setId,cardId,examId,knew:false};
-function post(data: unknown) {
+function post(data: unknown, day?: string) {
   return POST(new Request("https://study.invalid/api/learning/flashcards/review",{
-    method:"POST",body:JSON.stringify(data),
+    method:"POST",headers:day ? {"X-Card-Review-Day":day} : {},body:JSON.stringify(data),
   }));
 }
 
@@ -91,4 +91,31 @@ it("6.6 · başka öğrencinin sınavını, desteye ait olmayan kartı ve istemc
   expect((await post(answer)).status).toBe(404);
   expect(db.row()).toBeNull();
   expect(db.rpcCalls).toEqual([]);
+});
+
+it("K050 · kayıp yanıtın gece yarısı tekrarı ertesi günün ilk notunu tüketmez", async () => {
+  const db = setup();
+  vi.setSystemTime(new Date("2026-12-27T20:59:58Z"));
+  const first = await post(answer,"2026-12-27");
+  const stored = db.row();
+  vi.setSystemTime(new Date("2026-12-27T21:00:02Z"));
+  expect(await (await post(answer,"2026-12-27")).json()).toEqual(await first.json());
+  expect(db.row()).toEqual(stored);
+  expect((await post({...answer,knew:true},"2026-12-28")).status).toBe(200);
+  expect(db.row()).toMatchObject({last_rating:"knew",lapses:1,reps:1,interval_days:1});
+  expect((await post(answer,"2026-12-27")).status).toBe(409);
+  expect(db.calls.filter(c=>c.op!=="select").map(c=>c.op)).toEqual(["insert","update"]);
+  expect(db.rpcCalls).toEqual([]);
+});
+
+it("K050 · doğrulanamayan eski güne, geleceğe ve geçmiş sınava yanıt yazılmaz",async()=>{
+  const db = setup();
+  expect((await post(answer,"2026-12-26")).status).toBe(409);
+  expect((await post(answer,"2026-12-28")).status).toBe(409);
+  expect((await post(answer,"2026-02-30")).status).toBe(400);
+  vi.setSystemTime(new Date("2026-12-30T21:00:02Z"));
+  expect((await post(answer,"2026-12-31")).status).toBe(409);
+  expect(db.row()).toBeNull();
+  expect((await post({...answer,examId:null},"2026-12-31")).status).toBe(200);
+  expect(db.row()).toMatchObject({last_rating:"missed",lapses:1});
 });

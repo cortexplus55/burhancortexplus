@@ -247,7 +247,7 @@ export function FlashcardDeck({ title, cards, onGrade, dates }: {
 }
 
 export type FlashcardDeckSummary = { id: string; title: string; cards: Card[]; plan?: DeckPlan };
-type GradeState = { day: string; input: LibraryRating; status:"saving" | "failed" | "saved"; due?:string };
+type GradeState = { day: string; input: LibraryRating; status:"saving" | "failed" | "saved" | "stale"; due?:string };
 const trDay = (value:string) => new Date(value + "T12:00:00+03:00")
   .toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric",timeZone:"Europe/Istanbul"});
 const Day = ({value}:{value:string}) => <time dateTime={value}>{trDay(value)}</time>;
@@ -304,15 +304,16 @@ export function FlashcardLibrary({ decks, today: initialDay = istanbulDay(), onE
   const [selection, setSelection] = useState(() => decks.length === 1 ? round(decks[0], {}) : null);
   const [selections, setSelections] = useState<Record<string,string>>({});
   const [grades, setGrades] = useState<Record<string, GradeState>>({});
-  async function persist(input: LibraryRating) {
+  async function persist(input: LibraryRating, day = today) {
     const change = (status:GradeState["status"], due?:string) => setGrades(previous => ({
-      ...previous, [input.setId + ":" + input.cardId]: {input, status, due, day:today},
+      ...previous, [input.setId + ":" + input.cardId]: {input, status, due, day},
     }));
     change("saving");
     try {
       const res = await fetch("/api/learning/flashcards/review", {
-        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(input),
+        method:"POST", headers:{"Content-Type":"application/json", "X-Card-Review-Day":day}, body:JSON.stringify(input),
       });
+      if (res.status === 409) return change("stale");
       if (!res.ok) throw new Error();
       const result = await res.json();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(result?.dueOn)) throw new Error();
@@ -376,16 +377,20 @@ export function FlashcardLibrary({ decks, today: initialDay = istanbulDay(), onE
         <FlashcardDeck key={open.id + selection.day + String(scheduled)} title={open.title} cards={scheduled ? dueCards : open.cards} dates={dates}
           onGrade={plan ? (cardId,knew) => {
             const previous = grades[open.id + ":" + cardId];
-            if (!previous || (previous.status === "saved" && previous.day !== today)) {
+            if (!previous || ((previous.status === "saved" || previous.status === "stale") && previous.day !== today)) {
               void persist({setId:open.id, cardId, knew, examId:examId || null});
             }
           } : undefined} />
         {plan && <div className="grid gap-2 text-sm text-[var(--cs-text)]">
           {current.some(row=>row.status === "saving") && <p role="status">Tekrar tarihi kaydediliyor…</p>}
+          {current.some(row=>row.status === "stale") && <div role="alert">
+            <p>Gün veya sınav tarihi değişti. Önceki yanıt yeni bir tekrar olarak kaydedilmedi.</p>
+            <button type="button" className="min-h-11 font-semibold" onClick={() => window.location.reload()}>Takvimi yenile</button>
+          </div>}
           {failed.length > 0 && <div role="alert">
             <p>{failed.length} kartın tekrar tarihi kaydedilemedi.</p>
             <button type="button" className="min-h-11 font-semibold" onClick={()=>{
-              for (const row of failed) void persist(row.input);
+              for (const row of failed) void persist(row.input, row.day);
             }}>Kaydı yeniden dene</button>
           </div>}
           {days.length > 0 && (!reviewOnly || days[0] >= today) && <details>

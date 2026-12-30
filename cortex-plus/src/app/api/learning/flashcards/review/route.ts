@@ -13,7 +13,10 @@ export async function POST(request: Request) {
   if (!auth.ok) return auth.response;
   const parsed = rating.safeParse(await request.json().catch(()=>null));
   if (!parsed.success) return errorResponse(400,"invalid_input");
-  const result = await recordLibraryRating(auth.ctx.service, auth.ctx.userId, parsed.data);
+  const day = request.headers.get("X-Card-Review-Day");
+  if (day !== null && !z.string().date().safeParse(day).success) return errorResponse(400,"invalid_input");
+  const result = await recordLibraryRating(auth.ctx.service, auth.ctx.userId, parsed.data, new Date(), day);
+  if (!result.ok && result.status === 409) return errorResponse(409, "review_day_changed");
   if (!result.ok) return errorResponse(result.status,result.status === 404 ? "not_found" : "save_failed");
   return NextResponse.json({dueOn:result.dueOn},{headers:{"Cache-Control":"private, no-store"}});
 }
