@@ -18,7 +18,9 @@ export async function revisionFromScreen(db: PGlite, before: string, after: stri
     [{ documentId: before, pages: Array.from({length: size}, (_, i) => i + 1) }], []);
   expect(related).toEqual(expected);
   const topics = [{ title: "Üslü ifadeler", pages: related, outputs: ["Kartlar"] }];
-  const { JSDOM } = createRequire(import.meta.url)("jsdom");
+  const requireLocal = createRequire(import.meta.url);
+  const { JSDOM } = requireLocal("jsdom");
+  const scheduler = createRequire(requireLocal.resolve("react-dom/client"))("scheduler");
   const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost" });
   const bodies: object[] = [];
   const replies: Response[] = [];
@@ -71,6 +73,15 @@ export async function revisionFromScreen(db: PGlite, before: string, after: stri
     return { created: replies[0], input: bodies[0] };
   } finally {
     unmount?.();
+    // React queues passive effects at normal priority. Unmounting the root can
+    // leave a scheduled callback that still reads window.event. Wait behind
+    // that work in React DOM's own queue before taking the temporary DOM away.
+    await new Promise<void>(resolve => {
+      scheduler.unstable_scheduleCallback(scheduler.unstable_IdlePriority, () => {
+        resolve();
+        return null;
+      });
+    });
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.doUnmock("@/components/parity/source-page-drawer");
