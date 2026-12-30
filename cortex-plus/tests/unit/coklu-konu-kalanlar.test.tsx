@@ -258,6 +258,22 @@ describe("sohbette birden çok konulu podcast kartı", () => {
     vi.unstubAllGlobals();
   });
 
+  it("kayıtlı ama iade edilmiş podcast için teslim veya tekrar onayı sunmaz", async () => {
+    const { ChatStudioProductionCard } = await import("@/components/mobile/chat-studio-production-card");
+    const api = vi.fn(async (_url: string, req: RequestInit) => {
+      const { clientRequestId } = JSON.parse(String(req.body));
+      return Response.json({ code: "podcast_refund_review", clientRequestId,
+        settlement: "refunded", delivery: "unverified" }, { status: 409 });
+    });
+    vi.stubGlobal("fetch", api);
+    render(<ChatStudioProductionCard target={studioProductionTarget(href)!} context="Biyoloji · 2 konu" />);
+    fireEvent.click(screen.getByRole("button", { name: "Oluştur · 15 Kredi" }));
+    expect(await screen.findByText(/Kredin iade edildi.*teslimi doğrulanamadı/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(api).toHaveBeenCalledOnce();
+  });
+
   it("podcast kartında iade sonrası yeni fiyatı onaylamadan ikinci POST gitmez", async () => {
     const { ChatStudioProductionCard } = await import("@/components/mobile/chat-studio-production-card");
     const ids: string[] = [];

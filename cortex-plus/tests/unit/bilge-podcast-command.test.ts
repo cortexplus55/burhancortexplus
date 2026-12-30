@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
+import { studioPodcastAccess } from "@/lib/learning/studio-podcast-settlement";
 import { GET, POST } from "@/app/api/learning/podcast/generate/route";
 import { readPodcastCommand, resolveDeckTopic } from "@/lib/tutor/deck-intent";
 import { makeFakeDb } from "./helpers/fake-supabase";
@@ -44,7 +45,10 @@ it("kayıp yanıtta kesinleşen bölüm tek kimlikle geri gelir, bekleyen ücret
   const original = await (await post()).json();
   expect(original).toMatchObject({ title: "Kuvvetler", length: "ozet", podcastId: expect.any(String) });
   expect(h.run.mock.calls[0][1]).toMatchObject({ approvedCredits: 30, actionCode: "PODCAST_GENERATE" });
-  expect(await (await post()).json()).toMatchObject({ ...original, cached: true, creditsSpent: 0 });
+  const replay = await (await post()).json();
+  expect(replay).toMatchObject({ ...original, cached: true, creditsSpent: 0 });
+  expect(replay.chapters).toEqual(original.chapters);
+  expect(db.db.tables.podcasts[0].chapters[0].studioReceipt).toBe(true);
   db.reservations()[0].status = "pending";
   expect((await post()).status).toBe(409);
   db.reservations()[0].status = "refunded";
@@ -98,7 +102,10 @@ it("10.10 · eski stüdyonun kimliksiz üretimi ve kayıp yanıt tekrarı yeni �
       method: "POST", headers: checkOnly ? { "X-Podcast-Check": "1" } : {}, body: JSON.stringify(legacy),
     }));
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ code: "missing_operation" });
+    const result = await res.json();
+    expect(result).toMatchObject({ code: "missing_operation" });
+    expect(result.error).toContain("sayfayı yenile");
+    expect(result.error).not.toMatch(/düşmedi|iade edildi/);
   }
   expect(h.source).not.toHaveBeenCalled();
   expect(h.run).not.toHaveBeenCalled();
@@ -120,21 +127,31 @@ it("K048 · kapalı girişim ancak sahibinin defterinde tam iade varsa yeni onay
   const row = { user_id: userId, action_code: "PODCAST_GENERATE", id, status: "pending",
     idempotency_key: key, ledger_key: "deneme", amount: 30 };
   db.db.tables.credit_reservations.push(row);
-  const entry = { user_id: userId, idempotency_key: "refund:deneme", entry_type: "refund", delta: 30 };
+  const debit = { id: randomUUID(), user_id: userId, entry_type: "debit", amount: 30,
+    action_code: "PODCAST_GENERATE", reference_id: id, idempotency_key: "deneme", delta: -30 };
+  const entry = { ...debit, id: randomUUID(), reference_id: debit.id,
+    idempotency_key: "refund:deneme", entry_type: "refund", delta: 30 };
   const pending = async () => {
     const response = await post();
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ code: "operation_pending" });
   };
-  db.db.tables.credit_ledger = [entry];
+  db.db.tables.credit_ledger = [debit, entry];
   await pending();
   row.status = "refunded";
   for (const invalid of [[], [{ ...entry, delta: 29 }], [{ ...entry, user_id: randomUUID() }],
     [{ ...entry, entry_type: "gift" }], [{ ...entry, idempotency_key: "refund:farklı" }]]) {
+    db.db.tables.credit_ledger = [debit, ...invalid];
+    await pending();
+  }
+  for (const invalid of [[entry], [debit, { ...entry, reference_id: randomUUID() }],
+    [debit, { ...entry, amount: 29 }], [debit, { ...entry, action_code: "BOARD_LESSON_GENERATE" }],
+    [{ ...debit, user_id: randomUUID() }, entry], [{ ...debit, reference_id: randomUUID() }, entry],
+    [{ ...debit, metadata: { podcast_attempt: randomUUID() } }, entry]]) {
     db.db.tables.credit_ledger = invalid;
     await pending();
   }
-  db.db.tables.credit_ledger = [entry];
+  db.db.tables.credit_ledger = [debit, entry];
   for (let i = 0; i < 2; i++) {
     const response = await post();
     expect(response.status).toBe(409);
@@ -168,5 +185,48 @@ it("K048 · kesinleşmesi kesilen yazılı bölümü iade sonrasında teslim etm
     expect(await response.json()).toEqual({ code: "operation_pending" });
   }
   expect(h.run).toHaveBeenCalledOnce();
+  expect(db.db.tables.podcasts).toHaveLength(1);
+});
+
+it("10.10 · yazılı bölüm ve doğrulanmış iade birlikteyken teslim veya yeni ücret teklif edilmez", async () => {
+  const id = randomUUID();
+  const ledger = "mk2:" + userId + ":1:studio-podcast:request:" + userId + ":" + input.clientRequestId;
+  const debitId = randomUUID();
+  let episodeId = "";
+  h.run.mockImplementationOnce(async (_, opts) => {
+    await opts.saveEpisode({ title: "Üs", chapters: [{ title: "Taban", lines: [{ speaker: "ada", text: "İki." }] }] });
+    episodeId = db.db.tables.podcasts[0].id;
+    expect(opts.creditAttempt).toBe(episodeId);
+    expect(db.db.tables.podcasts[0].chapters[0].studioReceipt).toBe(true);
+    db.db.tables.credit_reservations.push({ id, user_id: userId, action_code: "PODCAST_GENERATE",
+      idempotency_key: opts.idempotencyKey, ledger_key: ledger, status: "refunded", amount: 30 });
+    const base = { user_id: userId, action_code: "PODCAST_GENERATE", amount: 30 };
+    db.db.tables.credit_ledger = [
+      { ...base, id: debitId, entry_type: "debit", idempotency_key: ledger, reference_id: id, delta: -30,
+        metadata: { podcast_attempt: episodeId }, "metadata->>podcast_attempt": episodeId },
+      { ...base, id: randomUUID(), entry_type: "refund", idempotency_key: "refund:" + ledger, reference_id: debitId, delta: 30 },
+    ];
+    return { ok: false, status: 503, error: "generation_failed", settlement: "refunded" };
+  });
+  for (const check of [false, true, false]) {
+    const result = await POST(new Request(url, { method: "POST", body: JSON.stringify(input),
+      headers: check ? { "X-Podcast-Check": "1" } : {} }));
+    expect(result.status).toBe(409);
+    const json = await result.json();
+    expect(json).toMatchObject({ code: "podcast_refund_review", settlement: "refunded",
+      clientRequestId: input.clientRequestId, delivery: "unverified" });
+    expect(json.chapters).toBeUndefined();
+    expect(json.refunded).toBeUndefined();
+  }
+  expect(await studioPodcastAccess(db.client, userId, episodeId)).toBe("review");
+  expect(await studioPodcastAccess(db.client, randomUUID(), episodeId)).toBe("unconfirmed");
+  expect(await (await post({ length: "derin" })).json()).toEqual({ code: "operation_pending" });
+  db.db.tables.credit_ledger.pop();
+  expect(await (await post()).json()).toEqual({ code: "operation_pending" });
+  expect(await studioPodcastAccess(db.client, userId, episodeId)).toBe("unconfirmed");
+  db.db.tables.credit_reservations[0].status = "committed";
+  expect(await studioPodcastAccess(db.client, userId, episodeId)).toBe("ready");
+  expect(h.run).toHaveBeenCalledOnce();
+  expect(db.reservations()).toHaveLength(1);
   expect(db.db.tables.podcasts).toHaveLength(1);
 });

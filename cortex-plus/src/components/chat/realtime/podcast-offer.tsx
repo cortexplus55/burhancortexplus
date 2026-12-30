@@ -1,6 +1,6 @@
 "use client";
 
-import { isPodcastRefund } from "@/lib/learning/podcast-retry";
+import { isPodcastRefund, isPodcastReview, PODCAST_REVIEW } from "@/lib/learning/podcast-retry";
 
 import Link from "next/link";
 import { OperationCost } from "@/components/credits/operation-cost";
@@ -13,7 +13,7 @@ import { resolveDeckTopic, type PodcastCommand } from "@/lib/tutor/deck-intent";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
 
 type Quote = { price: number; total: number; weakTopics?: string[] };
-type Phase = "quote" | "ready" | "running" | "failed" | "refunded" | "unavailable" | "saved" | "no-focus" | "focus-changed";
+type Phase = "quote" | "ready" | "running" | "failed" | "refunded" | "review" | "unavailable" | "saved" | "no-focus" | "focus-changed";
 
 type Snapshot = { phase: Phase; quote: Quote | null; saved: string; attemptId?: string };
 
@@ -101,6 +101,10 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
           clientRequestId, approvedCredits: quote.price, weakTopics: quote.weakTopics }),
       });
       const data = await res.json();
+      if (isPodcastReview(res.status, data, clientRequestId)) {
+        session.update({ phase: "review", quote: null });
+        return;
+      }
       if (isPodcastRefund(res.status, data, clientRequestId)) {
         session.update({ phase: "refunded", quote: null, attemptId: undefined });
         return;
@@ -134,6 +138,7 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
       {phase === "no-focus" ? <p role="status">Bu PDF ile eşleşen açık yanlış bulamadım. Kredi harcanmadı.</p> : null}
       {phase === "focus-changed" ? <p role="status">Konular değişti veya sayfalar doğrulanamadı. Kredi harcanmadı.</p> : null}
       {phase === "running" ? <p role="status">Podcast hazırlanıyor… Derse devam edebilirsin.</p> : null}
+      {phase === "review" ? <p role="status">{PODCAST_REVIEW}</p> : null}
       {phase === "refunded" ? <p role="status">Kredin iade edildi. Yeni bir podcast için ücretini tekrar onaylaman gerekir.</p> : null}
       {phase === "failed" ? <p role="status">Kayıt doğrulanamadı. Yalnızca işlem durumu kontrol edilir, yeni ücret alınmaz.</p> : null}
       {phase === "ready" && quote ? (
@@ -155,7 +160,7 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
         ) : null}
         {phase === "saved" ? <Link className="cx-deck-retry" href={saved}>Kayıtlı podcast’i aç · {creditLabel(CREDIT_COSTS.reopen)}</Link> : null}
         {phase !== "running" ? <button type="button" className="min-h-11 px-2" onClick={close}>
-          {phase === "saved" || phase === "failed" ? "Derse dön" : "Vazgeç"}
+          {phase === "saved" || phase === "failed" || phase === "review" ? "Derse dön" : "Vazgeç"}
         </button> : null}
       </div>
     </div>

@@ -9,7 +9,8 @@ import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
 import { studioTopicLabel, uniqueTopics } from "@/lib/learning/studio-topics";
 import { studioTopicsSchema } from "@/lib/learning/studio-topics-schema";
 import { creditCostsFor } from "@/lib/credits/config";
-import { creditRefundState } from "@/lib/credits/refund-state";
+import { requiresStudioReceipt, studioRefundVerified } from "@/lib/learning/studio-podcast-settlement";
+import { PODCAST_REVIEW, PODCAST_UPDATE } from "@/lib/learning/podcast-retry";
 import { readCreditWallet } from "@/lib/credits/service";
 import { creditTariff } from "@/lib/credits/tariff";
 
@@ -82,7 +83,7 @@ export async function POST(request: Request) {
   const clientRequestId = parsedBody.data.clientRequestId?.toLowerCase();
   // Eski stüdyo kayıp yanıtı kimliksiz tekrar gönderebilir. Yeni kimlik
   // üretmek ikinci tahsilata yol açar. Konu veya belge de onay kimliği değildir.
-  if (!clientRequestId) return errorResponse(400, "missing_operation");
+  if (!clientRequestId) return errorResponse(400, "missing_operation", { error: PODCAST_UPDATE });
   const checkOnly = request.headers.get("X-Podcast-Check") === "1";
   const podcastId = uuidv5(JSON.stringify([weakTopics ? "weak-podcast" : "studio-podcast", userId, clientRequestId, documentId, topic, topics, length]), uuidv5.URL);
   // Aynı onayın kapsamı değişirse kayıt kimliği değişir ama kredi anahtarı
@@ -91,9 +92,16 @@ export async function POST(request: Request) {
   const key = 'studio-podcast:request:' + userId + ':' + clientRequestId;
   async function reservation(id: string) {
     return service.from("credit_reservations")
-      .select("id,status").eq("user_id", userId).eq("idempotency_key", id).eq("action_code", "PODCAST_GENERATE").maybeSingle();
+      .select("id,status,amount,ledger_key").eq("user_id", userId).eq("idempotency_key", id).eq("action_code", "PODCAST_GENERATE").maybeSingle();
   }
-  function closedRefund() {
+  async function refundResult(row: NonNullable<Awaited<ReturnType<typeof reservation>>["data"]>) {
+    if (!await studioRefundVerified(service, userId, row, podcastId)) return errorResponse(409, "operation_pending");
+    // İlk okumadan sonra da yazım bitmiş olabilir. İade doğrulandığında tekrar oku.
+    const saved = await service.from("podcasts").select("id").eq("id", podcastId).eq("user_id", userId).maybeSingle();
+    if (saved.error) return errorResponse(409, "operation_pending");
+    if (saved.data) return errorResponse(409, "podcast_refund_review", {
+      clientRequestId, settlement: "refunded", delivery: "unverified", error: PODCAST_REVIEW,
+    });
     return errorResponse(409, "operation_refunded", {
       clientRequestId, refunded: true, settlement: "refunded", error: "Podcast hazırlanamadı. Kredin iade edildi.",
     });
@@ -108,15 +116,23 @@ export async function POST(request: Request) {
     const paid = current.data ? current : await reservation(previousKey);
     if (paid.error) return errorResponse(503, "podcast_cache_unavailable");
     const row = paid.data;
-    if (!saved && row?.status === "refunded" && row.id &&
-        await creditRefundState(service, userId, row.id) === "refunded") return closedRefund();
+    if (row?.status === "refunded") return refundResult(row);
     if (!saved && row?.status === "committed") return errorResponse(409, "operation_conflict");
     // Yanıt kaybı sonrası sorgu hiçbir zaman üretime düşmez. Kayıt ve tahsilat birlikte doğrulanır.
     if (saved ? row?.status !== "committed" : row || checkOnly) return errorResponse(409, "operation_pending");
-    if (saved) return NextResponse.json({
-      ...saved, podcastId, length, cached: true, creditsSpent: 0,
-      source: documentId ? { kind: "document", documentId } : { kind: "topic" },
-    });
+    if (saved) {
+      // Saklama işaretini öğrenciye dönen senaryoya ekleme.
+      let chapters = saved.chapters;
+      if (requiresStudioReceipt(chapters)) {
+        const first = { ...chapters[0] };
+        delete first.studioReceipt;
+        chapters = [first, ...chapters.slice(1)];
+      }
+      return NextResponse.json({
+        ...saved, chapters, podcastId, length, cached: true, creditsSpent: 0,
+        source: documentId ? { kind: "document", documentId } : { kind: "topic" },
+      });
+    }
   }
 
   // Kredi ayrılmadan önce: belge hazır değilse net sebep, kayıp yok.
@@ -147,10 +163,13 @@ export async function POST(request: Request) {
     actionCode: "PODCAST_GENERATE",
     ...(parsedBody.data.approvedCredits !== undefined ? { approvedCredits: parsedBody.data.approvedCredits } : {}),
     idempotencyKey: key,
+    creditAttempt: podcastId,
     saveEpisode: async (episode) => {
       const { error } = await service.from("podcasts").insert({
         id: podcastId, user_id: userId, document_id: documentId ?? null, topic,
-        title: episode.title, tagline: episode.chapters[0]?.title ?? topic, chapters: episode.chapters,
+        title: episode.title, tagline: episode.chapters[0]?.title ?? topic,
+        // Sunucu işareti içerik ve ücret kaydının birlikte doğrulanmasını zorunlu kılar.
+        chapters: episode.chapters.map((chapter, i) => i === 0 ? { ...chapter, studioReceipt: true } : chapter),
       });
       if (error) throw new Error("podcast_save_failed");
     },
@@ -164,10 +183,9 @@ export async function POST(request: Request) {
     ...(source.scopeLine ? { syllabusLine: source.scopeLine } : {}),
   });
   if (!outcome.ok && outcome.settlement === "refunded") {
-    // Motor iade satırını doğruladı. Kayıt yazılıp kesinleştirme kesildiyse yeni ücret teklif etme.
-    const saved = await service.from("podcasts").select("id").eq("id", podcastId).eq("user_id", userId).maybeSingle();
-    if (saved.error || saved.data) return errorResponse(409, "operation_pending");
-    return closedRefund();
+    const held = await reservation(key);
+    if (held.error || !held.data) return errorResponse(409, "operation_pending");
+    return refundResult(held.data);
   }
   if (!outcome.ok) return errorResponse(outcome.status, outcome.error, {
     settlement: outcome.settlement ?? "not_charged", refunded: outcome.settlement === "refunded", ...outcome.credit,

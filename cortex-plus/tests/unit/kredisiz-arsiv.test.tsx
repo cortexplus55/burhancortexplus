@@ -148,6 +148,13 @@ describe("sıfır krediyle kayıtlı içerik", () => {
     expect(state.synth).not.toHaveBeenCalled();
   });
 
+  it("teslim kanıtı gereken kayıtta defter yoksa arşiv sesini veya ücretli üretimi başlatmaz", async () => {
+    episode = { ...saved, chapters: [{ ...saved.chapters[0], studioReceipt: true }] };
+    expect((await request({ savedPodcastId: id })).status).toBe(409);
+    expect(state.synth).not.toHaveBeenCalled();
+    expect(state.debit).not.toHaveBeenCalled();
+  });
+
   it("başka bir hesabın kaydı, silinen kayıt ve okuma hatası ücretli seslendirmeye düşmez", async () => {
     state.user = "u2";
     expect((await request({ savedPodcastId: id })).status).toBe(404);

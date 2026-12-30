@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { estimateLabel } from "@/lib/credits/config";
-import { isPodcastRefund, podcastRetryPrice } from "@/lib/learning/podcast-retry";
+import { isPodcastRefund, isPodcastReview, podcastRetryPrice, PODCAST_REVIEW } from "@/lib/learning/podcast-retry";
 import { DEFAULT_PODCAST_LENGTH } from "@/lib/learning/podcast-formats";
 import {
   announceInsufficientCredits,
@@ -29,6 +29,7 @@ import "@/styles/mobile.css";
 type State =
   | { kind: "idle" }
   | { kind: "running" }
+  | { kind: "review" }
   | { kind: "ready"; href: string }
   | { kind: "failed"; refunded?: boolean };
 
@@ -71,6 +72,7 @@ export function ChatStudioProductionCard({ target, context }: { target: StudioPo
         const podcastId = typeof body.podcastId === "string" ? body.podcastId : null;
         return setState({ kind: "ready", href: studioPodcastReadyHref(podcastId) });
       }
+      if (isPodcastReview(res.status, body, requestId.current)) return setState({ kind: "review" });
       const closed = isPodcastRefund(res.status, body, requestId.current);
       if (closed || (retryPrice !== undefined && body.code === "price_changed")) {
         const price = await podcastRetryPrice();
@@ -119,6 +121,7 @@ export function ChatStudioProductionCard({ target, context }: { target: StudioPo
           {PRODUCTION_READY_LABEL}
         </Link>
       ) : null}
+      {state.kind === "review" ? <p className="cxm-prod-stage" role="status">{PODCAST_REVIEW}</p> : null}
       {state.kind === "failed" ? (
         <>
           <p className="cxm-prod-stage" role="status">

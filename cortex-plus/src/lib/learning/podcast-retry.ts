@@ -15,3 +15,14 @@ export async function podcastRetryPrice(): Promise<number | undefined> {
     if (Number.isSafeInteger(quote?.price) && quote.price >= 0) return quote.price;
   } catch { /* Eski işlem kimliğini koru. */ }
 }
+
+// Kesin iade, kayıtlı bölümün teslim edildiğini ya da yeni ücret onayını göstermez.
+export const PODCAST_REVIEW = "Kredin iade edildi. Bölüm kayıtlı ama teslimi doğrulanamadı. Yeniden ücret alınmadı.";
+export const PODCAST_UNCONFIRMED = "Bölümün teslimi doğrulanamadı. Kredi durumunu işlem geçmişinden kontrol edebilirsin.";
+export const PODCAST_UPDATE = "Bu ekran eski. Dersini kaydettikten sonra sayfayı yenile ve önce kayıtlı podcast’lerini kontrol et.";
+
+export function isPodcastReview(status: number, data: Record<string, unknown> | null, id: unknown) {
+  return status === 409 && typeof id === "string" && id.length > 0 &&
+    data?.code === "podcast_refund_review" && data.settlement === "refunded" &&
+    data.delivery === "unverified" && data.clientRequestId === id;
+}

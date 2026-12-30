@@ -1,3 +1,4 @@
+import { requiresStudioReceipt, studioPodcastAccess } from "@/lib/learning/studio-podcast-settlement";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
@@ -72,6 +73,10 @@ export async function POST(request: Request) {
         .select("chapters").eq("user_id", guard.ctx.userId).eq("id", savedPodcastId).maybeSingle();
       if (error) return errorResponse(503, "audio_unavailable");
       if (!data) return errorResponse(404, "not_found");
+      if (requiresStudioReceipt(data.chapters) &&
+          await studioPodcastAccess(guard.ctx.service, guard.ctx.userId, savedPodcastId) !== "ready") {
+        return errorResponse(409, "podcast_delivery_unverified");
+      }
       source = data.chapters;
     } catch {
       return errorResponse(503, "audio_unavailable");

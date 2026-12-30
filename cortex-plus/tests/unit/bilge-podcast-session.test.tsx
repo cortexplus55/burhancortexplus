@@ -177,3 +177,18 @@ it("K048 · kayıp yanıt ve başka girişimin iadesi yalnız aynı kimlikle dur
   expect(posts.map(p => new Headers(p.headers).get("X-Podcast-Check"))).toEqual([null, "1", "1"]);
   expect(new Set(posts.map(p => p.body)).size).toBe(1);
 });
+
+it("10.10 · iade doğrulanıp teslim belirsiz kaldığında konuşma ve sohbet yeni üretim sunmaz", async () => {
+  const api = vi.fn(async (_url: string, req: RequestInit) => req.method === "POST"
+    ? Response.json({ code: "podcast_refund_review", settlement: "refunded", delivery: "unverified",
+        clientRequestId: initial }, { status: 409 })
+    : Response.json({ total: 60, price: 30 }));
+  vi.stubGlobal("fetch", api);
+  const page = render(<Panel voice />);
+  fireEvent.click(await screen.findByText("Podcast hazırla · 30 Kredi"));
+  expect(await screen.findByText(/Kredin iade edildi.*teslimi doğrulanamadı/)).toBeTruthy();
+  page.rerender(<Panel />);
+  expect(screen.getByRole("button").textContent).toBe("Derse dön");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(api).toHaveBeenCalledTimes(2);
+});

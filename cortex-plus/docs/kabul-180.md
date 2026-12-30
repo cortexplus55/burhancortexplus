@@ -1,5 +1,13 @@
 # CortexPlus · 180 kararın uygulama ve kabul raporu
 
+## 30 Aralık · K048, K066, 8.5 ve 10.10 · Podcast iadesi ve teslimi
+
+**115 örnek geçti, 61 kısmi, 4 dış test bekliyor. Yayın durdurma koşulu sürüyor.** 72d2218f ile yerel PostgreSQL 17'de bölüm yazılıp kesinleşmeden işlem kesildi. Temizlik sonrası aynı hesap ve işlemde bir bölüm, −15 kesinti ve +15 iade vardı. Bakiye 80'e döndü. Durum sorgusu beklemede kalırken kayıt bağlantısı ses isteği başlatıyordu. [Düzeltme](../src/lib/learning/studio-podcast-settlement.ts) rezervasyonu, eksi kaydı ve ona bağlı tam iadeyi anahtar, hesap, işlem ve tutarla doğruluyor. Yeni kesintide bölüm kimliği de tutuluyor. Eski arşivler zaman veya kimlik biçimine göre eşleştirilmedi.
+
+- Kayıttan önce kesinti ve kesin iadede aynı istek tekrar ücretlenmedi. Yeni bölüm yalnız fiyatın yeniden onaylanması ve yeni istekle oluştu. Kayıttan sonra kesin iadede bölüm korundu, teslim doğrulanamadığı gösterildi. Yeni kaydın içeriği ve ses isteği kapalı kaldı. Kanıt eksikse iade sözü verilmiyor. Kesinleşmeden sonraki yanıt kaybında tek kayıt ve tek kesintiyle aynı bölüm açıldı. İki eşzamanlı istekte bir üretim, diğer hesapta aynı istek numarasıyla ayrı kayıt doğrulandı.
+- İki sentetik hesap, yerel SQL ve Node süreçleri, [örnek PDF](../public/ornek/fotosentez-ders-notu.pdf), 390 px Chromium ve gerçek stüdyo bileşenleri kullanıldı. Kimlik, dosya seçimi, fiyat teklifi, model ve ses sınırı taklit edildi. Fiziksel telefon, gerçek servisler ve canlı yönlendirme ölçülmedi.
+- **Geçiş adımı** · Açık dersin kaydı ve son adımı doğrulanmalı, sürmekte olan ücretli işler bitmeli. Eski #945 ekranı kimliksiz istekte hizmet alamıyor ve hâlâ hatalı “Kredin düşmedi” diyebiliyor. Yeni uç bu isteği yeni kesinti yapmadan reddedip güncelleme öneriyor. Ders güvenle kaydedildikten sonra ekran yenilenmeli. Aynı kaynak, adım, işlem, bakiye ve kütüphane kontrol edilmeden tekrar üretim yapılmamalı. Eski 15 kredilik kesin tahsilatta teslim kanıtlanamıyorsa yayın durur. Otomatik iade veya üretim yok. Aşağıdaki 19 göç, tek uyumlu yazıcı, işçi ve güvenli geri dönüş koşulları aynen geçerli.
+
 ## 30 Aralık · Açık dersle sürüm geçişi, #945 → #942 → eski arayüz
 
 **115 örnek geçti, 61 kısmi, 4 dış test bekliyor. Yayın bekliyor.** Başlangıç f1a62640 ve 5c5fbcc0. İki Node süreci, yalnız yerel soketli PostgreSQL 17, iki yapay hesap ve [aynı PDF](../public/ornek/fotosentez-ders-notu.pdf). Chromium 390 px üzerinde gerçek Next sayfaları ve bileşenleri, sınırlandırılmış rota derlemesi. Hesap, depolama, belge seçimi, model ve mağaza benzetildi. Defter, bakiye, istekler ve altı ilgili ileri göç yerel SQL'de çalıştı. Tam Supabase veya canlı yönlendirme provası yapılmadı.

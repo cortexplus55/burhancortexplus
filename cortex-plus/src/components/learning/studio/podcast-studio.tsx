@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { podcastRetryPrice } from "@/lib/learning/podcast-retry";
+import { podcastRetryPrice, PODCAST_REVIEW, PODCAST_UNCONFIRMED, PODCAST_UPDATE } from "@/lib/learning/podcast-retry";
 import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { useEffect, useRef, useState } from "react";
@@ -100,6 +100,7 @@ export function PodcastStudio({
   initialDocumentId = null,
   library = [],
   savedEpisode = null,
+  savedAccess = "ready",
   autoStart = false,
 }: {
   creditCost: number | null;
@@ -113,6 +114,7 @@ export function PodcastStudio({
   library?: PodcastLibraryItem[];
   /** `?podcastId=` ile açılan kayıtlı bölüm; sese doğrudan geçer. */
   savedEpisode?: SavedEpisode | null;
+  savedAccess?: "ready" | "review" | "unconfirmed";
   /** `?baslat=1`: "Ne hakkında olsun?" akışından konu ve belgeyle bir kez kendiliğinden başlar. */
   autoStart?: boolean;
 }) {
@@ -147,6 +149,7 @@ export function PodcastStudio({
   const openedSavedRef = useRef(false);
   const mountedRef = useRef(true);
   const pausedWaitingRef = useRef<number | null>(null);
+  const [refundReview, setRefundReview] = useState(false);
   const [retryPrice, setRetryPrice] = useState<number>();
   const pendingScript = useRef<{ spec: string; id: string; checkOnly?: boolean } | null>(null);
   /*
@@ -266,7 +269,7 @@ export function PodcastStudio({
       resume?.();
       resolveFirst();
     };
-    const failed = "Ses bu sefer gelmedi; hakkından düşülmedi. Senaryoyu aşağıdan okuyabilirsin.";
+    const failed = "Ses bu sefer gelmedi. Senaryoyu aşağıdan okuyabilirsin.";
     const noCredits = "Bu bölümün sesi için kullanım hakkın yetmedi. Senaryoyu aşağıdan okuyabilirsin.";
 
     async function pump(retry = false) {
@@ -464,6 +467,11 @@ export function PodcastStudio({
       setPhase("entry");
       return;
     }
+    if (!script.ok && script.refundReview && pendingScript.current?.id === clientRequestId) {
+      setRefundReview(true);
+      setPhase("entry");
+      return;
+    }
     if (!script.ok && pendingScript.current?.id === clientRequestId &&
         ((script.refunded && script.code === "operation_refunded") || (retryPrice !== undefined && script.code === "price_changed"))) {
       const price = await podcastRetryPrice();
@@ -475,11 +483,10 @@ export function PodcastStudio({
     }
     if (!script.ok || !script.data.chapters?.length) {
       toast.error(
-        !script.ok && script.code === "document_not_ready"
-          ? "Belge henüz hazır değil ya da içi boş. Kredin düşmedi."
-          : !script.ok && script.refunded
-            ? "Podcast hazırlanamadı. Kredin iade edildi."
-            : "Podcast açılamadı. Kredi durumunu işlem geçmişinden kontrol edebilirsin.",
+        !script.ok && script.code === "missing_operation" ? PODCAST_UPDATE
+          : !script.ok && script.code === "document_not_ready" ? "Belge henüz hazır değil ya da içi boş."
+            : !script.ok && script.refunded ? "Podcast hazırlanamadı. Kredin iade edildi."
+              : PODCAST_UNCONFIRMED,
       );
       setPhase("entry");
       return;
@@ -673,6 +680,22 @@ export function PodcastStudio({
   const voices = SPEAKERS.filter((speaker) => flatLines.some((line) => line.speaker === speaker));
   const shownVoices = voices.length ? voices : SPEAKERS;
   const soloVoice = shownVoices.length === 1;
+
+  if (refundReview || savedAccess !== "ready") {
+    return (
+      <StudioFrame tool="podcast" screen={83} kicker="Podcast">
+        <div className="ls-player">
+          <h2 className="ls-entry-title">Podcast</h2>
+          <p className="ls-source-notice" role="status">
+            {refundReview || savedAccess === "review" ? PODCAST_REVIEW : PODCAST_UNCONFIRMED}
+          </p>
+          <Link href="/studio/podcast" className="ls-chapter" onClick={() => setRefundReview(false)}>
+            Podcast stüdyosuna dön
+          </Link>
+        </div>
+      </StudioFrame>
+    );
+  }
 
   return (
     <StudioFrame tool="podcast" screen={phase === "entry" ? 83 : 90} kicker="Podcast">

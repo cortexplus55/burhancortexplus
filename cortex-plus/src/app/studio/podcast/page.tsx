@@ -1,3 +1,5 @@
+import { createServiceClient } from "@/lib/supabase/server";
+import { requiresStudioReceipt, studioPodcastAccess } from "@/lib/learning/studio-podcast-settlement";
 import { notFound } from "next/navigation";
 import { PodcastStudio } from "@/components/learning/studio/podcast-studio";
 import { readStudioTopics, topicsDisplayLabel } from "@/lib/learning/studio-topics";
@@ -38,7 +40,10 @@ export default async function PodcastStudioPage({
   ]);
 
   const initialDocumentId = documents.some((d) => d.id === params.documentId) ? params.documentId ?? null : null;
-  const savedEpisode = saved
+  const access = saved && requiresStudioReceipt(saved.chapters)
+    ? await studioPodcastAccess(createServiceClient(), user.id, saved.id)
+    : "ready";
+  const savedEpisode = saved && access === "ready"
     ? {
         id: saved.id as string,
         title: saved.title as string,
@@ -65,6 +70,7 @@ export default async function PodcastStudioPage({
         createdAt: p.created_at as string,
       }))}
       savedEpisode={savedEpisode?.chapters.length ? savedEpisode : null}
+      savedAccess={access}
       autoStart={params.baslat === "1" && !params.podcastId}
     />
   );

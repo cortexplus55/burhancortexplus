@@ -1,6 +1,6 @@
 "use client";
 
-import { isPodcastRefund } from "@/lib/learning/podcast-retry";
+import { isPodcastRefund, isPodcastReview } from "@/lib/learning/podcast-retry";
 
 import { studioScreen, type StudioScreenId } from "@/lib/studio-screen";
 import Link from "next/link";
@@ -40,7 +40,7 @@ export async function postStudio<T>(
 ): Promise<
   | { paywall: true; code?: string }
   | { ok: true; data: T }
-  | { ok: false; error: string; code?: string; refunded?: boolean }
+  | { ok: false; error: string; code?: string; refunded?: boolean; refundReview?: boolean }
 > {
   try {
     const podcast = url === "/api/learning/podcast/generate";
@@ -59,6 +59,7 @@ export async function postStudio<T>(
     if (res.status === 402) return { paywall: true, code: payload.code };
     if (!res.ok) return {
       ok: false, code: payload.code, error: payload.error ?? "İşlem tamamlanamadı.",
+      ...(podcast && isPodcastReview(res.status, payload, body.clientRequestId) ? { refundReview: true } : {}),
       refunded: podcast ? isPodcastRefund(res.status, payload, body.clientRequestId) : payload.refunded === true,
     };
     onGenerationSucceeded();
