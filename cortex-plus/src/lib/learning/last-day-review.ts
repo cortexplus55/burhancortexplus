@@ -2,6 +2,7 @@ import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import {
   examPrepDueReviewHref, examPrepPodcastHref, examPrepTargetedReviewHref,
 } from "@/lib/learning/exam-prep-hrefs";
+import { DUO_WORDS_PER_MINUTE, SINGLE_WORDS_PER_MINUTE, podcastLengthSpec } from "@/lib/learning/podcast-formats";
 
 export const REVIEW_BUDGETS = [10, 30, 60] as const;
 export type ReviewBudget = (typeof REVIEW_BUDGETS)[number];
@@ -21,7 +22,11 @@ export function availableReviewBudgets(review: LastDayReview, now: number) {
 /** Süreler hedef, seçici kendiliğinden üretim başlatmaz. Ölçüm yokken zayıflık iddia etme. */
 export function lastDaySteps(prepId: string, review: LastDayReview, minutes: ReviewBudget) {
   const topics = review.weak.slice(0, minutes === 10 ? 1 : minutes === 30 ? 2 : 3);
-  const audio = minutes === 10 ? 1 : 6;
+  const format = minutes === 10 ? "ozet" : "diyalog";
+  const spec = podcastLengthSpec(format);
+  // Teklifteki ortalama yerine, izin verilen metnin tamamına dinleme payı ayır.
+  const speed = spec.speakers === "duo" ? DUO_WORDS_PER_MINUTE : SINGLE_WORDS_PER_MINUTE;
+  const audio = Math.ceil(spec.words.max / speed);
   const due = review.due ? Math.min(review.due * 2, minutes === 10 ? 2 : minutes === 30 ? 8 : 15) : 0;
   const formulas = minutes === 10 ? 2 : minutes === 30 ? 6 : 10;
   return [
@@ -32,7 +37,7 @@ export function lastDaySteps(prepId: string, review: LastDayReview, minutes: Rev
     },
     ...(due ? [{ label: "Günü gelenleri hatırla", minutes: due, href: examPrepDueReviewHref(prepId) }] : []),
     { label: "Önemli formüller ve tuzaklar", minutes: formulas, href: examPrepCramSheetHref(prepId) },
-    { label: audio === 1 ? "Özet podcast" : "Diyalog podcast", minutes: audio,
-      href: examPrepPodcastHref(prepId, undefined, audio === 1 ? "ozet" : "diyalog") },
+    { label: `${spec.label} podcast`, minutes: audio,
+      href: examPrepPodcastHref(prepId, undefined, format) },
   ];
 }

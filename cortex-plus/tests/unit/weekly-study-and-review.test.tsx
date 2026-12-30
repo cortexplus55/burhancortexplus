@@ -209,3 +209,14 @@ it("K034 · açık kalan kartta geçersiz süreler ve sınav başlayınca kart k
     vi.useRealTimers();
   }
 });
+
+it.each(REVIEW_BUDGETS)("K034 · %i dakikada ses payı uzun metne de yeter, öneri bütçeyi aşmaz", minutes => {
+  const steps = lastDaySteps("p", review, minutes);
+  const audio = steps.at(-1)!;
+  // Mevcut format tavanları ve ölçülmüş sözcük/dakika. Yuvarlayarak süre kaybetme.
+  expect(audio.minutes * 60).toBeGreaterThanOrEqual(minutes === 10 ? 105 * 60 / 95 : 880 * 60 / 88);
+  expect(steps.reduce((sum, step) => sum + step.minutes, 0)).toBe(minutes);
+  expect(steps.every(step => step.minutes > 0)).toBe(true);
+  expect(steps.map(step => step.label.split(" · ")[0])).toEqual(["Eksiklerini tamamla",
+    "Günü gelenleri hatırla", "Önemli formüller ve tuzaklar", minutes === 10 ? "Özet podcast" : "Diyalog podcast"]);
+});

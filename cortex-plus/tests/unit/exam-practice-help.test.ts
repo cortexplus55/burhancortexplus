@@ -14,10 +14,13 @@ vi.mock("@/lib/ai/model-router", () => ({ contentModel: () => "test" }));
 vi.mock("@/lib/credits/service", () => ({ recordUsage: fakes.usage }));
 
 const [examId, runnerId, lease, mcq, open] = [1, 2, 3, 4, 5].map(n => "00000000-0000-4000-8000-00000000000" + n);
+const numeric = "00000000-0000-4000-8000-000000000006";
 const shared = { examId, runnerId, lease, sequence: 2 };
 const data = { ...shared, singleOpenId: open, questionIds: [mcq, open], photos: ["data:image/jpeg;base64,QQ=="] };
 const request = (body: object) => new Request("http://localhost/", { method: "POST", body: JSON.stringify(body) });
 const practice = { code: "ok", duration_minutes: 0, frozen: false, deadlineAt: null };
+
+let questions: Record<string, unknown>[];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -26,9 +29,11 @@ beforeEach(() => {
     practice_exam_questions: [
       { exam_id: examId, id: mcq, question_type: "mcq", options: ["Kare", "Üçgen", "Daire", "Beşgen"],
         correct_answer: "Kare", correct_answers: ["Kare"], explanation: "Özel açıklama" },
-      { exam_id: examId, id: open, question_type: "open", options: [], question_text: "Açıkla." },
+      { exam_id: examId, id: open, question_type: "open", options: [], question_text: "Fotosentezde ışığın görevi nedir?",
+        model_answer: "Işık enerji sağlar.", explanation: "Özel açıklama" },
     ],
   };
+  questions = tables.practice_exam_questions;
   fakes.auth.mockResolvedValue({
     ok: true, ctx: { userId: "owner", service: {
       rpc: fakes.rpc,
@@ -92,4 +97,35 @@ it("K023 · tüm kâğıtta okunan yanıt ise eskisi gibi teslim edilir", async 
   const response = await read(request({ ...data, singleOpenId: undefined }));
   expect(await response.json()).toMatchObject({ answers: { [mcq]: "Kare", [open]: "Açıklama" } });
   expect(fakes.rpc.mock.calls.map(([, args]) => args.p_action)).toEqual(["paper_check", "paper"]);
+});
+
+it.each([
+  [open, "Bitki ışığı enerji kaynağı olarak kullanır.", "matches"],
+  [open, "Işık enerji sağlar çünkü ışık şekere dönüşür.", "review"],
+  [open, "Bilmiyorum", "review"],
+  [numeric, "2,0", "matches"],
+  [numeric, "3", "retry"],
+  [numeric, "2 veya 7", "review"],
+  [numeric, "2/3", "review"],
+] as const)("K023 · öğretici yazılı kontrol anahtarsız ve puansız · %s %s", async (questionId, choice, feedback) => {
+  if (questionId === numeric) questions.push({ exam_id: examId, id: numeric, question_type: "numeric", options: [],
+    question_text: "İlk sayı kaçtır?", model_answer: "2", correct_answer: "2" });
+  const response = await check(request({ ...shared, questionId, choice, written: true }));
+  expect(await response.json()).toEqual({ feedback });
+  expect(fakes.rpc.mock.calls.map(([, args]) => args.p_action)).toEqual(["paper_check"]);
+  expect(fakes.vision).not.toHaveBeenCalled();
+  expect(fakes.usage).not.toHaveBeenCalled();
+});
+
+it.each([{ duration_minutes: 30 }, { frozen: true }, { deadlineAt: "2027-01-02" }])(
+  "K023 · yazılı yardım süreli veya kilitli sınavda kapalı %o", async state => {
+    fakes.rpc.mockResolvedValue({ data: { ...practice, ...state } });
+    expect((await check(request({ ...shared, questionId: open, choice: "enerji", written: true }))).status).toBe(403);
+  });
+
+it("K023 · çelişkili kayıtla sayısal cevabı doğrulamaz", async () => {
+  questions.push({ exam_id: examId, id: numeric, question_type: "numeric", options: [],
+    question_text: "İlk sayı kaçtır?", model_answer: "2", correct_answers: ["3"] });
+  const response = await check(request({ ...shared, questionId: numeric, choice: "2", written: true }));
+  expect(await response.json()).toEqual({ feedback: "review" });
 });

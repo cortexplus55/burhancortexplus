@@ -172,3 +172,36 @@ it.each([
     optionWhy: ["Doğru.", "Doğru.", "Bu sonuç uymaz.", "Veriye aykırı.", "İlgisiz."] };
   expect(mockQuestionRows("e", [reviewed(q)])).toHaveLength(0);
 });
+
+it("K042 · oranı anahtarı görmeden çözer, eşdeğer iki yanıtı ve belirsiz çeldiriciyi yayımlamaz", async () => {
+  const a: QuizQuestion = {
+    text: "Altı kırmızı ve dokuz mavi pul var. Kırmızıların mavilere oranı kaçtır?",
+    options: ["2:3", "3:2", "2:5", "3:5"], correct: ["2:3"], multi: false,
+  };
+  const questions = [a, { ...a, options: ["2:3", "3:2", "4:6", "3:5"] },
+    { ...a, correct: ["3:2"] }, { ...a, options: ["2:3", "3:2", "2:5", "bir masa"] }];
+  const issues = await reviewExamChoices(async (_system, prompt) => {
+    const rows: { index: number; options: string[] }[] = JSON.parse(prompt).rows;
+    expect(rows.every(row => !("correct" in row) && !("explanation" in row))).toBe(true);
+    return { rows: rows.map(({ index, options }) => ({ index, verdicts: options.map(option => {
+      const m = /^(\d+):(\d+)$/.exec(option);
+      if (!m || !Number(m[2])) return "?";
+      return Number(m[1]) * 9 === Number(m[2]) * 6 ? "1" : "0";
+    }).join("") })) };
+  }, { topic: "Oran", source: "İlk grubu ikinci gruba böl.", questions });
+  expect(issues.map(issue => issue.question)).toEqual([1, 2, 3]);
+});
+
+it("K042 · biyolojide bağımsız çözümün reddettiği bilimsel hata ve belirsiz seçenek yayına ulaşmaz", async () => {
+  const sample: QuizQuestion = {
+    text: "Fotosentezde bitkinin enerji kaynağı hangisidir?",
+    options: ["Su", "Işık", "Oksijen", "Karbondioksit"], correct: ["Işık"], multi: false,
+  };
+  const issues = await reviewExamChoices(async () => ({ rows: [
+    { index: 0, verdicts: "0100" }, { index: 1, verdicts: "0100" }, { index: 2, verdicts: "010?" },
+  ] }), {
+    topic: "Fotosentez", source: "Işık enerji sağlar.",
+    questions: [sample, { ...sample, correct: ["Su"] }, { ...sample, options: ["Su", "Işık", "Oksijen", "Diğeri"] }],
+  });
+  expect(issues.map(issue => issue.question)).toEqual([1, 2]);
+});

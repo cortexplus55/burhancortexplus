@@ -475,7 +475,7 @@ export function ParityExamRunner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitingForNetwork, finished, device.prompt]);
 
-  async function practiceFeedback(id: string, value: string) {
+  async function practiceFeedback(id: string, value: string, written = false) {
     const round = ++checkNumber.current;
     setFeedback(null);
     const credentials = device.next(examId);
@@ -484,10 +484,14 @@ export function ParityExamRunner({
     try {
       const response = await fetch("/api/learning/exam/practice-check", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId, ...credentials, questionId: id, choice: value }),
+        body: JSON.stringify({ examId, ...credentials, questionId: id, choice: value, written: written || undefined }),
       });
       const body = await response.json();
-      if (response.ok && typeof body.correct === "boolean") {
+      if (response.ok && written) {
+        if (body.feedback === "matches") message = "Yanıtın örnek cevapla uyumlu. Bu kontrol puanını etkilemez.";
+        if (body.feedback === "retry") message = "Sonucu yeniden kontrol et. İpucuna bakıp tekrar deneyebilirsin.";
+        if (body.feedback === "review") message = "Kesinleştiremedim. " + followUp(current.text, type === "numeric" ? "numerical" : "explain");
+      } else if (response.ok && typeof body.correct === "boolean") {
         message = body.correct ? "Doğru yanıt." : "Bu seçim doğru değil. İpucuna bakıp tekrar deneyebilirsin.";
       }
     } catch { /* Bağlantı olmasa da seçim taslakta kalır. */ }
@@ -498,6 +502,10 @@ export function ParityExamRunner({
 
   function setAnswer(value: string) {
     if (!current) return;
+    if (untimed) {
+      checkNumber.current++;
+      setFeedback(null);
+    }
     const previousValue = answersRef.current[current.id];
     const before = typeof previousValue === "string" ? current.options.indexOf(previousValue) : -1;
     const after = current.options.indexOf(value);
@@ -857,7 +865,7 @@ export function ParityExamRunner({
               );
             })}
 
-          {untimed && feedback?.id === current.id && feedback.value === selected && (
+          {untimed && (type === "mcq" || type === "true_false") && feedback?.id === current.id && feedback.value === selected && (
             <p role="status" className="text-sm font-medium">{feedback.message}</p>
           )}
           {type === "numeric" && (
@@ -900,6 +908,18 @@ export function ParityExamRunner({
                 </span>
                 <span>{typeof selected === "string" ? selected.length : 0}</span>
               </div>
+            </div>
+          )}
+          {untimed && (type === "numeric" || type === "short_answer" || type === "open") && (
+            <div>
+              <button type="button" disabled={typeof selected !== "string" || !selected.trim() || device.blocked.current}
+                className="mock-exam-tool min-h-11 rounded-xl px-3 text-sm font-semibold disabled:opacity-45"
+                onClick={() => { if (typeof selected === "string") void practiceFeedback(current.id, selected, true); }}>
+                Yanıtımı kontrol et
+              </button>
+              {feedback?.id === current.id && feedback.value === selected && (
+                <p role="status" className="text-sm font-medium">{feedback.message}</p>
+              )}
             </div>
           )}
         </div>

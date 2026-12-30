@@ -7,7 +7,7 @@ import { CtaArrow } from "@/components/ui/cta-arrow";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import { createServiceClient } from "@/lib/supabase/server";
-import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
+import { firstExamSize, INCOMPLETE_EXAM, isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
 import { stripAnswerKeyForActiveExam } from "@/lib/security/answer-key-columns";
 import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
@@ -30,7 +30,7 @@ export default async function ExamPrepDenemePage({
   // Kabuk, kâğıt ve sorular tek round-trip'te (3 Kasım 2026: havuz denemesi açılışı < 3 sn hedefi).
   const [shell, { data: exam }, { data: rows, error: rowsError }, sik, deneme] = await Promise.all([
     loadParityShellProps(supabase, user.id, user.email),
-    supabase.from("practice_exams").select("id, title, exam_prep_id").eq("id", examId).eq("user_id", user.id).maybeSingle(),
+    supabase.from("practice_exams").select("id, title, exam_prep_id, started_at, blueprint").eq("id", examId).eq("user_id", user.id).maybeSingle(),
     supabase
       .from("practice_exam_questions")
       .select("id, question_text, options, question_type, points")
@@ -61,11 +61,21 @@ export default async function ExamPrepDenemePage({
       return true;
     })
     .map((row) => stripAnswerKeyForActiveExam(row as Record<string, unknown>));
+  const promised = firstExamSize(exam);
+  const incomplete = !failed && promised !== null && (questions.length !== promised || rows?.length !== promised);
   const excluded = failed ? 0 : (rows?.length ?? 0) - questions.length;
 
   return (
     <ParitySorShell {...shell} chrome="session">
-      {questions.length && kagit === "1" ? (
+      {incomplete ? (
+        <div className="cp-exam-page">
+          <p role="status">{INCOMPLETE_EXAM}</p>
+          <Link href={`/deneme-sinavlari/${prepId}`} className="cp-back-pill">
+            <CtaArrow direction="back" />
+            Konu yoluna dön
+          </Link>
+        </div>
+      ) : questions.length && kagit === "1" ? (
         <PaperExamRunner
           examId={examId}
           prepId={prepId}

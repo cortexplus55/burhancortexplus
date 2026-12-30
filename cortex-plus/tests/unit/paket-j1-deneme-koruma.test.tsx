@@ -211,8 +211,17 @@ describe("exam-draft: hangisi yeniyse o", () => {
 });
 
 /* Oturum rotası: kayıt `__meta` yazar, açılış soruyu ve kayıt anını döndürür. */
+function sessionPlan(exam: Body) {
+  return (table: string) => {
+    expect(table).toBe("practice_exams");
+    const query = { select: () => query, eq: () => query, maybeSingle: () => ({ data: exam }) };
+    return query;
+  };
+}
+
 function fakeService(state: { exam: Body; draft: Body | null; updates: Body[]; inserts: Body[] }) {
   return {
+    from: sessionPlan(state.exam),
     async rpc(name: string, input: { p_action: string; p_data: Body }) {
       expect(name).toBe("exam_session_transition");
       if (input.p_action === "save") state.updates.push(input.p_data);
@@ -581,6 +590,28 @@ describe("yazılı deneme · Fizik: yenilenince aynı soru, aynı cevaplar, ayn�
     expect(answer.value).toBe("Güncel satır\nHarekete zıttır.");
     expect(readExamDraft(window.localStorage, EXAM)?.answers).toEqual({ [Q[2]]: answer.value });
     expect(JSON.stringify(readExamDraft(window.localStorage, EXAM))).not.toContain("data:image");
+    expect(net.grades()).toHaveLength(0);
+  });
+
+  it.each([true, false])("K023 · yazılı dönüt isteğe bağlıdır ve düzenlemede temizlenir · %s", async untimed => {
+    useFakeClock();
+    const net = fakeFetch(url => url.includes("action=start")
+      ? startReply({ untimed, lease: Q[0] }) : { data: { feedback: "matches" } });
+    render(<ParityExamRunner examId={EXAM} prepId="prep" title="Fizik" questions={[PHYSICS[2]]} />);
+    await tick();
+    const field = screen.getByRole("textbox", { name: "Soru 1 için cevabın" });
+    fireEvent.change(field, { target: { value: "Bağıl hareketi engeller." } });
+    const button = screen.queryByRole("button", { name: "Yanıtımı kontrol et" });
+    expect(Boolean(button)).toBe(untimed);
+    expect(net.calls.some(call => call.url.endsWith("/practice-check"))).toBe(false);
+    if (untimed) {
+      fireEvent.click(button!);
+      await tick();
+      expect(screen.queryByText(/örnek cevapla uyumlu/)).not.toBeNull();
+      fireEvent.change(field, { target: { value: "Emin değilim." } });
+      expect(screen.queryByText(/örnek cevapla uyumlu/)).toBeNull();
+    }
+    expect(net.calls.filter(call => call.url.endsWith("/practice-check"))).toHaveLength(untimed ? 1 : 0);
     expect(net.grades()).toHaveLength(0);
   });
 
@@ -976,7 +1007,9 @@ describe("K025 · süre sonunda sunucudaki kayıt ile cihazın farkı", () => {
         ...(p_action === "claim" ? { token: "locked", submittedAt: deadlineAt } : {}),
       },
     }));
-    mocks.guard.mockResolvedValue({ ok: true, ctx: { userId: "u1", service: { rpc } } });
+    mocks.guard.mockResolvedValue({ ok: true, ctx: { userId: "u1", service: {
+      rpc, from: sessionPlan({ started_at: new Date().toISOString() }),
+    } } });
     vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
       if (!navigator.onLine) return Promise.reject(new TypeError("offline"));
       const req = new Request(new URL(path, "http://localhost"), init);
