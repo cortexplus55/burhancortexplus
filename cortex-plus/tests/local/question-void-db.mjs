@@ -78,6 +78,18 @@ const denied = (cmd,pattern) => assert.throws(()=>sql(cmd),e=>pattern.test(e.std
 try{
   sql(parents());
   sql(source("20261231021000_exam_first_start"));
+  const verify = readFileSync("scripts/goc-sonrasi-dogrulama.sql", "utf8");
+  const check = "SELECT tamam FROM (VALUES " + cut(verify,"(65, 'exam_first_start'", "\n)\nSELECT goc") +
+    ") AS checks(sira,goc,kontrol,tamam,deger);";
+  const fallback = cut(source("20261217_bekleyen_gocler_geri_al","rollback"),
+    "-- ── 20261231021000_exam_first_start", "-- ── 20261230183100_prep_podcast_position");
+  assert.equal(sql(check),"t");
+  for (const [table,guard] of [["practice_exams","check_first_exam_start"],["practice_exam_attempts","protect_exam_handoff"]]) {
+    const disabled="BEGIN; ALTER TABLE "+table+" DISABLE TRIGGER "+guard+";";
+    assert.equal(sql(disabled+check+"ROLLBACK;"),"f");
+    denied(disabled+fallback,/Sınav koruması eksik/);
+  }
+  assert.equal(sql(fallback+check),"t");
   sql(source(migration));
   exam(10,a,"paid");exam(20,b,"paid");exam(30,a,"legacy");exam(40,b,"free");
   exam(50,b,"paid",similar);exam(60,b,"paid",pool,5);
@@ -213,6 +225,7 @@ try{
   const clock=()=>sql("SELECT started_at,deadline_at FROM practice_exams WHERE id="+id(430)+";");
   const prior=clock();
   assert.equal(sql("SELECT "+begin(430)+"->>'code';"),"ok");
+  assert.equal(sql(fallback+check),"t");
   assert.equal(clock(),prior);
   assert.equal(sql("SELECT count(*) FROM practice_exam_attempts WHERE exam_id="+id(430)+";"),"1");
   console.log("K042 start first, clock preserved, same attempt");

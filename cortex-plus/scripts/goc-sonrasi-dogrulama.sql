@@ -298,7 +298,21 @@ satir(sira, goc, kontrol, tamam, deger) AS (
        AND NOT has_table_privilege('anon',to_regclass('public.board_lessons'),'SELECT'), NULL),
   (64, 'prep_podcast_position', 'hazırlık podcast konumu isteğe bağlı ve boş başlar',
      EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'exam_prep_podcasts'
-       AND column_name = 'study_position' AND data_type = 'jsonb' AND is_nullable = 'YES' AND column_default IS NULL), NULL)
+       AND column_name = 'study_position' AND data_type = 'jsonb' AND is_nullable = 'YES' AND column_default IS NULL), NULL),
+  (65, 'exam_first_start', 'ilk saat ve eski sınav yazıcısı korumaları etkin',
+     (SELECT count(*) = 2 FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
+       WHERE NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND p.prosecdef
+         AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+         AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+         AND ((t.tgname='check_first_exam_start' AND t.tgtype=19
+           AND t.tgrelid=to_regclass('public.practice_exams')
+           AND p.oid=to_regprocedure('public.guard_first_exam_start()')
+           AND strpos(p.prosrc,'FOR SHARE')>0 AND strpos(p.prosrc,'P0420')>0)
+          OR (t.tgname='protect_exam_handoff' AND t.tgtype=23
+           AND t.tgrelid=to_regclass('public.practice_exam_attempts')
+           AND p.oid=to_regprocedure('public.guard_legacy_exam_write()')
+           AND strpos(pg_get_triggerdef(t.oid),'service_role')>0
+           AND strpos(p.prosrc,'P0421')>0))), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

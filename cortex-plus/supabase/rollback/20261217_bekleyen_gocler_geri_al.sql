@@ -5,6 +5,21 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261231021000_exam_first_start
+-- Yalnız uygulamayı uyumlu yazıcıya döndürün. Göç kaydını, iki korumayı
+-- ve devralınmış taslakları tutun. #945 hatalı kayda başarı döndürebilir.
+-- Eski yazıcı trafiği sıfır olmalı. Salt okunur doğrulamada 65. adım ve
+-- bu ön kontrol geçmeden sınav yazımını açmayın. 21. bölümle birleştirmeyin.
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled IN ('O','A')
+       AND ((tgname='check_first_exam_start' AND tgrelid=to_regclass('public.practice_exams')
+             AND tgfoid=to_regprocedure('public.guard_first_exam_start()'))
+         OR (tgname='protect_exam_handoff' AND tgrelid=to_regclass('public.practice_exam_attempts')
+             AND tgfoid=to_regprocedure('public.guard_legacy_exam_write()')))) <> 2 THEN
+    RAISE EXCEPTION 'Sınav koruması eksik. Geri dönüşü durdurun.';
+  END IF;
+END $$;
+
 -- ── 20261230183100_prep_podcast_position
 -- Uygulama geri dönerse konumları koru. Yalnız boş provada
 -- supabase/rollback/20261230183100_prep_podcast_position.sql uygulanır.
