@@ -338,10 +338,11 @@ export async function attachDocumentsToPrep(
     }
   }
   for (const [topicId, sources] of unitLinks) {
-    const row = (topicRows ?? []).find((r) => r.id === topicId);
-    const merged = mergeUnitSourceRefs(asSources(row?.source_refs), sources);
+    const row = topicRows.find((r) => r.id === topicId);
+    if (!row) return { ok: false, status: 500, code: "generation_failed" };
+    const merged = mergeUnitSourceRefs(asSources(row.source_refs), sources);
     const write = await service.from("exam_prep_topics").update({ source_refs: merged })
-      .eq("id", topicId).eq("exam_prep_id", prepId).select("id").maybeSingle();
+      .eq("id", row.id).eq("exam_prep_id", prepId).select("id").maybeSingle();
     if (write.error || !write.data) return { ok: false, status: 500, code: "generation_failed" };
   }
   // "already" kararı bu listeye bağlıdır. Konu kaynağı yazılamadıysa

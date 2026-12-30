@@ -207,6 +207,17 @@
     padding: clamp(12px,3.6vw,18px);
     background: var(--v2-wash) var(--v2-bg);
   }
+  /* Öneri kartının metni ve zemini aynı müfredat ekranından gelsin.
+     Üstteki koyu kurulumun yüzeyleri açık kartın konu adlarını gizliyordu. */
+  [data-cp-screen="28"].apw-card {
+    --apw-s1: var(--v2-surface);
+    --apw-s2: var(--v2-raised);
+    --apw-line: var(--v2-line);
+    --apw-line-2: var(--v2-line);
+    --apw-text: var(--v2-ink);
+    --apw-sel: var(--v2-accent);
+  }
+  [data-cp-screen="28"].apw-card :is(summary, .apw-ghost) { min-block-size: 44px; }
   [data-cp-screen="28"] .ocp-step { padding: 10px; }
   [data-cp-screen="28"] .ocp-submit:disabled { background: var(--v2-raised); color: var(--v2-muted); }
   [data-cp-screen="29"] .ocp-submit:disabled { display: none; }
