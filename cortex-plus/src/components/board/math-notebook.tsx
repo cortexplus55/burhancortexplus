@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, PenLine, Undo2, X } from "lucide-react";
+import { positionFailure } from "@/lib/learning/study-position";
 import { saveNotebook, type NotebookDraft } from "@/lib/board/notebook-draft";
 import { Listen } from "@/components/parity/lesson-listen";
 import { MathText } from "@/components/learning/math-text";
@@ -88,10 +89,13 @@ function Feedback({ attempt, reveal, locate }: { attempt: Attempt; reveal?: () =
   );
 }
 
-type Props = { storageKey?: string; initial?: NotebookDraft; question: string; teacherName: string; open: boolean; onClose: () => void };
+type Props = {
+  saveAccount?: (draft: NotebookDraft | null) => Promise<void>;
+  hasSavedWork?: boolean;
+  storageKey?: string; initial?: NotebookDraft; question: string; teacherName: string; open: boolean; onClose: () => void };
 
 /** Sekmeye kayıt yalnız açık istekle gerçekleşir. Kontrol, kayıt ve çizim katmanları birbirinin üzerine yazmaz. */
-export default function MathNotebook({ question, teacherName, open, onClose, storageKey, initial }: Props) {
+export default function MathNotebook({ saveAccount, hasSavedWork, question, teacherName, open, onClose, storageKey, initial }: Props) {
   const [mode, setMode] = useState<Work["mode"]>(initial?.mode ?? "pen");
   const [pen, setPen] = useState(initial?.pen ?? "");
   const [text, setText] = useState(initial?.text ?? "");
@@ -118,8 +122,9 @@ export default function MathNotebook({ question, teacherName, open, onClose, sto
     if (open && attempts.length) response.current?.focus();
   }, [open, attempts.length]);
 
-  function save() {
-    if (!storageKey || busy) return;
+  const [saving,setSaving] = useState(false);
+  const [stored,setStored] = useState(hasSavedWork);
+  function snapshot():NotebookDraft {
     const solution = last?.result.solution;
     const check = solution?.studentCheck;
     const note = !last ? initial?.note || "" : !check || !solution?.readable || last.result.status === "uncertain"
@@ -130,7 +135,25 @@ export default function MathNotebook({ question, teacherName, open, onClose, sto
       ].filter(Boolean).join("\n").slice(0,4000);
     const checked = last && sameWork(last,{mode:last.mode,value:last.mode === "type" ? text : pen}) ? last.mode
       : initial?.checked && (initial.checked === "pen" ? initial.pen : initial.text) === (initial.checked === "pen" ? pen : text) ? initial.checked : null;
-    const ok = saveNotebook(storageKey,{question, text, pen, mode, note, checked});
+    return {question, text, pen, mode, note, checked};
+  }
+
+  async function storeAccount(remove=false) {
+    if (!saveAccount || busy || saving) return;
+    setSaving(true);
+    setStorageMessage("");
+    try {
+      await saveAccount(remove ? null : snapshot());
+      setStored(!remove);
+      setStorageMessage(remove ? "Hesaptaki defter kaydı silindi. Açık sayfan duruyor." :
+        "Bu sürüm hesabına kaydedildi. Aynı derste Tahtada anlat bölümünden açabilirsin.");
+    } catch (error) { setStorageMessage(positionFailure(error)); }
+    finally { setSaving(false); }
+  }
+
+  function save() {
+    if (!storageKey || busy) return;
+    const ok = saveNotebook(storageKey,snapshot());
     setStorageMessage(ok ? "Bu sürüm kaydedildi. Aynı sekmede Tahtada anlat bölümünden açabilirsin." : "Kaydedilemedi. Yazın hâlâ burada.");
   }
 
@@ -191,6 +214,7 @@ export default function MathNotebook({ question, teacherName, open, onClose, sto
           <h2>Matematik defteri</h2>
           <button ref={close} type="button" onClick={onClose} aria-label="Tahtaya dön"><X aria-hidden /></button>
         </header>
+        {hasSavedWork && <p className="cx-math-caption">Kayıtlı adım sessiz açıldı. Yeni kredi düşmedi.</p>}
         <p><MathText text={question} /></p>
         <div className="cx-math-tools">
           <button type="button" disabled={busy} onClick={() => setMode(mode === "pen" ? "type" : "pen")}>
@@ -226,6 +250,13 @@ export default function MathNotebook({ question, teacherName, open, onClose, sto
             <button type="button" disabled={busy} onClick={() => setStorageMessage(saveNotebook(storageKey,null)
               ? "Sekmedeki kayıt silindi. Açık sayfan duruyor." : "Kayıt silinemedi.")}>Sekmedeki kaydı sil</button>
           </div>
+          {saveAccount && <>
+            <p className="cx-math-caption">Başka cihazda devam etmek için tahta adımını, yazını, çizimini ve öğretmen notunu hesabında saklayabilirsin. Ses kaydedilmez.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy || saving} onClick={()=>void storeAccount()}>Hesabıma kaydet</button>
+              {stored && <button type="button" disabled={busy || saving} onClick={()=>void storeAccount(true)}>Hesaptaki defter kaydını sil</button>}
+            </div>
+          </>}
           {storageMessage && <p role="status">{storageMessage}</p>}
         </>}
         {initial?.note && <section>

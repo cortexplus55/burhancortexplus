@@ -62,7 +62,8 @@ export type BoardPlayerProps = {
   /** Kapat düğmesi (verilmezse `closeHref` bağlantısı). */
   onClose?: () => void;
   onInterrupt?: () => void;
-  onOpenNotebook?: () => void;
+  onOpenNotebook?: (beat:number) => void;
+  savedStep?: number;
   suspended?: boolean;
   /** Kredi yetmeyen takip sorusundan ücretsiz dönüşte son satırda bekle. */
   resumeAtEnd?: boolean;
@@ -123,7 +124,7 @@ const LETTERS = ["A", "B", "C"];
 /** Öğrenci tahtayı kendisi kaydırınca kalem izlemesinin bekleme süresi. */
 const USER_SCROLL_HOLD_MS = 4_000;
 
-export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel, note, onFollowUp, onClose, onInterrupt, onOpenNotebook, suspended = false, resumeAtEnd = false, onExport, demo = false, notice = null }: BoardPlayerProps) {
+export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel, note, onFollowUp, onClose, onInterrupt, onOpenNotebook, savedStep, suspended = false, resumeAtEnd = false, onExport, demo = false, notice = null }: BoardPlayerProps) {
   const playbackRef = useRef<BoardPlayback | null>(null);
   if (!playbackRef.current) {
     playbackRef.current = new BoardPlayback(model, { sound: audio !== null, reducedMotion: prefersReduced() });
@@ -321,7 +322,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
     if (!stage) return;
     const renderer = createBoardRenderer({ stage, pen: penRef.current, geometry: () => geometryRef.current });
     rendererRef.current = renderer;
-    if (!resumeAtEnd) handleEvents(playback.start());
+    if (!resumeAtEnd) handleEvents(playback.start(savedStep));
     let frame = 0;
     let last = 0;
     const step = (now: number) => {
@@ -340,7 +341,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
       renderer.destroy();
       rendererRef.current = null;
     };
-  }, [model, playback, handleEvents, followPen, resumeAtEnd]);
+  }, [model, playback, handleEvents, followPen, resumeAtEnd, savedStep]);
 
   useEffect(() => {
     rendererRef.current?.refresh();
@@ -589,7 +590,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
                   setMenuOpen(false);
                   menuButtonRef.current?.focus();
                   if (!paused && !ended) togglePlay();
-                  onOpenNotebook();
+                  onOpenNotebook(playback.state.status === "ended" ? model.beats.length : playback.state.beat);
                 }}>
                   <NotebookPen aria-hidden /> Matematik defteri
                 </button>

@@ -1,3 +1,4 @@
+import { draftScope } from "@/lib/student/draft-scope";
 import { createServiceClient } from "@/lib/supabase/server";
 import { requiresStudioReceipt, studioPodcastAccess } from "@/lib/learning/studio-podcast-settlement";
 import { notFound } from "next/navigation";
@@ -57,6 +58,9 @@ export default async function PodcastStudioPage({
   const initialTopics = readStudioTopics(params.topics);
   return (
     <PodcastStudio
+      key={savedEpisode?.id ?? "entry"}
+      account={draftScope(user.id)}
+      verifiedEpisode={!!savedEpisode && requiresStudioReceipt(saved?.chapters)}
       creditCost={creditCost}
       // Birden çok konu (10 Aralık 2026, "Ne hakkında olsun?"): `?topics=A&topics=B`; kutuda listenin adı görünür.
       initialTopic={initialTopics.length ? topicsDisplayLabel(initialTopics) : (params.topic ?? "")}

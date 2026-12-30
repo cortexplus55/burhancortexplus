@@ -19,6 +19,7 @@ import { notebookKey, readNotebook, type NotebookDraft } from "@/lib/board/noteb
 import {
   boardIntentKey, boardRequestTag, boardRetryPending, clearBoardIntent, previousBoardAfterRefusal, readBoardIntent, writeBoardIntent, type BoardIntent,
 } from "@/lib/board/pending-board";
+import { positionFailure, studyPosition } from "@/lib/learning/study-position";
 import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 /**
@@ -39,11 +40,15 @@ function walletLine(balance: unknown) {
     ? `Bakiyen ${creditLabel(balance)}.` : "";
 }
 
+type Proof = Pick<BoardIntent,"requestId"|"tag">;
+type SavedBoard = {
+  revision:string; snapshot:Proof & {step:number;notebook:NotebookDraft}; model:BoardModel;teacherName:string;
+};
 type ViewState =
   | { kind: "compose"; shortfall: boolean; message?: string; missing?: { checkedAt: number; solution?: string | null } }
   | { kind: "waiting"; question: string; checking?: boolean }
   | { kind: "error"; question: string; refunded: boolean; requestId: string; wallet?: string; incompatible?: boolean }
-  | { kind: "ready"; data: BoardResponse; question: string; receipt?: string; resumeAtEnd?: boolean };
+  | { kind: "ready"; data: BoardResponse; question: string; receipt?: string; resumeAtEnd?: boolean; proof?:Proof; savedBoard?:SavedBoard };
 
 export type BoardLauncherProps = {
   initialQuestion: string;
@@ -122,6 +127,10 @@ function BoardSession({
   const intentKey = boardIntentKey(account, prepId);
   const [last, setLast] = useState<BoardIntent | null>(null);
   const [resume, setResume] = useState<NotebookDraft | null>(null);
+  const step = useRef(0);
+  const revision = useRef<string|null>(null);
+  const [bookmarks,setBookmarks] = useState<{items:{id:string;title:string}[];page:number;more:boolean}|null>(null);
+  const [opening,setOpening] = useState(false);
   const [available, setAvailable] = useState(false);
   useEffect(() => {
     if (storageKey && !resume) setAvailable(Boolean(readNotebook(storageKey)));
@@ -154,6 +163,7 @@ function BoardSession({
   const start = useCallback(
     async (question: string, previousId?: string, recover?: BoardIntent) => {
       const text = question.trim();
+      if (opening) return;
       if ((!recover && text.length < 2) || busyRef.current) return;
       // The solve card opens a draft. A changed question must not inherit the old answer.
       if (!recover && fromSolution) {
@@ -258,7 +268,9 @@ function BoardSession({
         solutionRef.current = null;
         const wallet = walletLine(data.balance);
         const message = data.restored ? "Kayıtlı tahta açıldı. Tekrar kredi düşmedi." : "Tahtan kaydedildi.";
+        revision.current = null;
         setView({ kind: "ready", data, question: data.question ?? text,
+          proof:current?.requestId===requestId ? {requestId,tag:current.tag} : recover,
           resumeAtEnd: recover?.delivered === true && recover.completed === true,
           receipt: data.saved && wallet ? message + " " + wallet : undefined,
         });
@@ -269,7 +281,7 @@ function BoardSession({
         busyRef.current = false;
       }
     },
-    [account, confirmPrice, endpoint, fromSolution, initialQuestion, original, intentKey, last, prepId, price],
+    [account, opening, confirmPrice, endpoint, fromSolution, initialQuestion, original, intentKey, last, prepId, price],
   );
 
   useEffect(() => {
@@ -285,6 +297,28 @@ function BoardSession({
 
   const followUp = useCallback((question: string) => void start(question), [start]);
 
+  async function openSaved(id?:string, page=0) {
+    if (!account || busyRef.current || opening) return;
+    setOpening(true);
+    try {
+      if (!id) {
+        const result = await studyPosition<NonNullable<typeof bookmarks>>(account,{action:"boards",prepId,page});
+        setBookmarks(result);
+        return;
+      }
+      const savedBoard = await studyPosition<SavedBoard>(account,{action:"openBoard",id,prepId});
+      const {snapshot,model,teacherName:name} = savedBoard;
+      revision.current = savedBoard.revision;
+      step.current = snapshot.step;
+      setView({kind:"ready",question:snapshot.notebook.question, savedBoard,
+        resumeAtEnd:snapshot.step===model.beats.length,
+        proof:{requestId:snapshot.requestId,tag:snapshot.tag},
+        data:{mode:"board",boardId:id,saved:true,model,teacherName:name,token:null}});
+      setNotebook("open");
+    } catch (error) { setView({kind:"compose",shortfall:false,message:positionFailure(error)}); }
+    finally { setOpening(false); }
+  }
+
   if (resume && storageKey) return (
     <Suspense fallback={<p role="status">Defter açılıyor…</p>}>
       <MathNotebook question={resume.question} teacherName={teacherName} storageKey={storageKey}
@@ -295,10 +329,20 @@ function BoardSession({
   if (view.kind === "ready") {
     const { data } = view;
     const open = notebook === "open";
-    const onOpenNotebook = teacherV2 ? () => setNotebook("open") : undefined;
+    const onOpenNotebook = teacherV2 ? (beat=0) => { step.current=beat; setNotebook("open"); } : undefined;
+    const proof = view.proof;
+    const saveAccount = data.mode==="board" && data.saved && account && proof ? async (draft:NotebookDraft|null) => {
+      const input = draft ? {action:"saveBoard",id:data.boardId,prepId,revision:revision.current,
+        snapshot:{requestId:proof.requestId,tag:proof.tag,step:step.current,notebook:draft}} :
+        {action:"remove",kind:"board",id:data.boardId,revision:revision.current};
+      const result = await studyPosition<{revision:string}>(account,input);
+      if (!result.revision) throw new Error("unconfirmed");
+      revision.current=result.revision;
+    } : undefined;
     const player = data.mode === "board" ? (
         <BoardPlayer
           key={data.boardId}
+          savedStep={view.savedBoard?.snapshot.step}
           model={data.model}
           onOpenNotebook={onOpenNotebook}
           suspended={open}
@@ -324,6 +368,9 @@ function BoardSession({
             <MathNotebook
               key={data.boardId}
               storageKey={storageKey}
+              saveAccount={saveAccount}
+              hasSavedWork={!!view.savedBoard}
+              initial={view.savedBoard?.snapshot.notebook}
               open={open}
               onClose={() => setNotebook("closed")}
               question={view.question}
@@ -355,7 +402,8 @@ function BoardSession({
         </div>
         <span className="cx-board-spacer" aria-hidden />
       </header>
-      <div className="cx-board-wait" aria-live="polite">
+      <div className="cx-board-wait" aria-live="polite"
+        style={view.kind==="compose" && storageKey ? { overflowY:"auto", justifyContent:"safe center" } : undefined}>
         {view.kind === "waiting" ? (
           <>
             <p className="cx-board-wait-question">{view.question}</p>
@@ -393,6 +441,18 @@ function BoardSession({
               if (saved) setResume(saved);
               else setAvailable(false);
             }}>Kayıtlı matematik defterini aç · Ücretsiz</button>}
+            {account && storageKey && !pending && !fromSolution && !fromPdfStudy && <>
+              <button type="button" className="cx-board-link min-h-11" disabled={opening}
+                onClick={()=>bookmarks ? setBookmarks(null) : void openSaved()}>
+                {bookmarks ? "Hesap kayıtlarını kapat" : "Hesabımdaki tahta ve defterler"}</button>
+              {bookmarks?.items.length===0 && <p role="status">Bu derste hesabına kaydettiğin tahta yok.</p>}
+              {bookmarks?.items.map(item=><button type="button" key={item.id} className="cx-board-link min-h-11"
+                disabled={opening} onClick={()=>void openSaved(item.id)}>{item.title} · Ücretsiz aç</button>)}
+              {bookmarks && bookmarks.page>0 && <button type="button" className="cx-board-link min-h-11" disabled={opening}
+                onClick={()=>void openSaved(undefined,bookmarks.page-1)}>Daha yeni kayıtlar</button>}
+              {bookmarks?.more && <button type="button" className="cx-board-link min-h-11" disabled={opening}
+                onClick={()=>void openSaved(undefined,bookmarks.page+1)}>Daha eski kayıtlar</button>}
+            </>}
             <label className="cx-board-wait-question" htmlFor="cx-board-question">
               {BOARD_COPY.composeTitle}
             </label>

@@ -124,7 +124,12 @@ export class BoardPlayback {
   }
 
   /** İlk vuruşu başlatır (oynatıcı kurulunca bir kez). */
-  start(): PlaybackEvent[] {
+  start(savedStep?: number): PlaybackEvent[] {
+    if (savedStep !== undefined && Number.isInteger(savedStep) && this.model.beats[savedStep]) {
+      this.enterBeat(savedStep);
+      this.pause();
+      return [];
+    }
     return this.enterBeat(0);
   }
 
