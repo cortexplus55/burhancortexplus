@@ -15,12 +15,18 @@ vi.mock("@/lib/companion/today-mood", () => ({ loadTodayMood: async () => null }
 vi.mock("@/lib/teacher/characters", () => ({ characterShortLine: () => "", teacherCharacterFromMetadata: () => "" }));
 
 const prepId = "a776f707-526a-4942-85ef-173485e1f626";
+const requestId = "eef91ca6-5066-43cc-ac38-15443137c143";
 const review = { examId: "ca895be0-bd38-483d-8ffe-cde97a2e5d99", questionId: "09aa208c-214d-4376-9c80-05436c63f232", reviewId: "24222222-2222-4222-8222-222222222222" };
 const send = (extra = {}) => POST(new Request("https://local.test/", {
-  method:"POST", body:JSON.stringify({ prepId, review, messages:[{ role:"user", content:"Benim seçtiğim neden yanlış?" }], ...extra }),
+  method:"POST", body:JSON.stringify({ prepId, review, requestId, messages:[{ role:"user", content:"Benim seçtiğim neden yanlış?" }], ...extra }),
 }));
 function setup(state = "done") {
+  let operation: unknown;
   const db = fakeSupabase(call => {
+    if (call.table === "chat_operations") {
+      if (call.op === "upsert") operation = call.payload;
+      return { data: has(call, "eq", "id", requestId) ? operation : [] };
+    }
     if (call.table === "exam_preps") return { data: { id: prepId, title: "Deneme" } };
     if (call.table === "practice_exams" && state !== "foreign") return { data: { id:review.examId } };
     if (call.table === "practice_exam_attempts") return { data: { id:"last", completed_at:state !== "active" } };
@@ -32,6 +38,7 @@ function setup(state = "done") {
     if (call.table === "question_reports") return { data:state === "pending" ? [{ question_ref: review.questionId }] : [] };
     return {data:null};
   });
+  db.setRpcResult({ data: { content:"Açıklama." } });
   h.guard.mockResolvedValue({ok:true,ctx:{service:db.service,userId:"student"}});
   return db;
 }
@@ -40,10 +47,22 @@ beforeEach(() => {
   h.model.mockResolvedValue({ok:true,data:{ reply:"Açıklama." }, reservationId:"reservation"});
 });
 it.each(["active", "foreign", "stale", "pending", "void"])("K029 • geçersiz denemede üretim ve tahsilat yok (%s)", async state => {
-  setup(state);
+  const db = setup(state);
   expect((await send()).status).toBe(409);
   expect(h.model).not.toHaveBeenCalled();
   expect(h.commit).not.toHaveBeenCalled();
+  expect(db.rpcCalls).toHaveLength(0);
+  expect(db.calls.every(call => call.op === "select")).toBe(true);
+});
+it("K029 • işlem kimliği yoksa aynı mesajı yeni bir ücretli istek olarak yorumlamaz", async () => {
+  const db = setup();
+  const response = await send({requestId:undefined});
+  expect(response.status).toBe(428);
+  expect(await response.json()).toMatchObject({code:"review_request_required"});
+  expect(h.model).not.toHaveBeenCalled();
+  expect(h.commit).not.toHaveBeenCalled();
+  expect(db.rpcCalls).toHaveLength(0);
+  expect(db.calls.every(call => call.op === "select")).toBe(true);
 });
 it("K029 • yalnız sunucunun inceleme kaydını ve aynı öğrenciye ait soruyu kullanır", async () => {
   const db = setup();
@@ -58,6 +77,14 @@ it("K029 • yalnız sunucunun inceleme kaydını ve aynı öğrenciye ait soruy
   expect(has(query("practice_exam_questions"), "eq", "id", review.questionId)).toBe(true);
   const prompt = h.model.mock.calls[0][0].userPrompt;
   for (const fragment of ["Azalır", "Artar", "Küçülme yok.", "Hız nasıl değişir?", "varsayma"]) expect(prompt).toContain(fragment);
-  expect(h.commit).toHaveBeenCalledTimes(1);
-  expect(db.calls.every(call => call.op === "select")).toBe(true);
+  expect(h.model).toHaveBeenCalledTimes(1);
+  expect(h.commit).not.toHaveBeenCalled();
+  // Only the operation receipt may be written. Exam sources must remain read-only.
+  expect(db.calls.filter(call => call.op !== "select")).toEqual([expect.objectContaining({
+    table:"chat_operations", op:"upsert", payload:expect.objectContaining({id:requestId,user_id:"student"}),
+  })]);
+  expect(db.rpcCalls).toEqual([{name:"complete_chat_operation",args:expect.objectContaining({
+    p_operation_id:requestId, p_user_id:"student", p_reservation_id:"reservation",
+    p_user_message:"Benim seçtiğim neden yanlış?",p_content:"Açıklama.",p_charge:true,
+  })}]);
 });
