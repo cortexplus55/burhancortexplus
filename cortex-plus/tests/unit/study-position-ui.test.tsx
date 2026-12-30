@@ -32,7 +32,7 @@ it("hesaptaki bölüm ve satırı sessiz açar, eski cihazın kaydını zorla ya
   await screen.findByText(/Kayıt değişti/);
   expect(container.querySelector(".ls-pod-line.is-now")?.textContent).toContain("Sütunlar bağımsız.");
   expect(request.mock.calls.map(([url])=>url)).toEqual(Array(2).fill("/api/learning/study-position"));
-  expect(JSON.parse(request.mock.calls[1][1].body).input).toEqual({action:"savePodcast",id:episode.id,revision,step:2});
+  expect(JSON.parse(request.mock.calls[1][1].body).input).toEqual({action:"savePodcast",id:episode.id,revision,step:2,offsetMs:0,speed:1});
 });
 
 it.each(["session_unconfirmed","delivery_unconfirmed"])("%s durumunda yeni ses veya çalışma sunmaz", async code => {
@@ -60,4 +60,34 @@ it("ortak tarayıcıda çıkış formu sekmenin defterini ve deneme taslağını
   expect(readNotebook(key)).toBeNull();
   expect(localStorage.getItem("cp:exam-draft:test")).toBeNull();
   expect(sessionStorage.getItem("cp:exam-tab:test")).toBeNull();
+});
+
+it("K048 · stüdyoda PDF değişmeden eksik konu ve yeni biçim için ayrı teklif gerekir",async()=>{
+  const documentId=crypto.randomUUID();
+  const attempts:object[]=[];
+  vi.stubGlobal("fetch",vi.fn(async (path:string, options:RequestInit)=>{
+    if(options?.method==="POST"){
+      attempts.push(JSON.parse(String(options.body)));
+      return Response.json({code:"focus_changed"},{status:409});
+    }
+    return Response.json({total:60,price:30,weakTopics:path.includes("weakDocumentId="+documentId)?["Tilakoit zarı"]:undefined});
+  }));
+  render(<PodcastStudio account={"a".repeat(32)} creditCost={30}
+    documents={[{id:documentId,fileName:"Biyoloji.pdf",topics:["Tilakoit zarı"]}]} initialDocumentId={documentId}/>);
+  const offer=()=>fireEvent.click(screen.getByRole("button",{name:"Bu PDF’deki eksiklerim"}));
+  offer();
+  const first=await screen.findByRole("group",{name:"Podcast isteği"});
+  await screen.findByText("Podcast hazırla · 30 Kredi");
+  expect(first.textContent).toContain("Diyalog");
+  expect(first.textContent).toContain("Tilakoit zarı");
+  fireEvent.click(screen.getByText("Vazgeç"));
+  fireEvent.click(screen.getByRole("button",{name:/Soru-Cevap/}));
+  offer();
+  const second=await screen.findByText("Podcast hazırla · 30 Kredi");
+  expect(screen.getByRole("group",{name:"Podcast isteği"}).textContent).toContain("Soru-Cevap");
+  expect(attempts).toEqual([]);
+  fireEvent.click(second);
+  await screen.findByText(/Konular değişti/);
+  expect(attempts).toEqual([expect.objectContaining({length:"soru_cevap",documentId,
+    weakTopics:["Tilakoit zarı"],topic:"Seçili PDF",approvedCredits:30})]);
 });

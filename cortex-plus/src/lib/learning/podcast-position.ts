@@ -23,3 +23,38 @@ export function savePodcastPosition(scope:string, episode:string, ms:number) {
     window.dispatchEvent(new CustomEvent(PODCAST_POSITION_EVENT,{detail:key}));
   } catch { /* The audio must keep playing if browser storage is disabled. */ }
 }
+
+// Do not play a prefix while the browser is still loading or seeking a saved line.
+// A superseding tap, source change or pause invalidates the caller's playback token.
+export function startPodcastLine(
+  audio: HTMLAudioElement, seconds: number, current: () => boolean,
+  ready: () => void, unavailable: () => void,
+) {
+  audio.onloadedmetadata = null;
+  audio.onseeked = null;
+  if (!Number.isFinite(seconds) || seconds < 0) return unavailable();
+  if (!seconds) {
+    if (audio.readyState>=1 && audio.currentTime>0) audio.currentTime=0;
+    return ready();
+  }
+  const seek = () => {
+    if (!current()) return;
+    audio.onloadedmetadata = null;
+    if (!Number.isFinite(audio.duration) || seconds >= audio.duration) return unavailable();
+    const confirm = () => {
+      if (!current() || audio.seeking) return;
+      audio.onseeked = null;
+      if (!Number.isFinite(audio.currentTime) || Math.abs(audio.currentTime - seconds) > 0.15) return unavailable();
+      ready();
+    };
+    audio.onseeked = confirm;
+    try { audio.currentTime = seconds; }
+    catch { audio.onseeked = null; return unavailable(); }
+    if (!audio.seeking) confirm();
+  };
+  if (audio.readyState >= 1) seek();
+  else {
+    audio.onloadedmetadata = seek;
+    audio.preload = "auto";
+  }
+}

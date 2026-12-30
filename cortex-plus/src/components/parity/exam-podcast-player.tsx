@@ -18,7 +18,9 @@ import {
   type SpeakerId,
   type TimedLine,
 } from "@/lib/learning/podcast-script";
-import { podcastPosition, podcastPositionKey, savePodcastPosition } from "@/lib/learning/podcast-position";
+import { prepRecordingKey, recordingDigest, type PrepRecording, type PrepMark } from "@/lib/learning/prep-podcast-position";
+import { positionFailure, studyPosition } from "@/lib/learning/study-position";
+import { startPodcastLine, podcastPosition, podcastPositionKey, savePodcastPosition } from "@/lib/learning/podcast-position";
 import { PodcastMount, usePodcastTransport } from "@/components/parity/podcast-continuity";
 import { PodcastQuestion } from "@/components/parity/podcast-question";
 import { PodcastKaraokeLine } from "@/components/parity/podcast-karaoke";
@@ -185,6 +187,9 @@ function PodcastBody({
    * ancak iki denemeden sonra ve bir "yeniden dene" düğmesiyle görünür (19 Ekim 2026,
    * ürün sahibi: "podcast istendiyse üretilsin").
    */
+  const [recording,setRecording] = useState<{key:PrepRecording;mark:PrepMark}|null>(null);
+  const [saving,setSaving] = useState(false);
+  const [markNote,setMarkNote] = useState("");
   const [audioAttempt, setAudioAttempt] = useState(0);
   /** Bir bölümün sesi üç denemede de gelmedi; gelen kısım çalar, düğme eksik bölümü yeniden ister. */
   const [audioGap, setAudioGap] = useState(false);
@@ -272,6 +277,10 @@ function PodcastBody({
   useEffect(() => {
     tokenRef.current += 1;
     elementRef.current?.pause();
+    setRecording(null);
+    setMarkNote("");
+    resumedRef.current = false;
+    savedSecondRef.current = -1;
     setAudio(null);
     setCheckpoint(null);
     setPanel(null);
@@ -293,6 +302,9 @@ function PodcastBody({
     }
     let alive = true;
     let started = false;
+    // A late alias from the parent must not restart audio (or its charge).
+    const openingKey = resumeKeyRef.current.resumeKey;
+    let restored = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const controller = new AbortController();
     const place = (index: number, line: AudioLine, total: number) => {
@@ -312,6 +324,7 @@ function PodcastBody({
         retryFromRef.current = null;
         const key = resumeKeyRef.current;
         const saved = podcastPosition(key.scope,key.resumeKey,key.legacyResumeKey);
+        if (restored) return;
         if (retryFrom != null) playRef.current(retryFrom);
         else if (!(Number.isFinite(saved) && saved > 800)) playRef.current(0);
       } else if (waitingRef.current && index === indexRef.current) {
@@ -445,6 +458,31 @@ function PodcastBody({
     };
 
     void (async () => {
+      const identity = prepRecordingKey(openingKey);
+      if (scope && identity) {
+        const key = {...identity,script:await recordingDigest(normalized)};
+        if (!alive) return;
+        const mark = await studyPosition<PrepMark & {local?:boolean;lines?:unknown}>(scope,
+          {action:"openRecording",recording:key});
+        if (!alive) return;
+        if (!mark.local) {
+          if (!mark.id) throw new Error("delivery_unconfirmed");
+          setRecording({key,mark:{id:mark.id,revision:mark.revision,step:mark.step}});
+          if (mark.step!==undefined) {
+            const cached = validatePodcastAudio(normalized,mark.lines);
+            if (!cached || !cached[mark.step] || mark.offsetMs===undefined ||
+              mark.offsetMs>=cached[mark.step].durationMs) throw new Error("position_changed");
+            restored = true;
+            resumedRef.current = true;
+            const ms = cached.slice(0,mark.step).reduce((sum,line)=>sum+line.durationMs,0)+mark.offsetMs;
+            setSpeed(SPEEDS.find(rate=>rate===mark.speed) ?? 1);
+            setPositionMs(ms);
+            setMarkNote("Hesabındaki konum açıldı. Ses başlatılmadı.");
+            cached.forEach((line,i)=>place(i,line,cached.length));
+            return;
+          }
+        }
+      }
       await runChapter(0);
       await mapWithConcurrency(
         normalized.slice(1).map((_, index) => index + 1),
@@ -473,6 +511,7 @@ function PodcastBody({
           if (waitingRef.current) playRef.current(indexRef.current);
           return;
         }
+        if (prepRecordingKey(openingKey) && scope) setMarkNote(positionFailure(error));
         setStatus("fallback");
       });
     return () => {
@@ -482,7 +521,7 @@ function PodcastBody({
       tokenRef.current += 1;
       elementRef.current?.pause();
     };
-  }, [normalized, audioAttempt]);
+  }, [normalized, audioAttempt, scope]);
 
   useEffect(() => {
     return () => {
@@ -563,15 +602,8 @@ function PodcastBody({
       element.preload = "auto";
       element.setAttribute("playsinline", "true");
       const startAt = Math.max(0, offsetMs) / 1000;
-      const arm = () => {
-        if (token !== tokenRef.current) return;
-        if (Number.isFinite(element!.duration) && startAt < element!.duration) {
-          element!.currentTime = startAt;
-        }
-      };
-      element.onloadedmetadata = arm;
-      if (element.readyState >= 1) arm();
-
+      const current = () => token === tokenRef.current;
+      setMarkNote("");
       element.ontimeupdate = () => {
         if (token !== tokenRef.current) return;
         const start = timelineRef.current[index]?.startMs ?? 0;
@@ -625,10 +657,16 @@ function PodcastBody({
         playRef.current(index + 1);
       };
 
-      void element.play().then(
-        () => { if (token === tokenRef.current) setPlaying(true); },
-        () => { if (token === tokenRef.current) setPlaying(false); },
-      );
+      startPodcastLine(element,startAt,current,()=>{
+        element.playbackRate = speed;
+        void element.play().then(
+          () => { if (current()) setPlaying(true); },
+          () => { if (current()) setPlaying(false); },
+        );
+      },()=>{
+        setMarkNote("Bu saniye seste bulunamadı. Transkriptten bir satır seç.");
+        setPlaying(false);
+      });
 
       const next = linesRef.current[index + 1];
       if (next) {
@@ -694,6 +732,25 @@ function PodcastBody({
     waitingRef.current=false;
     element?.pause();
     setPlaying(false);
+  }
+
+  const matchesRecording = recording && [recording.key.prepId,recording.key.topicId,recording.key.length].join(":")===resumeKey;
+  async function markRecording(remove = false) {
+    if (!scope || !recording || !matchesRecording || saving || !activeLine || playing) return;
+    const {key,mark} = recording;
+    const target = {id:mark.id,revision:mark.revision,recording:key};
+    setSaving(true);
+    try {
+      const result = await studyPosition<{revision:string}>(scope,remove ?
+        {...target,action:"removeRecording"} :
+        {...target,action:"saveRecording",step:activeIndex,offsetMs:Math.round(lineOffsetMs),speed});
+      if (!result.revision) throw new Error("position_unavailable");
+      if (resumeKeyRef.current.scope!==scope || resumeKeyRef.current.resumeKey!==resumeKey) return;
+      setRecording(current=>current===recording ?
+        {key,mark:{id:mark.id,revision:result.revision,step:remove ? undefined : activeIndex}} : current);
+      setMarkNote(remove ? "Hesaptaki konum silindi." : "Dinleme konumun hesabına kaydedildi.");
+    } catch(error) { setMarkNote(positionFailure(error)); }
+    finally { setSaving(false); }
   }
 
   function askBilge() {
@@ -1112,6 +1169,15 @@ function PodcastBody({
                 <button type="button" className="cp-pod-ask" onClick={askBilge}>Bilge’ye sor</button>
               ) : null}
             </div>
+            {recording && matchesRecording && !playing && ready && !heard && !audioGap && progress.ready===progress.total && (
+              <div className="cp-pod-actions">
+                <button type="button" className="cp-pod-script-btn min-h-11" disabled={saving}
+                  onClick={()=>void markRecording()}>Konumu hesabıma kaydet</button>
+                {recording.mark.step!==undefined && <button type="button" className="cp-pod-script-btn min-h-11"
+                  disabled={saving} onClick={()=>void markRecording(true)}>Hesaptaki konumu sil</button>}
+              </div>
+            )}
+            {markNote && <p role="status" className="cp-pod-state">{markNote}</p>}
           </>
         ) : null}
       </div>

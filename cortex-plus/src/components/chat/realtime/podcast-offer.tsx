@@ -66,9 +66,10 @@ export function usePodcastSession(operationId?: string) {
   return useMemo(() => newSession(operationId), [operationId]);
 }
 
-export function PodcastOffer({ request, command, close, onStart, session }: {
+export function PodcastOffer({ request, command, close, onStart, session, actionClass = "cx-deck-retry" }: {
   request: DeckRequest;
   command: PodcastCommand;
+  actionClass?: string;
   close: () => void;
   onStart: () => void;
   session: ReturnType<typeof newSession>;
@@ -149,16 +150,16 @@ export function PodcastOffer({ request, command, close, onStart, session }: {
       ) : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         {phase === "unavailable" || phase === "focus-changed" || phase === "refunded" ? (
-          <button type="button" className="cx-deck-retry" onClick={() => session.update({ phase: "quote" })}>
+          <button type="button" className={actionClass} onClick={() => session.update({ phase: "quote" })}>
             {command.weakFocus ? "Konuları ve ücreti kontrol et" : "Ücreti tekrar kontrol et"}
           </button>
         ) : null}
         {(phase === "ready" || phase === "failed") && quote ? (
-          <button type="button" className="cx-deck-retry" disabled={phase === "ready" && quote.total < quote.price} onClick={() => void start()}>
+          <button type="button" className={actionClass} disabled={phase === "ready" && quote.total < quote.price} onClick={() => void start()}>
             {phase === "failed" ? "Aynı isteği tekrar dene" : quote.total < quote.price ? "Kredi yetersiz" : attemptId ? "Podcast hazırla" : "Yeni podcast hazırla"} · {phase === "failed" ? creditLabel(CREDIT_COSTS.reopen) : creditLabel(quote.price)}
           </button>
         ) : null}
-        {phase === "saved" ? <Link className="cx-deck-retry" href={saved}>Kayıtlı podcast’i aç · {creditLabel(CREDIT_COSTS.reopen)}</Link> : null}
+        {phase === "saved" ? <Link className={actionClass} href={saved}>Kayıtlı podcast’i aç · {creditLabel(CREDIT_COSTS.reopen)}</Link> : null}
         {phase !== "running" ? <button type="button" className="min-h-11 px-2" onClick={close}>
           {phase === "saved" || phase === "failed" || phase === "review" ? "Derse dön" : "Vazgeç"}
         </button> : null}

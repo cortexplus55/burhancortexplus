@@ -5,6 +5,9 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261230183100_prep_podcast_position
+-- Uygulama geri dönerse konumları koru. Yalnız boş provada
+-- supabase/rollback/20261230183100_prep_podcast_position.sql uygulanır.
 -- ── 20261230172000_study_position
 -- Uygulama geri dönerken iki isteğe bağlı sütunu da koruyun. Boş prova kopyasında
 -- supabase/rollback/20261230172000_study_position.sql çalışır. Öğrencinin açıkça

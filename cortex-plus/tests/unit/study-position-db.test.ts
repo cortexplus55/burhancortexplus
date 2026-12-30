@@ -53,3 +53,19 @@ it("izole geri yükleme genel okuma iznini özel tahta tablosuna taşımaz", asy
     expect(privileges.rows).toEqual([{visitor:false,student:false,service:true}]);
   } finally { await db.close(); }
 }, 120_000);
+
+it("9.4 · sınav yayını için boş göç geri alınır, bir hesap kaydettiyse konum silinmez", async()=>{
+  const db=new PGlite();
+  const run=(folder:string)=>db.exec(readFileSync("supabase/"+folder+"/20261230183100_prep_podcast_position.sql","utf8"));
+  try {
+    await db.exec("create table exam_prep_podcasts(id int primary key);insert into exam_prep_podcasts values(1)");
+    await run("migrations");
+    expect((await db.query("select study_position from exam_prep_podcasts")).rows).toEqual([{study_position:null}]);
+    await run("rollback");
+    await run("migrations");
+    await db.exec(`update exam_prep_podcasts set study_position='{"revision":"A","snapshot":{"step":1,"offsetMs":7123}}'`);
+    await expect(run("rollback")).rejects.toThrow("study_positions_present");
+    await db.exec("rollback");
+    expect((await db.query("select study_position#>>'{snapshot,offsetMs}' as ms from exam_prep_podcasts")).rows).toEqual([{ms:"7123"}]);
+  } finally { await db.close(); }
+},30000);

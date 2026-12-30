@@ -104,3 +104,13 @@ it("podcast için kesin teslim ve geçerli satır ister, önceki sürümle ilerl
   expect(db.calls.at(-1)?.payload).toMatchObject({study_position:{snapshot:{step:0}}});
   expect(db.rpcCalls.every(c=>c.name==="student_devices")).toBe(true);
 });
+
+it("K047 · podcast saniyesi ve hız birlikte yazılır, bozuk konum veya hız hiç yazılmaz",async()=>{
+  const line={action:"savePodcast",id,revision,step:0,offsetMs:7123,speed:1.25};
+  for (const change of [{offsetMs:-1},{offsetMs:1.25},{offsetMs:86400001},{speed:3},{speed:"1"}]) {
+    expect((await request({...line,...change})).status).toBe(400);
+  }
+  expect(db.calls.filter(c=>c.op==="update")).toHaveLength(0);
+  expect((await request(line)).status).toBe(200);
+  expect(db.calls.at(-1)?.payload).toMatchObject({study_position:{snapshot:{step:0,offsetMs:7123,speed:1.25}}});
+});

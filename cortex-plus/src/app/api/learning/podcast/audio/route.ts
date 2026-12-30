@@ -2,7 +2,7 @@ import { requiresStudioReceipt, studioPodcastAccess } from "@/lib/learning/studi
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
-import { synthesizeCharged, synthesizeIncluded, synthesizeShared, type AudioTrack } from "@/lib/learning/audio-cache";
+import { cachedAudioOnly, synthesizeCharged, synthesizeIncluded, synthesizeShared, type AudioTrack } from "@/lib/learning/audio-cache";
 import { isOwnedPodcastScript } from "@/lib/learning/podcast-ownership";
 import { isSharedPodcastScript, sharedBudgetAllows } from "@/lib/content-pool/shared-media";
 import { podcastLineSpeech } from "@/lib/learning/podcast-speech";
@@ -26,12 +26,14 @@ export const maxDuration = 300;
  */
 
 const bodySchema = z.object({
+  cachedOnly: z.literal(true).optional(),
   savedPodcastId: z.string().uuid().optional(),
   chapters: z.array(z.unknown()).min(1).max(10).optional(),
   stream: z.boolean().optional(),
   bufferFrom: z.number().int().min(0).max(MAX_PODCAST_AUDIO_LINES - 1).optional(),
   length: z.enum(PODCAST_LENGTHS).optional(),
 }).refine(body => Boolean(body.savedPodcastId) !== Boolean(body.chapters))
+  .refine(body => !body.cachedOnly || (body.savedPodcastId && body.stream))
   .refine(body => body.bufferFrom === undefined || (body.savedPodcastId && body.stream));
 
 function logMeasuredDuration(
@@ -101,6 +103,25 @@ export async function POST(request: Request) {
   if (speech.some((line) => line.text.length > MAX_SPEECH_LINE_CHARS) ||
       speech.reduce((sum, line) => sum + line.text.length, 0) > MAX_PODCAST_AUDIO_CHARS) {
     return errorResponse(400, "invalid_input");
+  }
+
+  // A device bookmark replays a verified recording. A missing segment never
+  // authorizes a fresh synthesis, even when the original price included speech.
+  if (parsed.data.cachedOnly) {
+    if (!includedReceipt) return errorResponse(409, "podcast_delivery_unverified");
+    const cached = await cachedAudioOnly(guard.ctx.service, speech.slice(0,end)).catch(() => null);
+    if (!cached?.ok) return errorResponse(503, "audio_unavailable");
+    const event = {
+      type: end === lines.length ? "done" : "buffer",
+      creditsSpent: 0,
+      lines: cached.tracks.map((track,i) => ({
+        chapterIndex: lines[i].chapterIndex, speaker: lines[i].speaker, text: lines[i].text,
+        url: track.url, durationMs: track.durationMs,
+      })),
+    };
+    return new Response(JSON.stringify(event)+"\n", {
+      headers: {"Content-Type":"application/x-ndjson","Cache-Control":"private, no-store"},
+    });
   }
 
   // Paylaşımlı ünite podcast'i: kredi yok, maliyet SHARED_CONTENT_MEDIA; tavan doluysa öğrencinin podcast'i gibi.

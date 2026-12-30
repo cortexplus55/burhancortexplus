@@ -391,3 +391,23 @@ describe("K048 · uzun yayının sesi yalnız dinledikçe üretilir", () => {
     }
   });
 });
+
+it("K047 · cihazdan devam için yalnız doğrulanmış hazır sesi imzalar, eksik sesi yeniden üretmez", async()=>{
+  const body = {savedPodcastId:id,stream:true,cachedOnly:true};
+  expect((await request({...body,stream:false})).status).toBe(400);
+  expect((await request({chapters:saved.chapters,stream:true,cachedOnly:true})).status).toBe(400);
+  expect((await request(body)).status).toBe(409);
+  receipt = true;
+  episode = { ...saved, chapters:[{...saved.chapters[0],studioReceipt:true}] };
+  expect((await request(body)).status).toBe(503);
+  expect(state.synth).not.toHaveBeenCalled();
+  expect(state.usage).not.toHaveBeenCalled();
+  await (await request({savedPodcastId:id})).text();
+  expect(state.synth).toHaveBeenCalledTimes(1);
+  const res=await request(body);
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({type:"done",creditsSpent:0,lines:[{url:"https://example.invalid/arsiv.wav"}]});
+  expect(state.synth).toHaveBeenCalledTimes(1);
+  expect(state.usage).toHaveBeenCalledTimes(1);
+  expect(state.debit).not.toHaveBeenCalled();
+});

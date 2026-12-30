@@ -295,7 +295,10 @@ satir(sira, goc, kontrol, tamam, deger) AS (
          AND data_type = 'jsonb' AND is_nullable = 'YES' AND column_default IS NULL) = 2
        AND has_table_privilege('service_role',to_regclass('public.board_lessons'),'SELECT')
        AND NOT has_table_privilege('authenticated',to_regclass('public.board_lessons'),'SELECT')
-       AND NOT has_table_privilege('anon',to_regclass('public.board_lessons'),'SELECT'), NULL)
+       AND NOT has_table_privilege('anon',to_regclass('public.board_lessons'),'SELECT'), NULL),
+  (64, 'prep_podcast_position', 'hazırlık podcast konumu isteğe bağlı ve boş başlar',
+     EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'exam_prep_podcasts'
+       AND column_name = 'study_position' AND data_type = 'jsonb' AND is_nullable = 'YES' AND column_default IS NULL), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;
