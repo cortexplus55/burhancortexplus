@@ -1,6 +1,6 @@
 # Öğrencinin kendi cümlesiyle yanıtı · 31 Aralık 2026 TSİ
 
-İlk ölçüm [8af5536c](https://github.com/cortexplus55/burhancortexplus/commit/8af5536c909884ab87ec9dd611e1f497afc304d4) üzerinde yapıldı. Sağ sütun bu klasörü ekleyen adayın aynı öğrenci rotasıdır. Canlıya çıkılmadı.
+İlk ölçüm [8af5536c](https://github.com/cortexplus55/burhancortexplus/commit/8af5536c909884ab87ec9dd611e1f497afc304d4) üzerinde yapıldı. Sağ sütun [246c8604](https://github.com/cortexplus55/burhancortexplus/commit/246c8604982c83c159b27a34a3137c2ae01371e7) ile aynı öğrenci rotasını gösterir. Canlıya çıkılmadı.
 
 | 360 px · aynı girdi | Önce | Sonra |
 |---|---|---|
@@ -27,5 +27,6 @@
 ## Tekrar denetimi
 
 - 15 olumsuz örnek ilk kodda başarısız oldu. Düzeltme sonrası 43 dosyada 871 yerel test geçti. [Yazılı ve dikteyle geçiş](../../../tests/unit/general-lesson-ui.test.tsx), [oran ve yanlış gerekçe](../../../tests/unit/own-words-lesson.test.ts), [kaynak ve yeniden anlatım](../../../tests/unit/general-answer-evidence.test.ts), [sözlü tur](../../../tests/unit/exam-voice-turn.test.ts), [eski ders](../../../tests/unit/lesson-revisit.test.tsx) ve [ders adımları](../../../tests/unit/general-lesson.test.ts) depoda.
+- İlk tam [GitHub koşusunda](https://github.com/cortexplus55/burhancortexplus/actions/runs/52844925708/job/163587659707) “Devam et” serbest konuşmada da adımı atladı. [Mevcut test](../../../tests/unit/bilge-lesson-turn.test.ts) aynı hatayı yerelde gösterdi. Devam komutunun puansız geçiş anlamı kavrama adımıyla sınırlandı. Serbest derste son duraklamadan sürdürme geri geldi. Düzeltmeden sonra bu ayrımı içeren sekiz dosyada 222 test geçti. Önceki dosyalar da yeniden koşuldu. Kesişenleri tek sayınca 44 dosyada 895 test geçti.
 - Tarayıcı deneyi [öğrenci koşucusu](../../../tests/local/student-route.mjs) ve [yükleme yolu](../../../tests/local/upload-route.mjs) temelinde, dış erişim kapalı geçici kopyada yapıldı. İlk koşulardan birinde test istemcisinin belge kontrol bağlantısı kapandı. Belge kontrolünü ayrı HTTP bağlantısında yeniden ölçtük. Uygulamanın zaman aşımı ve tekrar ayarları değişmedi.
 - K012, K013 ve K051 kısmi kalıyor. Gerçek öğretmenin serbest yorumu, mikrofon, fiziksel telefon, gerçek kredi dökümü ve sağlayıcı faturası ölçülmedi. Üretim hesabı kullanılmadı. K014'ün önceki örnek kabulü genişletilmedi.
