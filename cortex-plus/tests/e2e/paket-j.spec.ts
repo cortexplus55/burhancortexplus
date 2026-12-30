@@ -79,7 +79,7 @@ test.describe("Paket J akışları", { tag: ["@public"] }, () => {
     await page.getByRole("button", { name: "2. konuyu aç" }).click();
     const wall = page.getByRole("dialog", { name: "Yetersiz Kredi" });
     await expect(wall).toBeVisible();
-    const saved = wall.getByRole("link", { name: "Kayıtlı sorular" });
+    const saved = wall.getByRole("link", { name: "Yanlış defterim", exact: true });
     const topup = wall.getByRole("link", { name: /200 Ek Kredi Al/ });
     await wall.locator("summary", { hasText: "Ücretsiz çalışmaya devam et" }).click();
     await expect(saved).toBeVisible();

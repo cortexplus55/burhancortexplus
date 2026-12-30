@@ -28,7 +28,7 @@ const targets = [
   ["ana-ekran?hazirlik=1", ".cx-slim-field", 1],
   ["liste-suzgec", ".cx-list-search input", 1],
   ["mobil/sinavlar-liste?durum=bos", ".cp-exam-active-footer .cp-exam-continue", 1],
-  ["oyunlastirma", ".cp-feedback-switch", 2],
+  ["oyunlastirma", ".cp-feedback-switch", 3],
   ["podcast-oynatici", ".cp-pod-x, .cp-pod-track input[type=range]", 2],
 ] as const;
 
@@ -37,6 +37,9 @@ for (const [route, selector, count] of targets) {
     await page.goto(`/e2e/${route}`);
     const controls = page.locator(selector).filter({ visible: true });
     await expect(controls).toHaveCount(count);
+    if (route === "oyunlastirma") {
+      await expect(page.getByRole("switch", { name: /Başarı kutlamaları/ })).toBeVisible();
+    }
     for (const control of await controls.all()) {
       const box = await control.boundingBox();
       expect(box?.height).toBeGreaterThanOrEqual(44);
