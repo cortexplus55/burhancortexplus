@@ -15,7 +15,7 @@ const MAKE_RE = /oluştur|dönüştür|çevir|hazırla|kur\b|kurar|yap|çıkar|i
 export const GENERAL_PDF_PROMPT = "Bu PDF’yi sınavsız öğrenmek istiyorum. İlk konuyu anlat, bir örnek göster. Sonra benim seçimimi bekle.";
 
 export function noExamRequested(message: string) {
-  return /s[ıi]navs[ıi]z|s[ıi]nav (?:istemiyorum|olmadan|yok)|tarihsiz|tarih (?:sorma|istemiyorum|olmadan)|testsiz|test istemiyorum|no (?:test|quiz|exam)/u.test(fold(message));
+  return /s[ıi]navs[ıi]z|s[ıi]nav (?:istemiyorum|olmadan|yok)|s[ıi]nav[ıi]m yok|tarihsiz|tarih (?:sorma|istemiyorum|olmadan)|testsiz|test istemiyorum|no (?:test|quiz|exam)/u.test(fold(message));
 }
 
 export function lessonPathRequested(message: string): boolean {

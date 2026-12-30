@@ -267,3 +267,32 @@ it("K051 · dosya ve sayfa yalnız ilgili yanıttaki geçerli atıftan okunur", 
   expect(source({ ...citation, documentName: null }, marker)).toBeUndefined();
   expect(savedPdfSource({ role: "user", citations: [citation, marker] })).toBeUndefined();
 });
+
+it("K051 · kısa PDF’de de kaydedilen örnek, tekrar model veya kredi gerektirmeden açılır", async () => {
+  brief.mockResolvedValue("");
+  const conversationId = "55555555-5555-4555-8555-555555555556";
+  const { client, db } = makeFakeDb({
+    documents: [doc], conversations: [{ id: conversationId, user_id: userId, deleted_at: null }], messages: [],
+    document_pages: [{ document_id: id, page_number: 1, text_content: "Rank, pozitif tekil değerlerin sayısıdır." }],
+  });
+  const rpc = vi.fn(async (_name, input) => ({
+    data: { content: input.p_content, citations: input.p_citations, creditsUsed: 1, model: "test" }, error: null,
+  }));
+  auth.mockResolvedValue({ ok: true, ctx: { userId, service: { ...client, rpc } } });
+  reserve.mockResolvedValue({ ok: true, reservationId: "hold" });
+  draft.mockResolvedValue({ text: "Belgeden: 8, 0, 0 içinde yalnız 8 pozitif [1].", tokensIn: 10, tokensOut: 5 });
+  const answer = await chat({ conversationId, pdfIntro: true, message: "Farklı bir örnek verir misin?" });
+  expect(await answer.text()).toContain("yalnız 8 pozitif");
+  const saved = rpc.mock.calls[0][1];
+  const row = { role: "assistant", user_id: userId, conversation_id: conversationId, content: saved.p_content,
+    citations: saved.p_citations, id: "55555555-5555-4555-8555-555555555557", model: "test", created_at: 1 };
+  db.tables.messages.push(row);
+  expect(await loadTeacherDocument(client, userId, undefined, [row])).toMatchObject({ documentId: id, pdfIntro: true });
+  const resume = await chat({ conversationId, pdfIntro: true, message: "Kaldığımız yerden devam et" });
+  expect(await resume.text()).toContain(saved.p_content);
+  expect(resume.headers.get("X-Source-Page")).toBe("1");
+  expect(resume.headers.get("X-Credits-Used")).toBe("0");
+  expect(reserve).toHaveBeenCalledTimes(1);
+  expect(draft).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledTimes(1);
+});

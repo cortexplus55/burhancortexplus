@@ -13,7 +13,7 @@ const id = "11111111-1111-4111-8111-111111111111";
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.resetAllMocks();});
 
 it("K051 · olumsuz talep ders yolu ifadesinden öncelikli, sınav isteği korunur",()=>{
-  for (const text of [GENERAL_PDF_PROMPT, "Bu PDF'i sınavsız ders yoluna dönüştür", "Tarih istemiyorum, ders yolu oluştur", "Test istemiyorum. Çalışma yolu hazırla"]) {
+  for (const text of [GENERAL_PDF_PROMPT, "Sınavım yok, paragraf yazmayı öğrenmek için ders yolu oluştur", "Bu PDF'i sınavsız ders yoluna dönüştür", "Tarih istemiyorum, ders yolu oluştur", "Test istemiyorum. Çalışma yolu hazırla"]) {
     expect(noExamRequested(text)).toBe(true);
     expect(lessonPathRequested(text)).toBe(false);
     expect(welcomeAnswerApplies(text)).toBe(false);

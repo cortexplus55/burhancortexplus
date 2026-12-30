@@ -50,6 +50,7 @@ export type BoardLauncherProps = {
   prepId: string | null;
   /** Çözüm kartından açıldı: çözücünün çözümü sekme belleğinden okunur. */
   fromSolution: boolean;
+  fromPdfStudy?: boolean;
   teacherName: string;
   closeHref: string;
   /** Uç adresi (örnek ekranda sahte uç). */
@@ -111,6 +112,7 @@ function BoardSession({
   teacherV2 = false,
   prepId,
   fromSolution,
+  fromPdfStudy = false,
   teacherName,
   closeHref,
   endpoint = "/api/learning/board",
@@ -133,6 +135,7 @@ function BoardSession({
     return () => { toast.dismiss(id); };
   }, [view]);
   const [draft, setDraft] = useState(initialQuestion);
+  const confirmPrice = fromSolution || fromPdfStudy;
   const approvedPrice = useRef<number | undefined>(undefined);
   const startedRef = useRef(false);
   const solutionRef = useRef<string | null | undefined>(undefined);
@@ -146,8 +149,8 @@ function BoardSession({
       if (!recover && fromSolution) {
         if (solutionRef.current === undefined) solutionRef.current = readSolution();
         if (text !== initialQuestion.trim()) solutionRef.current = null;
-        if (!previousId) approvedPrice.current = price;
       }
+      if (!recover && !previousId && confirmPrice) approvedPrice.current = price;
       const known = readBoardIntent(intentKey);
       // Başka sekmede başlayıp henüz gösterilmemiş bir isteği ezme.
       if (known && !recover && (known.requestId !== last?.requestId || known.startedAt !== last?.startedAt)) {
@@ -181,7 +184,7 @@ function BoardSession({
           body: JSON.stringify({
             ...(recover ? { recoverOnly: true, tag: recover.tag } : {
               boardQuestion: text,
-              ...(fromSolution ? { approvedCredits: approvedPrice.current } : {}),
+              ...(confirmPrice ? { approvedCredits: approvedPrice.current } : {}),
               ...(solutionRef.current ? { solution: solutionRef.current } : {}),
             }),
             ...(prepId ? { prepId } : {}),
@@ -256,7 +259,7 @@ function BoardSession({
         busyRef.current = false;
       }
     },
-    [account, endpoint, fromSolution, initialQuestion, intentKey, last, prepId, price],
+    [account, confirmPrice, endpoint, fromSolution, initialQuestion, intentKey, last, prepId, price],
   );
 
   useEffect(() => {
@@ -267,8 +270,8 @@ function BoardSession({
       // Kapanıştan sonra adres eski soruyu taşısa bile ödeme otomatik başlamaz.
       dropQuestionFromUrl();
       setLast(prior);
-    } else if (!fromSolution && initialQuestion.trim()) void start(initialQuestion);
-  }, [fromSolution, initialQuestion, intentKey, start]);
+    } else if (!confirmPrice && initialQuestion.trim()) void start(initialQuestion);
+  }, [confirmPrice, initialQuestion, intentKey, start]);
 
   const followUp = useCallback((question: string) => void start(question), [start]);
 
@@ -383,6 +386,7 @@ function BoardSession({
             <label className="cx-board-wait-question" htmlFor="cx-board-question">
               {BOARD_COPY.composeTitle}
             </label>
+            {fromPdfStudy && <p className="cx-board-wait-line">Tahtaya yalnızca yazdığın soru aktarılır. PDF’den gereken bilgileri soruya ekleyebilirsin.</p>}
             <textarea
               id="cx-board-question"
               className="cx-board-textarea"

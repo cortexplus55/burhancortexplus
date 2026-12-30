@@ -56,6 +56,7 @@ export default async function TahtaPage({
         teacherV2={teacherV2}
         prepId={prep}
         fromSolution={params.kaynak === "cozum"}
+        fromPdfStudy={params.kaynak === "pdf"}
         teacherName={teacherName}
         closeHref={boardExitHref(prep, params.dugum)}
       />

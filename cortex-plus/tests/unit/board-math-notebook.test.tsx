@@ -223,3 +223,20 @@ it.each(["destek yok", "yalnız uzak ses", "yerel ses"] as const)("7.4 · sorunl
   expect(field.value).toBe(wrong+"\nx = 10");
   expect(submit).toHaveBeenCalledTimes(1);
 });
+
+it("K051 · PDF sorusu tahta taslağında kalır, yalnız onaylanan bedelle tek istek çıkar", async () => {
+  const submit = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: "offline" }, { status: 503 }));
+  vi.stubGlobal("fetch", submit);
+  const question = "8, 0, 0 için rankı göster.";
+  render(<BoardLauncher initialQuestion={question} prepId={null} fromPdfStudy fromSolution={false}
+    teacherName="Bilge" closeHref="/ogretmen" />);
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(question);
+  expect(screen.getByText(/yalnızca yazdığın soru/)).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+  const start = screen.getByRole("button", { name: /Tahtada anlat · 5 Kredi/ });
+  await act(async () => { fireEvent.click(start); });
+  expect(submit).toHaveBeenCalledOnce();
+  const payload = JSON.parse(String(submit.mock.calls[0][1]?.body));
+  expect(payload).toMatchObject({ boardQuestion: question, approvedCredits: 5 });
+  expect(payload).not.toHaveProperty("solution");
+});

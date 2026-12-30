@@ -78,7 +78,7 @@ export function boardExitHref(ownedPrep: string | null, node?: unknown): string 
 }
 
 /** Tahta sayfasının adresi (soru ve hazırlık bağlamıyla). */
-export function boardHref(input: { question?: string | null; prepId?: string | null; source?: "cozum" | null; fromPath?: string | null } = {}): string {
+export function boardHref(input: { question?: string | null; prepId?: string | null; source?: "cozum" | "pdf" | null; fromPath?: string | null } = {}): string {
   const params = new URLSearchParams();
   const question = input.question?.trim();
   if (question) params.set("soru", question.slice(0, 400));

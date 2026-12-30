@@ -323,6 +323,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     let evidence: ChatEvidence[] = [];
     let documentPages = 0;
     let documentAttached = false;
+    let pdfStudy = false;
     let introNote = "";
     let position = { current: 0, selected: 0 };
     let resume: { id: string; content: string; model: string; references: number[] } | null = null;
@@ -379,12 +380,15 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           }
         }
         const tooLong = sourcePages.reduce((n, p) => n + p.text.length, 0) > 80000;
-        if ((tooLong || sourcePages.length > 5) && rest.pdfIntro && processed && doc.mime_type === "application/pdf" &&
+        if (rest.pdfIntro && processed && doc.mime_type === "application/pdf" &&
             !rest.prepId && !rest.contextPrepId && useDocuments && !documentsOnly) {
           const prior = await historyEarly;
           if (rest.conversationId && (!prior || prior.error)) throw new Error("history_unavailable");
           const recent = await pdfHistory(prior?.data ?? [], rest.imageDocumentId);
-          position = pdfPosition(recent, rest.imageDocumentId, message);
+          // Kısa PDF de kapatıp açıldığında aynı örneğe ücretsiz dönebilmeli.
+          // Tamamı zaten sığan dosyada sayfa bölme ve ilerletme yapma.
+          const sectioned = tooLong || sourcePages.length > 5;
+          if (sectioned) position = pdfPosition(recent, rest.imageDocumentId, message);
           if (rest.conversationId && resumePdfExample(message)) {
             const checkpoint = pdfCheckpoint(recent, rest.imageDocumentId)?.row;
             if (checkpoint?.id && checkpoint.role === "assistant") {
@@ -399,10 +403,11 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
                   .map(c => c.reference) : [] };
             }
           }
-          const intro = pdfIntroPages(sourcePages, position.selected);
+          const intro = sectioned ? pdfIntroPages(sourcePages, position.selected) : null;
           if (!intro && position.selected) {
             return errorResponse(422, "PDF’nin sonuna geldik. Bu bölümde anlamadığın bir yeri sorabilirsin.");
           }
+          pdfStudy = Boolean(intro) || (!sectioned && sourcePages.some(p => p.text.trim()));
           if (intro) {
             sourcePages = intro.pages;
             introNote = intro.note + (intro.hasNext ? " Sonraki bölüm için “devam et” yazabilirsin." : " Bu son bölüm.");
@@ -838,7 +843,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         }
       }
       if (dialogue && !turn.crisis && !turn.feelingOnly) turnLines.push(dialogue.instruction);
-      if (!rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly && (introNote || noExamRequested(message))) {
+      if (!rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly && (pdfStudy || noExamRequested(message))) {
         chatActions = chatActions.filter(action => action.kind !== "path");
         turnLines.push("Sınavsız öğrenme. Sınav, tarih veya puan isteme. Tek soruyu doğrudan yanıtla. Ders isteğinde kaynağa bağlı kal, ilk fikri açıkla, bir örnek göster ve öğrencinin seçimini bekle. Test başlatma.");
       }
@@ -1365,7 +1370,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       ? pdfCheckpoint(await pdfHistory((await historyEarly)?.data ?? []))?.documentId : undefined;
     const storedCitations = withTypedSource(citations, {
       reset,
-      documentAttached, documentId: rest.imageDocumentId, prepId: rest.prepId, strict, pdfIntro: Boolean(introNote),
+      documentAttached, documentId: rest.imageDocumentId, prepId: rest.prepId, strict, pdfIntro: pdfStudy,
       pdfSection: charge && !direct ? position.selected : position.current,
     });
     const { data: stored, error: saveError } = await service.rpc("complete_chat_operation", {

@@ -3157,7 +3157,10 @@ function ChatPanelSession({
    */
   function openBoard(question?: string) {
     primeBoardAudio();
-    router.push(boardHref({ question: (question ?? input).trim() || null, prepId: selectedPrepId ?? null, fromPath: pathname }));
+    router.push(boardHref({
+      question: (question ?? input).trim() || null, prepId: selectedPrepId ?? null, fromPath: pathname,
+      source: !selectedPrepId && introDocumentId.current ? "pdf" : null,
+    }));
   }
   const boardChip =
     !pendingFile && !pendingRemote && input.trim().length >= 2 && !loading ? (
