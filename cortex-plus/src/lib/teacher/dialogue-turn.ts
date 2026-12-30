@@ -80,9 +80,9 @@ const level = /\b(?:(?:[1-9]|1[0-2]) sinif(?:tayim| ogrencisiyim)|(?:baslangic|o
 const study = /^(?:hocam |ben )?(?:ders calis(?:mak istiyorum|alim|abilir miyiz)|bir seyler ogrenmek istiyorum|derse baslayalim)$/u;
 const setupQuestion = /^(?:peki |tamam )?(?:hangi (?:konu\w*|ders\w*|siniftasin|seviyedesin|duzeydesin)|ne calis\w*|kacinci siniftasin)\b/u;
 
-function lessonStart(text: string, recent: readonly Turn[], prior: string[]) {
+function lessonStart(text: string, recent: readonly Turn[], prior: string[], knownLevel: boolean) {
   const rest = text.replace(level, "").trim();
-  if (definition.test(text) && (rest !== text || prior.some(t => level.test(t)))) return "answer";
+  if (definition.test(text) && (knownLevel || rest !== text || prior.some(t => level.test(t)))) return "answer";
   const generic = study.test(rest);
 
   // Bir sınama sorusunu veya başka bir konuşmayı başlangıca katma.
@@ -128,7 +128,7 @@ const guidance = {
 type Cue = keyof typeof guidance;
 export type DialogueTurn = { cue: Cue; instruction: string; offerNext?: true };
 
-export function readTeacherDialogue(message: string, history: readonly Turn[], medium: Medium = "text", currentTask = false): DialogueTurn | null {
+export function readTeacherDialogue(message: string, history: readonly Turn[], medium: Medium = "text", currentTask = false, knownLevel = false): DialogueTurn | null {
   // Sohbetin eklediği ders etiketi bir "Dur" veya "İpucu" isteğini gizlemesin.
   // Yalnızca niyeti okurken ayır. Mesaj, kaynak ve güvenlik denetiminde aynı kalır.
   const withoutLabel = (s: string) => s.replace(/^\[\p{L}[\p{L}\p{M} \-]{2,63}\] +/u, "");
@@ -148,7 +148,7 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   const boardChoice = choice(text, board, excludeBoard);
   const declineBoard = boardChoice === false;
   const onBoard = boardChoice === true;
-  const start = currentTask || onBoard || oneStep ? null : lessonStart(text, recent, prior);
+  const start = currentTask || onBoard || oneStep ? null : lessonStart(text, recent, prior, knownLevel);
   let cue: Cue;
   if (pause.test(text)) {
     // "Bir saniye" ölçülen sürenin cevabı da olabilir.

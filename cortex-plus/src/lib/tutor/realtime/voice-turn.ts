@@ -82,6 +82,7 @@ export type VoiceTurnInput = {
   speed: number;
   voice: RealtimeVoiceId;
   instructions: string;
+  knownLevel?: boolean;
   seedHistory: VoiceHistoryTurn[];
   greeting: string;
   /** Öğretmen o sırada konuşuyorduysa az önce söylediği söz (yankı ayrımı için). */
@@ -680,6 +681,7 @@ export async function runVoiceTurn(
   const instructions = input.instructions.split("\n")
     .filter(line => !line.startsWith("PASİF BİLGİ (") || !focus.conflicts(line)).join("\n");
   const { messages, check: lessonCheck } = buildVoiceTurnPlan({
+    knownLevel: input.knownLevel,
     instructions: directExplanation
       ? instructions + "\nDoğrudan yanıtla. Terimi tanımıyorsan tahmin etme, kısa bir açıklama iste."
       : instructions,

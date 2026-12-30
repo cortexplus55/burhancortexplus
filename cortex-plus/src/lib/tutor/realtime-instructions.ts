@@ -244,6 +244,7 @@ const VOICE_HISTORY_CHARS = 600;
  */
 export function buildVoiceTurnPlan(input: {
   instructions: string;
+  knownLevel?: boolean;
   seedHistory: readonly VoiceHistoryTurn[];
   history: readonly VoiceHistoryTurn[];
   userText: string;
@@ -264,7 +265,7 @@ export function buildVoiceTurnPlan(input: {
   const pointedStep = (input.pointedStep || inferred)?.slice(0, 160).replace(/[\p{C}]+/gu, " ").trim();
   const dialogue = input.uncertain?.length
     ? null
-    : readTeacherDialogue(input.userText, previous, "voice", Boolean(input.imageDataUrl || pointedStep));
+    : readTeacherDialogue(input.userText, previous, "voice", Boolean(input.imageDataUrl || pointedStep), input.knownLevel);
   const followUp = !pointedStep && !sign && !input.imageDataUrl && !input.uncertain?.length && !input.grounding
     ? lessonFollowUp(input.userText, previous.at(-1)) : null;
   let instructions = dialogue && !followUp ? `${input.instructions}\n\n${dialogue.instruction}` : input.instructions;

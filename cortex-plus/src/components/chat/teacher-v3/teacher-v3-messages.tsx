@@ -1,5 +1,7 @@
 "use client";
 
+import { TeacherFace } from "@/components/chat/teacher-v3/teacher-face";
+import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import type { ReactNode } from "react";
 import { PdfSource } from "../pdf-source";
 import { MessageActions, type Rating } from "@/components/chat/message-actions";
@@ -37,6 +39,7 @@ export type V3LocalCard =
 
 /** Listenin okuduğu mesaj alanları (panelin mesaj türü bunları taşır). */
 export type V3ThreadMessage = {
+  teacherId?: TeacherCharacterId;
   pdfSource?: string;
   role: "user" | "assistant";
   content: string;
@@ -176,7 +179,7 @@ export function TeacherV3Messages({
           onCheckAnswer={(option) => onSend(quickCheckAnswerPrompt(option))}
           onFollowUp={(question) => onSend(question)}
           actions={<><PdfSource label={message.pdfSource} />{actions}</>}
-          face={face}
+          face={face && message.teacherId ? <TeacherFace character={teacherCharacter(message.teacherId)} /> : face}
           oneCard={oneCard}
         />
       );

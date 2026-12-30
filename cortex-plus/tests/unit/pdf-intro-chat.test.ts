@@ -296,3 +296,38 @@ it("K051 · kısa PDF’de de kaydedilen örnek, tekrar model veya kredi gerekti
   expect(draft).toHaveBeenCalledTimes(1);
   expect(rpc).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  ["Oran", "6. sınıf", "Aras", "Sarıların turunculara oranında sarılar önce gelir."],
+  ["Tarih", "11. sınıf", "Duru", "Meclisin açılması Cumhuriyet’in ilanından öncedir."],
+  ["Fotosentez", "12. sınıf", "Bilge", "Fotosentez sonucu açığa çıkan oksijenin kaynağı sudur."],
+])("K052/K053 • %s dersinde sınıfı oturum sahibinden okur, belge ve yönergeyi beraber taşır", async (title, grade, teacher, source) => {
+  const { client } = makeFakeDb({
+    profiles: [{ id: "other", grade_level: "8. sınıf" }, { id: userId, grade_level: grade }],
+    documents: [{ ...doc, file_name: title + ".pdf" }],
+    document_pages: [{ document_id: id, page_number: 1, text_content: source }],
+  });
+  const rpc = vi.fn(async (name, input) => ({
+    data: { content: input.p_content, citations: input.p_citations, creditsUsed: 1, model: input.p_model }, error: null,
+  }));
+  auth.mockResolvedValue({ ok: true, ctx: { userId, service: { ...client, rpc } } });
+  reserve.mockResolvedValue({ ok: true, reservationId: "hold" });
+  brief.mockResolvedValue("");
+  draft.mockResolvedValue({ text: source + " [1].", tokensIn: 10, tokensOut: 5 });
+  const message = title + " nedir?";
+  const response = await chat({ message, pdfIntro: true });
+  expect(response.status).toBe(200);
+  await response.text();
+  const { messages } = draft.mock.calls[0][1];
+  expect(messages.at(-1)).toEqual({ role: "user", content: message });
+  const system = messages[0].content;
+  expect(system).toContain("Öğretmen adın " + teacher + ".");
+  expect(system).toContain("Kayıtlı düzey " + grade);
+  expect(system).not.toContain("Kayıtlı düzey 8. sınıf");
+  expect(system).toContain("Ek soru sorma, düzeyi yeniden isteme");
+  expect(system).toContain(source);
+  expect(system).toContain("ilk yanlış bağı kaynağa dayanarak göster");
+  expect(system).toContain("Yalnız karışan adımı farklı bir örnekle açıkla");
+  expect(reserve).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledTimes(1);
+});

@@ -38,7 +38,7 @@ import { homePrepsFromCockpit } from "@/lib/mobile/home-server";
 import { examStripItems, initialHomePrepId } from "@/lib/mobile/home";
 import { MobileFirstScreen } from "@/components/mobile/mobile-first-screen";
 import { firstStepPlan } from "@/lib/student/first-step";
-import { teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
+import { teacherCharacter, preferredTeacher } from "@/lib/teacher/characters";
 import { TEACHER_FACE_FLAG } from "@/lib/teacher/teacher-face";
 import { FOCUS_PREP_COOKIE } from "@/lib/learning/focus-prep";
 import { cookies } from "next/headers";
@@ -337,7 +337,8 @@ export default async function OgretmenPage({
         followUser={uiOgretmen}
         teacherV2={teacherV2}
         teacherFace={teacherFace}
-        teacherCharacterId={teacherCharacterFromMetadata(user.user_metadata)}
+        teacherCharacterId={preferredTeacher(user.user_metadata)}
+        gradeLevel={profile?.grade_level}
         // Öğretmen v3 karşılaması: ad ve (ana ekranda seçili hazırlık yoksa) en son çalışılan hazırlık; ikisi de bu
         // sayfanın zaten okuduğu değerlerden (yeni sorgu yok).
         studentFirstName={teacherV2 ? companionSignals.firstName : undefined}

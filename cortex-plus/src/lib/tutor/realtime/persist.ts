@@ -13,6 +13,7 @@ import { loadTodayMood } from "@/lib/companion/today-mood";
 import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 import { buildVoiceInstructions, voiceGreeting, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 import { VOICE_CONVERSATION_LABEL, type SavedTurn } from "@/lib/tutor/realtime/transcript";
+import { tutorGrade, tutorGradeLine } from "@/lib/teacher/lesson-recommendation";
 import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { moderationV2Enabled } from "@/lib/ai/student-input-guard";
 
@@ -33,6 +34,7 @@ type Row = Record<string, unknown>;
 export type VoiceContext = {
   /** Yazı tabanlı ses motorunun yönergesi (`buildVoiceInstructions`). */
   instructions: string;
+  knownLevel?: boolean;
   /** Öğrencinin kendi, silinmemiş sohbeti; değilse null. */
   conversationId: string | null;
   /** Öğrencinin kendi hazırlığı; değilse null. */
@@ -70,7 +72,7 @@ export async function loadVoiceContext(
   const now = input.now ?? new Date();
   const [profile, conversation, prep, todayMood, moderationV2] = await Promise.all([
     settle(
-      Promise.resolve(service.from("profiles").select("full_name").eq("id", userId).maybeSingle()).then(({ data }) => data as Row | null),
+      Promise.resolve(service.from("profiles").select("full_name, grade_level").eq("id", userId).maybeSingle()).then(({ data }) => data as Row | null),
       null,
       "profile",
     ),
@@ -146,9 +148,11 @@ export async function loadVoiceContext(
   const hints = lessonHints(input.memory, past);
   const intro = voiceGreeting(greeting === "Merhaba" || !/^\p{L}\p{Ll}{1,23}$/u.test(greeting) || !/[aeıioöuü]/iu.test(greeting) ? null : greeting);
   const prepMeta = prepId && prep?.exam_type !== "local_general" ? { title: prepTitle || "Sınav hazırlığı", daysLeft: daysLeft(prep?.exam_date, now) } : null;
+  const grade = tutorGrade(profile?.grade_level);
   return {
+    knownLevel: Boolean(grade),
     instructions: buildVoiceInstructions({
-      authorizedContext: ["Öğretmen adın " + teacherCharacter(input.character).name + ".", checkpoint, hints.style].filter(Boolean).join("\n"),
+      authorizedContext: ["Öğretmen adın " + teacherCharacter(input.character).name + ".", tutorGradeLine(grade), checkpoint, hints.style].filter(Boolean).join("\n"),
       prep: prepMeta,
       mood: todayMood ? dailyMoodFromStored(todayMood) : null,
       character: input.character ?? null,

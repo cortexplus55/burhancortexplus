@@ -29,6 +29,7 @@ const PANEL_ROOM = 480;
 
 export function RealtimeVoiceSettings(props: {
   lessonTitle?: string | null;
+  gradeLevel?: string | null;
   voice: RealtimeVoiceId;
   /** Bu görüşmede konuşan ses (seçim farklıysa "sonraki görüşmede geçerli"). */
   sessionVoice: RealtimeVoiceId;
@@ -38,7 +39,7 @@ export function RealtimeVoiceSettings(props: {
   onSpeed: (speed: number) => void;
   onPushToTalk: (on: boolean) => void;
 }) {
-  const suggestion = lessonRecommendation(props.lessonTitle);
+  const suggestion = lessonRecommendation(props.lessonTitle, props.gradeLevel);
   const [open, setOpen] = useState(false);
   /** Altta yer yoksa (ses çubuğu ekranın altında) menü yukarı açılır. */
   const [placement, setPlacement] = useState<"down" | "up">("down");
@@ -130,7 +131,7 @@ export function RealtimeVoiceSettings(props: {
           </div>
           <fieldset className="cx-rv-settings-group">
             <legend>Öğretmenin</legend>
-            {suggestion && suggestion.teacher !== teacherCharacterByVoice(props.voice).id && (
+            {suggestion && (props.gradeLevel || suggestion.teacher !== teacherCharacterByVoice(props.voice).id) && (
               <p className="cx-rv-settings-note">
                 {teacherCharacter(suggestion.teacher).name} bu konuyu {suggestion.reason}
               </p>

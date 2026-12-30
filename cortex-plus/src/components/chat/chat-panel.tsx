@@ -172,6 +172,7 @@ import { rememberDailyMood } from "@/lib/companion/daily-mood-store";
 import { V3SequenceOffer } from "@/components/chat/teacher-v3/teacher-v3-cards";
 import { TeacherV3Messages, type V3LocalCard } from "@/components/chat/teacher-v3/teacher-v3-messages";
 import { TeacherFace, TeacherIdentity } from "@/components/chat/teacher-v3/teacher-face";
+import { lessonRecommendation } from "@/lib/teacher/lesson-recommendation";
 import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { V3_COMPOSER_PLACEHOLDER } from "@/components/chat/teacher-v3/teacher-v3-composer";
 import type { PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
@@ -196,6 +197,7 @@ import {
 type TeachStyle = TutorStyle | TeachModeV2;
 
 type Message = {
+  teacherId?: TeacherCharacterId;
   pdfSource?: string;
   role: "user" | "assistant";
   content: string;
@@ -460,6 +462,8 @@ function ChatPanelSession({
   teacherV2 = false,
   teacherFace = false,
   teacherCharacterId = null,
+  gradeLevel,
+  prepTitle,
   quotaHint,
   starterPrompts,
   feedbackEnabled = false,
@@ -562,6 +566,8 @@ function ChatPanelSession({
   teacherFace?: boolean;
   /** Hesapta seçili öğretmen karakteri (yoksa varsayılan). Yalnız P5 bayrağıyla çizilir. */
   teacherCharacterId?: TeacherCharacterId | null;
+  gradeLevel?: string | null;
+  prepTitle?: string | null;
   quotaHint?: string | null;
   starterPrompts?: { label: string; prompt: string }[];
   /**
@@ -635,9 +641,11 @@ function ChatPanelSession({
   };
   const selectedPrepId = prepId ?? resolveContextPrepId(sourceContext);
   const selectedPrepTitle = !selectedPrepId ? null
+    : prepId ? prepTitle
     : selectedPrepId === cockpitPrepId ? cockpitPrepTitle
     : selectedPrepId === fallbackPrep?.id ? fallbackPrep.title : null;
-  const teacherCharacterInfo = teacherCharacter(teacherCharacterId);
+  const [savedTeacher, setSavedTeacher] = useState<TeacherCharacterId | null>(null);
+  const sessionTeacher = useRef<TeacherCharacterId | null>(null);
   const realtimeParts = useRealtimeParts();
   // "İlk 2 dakika hediye" rozeti (11 Aralık 2026, T-3): yalnız öğretmen v3'te sorulur; hak yoksa ya da okunamazsa yok.
   const voiceGiftEligible = useVoiceGiftEligible(v3);
@@ -753,6 +761,14 @@ function ChatPanelSession({
   const resetPdfSource = useRef(false);
   const introDocumentId = useRef(initialPdfIntro ? initialDocumentId : undefined);
   const activeDocumentTitle = useRef(initialDocumentTitle);
+  const teacherCharacterInfo = teacherCharacter(savedTeacher ?? teacherCharacterId ??
+    lessonRecommendation(useDocuments && activeDocumentId.current ? activeDocumentTitle.current : selectedPrepTitle, gradeLevel)?.teacher);
+  function teacherSaved(id: TeacherCharacterId) {
+    // Mevcut mesajları yeni öğretmene mal etme. Görüşmenin kendi sesi oturum sonuna kadar sabittir.
+    if (teacherFace) setMessages(current => current.map(item =>
+      item.role === "assistant" && !item.teacherId ? { ...item, teacherId: teacherCharacterInfo.id } : item));
+    setSavedTeacher(id);
+  }
   /** Yüklenen ek sayısı: yükleme sürerken ekran kararmasın (31 Ekim 2026). */
   const [attaching, setAttaching] = useState(0);
   useScreenAwake(attaching > 0);
@@ -2352,7 +2368,7 @@ function ChatPanelSession({
       let thoughtMs: number | undefined;
       const renderReply = (content: string, id?: string, pdfSource?: string) => {
         if (thoughtMs == null && content.trim()) thoughtMs = Date.now() - startedAt;
-        const fields = v3 ? { streamed: true, ...(thoughtMs != null ? { thoughtMs } : {}) } : {};
+        const fields = v3 ? { teacherId: teacherCharacterInfo.id, streamed: true, ...(thoughtMs != null ? { thoughtMs } : {}) } : {};
         setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content, id, pdfSource, ...fields }]);
       };
       const result = await readChatReply(res, controller.signal, (draft) => {
@@ -2788,6 +2804,7 @@ function ChatPanelSession({
     stopSpeaking();
     // İlk ses hazırlığı açık onay dokunuşunda, useRealtimeTutor.start içinde yapılır.
     void loadRealtimeParts().catch(() => undefined);
+    sessionTeacher.current = teacherCharacterInfo.id;
     liveEntriesRef.current = [];
     setLiveEntries([]);
     setVoiceOffer(null);
@@ -2797,7 +2814,7 @@ function ChatPanelSession({
       contextPrepId: selectedPrepId,
       contextTitle: selectedPrepTitle,
       documentId: useDocuments ? activeDocumentId.current : undefined,
-      documentTitle: activeDocumentId.current === initialDocumentId ? initialDocumentTitle : undefined,
+      documentTitle: activeDocumentTitle.current,
       documentsOnly: useDocuments && documentsOnly,
     }));
   }
@@ -2808,9 +2825,10 @@ function ChatPanelSession({
     const saved = result.conversationId && result.transcriptSaved !== false ? liveEntriesToMessages(liveEntriesRef.current) : [];
     if (result.conversationId) conversationId.current = result.conversationId;
     if (saved.length) {
+      const teacherId = sessionTeacher.current ?? teacherCharacterInfo.id;
       setMessages((current) => [
         ...current.filter((item) => !item.local),
-        ...saved.map((item) => ({ role: item.role, content: item.content })),
+        ...saved.map((item) => ({ role: item.role, content: item.content, teacherId })),
       ]);
     }
     // Görüşme sonu kısayolları: kayıtlı konuşmadan Kartlar ve Konu Testi (tıklanana kadar 0 Kredi).
@@ -3533,6 +3551,9 @@ function ChatPanelSession({
                   infoTarget={liveInfoSlot}
                   gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}
+                  gradeLevel={gradeLevel}
+                  onTeacherSaved={teacherSaved}
+                  onSessionTeacher={(id) => { sessionTeacher.current = id; }}
                   {...liveSource}
                   teacherFace={teacherFace}
                   onTranscript={(turn) => {

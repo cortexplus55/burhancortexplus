@@ -45,6 +45,7 @@ import {
   type ChatAction,
   type ChatMaterialIndex,
 } from "@/lib/ai/chat-material-link";
+import { lessonRecommendation, tutorGrade, tutorGradeLine } from "@/lib/teacher/lesson-recommendation";
 import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
 import { extractFollowUps, followUpMarker } from "@/lib/teacher/follow-ups";
 import { LIVE_TUTOR_MARKUP, liveTutorTurn, settleFollowUps, tutorFirstName, type TutorGaps } from "@/lib/teacher/live-tutor";
@@ -220,8 +221,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
   const { message, useDocuments, documentsOnly, operationId: providedId, ...rest } = parsed.data;
-  const characterId = await lessonCharacter(service, userId, rest.prepId, guard.ctx.userMetadata).catch(() => null)
-    ?? teacherCharacterFromMetadata(guard.ctx.userMetadata);
+  const preferred = await lessonCharacter(service, userId, rest.prepId, guard.ctx.userMetadata).catch(() => null);
   const operationId = providedId ?? crypto.randomUUID();
   // Denetim en erken anda başlar (3 Kasım 2026): yalnız metinli mesajda kimlik ve işlem kaydı beklenmez.
   // Görselli mesajın denetimi görsel adresiyle aşağıda ayrıca yapılır. Karar ve kapı değişmez.
@@ -265,7 +265,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     return older.data ?? [];
   }
   // Ad (öğretmen v3): yalnız teacher.v2 ana sohbetinde ilk temasta kullanılır; bayrak kapalıyken okunur ama isteme girmez.
-  const profileEarly = quiet(Promise.resolve(service.from("profiles").select("tutor_style, full_name").eq("id", userId).maybeSingle()));
+  const profileEarly = quiet(Promise.resolve(service.from("profiles").select("tutor_style, full_name, grade_level").eq("id", userId).maybeSingle()));
   const instructionEarly = quiet(loadActivePrompt(service, PROMPT_KEYS.studentChat));
   // Öğrencinin kendi materyaline bağlanma (15 Kasım 2026): ana sohbette mesaj hazırlık / konu / belge adı, "N gün
   // sonraki sınav" ya da seçili hazırlıkla eşlenir. Yalnız okuma; düşerse bağlantı yok, sohbet bugünkü gibi sürer.
@@ -578,6 +578,11 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     }
     const previous = [...history].reverse().find((item) => item.role === "user");
     const client = openaiClient({ apiKey: env.OPENAI_API_KEY });
+    const grade = tutorGrade((await profileEarly).data?.grade_level);
+    const title = documentAttached ? evidence[0]?.documentName
+      : rest.prepId ? (await examContextEarly)?.prepTitle
+      : rest.contextPrepId ? (await materialIndexEarly?.catch(() => null))?.preps.find(p => p.id === rest.contextPrepId)?.title : null;
+    const characterId = preferred ?? lessonRecommendation(title, grade)?.teacher ?? teacherCharacterFromMetadata(guard.ctx.userMetadata);
     const direct = imageUrl || explicitCrisisSignal(message) ? null : tutorReply({
       text: message, character: characterId,
       previous: typeof previous?.content === "string" ? previous.content : undefined,
@@ -673,7 +678,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       // An interruption or a correction must not count as a new attempt on a previous check.
       // Respect a caption asking for a hint even when the question is a photo.
       // A new photo is not a text answer to a previous check.
-      const dialogue = welcomeTurn ? null : readTeacherDialogue(question, history, "text", Boolean(imageUrl));
+      const dialogue = welcomeTurn ? null : readTeacherDialogue(question, history, "text", Boolean(imageUrl), Boolean(grade));
       const pendingExpected = !dialogue && !imageUrl && typeof lastAssistant?.content === "string"
         ? parseCheckExpected(lastAssistant.content)
         : null;
@@ -740,6 +745,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         turn.plan = { ...turn.plan, active: { source: "conversation" } };
       }
       const turnLines = chatTurnLines(turn, tutorStyle, { priorSupport });
+      if (grade) turnLines.push(tutorGradeLine(grade));
       // Ana sohbetin materyal, özet, araç, usta hoca ve şık satırları (15 Kasım 2026). Kriz ve yalnız duygu turunda yok.
       if (!rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly) {
         const intent = material?.intent ?? detectChatIntent(message);

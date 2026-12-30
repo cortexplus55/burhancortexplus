@@ -92,6 +92,7 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
         source: current.source,
         pointedStep: request.pointedStep,
         speed: normalizeTurnSpeed(request.speed), voice: current.voice ?? "",
+        knownLevel: current.knownLevel,
         instructions: current.instructions ?? "", seedHistory: current.seedHistory ?? [], greeting: "", stream: true,
       }, {
         ...deps, filler: async () => null,

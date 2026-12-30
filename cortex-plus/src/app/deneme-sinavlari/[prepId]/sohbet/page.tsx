@@ -21,7 +21,7 @@ import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { createServiceClient } from "@/lib/supabase/server";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
-import { teacherCharacterFromMetadata } from "@/lib/teacher/characters";
+import { preferredTeacher } from "@/lib/teacher/characters";
 import { TEACHER_FACE_FLAG } from "@/lib/teacher/teacher-face";
 
 /**
@@ -66,7 +66,7 @@ export default async function ExamPrepChatPage({
   ] = await Promise.all([
       supabase
         .from("profiles")
-        .select("full_name, avatar_url, tutor_style")
+        .select("full_name, avatar_url, tutor_style, grade_level")
         .eq("id", user.id)
         .maybeSingle(),
       isPremiumUser(supabase, user.id),
@@ -174,10 +174,12 @@ export default async function ExamPrepChatPage({
         composerMode="parity"
         examChrome
         prepId={prepId}
+        prepTitle={context.prepTitle}
         // Bayrak kapalıyken teacher.v2 bu sayfaya hiç verilmez (bugünkü gibi); P5 açıkken v3 görünümü için.
         teacherV2={teacherFace && teacherV2On}
         teacherFace={teacherFace}
-        teacherCharacterId={teacherCharacterFromMetadata(user.user_metadata)}
+        teacherCharacterId={preferredTeacher(user.user_metadata)}
+        gradeLevel={profile?.grade_level}
         feedbackEnabled={feedbackOn}
         greetingLine={examChatGreeting(context.prepTitle, context.daysLeft)}
         showEmptyStarter={false}

@@ -611,6 +611,7 @@ export async function createVoiceSession(
     savedConversationId: null,
     consent: input.consent,
     instructions: context.instructions,
+    knownLevel: context.knownLevel,
     seedHistory: context.seedHistory.slice(-6),
     greeting: context.greeting,
   };

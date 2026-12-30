@@ -42,8 +42,9 @@ import {
 } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import { readVoicePrefs, writeVoicePrefs, type VoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
+import { lessonRecommendation } from "@/lib/teacher/lesson-recommendation";
 import { loadTeacherCharacter, saveTeacherCharacter, TEACHER_CHARACTER_EVENT } from "@/lib/teacher/character-client";
-import { teacherCharacter, teacherCharacterByVoice } from "@/lib/teacher/characters";
+import { teacherCharacter, teacherCharacterByVoice, type TeacherCharacterId } from "@/lib/teacher/characters";
 import {
   SESSION_BADGE,
   formatElapsed,
@@ -101,6 +102,9 @@ export type RealtimeVoiceBarProps = {
   documentId?: string | null;
   sourceMode?: VoiceSourceMode;
   sourceLabel?: string | null;
+  gradeLevel?: string | null;
+  onTeacherSaved?: (id: TeacherCharacterId) => void;
+  onSessionTeacher?: (id: TeacherCharacterId) => void;
   teacherFace?: boolean;
   onTranscript: (turn: TranscriptUpdate) => void;
   onEnded: (result: RealtimeEndResult) => void;
@@ -252,6 +256,8 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [notice, setNotice] = useState<string | null>(null);
   // Ses ayarları bu tarayıcıda (4 Aralık 2026); ses bir sonraki görüşmede, hız ve bas-konuş hemen geçerli.
   const [prefs, setPrefs] = useState<VoicePrefs>(() => readVoicePrefs());
+  const [suggestion] = useState(() => props.confirmStart && props.sourceMode !== "general"
+    ? lessonRecommendation(props.sourceLabel, props.gradeLevel)?.teacher : undefined);
   const choiceRequest = useRef(0);
   const [selection, setSelection] = useState<"pending" | "ready" | "failed">("pending");
   const [selectionNote, setSelectionNote] = useState<string | null>(null);
@@ -259,7 +265,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [sessionVoice, setSessionVoice] = useState<RealtimeVoiceId>(() => chosenVoice);
   const savePrefs = (next: VoicePrefs) => {
     setPrefs(next);
-    writeVoicePrefs(next);
+    writeVoicePrefs({ ...next, voice: readVoicePrefs().voice });
   };
   // Öğretmen karakteri (10 Aralık 2026): hesaptaki seçim tek kaynak; bu cihazdaki ses ayarı onun yansısı. Açılışta
   // hesaptan tazelenir; Ayarlar'dan ya da başka bir yerden değişince olayla gelir.
@@ -275,14 +281,16 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     window.addEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
     let active = true;
     const request = ++choiceRequest.current;
-    void loadTeacherCharacter().then((id) => {
-      if (active && request === choiceRequest.current) setSelection(id ? "ready" : "failed");
+    void loadTeacherCharacter(suggestion).then((id) => {
+      if (!active || request !== choiceRequest.current) return;
+      if (id) setPrefs(current => ({ ...current, voice: teacherCharacter(id).voice }));
+      setSelection(id ? "ready" : "failed");
     });
     return () => {
       active = false;
       window.removeEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
     };
-  }, [props.lessonVoice]);
+  }, [props.lessonVoice, suggestion]);
 
   const report = (result: RealtimeEndResult, finish = onEnded) => {
     if (reportedRef.current) return;
@@ -333,7 +341,10 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       setSelection("ready");
       setSelectionNote("Öğretmen seçimin değişti. Sesi kontrol edip tekrar başla. Kredi düşmedi.");
     } : undefined,
-    onSessionVoice: setSessionVoice,
+    onSessionVoice: (voice) => {
+      setSessionVoice(voice);
+      props.onSessionTeacher?.(teacherCharacterByVoice(voice).id);
+    },
     speed: prefs.speed,
     pushToTalk: prefs.pushToTalk,
     gift,
@@ -388,6 +399,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
 
   const settings = props.lessonVoice ? null : (
     <RealtimeVoiceSettings
+      gradeLevel={props.gradeLevel}
       lessonTitle={props.sourceMode === "general" ? null : props.sourceLabel}
       voice={prefs.voice}
       sessionVoice={tutor.status === "idle" ? prefs.voice : sessionVoice}
@@ -398,8 +410,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         savePrefs({ ...prefs, voice });
         setSelection("pending");
         const request = ++choiceRequest.current;
-        void saveTeacherCharacter(teacherCharacterByVoice(voice).id).then((ok) => {
-          if (request === choiceRequest.current) setSelection(ok ? "ready" : "failed");
+        const teacher = teacherCharacterByVoice(voice).id;
+        void saveTeacherCharacter(teacher).then((ok) => {
+          if (request !== choiceRequest.current) return;
+          if (ok) props.onTeacherSaved?.(teacher);
+          setSelection(ok ? "ready" : "failed");
         });
       }}
       onSpeed={(speed) => {

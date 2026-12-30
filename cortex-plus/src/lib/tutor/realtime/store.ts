@@ -60,6 +60,7 @@ export type RealtimeSessionState = {
   engine?: "text";
   /** Sistem yönergesi (oturum açılırken bir kez kurulur; turda yeniden okunmaz). */
   instructions?: string;
+  knownLevel?: boolean;
   /** Sohbetin kayıtlı son mesajları: modele yalnız geçmiş mesaj olarak gider. */
   seedHistory?: { role: "user" | "assistant"; text: string }[];
   /** Açılış selamı (modelsiz, sabit). */
