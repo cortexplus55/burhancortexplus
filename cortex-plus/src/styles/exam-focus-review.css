@@ -201,7 +201,9 @@
 .er-focus .er-teacher .er-board {--er-student-ink:var(--v2-ink);flex:1;display:flex;flex-direction:column;padding:14px;gap:10px;}
 .er-focus .er-teacher .cp-exam-coach {flex:1;gap:12px;padding:0;margin:0;border:0;background:none;}
 /* The embedded coach has its own screen tokens. The student's bubble sits on the review board. */
-.er-focus .er-teacher .cp-exam-coach-msg--user .cp-coach-bubble {color:var(--er-student-ink);}
+.er-focus .er-teacher .cp-exam-coach-msg--user .cp-coach-bubble,
+.er-focus .er-teacher .cp-exam-coach > [role="alert"] {color:var(--er-student-ink);}
+.er-focus .er-teacher .cp-exam-coach-msg em {color:var(--er-dim);}
 .er-focus .er-teacher .cp-exam-coach-log {flex:1 1 160px;min-height:138px;max-height:64dvh;}
 .er-focus .er-teacher .cp-coach-asks {margin-top:auto;}
 .er-focus .er-teacher .cp-exam-coach-chip {min-height:44px;}
