@@ -38,7 +38,7 @@ export type SimilarityDocument = {
 
 /** Bu kadar ya da daha benzer iki belge aynı belgenin iki sürümüdür (belge düzeyinde Jaccard). */
 export const VERSION_JACCARD = 0.45;
-/** Ya da küçük belgenin sayfalarının bu payı ötekinde neredeyse aynısıyla duruyorsa. */
+/** Ya da her iki belgenin ölçülebilir sayfalarının en az bu payı eşleşiyorsa. */
 export const VERSION_PAGE_SHARE = 0.6;
 /** Bir sayfanın ötekinde "aynı sayfa" sayıldığı Jaccard. */
 export const PAGE_MATCH_JACCARD = 0.5;
@@ -116,17 +116,20 @@ export function fingerprint(document: SimilarityDocument): DocumentFingerprint {
   return { documentId: document.documentId, all, pages };
 }
 
-/** İki belgenin metin benzerliği: belge düzeyinde Jaccard ve küçük belgenin "aynı" sayfa payı. */
+/** İki belgenin metin benzerliği: belge düzeyinde Jaccard ve iki belgenin ortak sayfa payı. */
 export function compareFingerprints(a: DocumentFingerprint, b: DocumentFingerprint): { jaccard: number; pageShare: number } {
   const whole = jaccard(a.all, b.all);
-  const [small, large] = a.pages.length <= b.pages.length ? [a, b] : [b, a];
-  const measurable = small.pages.filter((page) => page.size >= 20);
-  if (!measurable.length) return { jaccard: whole, pageShare: 0 };
-  let matched = 0;
-  for (const page of measurable) {
-    if (large.pages.some((other) => jaccard(page, other) >= PAGE_MATCH_JACCARD)) matched += 1;
+  // Tek bir alıntı, geri kalan sayfaları içermeyen dosyayı paketin yerine önermemeli.
+  // Aynı sayfayı birden çok kez eşleştirmeden iki belgenin de kapsamına bak.
+  const left = a.pages.filter((page) => page.size >= 20);
+  const right = b.pages.filter((page) => page.size >= 20);
+  const count = Math.max(left.length, right.length);
+  const used = new Set<number>();
+  for (const page of left) {
+    const index = right.findIndex((other, i) => !used.has(i) && jaccard(page, other) >= PAGE_MATCH_JACCARD);
+    if (index !== -1) used.add(index);
   }
-  return { jaccard: whole, pageShare: matched / measurable.length };
+  return { jaccard: whole, pageShare: count ? used.size / count : 0 };
 }
 
 export type PeriodMark = { value: number; label: string };
@@ -208,7 +211,7 @@ export function detectVersionPairs(
   candidates.sort((x, y) => y.similarity - x.similarity);
   const used = new Set<number>();
   const pairs: VersionPair[] = [];
-  for (const { a, b, similarity } of candidates) {
+  for (const { a, b } of candidates) {
     if (used.has(a) || used.has(b)) continue;
     used.add(a);
     used.add(b);
@@ -236,7 +239,8 @@ export function detectVersionPairs(
       olderId: older.documentId,
       currentName: current.fileName,
       olderName: older.fileName,
-      similarity: Math.round(similarity * 100) / 100,
+      // Eşleşen sayfa oranı sürüm adayı seçer. Gösterilen metin oranı belgenin tamamınındır.
+      similarity: Math.round(whole * 100) / 100,
       identical: whole >= IDENTICAL_JACCARD,
       basis,
       currentPeriod: periodOf(current),
