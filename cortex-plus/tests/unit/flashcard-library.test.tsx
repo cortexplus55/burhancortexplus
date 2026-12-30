@@ -219,3 +219,17 @@ it("K050 · dokunma tıklama üretmese de çevirir, uyumluluk tıklaması geri d
   touch(120,110);
   expect(card.getAttribute("aria-expanded")).toBe("false");
 });
+
+it("K050 · son kaydırmanın ardından click gelmese de Bir tur daha çalışır, sürükleme tur açmaz", () => {
+  render(<FlashcardLibrary decks={[{ id: "d", title: "Biyoloji", cards: [{ id: "c", front: "Soru", back: "Cevap" }] }]} />);
+  const button = (name: string) => screen.getByRole("button", { name });
+  fireEvent.click(button("Kartı cevaba çevir"));
+  const swipe = (target: HTMLElement, x: number) => {
+    fireEvent.touchStart(target, { touches: [{ clientX: 80, clientY: 90 }] });
+    fireEvent.touchEnd(target, { touches: [], changedTouches: [{ clientX: x, clientY: 90 }] });
+  };
+  swipe(button("Kartı soruya çevir"), 160);
+  swipe(button("Bir tur daha"), 140);
+  swipe(button("Bir tur daha"), 82);
+  expect(button("Kartı cevaba çevir")).toBeTruthy();
+});

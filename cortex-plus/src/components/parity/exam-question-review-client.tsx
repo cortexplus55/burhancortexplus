@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReviewCardOffer } from "@/lib/learning/mock-exam/review-cards";
 import { examFocusGroups } from "@/lib/learning/mock-exam/review-followup";
 import { markProgressStale } from "@/lib/learning/progress-freshness";
 import { studioScreen } from "@/lib/studio-screen";
@@ -32,6 +33,7 @@ import { RedPenSheet } from "@/components/parity/red-pen-sheet";
 import { NewPractice, isPracticeExample, type PracticeExample } from "./exam-review-practice";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 
+const SavedCard = lazy(() => import("@/components/learning/flashcard-deck").then(m => ({ default: m.FlashcardLibrary })));
 const ReviewCoach = lazy(() => import("./exam-review-coach"));
 
 type ReviewFeedback = {
@@ -65,6 +67,7 @@ type ReviewItem = {
   explanation: string | null;
   liked: boolean;
   keyFixed?: boolean;
+  savedCard?: ReviewCardOffer;
   choiceChanges?: number;
   uncertain?: boolean;
   pending?: boolean;
@@ -480,6 +483,11 @@ export function ExamQuestionReviewClient({
             </>
           ) : item ? (
             <ReviewCard {...item} onCoach={() => setCoach(item.question.id)} canVerify={recommendationsReady && reviewEnabled} examId={examId} total={stats.total} outOfTime={outOfTime.has(item.question.id)}
+              onCardSaved={(cardId, due) => setReviews(rows => rows.map(row => {
+                const offer = row.savedCard;
+                if (!offer || offer.card.id !== cardId) return row;
+                return { ...row, savedCard: { ...offer, due } };
+              }))}
               onPendingChange={value => setReviews(rows => rows.map(row => row.question_id === item.question.id ? { ...row, pending: value } : row))}
               onLike={(liked) => setReviews((rows) => rows.map((row) => row.id === item.review?.id ? { ...row, liked } : row))}
               onCorrection={(key, message, updatedScore) => {
@@ -607,7 +615,8 @@ function VerifyCorrect({ examId, questionId }: { examId: string; questionId: str
   );
 }
 
-function ReviewCard({ question, review, onCoach, verdict, displayNum, total, examId, onCorrection, onLike, outOfTime, onPendingChange, canVerify }: {
+function ReviewCard({ question, review, onCardSaved, onCoach, verdict, displayNum, total, examId, onCorrection, onLike, outOfTime, onPendingChange, canVerify }: {
+  onCardSaved: (cardId: string, due: string) => void;
   onCoach: () => void;
   canVerify: boolean;
   outOfTime: boolean;
@@ -621,6 +630,8 @@ function ReviewCard({ question, review, onCoach, verdict, displayNum, total, exa
   onCorrection: (key?: string[], explanation?: string, score?: number) => void;
   onLike: (liked: boolean) => void;
 }) {
+  const [studying, setStudying] = useState(false);
+  const offer = verdict === "yanlis" && !review?.pending && !review?.keyFixed ? review?.savedCard : undefined;
   const [showAll, setShowAll] = useState(false);
   const [board, setBoard] = useState(false);
   const tools = useRef<HTMLDialogElement>(null);
@@ -647,6 +658,19 @@ function ReviewCard({ question, review, onCoach, verdict, displayNum, total, exa
     const at = options.findIndex(value => value.trim() === text);
     return at < 0 ? null : String.fromCharCode(65 + at);
   };
+  if (studying && offer) return (
+    <section className="er-card [--cs-surface-elevated:var(--v2-raised)]" aria-label="Kayıtlı kart">
+      <button type="button" className="er-time-button" onClick={() => setStudying(false)}>Soruya dön</button>
+      <p className="er-notice">{offer.source}</p>
+      <Suspense fallback={<p role="status">Kart açılıyor…</p>}>
+        <SavedCard onExamReviewSaved={onCardSaved} decks={[{
+          id: offer.setId, title: offer.title, cards: [offer.card],
+          plan: { exams: [offer.exam], suggested: offer.exam.id, incomplete: false,
+            dates: offer.due ? { [offer.card.id]: offer.due } : {} },
+        }]} />
+      </Suspense>
+    </section>
+  );
   return (
     <article className="er-card" aria-label={`Soru ${displayNum}`}>
       <div className="er-meta" role="status">
@@ -748,6 +772,9 @@ function ReviewCard({ question, review, onCoach, verdict, displayNum, total, exa
           </p>}
         </section>
       )}
+      {offer && <button type="button" className="er-time-button" onClick={() => setStudying(true)}>
+        Kayıtlı kartı çalış · Ücretsiz
+      </button>}
       {open && <OpenDetails review={review} question={question} />}
       <div className="er-actions">
         {!open && <button type="button" className="cp-tap inline-flex items-center" onClick={() => { setBoard(false); setShowAll(value => !value); }} aria-pressed={showAll}>

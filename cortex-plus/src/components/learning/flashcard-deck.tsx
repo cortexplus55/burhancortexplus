@@ -114,6 +114,17 @@ export function FlashcardDeck({ title, cards, onGrade, dates }: {
           <button
             type="button"
             onClick={restart}
+            onTouchStart={e => { touch.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }}
+            onTouchCancel={() => { touch.current = null; }}
+            onTouchEnd={e => {
+              // Sağa kaydırmayı izleyen ilk dokunuş Chromium’da click üretmeyebilir.
+              const start = touch.current;
+              touch.current = null;
+              const end = e.changedTouches[0];
+              if (!start || !end || e.touches.length || Math.hypot(end.clientX - start.x, end.clientY - start.y) > 8) return;
+              e.preventDefault();
+              restart();
+            }}
             className="cs-btn-primary h-9 rounded-full px-5 text-sm font-semibold"
           >
             Bir tur daha
@@ -252,7 +263,13 @@ function schedule(deck: FlashcardDeckSummary, changes: Record<string, GradeState
 }
 
 /** Desteler alt alta açılmaz; biri seçilince o deste çalışılır. */
-export function FlashcardLibrary({ decks, today: initialDay = istanbulDay() }: { decks: FlashcardDeckSummary[]; today?: string }) {
+export function FlashcardLibrary({ decks, today: initialDay = istanbulDay(), onExamReviewSaved }: {
+  decks: FlashcardDeckSummary[];
+  today?: string;
+  /** Soru incelemesi tek kayıtlı kartı açar ve yalnız sunucunun doğruladığı tarihi saklar. */
+  onExamReviewSaved?: (cardId: string, due: string) => void;
+}) {
+  const reviewOnly = Boolean(onExamReviewSaved);
   const [today, setToday] = useState(initialDay);
   useEffect(() => {
     // The OS can suspend the midnight timer. Recheck on foreground and
@@ -300,6 +317,7 @@ export function FlashcardLibrary({ decks, today: initialDay = istanbulDay() }: {
       const result = await res.json();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(result?.dueOn)) throw new Error();
       change("saved",result.dueOn);
+      onExamReviewSaved?.(input.cardId, result.dueOn);
     } catch {
       change("failed");
     }
@@ -330,7 +348,8 @@ export function FlashcardLibrary({ decks, today: initialDay = istanbulDay() }: {
           </button>
         ) : null}
         {plan && <div className="grid gap-1 text-sm text-[var(--cs-text)]">
-          {exams.length > 0 && <label className="grid gap-1">Tekrarı sınavdan önce planla
+          {reviewOnly && examId && <p>{exams[0].label} · {trDay(exams[0].date)}</p>}
+          {!reviewOnly && exams.length > 0 && <label className="grid gap-1">Tekrarı sınavdan önce planla
             <select className="min-h-11 min-w-0 max-w-full rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface)] px-2 text-base"
               disabled={current.length > 0} value={examId}
               onChange={event=>setSelections({...selections,[open.id]:event.currentTarget.value})}>
@@ -369,15 +388,15 @@ export function FlashcardLibrary({ decks, today: initialDay = istanbulDay() }: {
               for (const row of failed) void persist(row.input);
             }}>Kaydı yeniden dene</button>
           </div>}
-          {days.length > 0 && <details>
+          {days.length > 0 && (!reviewOnly || days[0] >= today) && <details>
             <summary className="min-h-11 cursor-pointer py-2 font-semibold">Sonraki tekrar · <Day value={days[0]} /></summary>
             {days.map(day=><p key={day}><Day value={day} /> · Kart {open.cards.flatMap((card,i)=>dates[card.id] === day ? [i+1] : []).join(", ")}</p>)}
           </details>}
         </div>}
-        <StudyPrint key={open.id} title={open.title} items={open.cards.map((item, i) => ({
+        {!reviewOnly && <StudyPrint key={open.id} title={open.title} items={open.cards.map((item, i) => ({
           id: item.id, title: "Kart " + (i + 1), text: item.front, answer: item.back,
-        }))} />
-        <OfflineSave entry={{ kind: "cards", title: open.title, cards: open.cards }} />
+        }))} />}
+        {!reviewOnly && <OfflineSave entry={{ kind: "cards", title: open.title, cards: open.cards }} />}
       </div>
     );
   }

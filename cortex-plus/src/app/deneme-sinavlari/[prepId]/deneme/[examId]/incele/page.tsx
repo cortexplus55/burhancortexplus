@@ -1,6 +1,7 @@
 import { readChoiceHistory } from "@/lib/learning/mock-exam/exam-draft";
 import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags";
 import { unresolvedExamReports } from "@/lib/learning/mock-exam/pending-reports";
+import { reviewCards } from "@/lib/learning/mock-exam/review-cards";
 import { reviewNotes } from "@/lib/learning/mock-exam/review-followup";
 import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
 import Link from "next/link";
@@ -107,7 +108,7 @@ export default async function ExamQuestionReviewPage({
     // yalnız NOTLANMIŞ kayıtla gelinir (yukarıdaki iki kontrol); süren sınavda anahtar hiçbir yoldan açılmaz.
     createServiceClient()
       .from("practice_exam_questions")
-      .select("id, question_text, question_type, options, correct_answer, correct_answers, sort_order, rubric, model_answer, option_why, topic_id, topic_label")
+      .select("id, question_text, question_type, options, correct_answer, correct_answers, sort_order, rubric, model_answer, option_why, topic_id, topic_label, source_document_id, source_page")
       .eq("exam_id", examId)
       .order("sort_order"),
     attempt
@@ -168,6 +169,10 @@ export default async function ExamQuestionReviewPage({
     feedback: reviewFeedback(r.feedback),
   }));
 
+  // Kartlar isteğe bağlıdır. Kaynağı doğrulayamazsak inceleme kesilmesin.
+  const cards = pending === null ? null : await reviewCards(supabase, user.id, prepId, reviewable, mappedReviews)
+    .catch(() => null);
+
   // Deftere düşen sorular doğru olmayanlardır; ama "yanlış" diye sayılmaz (30 Ekim 2026, canlı tur: 1 yanlış + 6 boş
   // "7 yanlışın" diye yazıyordu). Sayım sonuç sayfasıyla aynı işlevden.
   const counts = rowVerdictCounts(mappedReviews);
@@ -196,7 +201,7 @@ export default async function ExamQuestionReviewPage({
           score={attempt?.score != null ? Number(attempt.score) : null}
           excludedCount={excludedCount}
           questions={mappedQuestions}
-          reviews={mappedReviews}
+          reviews={mappedReviews.map(row => ({ ...row, savedCard: cards?.get(row.question_id) }))}
           reviewEnabled={reviewEnabled}
           initialOutOfTime={notes.outOfTime}
           recommendationsReady={pending !== null}

@@ -95,7 +95,8 @@ const voice = process.argv.includes("--voice");
 const postgres = process.argv.includes("--practice-db");
 const resumePdf = process.argv.includes("--resume-pdf");
 const reviewDevices = process.argv.includes("--review-devices");
-const upload = reviewDevices || resumePdf || process.argv.includes("--upload");
+const reviewCards = process.argv.includes("--review-cards");
+const upload = reviewCards || reviewDevices || resumePdf || process.argv.includes("--upload");
 const general = upload || process.argv.includes("--general");
 const integrated = general || postgres || process.argv.includes("--practice");
 let db;
@@ -642,7 +643,10 @@ try {
         next = startNext(enabled);
         await ready();
       } };
-    if (reviewDevices) {
+    if (reviewCards) {
+      const { checkReviewCards } = await import("./review-cards.mjs");
+      await checkReviewCards({ ...runner, browser, api, fixture });
+    } else if (reviewDevices) {
       const { checkReviewDevices } = await import("./review-devices.mjs");
       await checkReviewDevices({ ...runner, browser, api, fixture });
     } else if (resumePdf) {
