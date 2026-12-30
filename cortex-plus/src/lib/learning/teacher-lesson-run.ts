@@ -964,14 +964,14 @@ export async function teacherLessonPipeline(
  * Yerel ölçüm betiği de bunu kullanır: canlıyla aynı ayar.
  */
 export function createLessonIo(
-  openai: OpenAI,
+  client: OpenAI | ((onBackup: (model: string) => void) => OpenAI),
   model: string,
   options: {
     fast?: boolean;
     /** Öğrenci profili (`student-pedagogy.ts`): yazar isteminin sonuna eklenir. */
     profile?: string;
     onCall?: () => void;
-    onUsage: (usage: OpenAI.CompletionUsage | null | undefined, servedTier: string | null | undefined, response?: string, failed?: boolean) => Promise<void> | void;
+    onUsage: (usage: OpenAI.CompletionUsage | null | undefined, servedTier: string | null | undefined, response?: string, failed?: boolean, servedModel?: string) => Promise<void> | void;
     /** Yazım süresi ve ilk jetona kadar geçen süre, kayıt için. */
     onTiming?: (event: { role: "write"; ms: number; firstTokenMs?: number }) => void;
     /** İlk yazım çağrısının ilk jetonu (bir kez). */
@@ -995,9 +995,12 @@ export function createLessonIo(
       let failed = true;
       let usage: OpenAI.CompletionUsage | null = null;
       let served: string | null = null;
+      // Aynı dersin iki yazımı eşzamanlı çalışabilir. Model bilgisi bu isteğin akışında kalır.
+      let servedModel = model;
       let text = "";
       let finish: string | null = null;
       try {
+        const openai = typeof client === "function" ? client(backup => { servedModel = backup; }) : client;
         const stream = await openai.chat.completions.create(
           {
             model,
@@ -1049,7 +1052,7 @@ export function createLessonIo(
         finish = "length";
       } finally {
         if (stallTimer) clearTimeout(stallTimer);
-        await options.onUsage(usage, served, response, failed);
+        await options.onUsage(usage, served, response, failed, servedModel);
       }
       options.onTiming?.({ role: "write", ms: Date.now() - callStarted, firstTokenMs });
       return { text, finish };
@@ -1146,13 +1149,14 @@ async function runTeacherLessonInner(
 
   const started = input.startedAt ?? Date.now();
   const model = contentModel();
-  const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: 120_000, maxRetries: 1 });
+  const openai = (onBackup: (model: string) => void) =>
+    openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: 120_000, maxRetries: 1 }, onBackup);
   let calls = 0;
   let usageAttempt = 0;
   const record = async (usage: OpenAI.CompletionUsage | null | undefined, servedTier: string | null | undefined,
-    response?: string, failed?: boolean) => {
+    response?: string, failed?: boolean, servedModel = model) => {
     // Hızlı işlemin fiyatı ayrı satırda (ai_model_prices: "<model>-fast"); düşürülen istek normal fiyattır.
-    const billed = servedTier === "fast" || servedTier === "priority" ? `${model}-fast` : model;
+    const billed = servedTier === "fast" || servedTier === "priority" ? `${servedModel}-fast` : servedModel;
     await recordUsage(service, {
       userId: input.userId,
       actionCode: charge ? input.actionCode : "LESSON_PREFETCH",

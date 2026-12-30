@@ -162,6 +162,7 @@ export function PodcastStudio({
   } | null>(null);
   const waitingRef = useRef<(() => void) | null>(null);
   const [audioLoading, setAudioLoading] = useState(false);
+  const [onDemandAudio, setOnDemandAudio] = useState(false);
   const scriptBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -222,6 +223,7 @@ export function PodcastStudio({
     linesRef.current = [];
     completeRef.current = false;
     waitingRef.current = null;
+    setOnDemandAudio(buffered);
     setAudioLoading(true);
     let resolveFirst: () => void = () => {};
     const first = new Promise<void>((resolve) => {
@@ -794,7 +796,9 @@ export function PodcastStudio({
               </p>
               {audioLoading ? (
                 <p className="ls-credit" role="status">
-                  Dinlemeye başlayabilirsin. Ses, dinledikçe hazırlanır.
+                  {onDemandAudio
+                    ? "Dinlemeye başlayabilirsin. Ses, dinledikçe hazırlanır."
+                    : "Dinlemeye başlayabilirsin; sesin geri kalanı hazırlanıyor."}
                 </p>
               ) : null}
 

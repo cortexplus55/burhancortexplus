@@ -22,6 +22,18 @@ function sameWork(a: Work, b: Work) {
   return a.mode === b.mode && a.value.trim() === b.value.trim();
 }
 
+function penTranscript(attempt: Attempt) {
+  const { status, solution } = attempt.result;
+  const check = solution.studentCheck;
+  if (attempt.mode !== "pen" || status === "uncertain" || !solution.readable || !check || check.state === "no_work") return "";
+  // Yalnız öğrencinin sıralı satırlarını al. İpucu ve örnek çözüm yazısına karışmasın.
+  if (!check.lines.every((line, index) => line.n === index + 1 && line.text?.trim())) return "";
+  return check.lines.map(line => line.text).join("\n");
+}
+
+const exceedsLines = (value: string) => value.split(/\r?\n/).filter(line => line.trim()).length > WORK_MAX_LINES;
+const MAX_TEXT = 2800;
+
 function struggled({ result }: Attempt) {
   const state = result.solution.studentCheck?.state;
   return result.status !== "uncertain" && (state === "error" || state === "incomplete");
@@ -86,6 +98,7 @@ export default function MathNotebook({ question, teacherName, open, onClose, sto
   const [storageMessage, setStorageMessage] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
+  const [transferred, setTransferred] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
@@ -94,7 +107,10 @@ export default function MathNotebook({ question, teacherName, open, onClose, sto
   const response = useRef<HTMLElement>(null);
   const work = { mode, value: mode === "pen" ? pen : text };
   const last = attempts.at(-1);
-  const tooLong = mode === "type" && text.split(/\r?\n/).filter((line) => line.trim()).length > WORK_MAX_LINES;
+  const tooLong = mode === "type" && exceedsLines(text);
+  const transcript = last && transferred !== attempts.length && sameWork(last, work) ? penTranscript(last) : "";
+  const combined = text + (text && !text.endsWith("\n") ? "\n" : "") + transcript;
+  const full = combined.length > MAX_TEXT || exceedsLines(combined);
   const restored = initial?.checked && sameWork(work,{mode:initial.checked,value:(initial.checked === "pen" ? initial.pen : initial.text)});
   const disabled = Boolean(restored) || busy || tooLong || !work.value.trim() || Boolean(last && sameWork(work, last));
   useDismiss(open, onClose, { initialFocus: close });
@@ -185,7 +201,7 @@ export default function MathNotebook({ question, teacherName, open, onClose, sto
         </div>
         {mode === "pen"
           ? <NotebookInk value={pen} onChange={busy ? undefined : setPen} />
-          : <textarea ref={input} aria-label="Çözüm satırların" placeholder="Her adımı ayrı bir satıra yaz" maxLength={2800}
+          : <textarea ref={input} aria-label="Çözüm satırların" placeholder="Her adımı ayrı bir satıra yaz" maxLength={MAX_TEXT}
               readOnly={busy} value={text} onChange={(event) => setText(event.target.value)} />}
         {mode === "type" && <div className="flex flex-wrap gap-1 pt-2" role="group" aria-label="Matematik işaretleri">
           {["²","√","π","×","÷","±","≤","≥"].map(symbol => <button key={symbol} type="button" disabled={busy}
@@ -221,6 +237,24 @@ export default function MathNotebook({ question, teacherName, open, onClose, sto
         {last && (
           <section ref={response} tabIndex={-1} className="cx-math-feedback" aria-live="polite">
             <h3>{teacherName} · {attempts.length}. kontrol</h3>
+            {transcript && (
+              <details key={attempts.length}>
+                <summary>Okunan el yazısını düzenle</summary>
+                <p className="whitespace-pre-wrap">{transcript}</p>
+                <p>Çizimin korunur. Aktardıktan sonra klavyeyle düzeltebilirsin.</p>
+                {full && <p>Satırları eklemek için klavyedeki yazını kısalt. En fazla {WORK_MAX_LINES} satır ve {MAX_TEXT} karakter ekrana sığar.</p>}
+                <button type="button" disabled={busy || full} onClick={() => {
+                  setText(combined);
+                  setMode("type");
+                  setTransferred(attempts.length);
+                  setStorageMessage("");
+                  queueMicrotask(() => {
+                    input.current?.focus();
+                    input.current?.setSelectionRange(combined.length, combined.length);
+                  });
+                }}>{text ? "Yazımın sonuna ekle" : "Klavyeye aktar"}</button>
+              </details>
+            )}
             {!sameWork(last, work) && (
               <details>
                 <summary>Kontrol edilen yazım</summary>

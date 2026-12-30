@@ -209,6 +209,8 @@ describe("K048 · uzun yayının sesi yalnız dinledikçe üretilir", () => {
     await waitFor(() => expect(tracks.size).toBe(16));
     fireEvent.click(screen.getByRole("button", { name: "Duraklat" }));
     expect(http).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Dinlemeye başlayabilirsin. Ses, dinledikçe hazırlanır.")).toBeTruthy();
+    expect(screen.queryByText("Dinlemeye başlayabilirsin; sesin geri kalanı hazırlanıyor.")).toBeNull();
     element.currentTime = 2;
     fireEvent.click(screen.getByRole("button", { name: "Oynat" }));
     for (let line = 0; line < 31; line++) {

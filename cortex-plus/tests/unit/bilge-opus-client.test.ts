@@ -70,3 +70,46 @@ it("çalışan çözücünün uyumluluğunu eşzamanlı sorgularda bir kez dener
   expect(await Promise.all([acceptsOpus(), acceptsOpus()])).toEqual([true, true]);
   expect(closed).toHaveBeenCalledTimes(1);
 });
+
+it("ilk sekiz kareyi tek ses kaynağına verir, sonraki kareyi bekletmez", async () => {
+  vi.useFakeTimers();
+  browser("float");
+  const { openOpus } = await import("@/lib/tutor/realtime/voice-opus-client");
+  const blocks: Int16Array[] = [];
+  const speaker = openOpus(pcm => blocks.push(pcm));
+  const frame = "2P/+";
+  speaker.push([frame, frame]);
+  expect(blocks).toHaveLength(0);
+  speaker.push(Array(6).fill(frame));
+  expect(blocks.map(pcm => pcm.length)).toEqual([8 * 960]);
+  for (let i = 0; i < 8; i++) {
+    expect(Array.from(blocks[0]!.slice(i * 960, i * 960 + 5))).toEqual([-32768, -16384, 0, 16384, 32767]);
+  }
+  speaker.push([frame]);
+  expect(await speaker.finish()).toBe(true);
+  await vi.runAllTimersAsync();
+  expect(blocks.map(pcm => pcm.length)).toEqual([8 * 960, 960]);
+});
+
+it("ağ durursa en geç 40 ms sonra başlar, kesilen veya biten cümleyi yeniden başlatmaz", async () => {
+  vi.useFakeTimers();
+  browser("float");
+  const { openOpus } = await import("@/lib/tutor/realtime/voice-opus-client");
+  const blocks: number[] = [];
+  const first = openOpus(pcm => blocks.push(pcm.length));
+  first.push(["2P/+", "2P/+"]);
+  await vi.advanceTimersByTimeAsync(39);
+  expect(blocks).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(blocks).toEqual([1920]);
+  expect(await first.finish()).toBe(true);
+  const stopped = openOpus(pcm => blocks.push(pcm.length));
+  stopped.push(["2P/+"]);
+  stopped.close();
+  const short = openOpus(pcm => blocks.push(pcm.length));
+  short.push(["2P/+"]);
+  expect(await short.finish()).toBe(true);
+  expect(blocks).toEqual([1920, 960]);
+  await vi.runAllTimersAsync();
+  expect(blocks).toEqual([1920, 960]);
+});
