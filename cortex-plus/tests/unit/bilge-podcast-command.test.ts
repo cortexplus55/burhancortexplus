@@ -91,6 +91,21 @@ it("değişmiş konu, süre veya kaynağa aynı onayla ikinci kez ücret ayırma
   expect(h.run).toHaveBeenCalledTimes(2);
 });
 
+it("10.10 · eski stüdyonun kimliksiz üretimi ve kayıp yanıt tekrarı yeni ücret doğurmaz", async () => {
+  const legacy = { topic: "Fotosentez", length: "diyalog", documentId: randomUUID() };
+  for (const checkOnly of [false, false, true]) {
+    const res = await POST(new Request(url, {
+      method: "POST", headers: checkOnly ? { "X-Podcast-Check": "1" } : {}, body: JSON.stringify(legacy),
+    }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "missing_operation" });
+  }
+  expect(h.source).not.toHaveBeenCalled();
+  expect(h.run).not.toHaveBeenCalled();
+  expect(db.reservations()).toHaveLength(0);
+  expect(db.db.tables.podcasts).toHaveLength(0);
+});
+
 it("kimliksiz fiyat onayını reddeder, eski kaydın teyitli teslimini ücretsiz açar", async () => {
   expect((await post({ clientRequestId: undefined })).status).toBe(400);
   const saved = await (await post()).json();

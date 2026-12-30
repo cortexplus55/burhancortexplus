@@ -80,16 +80,15 @@ export async function POST(request: Request) {
   // İstemci aynı üretimi tekrar istediğinde (yanıt kaybı dahil) aynı kaydı aç.
   // Kimlik kullanıcıya özel, yazma tekil ve asla mevcut bir satırı güncellemez.
   const clientRequestId = parsedBody.data.clientRequestId?.toLowerCase();
-  if (parsedBody.data.approvedCredits !== undefined && !clientRequestId) return errorResponse(400, "missing_operation");
+  // Eski stüdyo kayıp yanıtı kimliksiz tekrar gönderebilir. Yeni kimlik
+  // üretmek ikinci tahsilata yol açar. Konu veya belge de onay kimliği değildir.
+  if (!clientRequestId) return errorResponse(400, "missing_operation");
   const checkOnly = request.headers.get("X-Podcast-Check") === "1";
-  if (checkOnly && !clientRequestId) return errorResponse(400, "missing_operation");
-  const podcastId = clientRequestId
-    ? uuidv5(JSON.stringify([weakTopics ? "weak-podcast" : "studio-podcast", userId, clientRequestId, documentId, topic, topics, length]), uuidv5.URL)
-    : crypto.randomUUID();
+  const podcastId = uuidv5(JSON.stringify([weakTopics ? "weak-podcast" : "studio-podcast", userId, clientRequestId, documentId, topic, topics, length]), uuidv5.URL);
   // Aynı onayın kapsamı değişirse kayıt kimliği değişir ama kredi anahtarı
   // değişmez. Eşzamanlı istekleri de merkezi ayırma/sahiplenme işlemi sınırlar.
   const previousKey = 'studio-podcast:' + userId + ':' + podcastId;
-  const key = clientRequestId ? 'studio-podcast:request:' + userId + ':' + clientRequestId : previousKey;
+  const key = 'studio-podcast:request:' + userId + ':' + clientRequestId;
   async function reservation(id: string) {
     return service.from("credit_reservations")
       .select("id,status").eq("user_id", userId).eq("idempotency_key", id).eq("action_code", "PODCAST_GENERATE").maybeSingle();
@@ -99,7 +98,7 @@ export async function POST(request: Request) {
       clientRequestId, refunded: true, settlement: "refunded", error: "Podcast hazırlanamadı. Kredin iade edildi.",
     });
   }
-  if (clientRequestId) {
+  {
     const { data: saved, error } = await service.from("podcasts")
       .select("title,tagline,chapters").eq("id", podcastId).eq("user_id", userId).maybeSingle();
     if (error) return errorResponse(503, "podcast_cache_unavailable");
@@ -164,7 +163,7 @@ export async function POST(request: Request) {
     // Seçilen konu dışındaki sayfa içeriği bölüm olmasın (30 Ekim 2026, `topicScopeLine`).
     ...(source.scopeLine ? { syllabusLine: source.scopeLine } : {}),
   });
-  if (!outcome.ok && clientRequestId && outcome.settlement === "refunded") {
+  if (!outcome.ok && outcome.settlement === "refunded") {
     // Motor iade satırını doğruladı. Kayıt yazılıp kesinleştirme kesildiyse yeni ücret teklif etme.
     const saved = await service.from("podcasts").select("id").eq("id", podcastId).eq("user_id", userId).maybeSingle();
     if (saved.error || saved.data) return errorResponse(409, "operation_pending");
@@ -173,10 +172,8 @@ export async function POST(request: Request) {
   if (!outcome.ok) return errorResponse(outcome.status, outcome.error, {
     settlement: outcome.settlement ?? "not_charged", refunded: outcome.settlement === "refunded", ...outcome.credit,
   });
-  if (clientRequestId) {
-    const paid = await reservation(key);
-    if (paid.error || paid.data?.status !== "committed") return errorResponse(409, "operation_pending");
-  }
+  const settled = await reservation(key);
+  if (settled.error || settled.data?.status !== "committed") return errorResponse(409, "operation_pending");
   const episode = {
     title: outcome.episode.title,
     tagline: outcome.episode.chapters[0]?.title ?? topic,

@@ -5,6 +5,10 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261230121000_podcast_legacy_writer
+-- Arayüz geri dönüşünde 62. koruma yerinde kalır. Eski yazıcıyı açmayın.
+-- Yalnız yazıcısız prova kopyasında supabase/rollback/20261230121000_podcast_legacy_writer.sql kullanılır.
+
 -- ── 20261230073000_podcast_closed_request
 -- Önce tüm Stüdyo podcast yazımlarını durdurun ve geciken istekleri tüketin.
 -- Uygulamayı geri alırken korumayı tutun. Tetikleyiciyi de kaldırmak zorunluysa

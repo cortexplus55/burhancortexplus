@@ -63,6 +63,15 @@ async def check_board_writers(sql, user):
 
 async def check_podcast_writers(sql, user):
     """A delayed writer can have passed the route check before the refund."""
+    # Eski sunucu, yeni durum sorgusunu bile rastgele bir anahtarla üretime çeviriyordu.
+    legacy = f"""DO $$ BEGIN
+      PERFORM public.credit_reserve_amount('{user}','PODCAST_GENERATE',15,
+        'studio-podcast:{user}:{uuid.uuid4()}');
+      RAISE EXCEPTION 'legacy studio podcast charged';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM <> 'podcast_update_required' THEN RAISE; END IF;
+    END $$"""
+    await sql(legacy)
     key = f"studio-podcast:request:{user}:{uuid.uuid4()}"
     reserve = f"public.credit_reserve_amount('{user}','PODCAST_GENERATE',15,'{key}')"
     calls = await asyncio.gather(*(sql("SELECT " + reserve) for _ in range(2)))

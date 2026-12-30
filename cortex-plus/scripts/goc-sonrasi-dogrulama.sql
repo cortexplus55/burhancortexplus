@@ -277,7 +277,17 @@ satir(sira, goc, kontrol, tamam, deger) AS (
          AND strpos(p.prosrc, 'podcast_request_closed') > 0
          AND strpos(pg_get_triggerdef(t.oid), 'PODCAST_GENERATE') > 0
          AND strpos(pg_get_triggerdef(t.oid), 'studio-podcast:request:%') > 0
-         AND strpos(pg_get_triggerdef(t.oid), 'attempt > 1') > 0), NULL)
+         AND strpos(pg_get_triggerdef(t.oid), 'attempt > 1') > 0), NULL),
+  (62, 'podcast_legacy_writer', 'eski stüdyo sorgusu yeni podcast kredisi ayıramaz',
+     EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+       WHERE t.tgrelid = to_regclass('public.credit_reservations')
+         AND t.tgname = 'reject_legacy_studio_podcast' AND NOT t.tgisinternal
+         AND t.tgenabled IN ('O','A') AND t.tgtype = 7
+         AND p.oid = to_regprocedure('public.reject_legacy_studio_podcast()')
+         AND strpos(p.prosrc, 'podcast_update_required') > 0
+         AND strpos(pg_get_triggerdef(t.oid), 'PODCAST_GENERATE') > 0
+         AND strpos(pg_get_triggerdef(t.oid), '~~ ''studio-podcast:%''') > 0
+         AND strpos(pg_get_triggerdef(t.oid), '!~~ ''studio-podcast:request:%''') > 0), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;
