@@ -5,8 +5,10 @@ import type { DuelBoardRow } from "@/lib/learning/duel-board";
 import type { StudyCommand } from "@/lib/learning/duel-group";
 import { clockText, studyTimes, type StudySnapshot } from "@/lib/learning/duel-study";
 
-export function DuelStudy({ code, shareUrl, owner, active, onBoard, onActive }: {
-  code: string; shareUrl: string; owner: boolean; active: boolean;
+import { PrivateStudy } from "./private-study";
+
+export function DuelStudy({ viewerId, code, shareUrl, owner, active, onBoard, onActive }: {
+  viewerId?: string | null; code: string; shareUrl: string; owner: boolean; active: boolean;
   onBoard?: (board: DuelBoardRow[]) => void;
   onActive?: () => void;
 }) {
@@ -142,6 +144,7 @@ export function DuelStudy({ code, shareUrl, owner, active, onBoard, onActive }: 
               </button>
             ))}
           </div>
+          {viewerId && !offline && <PrivateStudy key={viewerId} code={code} viewerId={viewerId} owner={owner} studyMs={times.studyMs} />}
         </>
       ) : owner ? (
         <>

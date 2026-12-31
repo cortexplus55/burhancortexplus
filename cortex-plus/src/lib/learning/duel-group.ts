@@ -34,7 +34,7 @@ export async function readStudy(service: SupabaseClient, duel: Duel): Promise<En
   return data ? { id: data.id, state: payload.parse(data.payload) } : null;
 }
 
-async function allowed(service: SupabaseClient, duel: Duel, userId: string) {
+export async function allowed(service: SupabaseClient, duel: Duel, userId: string) {
   if (userId === duel.creator_id) return true;
   const { data, error } = await service.from("duel_blocks").select("blocker_id")
     .in("blocker_id", [duel.creator_id, userId]).in("blocked_user_id", [duel.creator_id, userId]).limit(1);

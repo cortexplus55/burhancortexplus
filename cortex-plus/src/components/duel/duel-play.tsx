@@ -461,7 +461,7 @@ export function DuelPlay({
           })}
         </ol>
         {study && (study.active || opened) ? (
-          <DuelStudy key={code} code={code} shareUrl={shareUrl} owner={study.owner} active onBoard={updateResult} />
+          <DuelStudy key={code} viewerId={viewerId} code={code} shareUrl={shareUrl} owner={study.owner} active onBoard={updateResult} />
         ) : null}
         <Leaderboard rows={result.leaderboard} code={code} signedIn={signedIn} />
         <div className="cp-duel-actions">
@@ -552,7 +552,7 @@ export function DuelPlay({
         </button>
       </div>
       {study ? (
-        <DuelStudy key={code} code={code} shareUrl={shareUrl} owner={study.owner} active={study.active || opened} onActive={markActive} />
+        <DuelStudy key={code} viewerId={viewerId} code={code} shareUrl={shareUrl} owner={study.owner} active={study.active || opened} onActive={markActive} />
       ) : null}
       {initialBoard.length && (!opened || study?.active) ? <Leaderboard rows={initialBoard} code={code} signedIn={signedIn} /> : null}
       <div className="cp-duel-actions">
