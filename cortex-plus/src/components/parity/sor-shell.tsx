@@ -10,6 +10,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, FileText, Flame, History, Library, NotebookPen, Radio, ShieldCheck, Sparkles, Users, X } from "lucide-react";
 import { HOME_SEND_EVENT, HOME_START_EVENT, HOME_VOICE_EVENT, HOME_VOICE_PARAM, isHomeSendKind, openTeacherInput, type HomeSendKind } from "@/lib/ui/home-events";
+import { useDismiss } from "@/lib/ui/use-dismiss";
 import { PlusSheet } from "@/components/mobile/plus-sheet";
 import { AskBar } from "@/components/mobile/ask-bar";
 import { askBarOnPath } from "@/lib/mobile/ask-bar-routes";
@@ -449,14 +450,23 @@ export function ParitySorShell({
     return () => window.removeEventListener(OPEN_STREAK_EVENT, open);
   }, []);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [menuOpen]);
+  // Sınav menüsü kendi useDismiss katmanına sahip.
+  const libraryClose = useRef<HTMLButtonElement>(null);
+  useDismiss(menuOpen && chrome !== "exam", closeMenu, { initialFocus: libraryClose });
+
+  function cycleLibraryFocus(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Tab" || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, summary, [tabindex]',
+    )].filter(item => item.tabIndex >= 0 && !item.matches(":disabled") && item.getClientRects().length);
+    const first = items[0];
+    const last = items.at(-1);
+    if (!first || !last) return;
+    if (event.target === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  }
 
   function closeMenu() {
     setMenuOpen(false);
@@ -682,13 +692,14 @@ export function ParitySorShell({
           role="dialog"
           aria-modal="true"
           aria-labelledby="cx-lib-title"
+          onKeyDown={cycleLibraryFocus}
           onClick={closeMenu}
         >
           {/* Kütüphane (13 Kasım 2026, Faz 2): ortalanmış 480 px diyalog, satırlar 60 px (skill §6 liste satırı). */}
           <div {...studioScreen(144)} className="cx-lib-panel cx-surface-1" onClick={(e) => e.stopPropagation()}>
             <div className="cx-lib-head">
               <h2 id="cx-lib-title" className="cx-lib-title">Kütüphane</h2>
-              <button type="button" className="cx-lib-close cx-glass" aria-label="Kapat" onClick={closeMenu}>
+              <button ref={libraryClose} type="button" className="cx-lib-close cx-glass" aria-label="Kapat" onClick={closeMenu}>
                 <X aria-hidden />
               </button>
             </div>

@@ -2142,7 +2142,8 @@
        screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .mock-exam-root[data-cp-screen="41"] {
     padding-top: max(4px, env(safe-area-inset-top, 0px));
-    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    /* Alt çubuğun boşlukları yazıyla büyür. Son seçenek onun üstüne çıkabilsin. */
+    padding-bottom: calc(max(84px, 4.75rem) + env(safe-area-inset-bottom, 0px));
   }
   [data-cp-screen="41"] .mock-exam-topbar { min-height: 48px; }
   [data-cp-screen="41"] .mock-exam-progress + p { margin-block-start: 2px; }

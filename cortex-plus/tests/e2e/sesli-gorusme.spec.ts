@@ -343,6 +343,17 @@ test.describe("Bilge · işlemle konuş", () => {
     expect(await clock.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await zoom.click();
     await expect(call.getByRole("button", { name: "Tahtayı küçült" })).toBeVisible();
+    await call.getByRole("button", { name: "Tahtayı küçült" }).click();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await call.locator('[data-visual="power"]').getByRole("button", { name: /9 × 9/ }).click();
+    const selection = call.getByRole("group", { name: "Seçilen adım" });
+    await expect(selection.locator("b")).toHaveText("9 × 9");
+    await expect.poll(() => selection.locator("small,b").evaluateAll(nodes =>
+      nodes.length === 2 && nodes.every(n => n.scrollWidth <= n.clientWidth + 1 && n.scrollHeight <= n.clientHeight + 1),
+    )).toBe(true);
+    await selection.getByRole("button", { name: "Burayı anlat" }).click({ trial: true });
+    await selection.getByRole("button", { name: "Seçimi kaldır" }).click();
+    await expect(selection).toBeHidden();
   });
 
   test("üslü sayılar, seçim, duraklatma ve araçlar @public", async ({ page }) => {

@@ -28,6 +28,7 @@ vi.mock("@capacitor/haptics", () => ({
 }));
 vi.mock("@capacitor/share", () => ({ Share: { share } }));
 
+import { FEEDBACK_PREFS_KEY, writeFeedbackPrefs } from "@/lib/feedback/prefs";
 import { getNativePlatform, isNativeApp, nativeShare, triggerHaptic } from "@/lib/platform/native";
 import { NATIVE_BOOT_SCRIPT, isNativeUserAgent, nativePlatformFromUserAgent } from "@/lib/platform/native-ua";
 import { appUrlPath, pushActionPath } from "@/lib/platform/native-links";
@@ -163,6 +164,24 @@ describe("dokunsal geri bildirim", () => {
     await triggerHaptic("light");
     expect(haptics.notification).not.toHaveBeenCalled();
     expect(haptics.impact).not.toHaveBeenCalled();
+  });
+
+  it("titreşim kapalıyken doğrudan sekme, ders ve sonuç çağrıları da sessiz kalır", async () => {
+    setBridge("android");
+    const previous = localStorage.getItem(FEEDBACK_PREFS_KEY);
+    try {
+      writeFeedbackPrefs({ haptics: false });
+      await triggerHaptic("selection");
+      await triggerHaptic("light");
+      await triggerHaptic("success");
+      for (const call of Object.values(haptics)) expect(call).not.toHaveBeenCalled();
+      writeFeedbackPrefs({ haptics: true });
+      await triggerHaptic("selection");
+      expect(haptics.selectionChanged).toHaveBeenCalledTimes(1);
+    } finally {
+      if (previous === null) localStorage.removeItem(FEEDBACK_PREFS_KEY);
+      else localStorage.setItem(FEEDBACK_PREFS_KEY, previous);
+    }
   });
 
   it("uygulamada türüne göre: darbe, sonuç, seçim", async () => {

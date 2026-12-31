@@ -3411,7 +3411,7 @@ function ChatPanelSession({
           />
           {/* Canlı sesli dersin üst bilgi şeridi (geçen süre, kalan süre, durum) buraya çizilir. */}
           {liveOn && !liveTalkSlot ? <div ref={setLiveInfoSlot} className="cx-v3-live-info" /> : null}
-          <div ref={messagesScrollRef} className="cx-v3-thread" role="log" aria-live="off" aria-label="Sohbet">
+          <div ref={messagesScrollRef} className="cx-v3-thread" tabIndex={0} role="log" aria-live="off" aria-label="Sohbet">
             <div className="cx-v3-col">
               {/* Yapay zekâ şeffaflık notu (26 Kasım 2026, mağaza uyumluluğu): konuşmanın başında, sade tek satır. */}
               <AiNotice kind="teacher" className="cx-v3-ai-notice" />

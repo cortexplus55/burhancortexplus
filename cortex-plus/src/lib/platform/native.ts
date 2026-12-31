@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { readFeedbackPrefs } from "@/lib/feedback/prefs";
 import { nativePlatformFromUserAgent, type NativePlatform } from "@/lib/platform/native-ua";
 
 /**
@@ -51,9 +52,11 @@ export type HapticKind = "selection" | "light" | "medium" | "heavy" | "success" 
  * cihaz desteklemiyorsa sessiz geçer).
  */
 export async function triggerHaptic(kind: HapticKind = "light"): Promise<void> {
-  if (!isNativeApp()) return;
+  if (!isNativeApp() || !readFeedbackPrefs().haptics) return;
   try {
     const { Haptics, ImpactStyle, NotificationType } = await import("@capacitor/haptics");
+    // İlk yükleme sürerken de tercih değişebilir.
+    if (!readFeedbackPrefs().haptics) return;
     if (kind === "selection") {
       await Haptics.selectionStart();
       await Haptics.selectionChanged();
