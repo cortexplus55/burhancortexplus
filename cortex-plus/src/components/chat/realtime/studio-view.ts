@@ -6,6 +6,9 @@ type View = Record<string, string | number | boolean>;
 export type StudioCache = {
   scope: string;
   session: Map<string, View>;
+  // A new request for an exact date/structure outranks the disk snapshot.
+  // Returning to this same board still restores its in-memory view.
+  explicitStart?: boolean;
   onSummary: (summary: string, saved: boolean | null) => void;
 };
 type Checks<T extends View> = { [P in keyof T]: (value: T[P]) => boolean };
@@ -17,6 +20,7 @@ function restore<T extends View>(cache:StudioCache | undefined, key:string, init
   if (!cache) return initial;
   try {
     const memory = cache.session.get(key);
+    if (!memory && cache.explicitStart) return initial;
     const saved = memory ? {view:memory,time:Date.now()} : cache.scope &&
       JSON.parse(localStorage.getItem(cache.scope + ":" + key) || "null");
     if (!Number.isSafeInteger(saved?.time) || saved.time > Date.now() || Date.now() - saved.time >= week) return initial;

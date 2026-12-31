@@ -288,3 +288,48 @@ it("K054 · kısa faiz sorusunda son TCMB turu öğretmene ulaşır, önceki hes
   expect(JSON.stringify(result.messages)).toContain(input.history[0].text);
   expect(JSON.stringify(result.messages)).not.toContain(input.pointedStep);
 });
+
+it.each([
+  ["Kalp kapaklarından mitral kapağı göster", "İp 50 cm"],
+  ["Berlin Duvarı 10 Kasım 1989 Potsdam geçişini göster", "9 Kasım 1989 · Potsdam · Serbest geçiş yok"],
+  ["Panama Kanalı 2016 genişlemesini göster", "1 Ekim 1979 · Colón · Geçiş dönemi başladı"],
+])("stüdyo · açık konu veya gün isteğinde önceki işareti bırakır · %s",async(text,pointedStep)=>{
+  const result = await turn(text, "Örneğe bakalım.", {pointedStep,source:{mode:"general",documentIds:[]}});
+  expect(result.messages.at(-1)?.content).toContain(text);
+  expect(JSON.stringify(result.messages)).not.toContain(pointedStep);
+});
+
+it.each(["İp 125 cm, yer çekimi 3,71 m/s², periyot 3,65 sn.", "Sol kulakçık · Kan mitral kapaktan sol karıncığa geçer.",
+  "10 Kasım 1989 · Potsdam · Berlin iklimi · Glienicke Köprüsü · Geçiş açık",
+  "Panama Kanalı · 26 Haziran 2016 · Panama şehri · Pasifik · Kanal genişletildi · İklim · Ortalama yağış"])(
+  "stüdyo · aynı seçimi sorduğunda konuşma isteği bağlamını korur · %s",async(pointedStep)=>{
+    const result=await turn("Burayı anlat", "Örneğe bakalım.", {pointedStep,source:{mode:"general",documentIds:[]}});
+    expect(result.messages.at(-1)?.content).toContain(pointedStep);
+  });
+
+it("açık bir harita günü sorulduğunda önceki kesitin cümlesini yeni günün kanıtı yapmaz",async()=>{
+  const old="9 Kasım 1989 · Potsdam · Glienicke Köprüsü · Serbest geçiş yok";
+  const result=await turn("Berlin Duvarı 10 Kasım 1989 Potsdam geçişini göster", "Örneğe bakalım.", {
+    source:{mode:"general",documentIds:[]},pointedStep:old,
+    history:[{role:"user",text:"Berlin Duvarı 9 Kasım 1989 Potsdam geçişini göster"},{role:"assistant",text:old}],
+  });
+  expect(result.messages.at(-1)?.content).toContain("10 Kasım 1989");
+  expect(JSON.stringify(result.messages)).not.toContain("9 Kasım 1989");
+});
+
+it("iki tarihi karşılaştırırken öğrencinin seçtiği ilk günü saklar", async()=>{
+  const pointedStep="9 Kasım 1989 · Potsdam · Glienicke Köprüsü · Serbest geçiş yok";
+  const text="Berlin Duvarı 10 Kasım 1989 geçişini öncekiyle karşılaştır";
+  const result=await turn(text,"Örneğe bakalım.",{source:{mode:"general",documentIds:[]},pointedStep});
+  expect(result.messages.at(-1)?.content).toContain(pointedStep);
+});
+
+it("sürgüyü değiştirdikten sonra Burayı anlat sadece yeni geçiş durumuyla yanıt ister",async()=>{
+  const selected="10 Kasım 1989 · Potsdam · Berlin iklimi · Glienicke Köprüsü · Geçiş açık";
+  const result=await turn("Bu adımı anlamadım.", "Örneğe bakalım.", {
+    source:{mode:"general",documentIds:[]},pointedStep:selected,
+    history:[{role:"user",text:"Berlin Duvarı 9 Kasım 1989 Potsdam geçişini göster"},{role:"assistant",text:"Köprü kapalı."}],
+  });
+  expect(result.messages.at(-1)?.content).toContain(selected);
+  expect(JSON.stringify(result.messages)).not.toContain("Köprü kapalı");
+});

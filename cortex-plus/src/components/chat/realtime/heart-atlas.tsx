@@ -1,7 +1,7 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
-import { chambers, heartIndex } from "@/lib/lab/heart-atlas";
+import { chambers, heartIndex, valveIndex, valves } from "@/lib/lab/heart-atlas";
 import { useReducedEffects } from "@/components/settings/motion-preference";
 import { heartModel } from "@/lib/lab/heart-model";
 import { useLightLab } from "./light-lab";
@@ -19,8 +19,10 @@ const paths = ["M32 104 C28 46 48 52 94 71 L112 127 Q142 135 133 59 Q125 10 245 
   "M248 104 Q255 55 187 70 L174 140 Q146 164 147 59 Q152 10 40 125"];
 export function HeartAtlas({topic,onPoint,cache,onPrediction}:{onPrediction?:(prediction:string)=>void;topic:string;onPoint:(step:string)=>void;cache?:StudioCache}) {
   const { light, toggle } = useLightLab();
-  const key = "heart-" + heartIndex(topic);
-  const start = useStudioStart(cache, key, {index:heartIndex(topic),lang:0,vessels:true,zoom:false,paused:false,angle:0,wall:true,prediction:""},
+  const arrow = useId();
+  const outlet = valveIndex(topic);
+  const key = (outlet < 0 ? "heart-" : "valve-") + heartIndex(topic);
+  const start = useStudioStart(cache && outlet >= 0 ? {...cache,explicitStart:true} : cache, key, {index:heartIndex(topic),lang:0,vessels:true,zoom:false,paused:false,angle:0,wall:true,prediction:""},
     {index:validIndex(3),lang:validIndex(2),vessels:validFlag,zoom:validFlag,paused:validFlag,angle:validNumber(-180,180),wall:validFlag,prediction:v=>["","aorta","pulmonary"].includes(v)});
   const [prediction,setPrediction] = useState<string>(start.prediction);
   const [index, setIndex] = useState(start.index);
@@ -61,6 +63,7 @@ export function HeartAtlas({topic,onPoint,cache,onPrediction}:{onPrediction?:(pr
       <button className="cx-call-chip" type="button" onClick={()=>setPrediction("")}>Tekrar dene</button>
     </div>}
     <div className={styles.paper}>
+      <p aria-live="polite">{index+1} · {selected.name[lang]} → {valves[index][lang]}</p>
       <svg className={styles.diagram} role="group" aria-label={model ? "Şematik kalp modeli, dönüş " + angle + " derece" : "Önden görünüm, hastanın sağı solda. Şematik dolaşım."}
         style={{touchAction:model?"pan-y":"auto"}}
         onPointerDown={e=>{
@@ -93,8 +96,13 @@ export function HeartAtlas({topic,onPoint,cache,onPrediction}:{onPrediction?:(pr
         </g>
         {vessels && <g fill="none" strokeWidth="3" strokeLinecap="round">
           {(model?.paths ?? paths).map((d,i)=><g key={d} stroke={i?"#ad3853":"#2166b5"}>
+            <defs>
+              <marker id={arrow+i} markerWidth="5" markerHeight="5" orient="auto" refX="4" refY="2.5">
+                <path d="M0 0L5 2.5L0 5Z" fill={i?"#ad3853":"#2166b5"} stroke="none"/>
+              </marker>
+            </defs>
             <path d={d} opacity=".3" />
-            <path d={d} strokeDasharray="3 13" className={paused||reduced?"":styles.flow} />
+            <path d={d} markerEnd={"url(#"+arrow+i+")"} strokeDasharray="3 13" className={paused||reduced?"":styles.flow} />
           </g>)}
           <g fill="currentColor"><text x={27} y={148}>Vücut</text><text x={247} y={125}>Akciğer</text></g>
         </g>}
@@ -130,6 +138,6 @@ export function HeartAtlas({topic,onPoint,cache,onPrediction}:{onPrediction?:(pr
       </select>
     </div>
     <p aria-live="polite">{selected.tip}</p>
-    <small>{model?"3B öğretim modeli · Sıfır derecede önden görünüm":"Önden görünüm"} · Akış sırasını gösteren şema, ölçeksiz. <ExternalAnchor className="underline" href="https://www.nhlbi.nih.gov/health/heart/blood-flow">NHLBI</ExternalAnchor></small>
+    <small>{model?"3B öğretim modeli · Sıfır derecede önden görünüm":"Önden görünüm"} · Akış sırasını gösteren şema, ölçeksiz. Numaralar odacıkları gösterir. Kapak konumları çizilmedi. <ExternalAnchor className="underline" href="https://www.nhlbi.nih.gov/health/heart/blood-flow">NHLBI</ExternalAnchor></small>
   </div>;
 }

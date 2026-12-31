@@ -15,7 +15,7 @@ export function projectile(angle: number) {
   const fmt = (n: number) => n.toLocaleString("tr", { maximumFractionDigits: 2 });
   return {
     duration, distance, height,
-    summary: "Eğik atış. Aynı düzeyde, hava direnci yok. 20 m/s, " + angle + "°. Menzil " + fmt(distance) +
+    summary: "Eğik atış. Aynı düzeyde, hava direnci yok. İlk hız 20 m/s, g = 9,81 m/s², " + angle + "°. Menzil " + fmt(distance) +
       " m, tepe " + fmt(height) + " m, süre " + fmt(duration) + " s.",
   };
 }

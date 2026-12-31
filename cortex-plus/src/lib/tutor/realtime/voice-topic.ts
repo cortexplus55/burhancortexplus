@@ -1,3 +1,5 @@
+import { heartLabFor } from "@/lib/lab/heart-atlas";
+import { historyLabFor } from "@/lib/lab/history-lab";
 import { explanationOnly, policyRateTopic, simpleInterestExample } from "@/lib/lab/lesson-experiment";
 import type { VoiceHistoryTurn } from "../realtime-instructions";
 
@@ -23,6 +25,8 @@ export function correctLessonTerm(text: string): string {
 export function newStudioRequest(text: string) {
   const cue = text.trim().toLocaleLowerCase("tr").replace(/[.!?…]+$/u, "").trim();
   if (/^(?:bu |bunu |burayı |burada |şu |şunu )/u.test(cue)) return false;
+  if ((heartLabFor(cue) || historyLabFor(cue, "")) && !/karşılaştır|kıyasla|arasındaki fark|öncekiyle|bir önceki/u.test(cue) &&
+    /(?:^|\s)(?:anlat|göster|öğret|açıkla|geçelim|dön|incele|nasıl|nedir|ne zaman|hangi|neden)\p{L}*(?=\s|$)/u.test(cue)) return true;
   return explanationOnly(cue) || simpleInterestExample(cue) || policyRateTopic(cue) ||
     /^(?:(?:bilge|hocam|şimdi|bana)[ ,]+)*(?:fonksiyon|kuvvet|hücre|eğik atış|sarka[çc]|python|javascript|html|css|ingilizce|almanca|fransızca|ispanyolca)\p{L}*(?: [\p{L}]+){0,5} (?:anlat|göster|öğret|çalışalım|yapalım|geçelim|dön)$/u.test(cue);
 }

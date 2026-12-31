@@ -10,7 +10,7 @@ export type Swing = { length: number; g: number; prediction: string };
 const base = { length: 50, g: 9.81, prediction: "" };
 function label(v: Swing) {
   return "İp " + v.length + " cm, yer çekimi " + v.g.toLocaleString("tr") +
-    " m/s², periyot " + period(v.length, v.g).toFixed(2).replace(".",",") + " sn.";
+    " m/s², periyot " + period(v.length, v.g).toFixed(2).replace(".",",") + " sn. Başlangıçta 9° açıdan serbest bırakılır.";
 }
 export function PendulumLab({draft, onSave, onPoint}: {
   draft: Swing | null; onSave:(s:Swing|null)=>void; onPoint:(s:string)=>void;
@@ -26,18 +26,30 @@ export function PendulumLab({draft, onSave, onPoint}: {
   useLayoutEffect(() => {
     const node = line.current;
     if (!node || typeof requestAnimationFrame === "undefined") return;
-    let last = 0;
+    // Phase belongs to this run. Do not slow the simulation down on sparse frames.
+    let last: number | null = null;
     let frame = 0;
     function draw(now:number) {
-      if (last) elapsed.current += Math.min(now - last, 100) / 1000 / cycle;
+      if (last !== null) elapsed.current += (now - last) / 1000 / cycle;
       last = now;
       node?.setAttribute("transform", "rotate(" + pendulumAt(elapsed.current, 1) + " 100 8)");
       if (!stopped) frame = requestAnimationFrame(draw);
     }
-    draw(0);
-    return () => cancelAnimationFrame(frame);
+    function suspend() { last = null; }
+    node.setAttribute("transform", "rotate(" + pendulumAt(elapsed.current, 1) + " 100 8)");
+    if (stopped) return;
+    frame = requestAnimationFrame(draw);
+    document.addEventListener("visibilitychange", suspend);
+    return () => {
+      document.removeEventListener("visibilitychange", suspend);
+      cancelAnimationFrame(frame);
+    };
   }, [cycle, stopped, light]);
   function change(next:Swing | null) {
+    if (!next) {
+      elapsed.current = 0;
+      line.current?.setAttribute("transform", "rotate(9 100 8)");
+    }
     onSave(next);
     onPoint("Basit sarkaç. " + label(next ?? base));
   }
@@ -60,7 +72,7 @@ export function PendulumLab({draft, onSave, onPoint}: {
         </g>
       </svg>
       <div><strong>{cycle.toFixed(2).replace(".",",")} sn</strong> · Tam salınım
-        <p>Küçük açı yaklaşımı</p><p>T ≈ 2π√(L/g)</p>
+        <p>Küçük açı yaklaşımı · İlk açı 9°</p><p>T ≈ 2π√(L/g)</p>
         <button type="button" className="cx-call-chip min-h-11" onClick={()=>setPaused(!stopped)}>{stopped?"Oynat":"Duraklat"}</button>
       </div>
     </div>}

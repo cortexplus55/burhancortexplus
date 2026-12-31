@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
-import { airliftDates, airliftFor, canalFor, historyScene, historySources, initialCanal, initialHistory, milestones, type HistoryState } from "@/lib/lab/history-lab";
+import { airliftDates, airliftFor, canalFor, historyScene, historySources, initialCanal, initialHistory, milestones, periodRequest, type HistoryState } from "@/lib/lab/history-lab";
 import { type StudioCache, useSaveStudio, useStudioStart, validFlag, validIndex } from "./studio-view";
 import css from "./history-lab.module.css";
 
@@ -20,10 +20,23 @@ function useSelectedPeriod({ switching, onPoint }: SceneProps, summary: string) 
 }
 
 function airliftStep(topic:string) {
-  return /1949/u.test(topic) ? 2 : /24 haziran/iu.test(topic) ? 0 : 1;
+  return periodRequest(topic, airliftDates).step ?? (/1949/u.test(topic) ? 2 : 1);
 }
 
 export function HistoryLab(props: HistoryProps) {
+  const dates = canalFor(props.topic) ? canalDates : airliftFor(props.topic) ? airliftDates : milestones;
+  const request = periodRequest(props.topic, dates);
+  if (request.unavailable) {
+    return <section className={css.lab} role="status">
+      <p>İstediğin tarih için doğrulanmış bir harita yok. Şu olay günlerinden birini sorabilirsin.</p>
+      <p>{dates.map(item=>item.date).join(" · ")}</p>
+    </section>;
+  }
+  const cache = props.cache && request.explicit ? { ...props.cache, explicitStart:true } : props.cache;
+  return <Timeline {...props} cache={cache} />;
+}
+
+function Timeline(props:HistoryProps) {
   if (canalFor(props.topic)) {
     const initial = initialCanal(props.topic, canalDates);
     const key = ["panama", initial.step, +initial.atlantic, +initial.climate].join("-");

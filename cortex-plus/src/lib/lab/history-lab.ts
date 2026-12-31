@@ -44,13 +44,30 @@ export function historyLabFor(question: string, title: string) {
     && (canalFor(text) || airliftFor(text) || /berlin (?:duvar|mauer)|berlin.{0,28}(?:1961|1989|1990|bölünme|birleşme)|(?:doğu|batı) berlin|glienicke köpr|almanya.{0,16}(?:yeniden birleş|birleş.{0,12}1990)|bornholmer stra/u.test(text));
 }
 
+// The timeline contains snapshots, not a continuous reconstruction.
+// Never substitute the first milestone for an unsupported day or year.
+const months = "ocak şubat mart nisan mayıs haziran temmuz ağustos eylül ekim kasım aralık".split(" ");
+export function periodRequest(topic:string, dates:readonly {date:string}[]) {
+  const text = normalized(topic);
+  const iso = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/u);
+  const numeric = iso ? [iso[0],iso[3],iso[2]] : text.match(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/u);
+  const named = text.match(/\b(\d{1,2})\s+(ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık)(?!\p{L})/u);
+  const day = numeric ? Number(numeric[1]) + " " + months[Number(numeric[2])-1]
+    : named ? Number(named[1]) + " " + named[2] : "";
+  const years: string[] = text.match(/\b\d{4}\b/gu) ?? [];
+  const unsupported = years.some(year=>!dates.some(item=>item.date.endsWith(year)));
+  const step = day ? dates.findIndex(item=>normalized(item.date).startsWith(day+" ") &&
+    (!years.length || item.date.endsWith(years[0]))) : undefined;
+  return { explicit: !!day || years.length>0, unavailable: unsupported || step === -1, step };
+}
+
 export function initialHistory(topic:string): HistoryState {
   const text = normalized(topic);
   const city = /potsdam|glienicke/u.test(text) ? "Potsdam" : "Berlin";
-  const step = /1961/u.test(text) ? 0 : /1990/u.test(text) ? 3 : /9 kasım/u.test(text) ? 1 :
-    /10 kasım/u.test(text) || city === "Potsdam" ? 2 : /1989|yıkıl|düştü|açıldı/u.test(text) ? 1 :
+  const step = /1961/u.test(text) ? 0 : /1990/u.test(text) ? 3 : city === "Potsdam" ? 2 :
+    /1989|yıkıl|düştü|açıldı/u.test(text) ? 1 :
       /birleş/u.test(text) ? 3 : 0;
-  return { step, city, climate: text.includes("iklim") };
+  return { step: periodRequest(text,milestones).step ?? step, city, climate: text.includes("iklim") };
 }
 
 export function historyScene(state:HistoryState) {
@@ -94,7 +111,7 @@ export function initialCanal(topic: string, dates: readonly {date: string; match
   const year = text.match(/\b\d{4}\b/gu)?.find(n => years.includes(n));
   const step = year ? years.indexOf(year) : dates.findIndex(event => event.match.test(text));
   return {
-    step: Math.max(0, step),
+    step: Math.max(0, periodRequest(text, dates).step ?? step),
     atlantic: !/pasifik|panama şehri|panama kent|cocol[íi]/u.test(text),
     climate: /[ıi]klim|yağış|yağmur|kuraklık/u.test(text),
   };

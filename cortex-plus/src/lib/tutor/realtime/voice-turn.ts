@@ -7,6 +7,7 @@ import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./
 import { readBoardCommand } from "./board-command";
 import { practiceExample } from "./practice-examples";
 import { voiceCommand } from "./voice-command";
+import { historyLabFor } from "@/lib/lab/history-lab";
 import { correctLessonTerm, newStudioRequest, voiceFocus } from "./voice-topic";
 import { smallCalculation } from "./small-calculation";
 import { stepArithmeticIssues } from "@/lib/solve/step-arithmetic";
@@ -590,7 +591,8 @@ export async function runVoiceTurn(
       .catch(() => undefined);
   };
   const focus = voiceFocus(userText, [...input.seedHistory, ...input.history]);
-  if (input.pointedStep && (focus.changed || (!uncertain.length && newStudioRequest(userText)))) input = { ...input, pointedStep: undefined };
+  const newActivity = !uncertain.length && newStudioRequest(userText);
+  if (input.pointedStep && (focus.changed || newActivity)) input = { ...input, pointedStep: undefined };
   const plan = planGrounding({ text: userText, uncertain });
   const { source } = input;
   const askedForNotes = plan.documents;
@@ -673,7 +675,14 @@ export async function runVoiceTurn(
   const directExplanation = !input.imageDataUrl && !grounding &&
     directVoiceExplanation(userText, last?.role === "assistant" ? last.text : undefined);
   // Kaynağı daraltınca önceki dosyanın sayıları yeni alıntının yanına taşınmasın.
-  const isolate = selection?.named || (focus.changed && !input.imageDataUrl && !input.pointedStep) || (source?.mode === "mixed" && !plan.documents &&
+  // Keep comparison and selected-document turns intact. A fresh, dated map
+  // must not inherit the prior day's answer as context for the new event.
+  const selectedMap = input.pointedStep &&
+    /^(?:Panama Kanalı · |\d{1,2} \p{L}+ \d{4} · (?:Berlin|Potsdam|Batı Berlin|Batıdaki işgal bölgeleri) · )/u.test(input.pointedStep) &&
+    /^(?:bu adımı anlamadım|burayı anlat|bu adımı açıkla)[.?!]*$/u.test(userText.toLocaleLowerCase("tr").trim());
+  const datedMap = !uncertain.length && !plan.documents && !input.imageDataUrl &&
+    (selectedMap || (newActivity && /\b\d{4}\b/u.test(userText) && historyLabFor(userText, "")));
+  const isolate = datedMap || selection?.named || (focus.changed && !input.imageDataUrl && !input.pointedStep) || (source?.mode === "mixed" && !plan.documents &&
     (independentVoiceQuestion(userText) || /genel olarak|genel bilgi/iu.test(userText)));
   // Suppress conflicting passive prep metadata, never the safety rules or
   // restrictions set by the student's active exercise.

@@ -76,9 +76,10 @@ function ScopedBoard({ scope, prepId, lessonAttemptId, board, onPoint, onLeaveSt
   const match = card?.match;
   const matchId = useId();
   const panelId = useId();
-  // A prior card can outlive the question. Never pick an unrelated lab from
-  // its title while the student is asking about interest rates.
-  const subject = /faiz/iu.test(question) ? "" : title;
+  // An explicit new subject or date takes precedence over a prior card.
+  const direct = /faiz/iu.test(question) || heartLabFor(question) || historyLabFor(question, "")
+    || asksProjectile(question) || asksPendulum(question);
+  const subject = direct ? "" : title;
   const topic = question + " " + subject;
   const canExplore = !explanationOnly(question) && process.env.NEXT_PUBLIC_BILGE_LABS === "on" && board.complete !== false && onPoint &&
     !/cevabı (?:verme|söyleme)|ipucu|ben çözeyim/u.test(topic.toLocaleLowerCase("tr"));
