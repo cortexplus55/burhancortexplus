@@ -43,10 +43,21 @@ function fullUseAccepted(review, sha) {
 // same protected, tested writer. Recheck the counts at every manual step.
 export function writerReady(writer, sha) {
   const db = writer?.snapshot;
+  const review = writer?.zeroCreditReview;
+  // No debit can mean no financial exposure, never proof of a delivered episode.
+  // Keep independent delivery review outside the financial ledger and CI logs.
+  if (!Number.isSafeInteger(db?.zeroCreditUnconfirmed) || db.zeroCreditUnconfirmed < 0) return false;
+  if ((db.zeroCreditUnconfirmed > 0 || review !== undefined) && (review?.sha !== sha ||
+      review?.reviewed !== db.zeroCreditUnconfirmed || review?.unknownDeliveries !== 0)) return false;
+  // Only entirely expired, accounted-for drafts may remain. An old tab is
+  // independently counted by the routing/drain observation, even after expiry.
+  if (!Number.isSafeInteger(db.expiredLegacyExams) || db.expiredLegacyExams < 0 ||
+      db.unhandedLegacyExams !== db.expiredLegacyExams ||
+      db.unknownLegacyDeadlines !== 0 || db.graceLegacyExams !== 0) return false;
   return typeof sha === "string" && /^[a-f0-9]{40}$/.test(sha) && writer?.sha === sha &&
     writer.legacySessions === 0 && writer.legacyWorkers === 0 && writer.refreshVerified === true &&
     db?.guards === true && db.pendingLegacy === 0 && db.unresolvedLegacy === 0 && db.openLegacyExams === 0 &&
-    ["lesson", "exam", "podcast", "board", "worker", "callback", "rollback"]
+    ["lesson", "exam", "podcast", "board", "worker", "callback", "direct", "rollback"]
       .every(route => writer.routes?.[route] === sha);
 }
 

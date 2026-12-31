@@ -14,6 +14,7 @@ const wallet = sql("20261203120000_merkezi_kredi_sistemi");
 export const fixture = [
   section(init, "CREATE TABLE public.credit_wallets", "CREATE TABLE public.payments"),
   section(sql("20260923120001_uat_credit_atomicity"), "ALTER TABLE public.credit_ledger", "-- UAT hardening"),
+  section(sql("20260925180000_admin_credit_bypass"), "ALTER TABLE public.credit_reservations", "CREATE OR REPLACE FUNCTION public.credit_reserve("),
   "ALTER TABLE credit_reservations ADD COLUMN free_spent integer NOT NULL DEFAULT 0;",
   "CREATE FUNCTION public.is_admin(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;",
   "CREATE TABLE admin_free_preview(user_id uuid PRIMARY KEY);",
@@ -36,3 +37,18 @@ export const forward = [
 ].map(sql).join("\n");
 
 export const snapshot = readFileSync("scripts/writer-snapshot.sql", "utf8");
+
+// Entirely synthetic. These records predate ledger_key and the handoff table.
+export function legacyExamples(owner) {
+  return `
+    INSERT INTO credit_reservations(user_id,action_code,idempotency_key,amount,status)
+      SELECT ${owner},'PODCAST_GENERATE','studio-podcast:'||${owner}||':'||gen_random_uuid(),0,'committed'
+      FROM generate_series(1,8);
+    INSERT INTO practice_exams(user_id,title,duration_minutes,started_at,deadline_at)
+      SELECT ${owner},'Deneme '||i,40,now()-interval '2 days',
+        CASE WHEN i<=11 THEN now()-interval '2 days'+interval '40 minutes' END
+      FROM generate_series(1,12) i;
+    INSERT INTO practice_exam_attempts(exam_id,user_id,answers)
+      SELECT id,user_id,CASE WHEN title='Deneme 1' THEN '{"q":"Işık"}'::jsonb ELSE '{}'::jsonb END
+      FROM practice_exams WHERE user_id=${owner} AND title LIKE 'Deneme %';`;
+}

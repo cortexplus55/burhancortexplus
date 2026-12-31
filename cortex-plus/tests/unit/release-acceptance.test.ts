@@ -10,8 +10,9 @@ import { PLAN_CREDIT_GRANTS, TOPUP_PACKS } from "../../src/lib/credits/config";
 const sha = "a".repeat(40);
 const writer = {
   sha, legacyWorkers: 0, legacySessions: 0, refreshVerified: true,
-  routes: { exam: sha, podcast: sha, lesson: sha, board: sha, callback: sha, worker: sha, rollback: sha },
-  snapshot: { guards: true, pendingLegacy: 0, unresolvedLegacy: 0, openLegacyExams: 0 },
+  routes: { exam: sha, podcast: sha, lesson: sha, board: sha, callback: sha, worker: sha, direct: sha, rollback: sha },
+  snapshot: { guards: true, pendingLegacy: 0, unresolvedLegacy: 0, zeroCreditUnconfirmed: 0,
+    unhandedLegacyExams: 0, openLegacyExams: 0, graceLegacyExams: 0, expiredLegacyExams: 0, unknownLegacyDeadlines: 0 },
 };
 const acceptedDecisions = [
   ...Array.from({length:100},(_, i) => "K" + String(i+1).padStart(3,"0")),
@@ -178,6 +179,34 @@ it("K097 · sayımlar ve her yolun sürümü olmadan eski onaylar tek başına %
   }
 });
 
+it("K097 · süre dolması tek başına oturumu kapatmaz, sıfır tutar teslim yerine geçmez", () => {
+  const expired = { ...writer.snapshot, unhandedLegacyExams: 11, expiredLegacyExams: 11 };
+  const check = (fields: object, extra = {}) =>
+    accepted({ ...record, writer: { ...writer, ...extra, snapshot: { ...expired, ...fields } } }, sha, rollout);
+  expect(check({})).toBe(true);
+  expect(check({}, { legacySessions: 1 })).toBe(false);
+  for (const field of ["unknownLegacyDeadlines","openLegacyExams","graceLegacyExams"]) {
+    expect(check({ unhandedLegacyExams: 12, [field]: 1 })).toBe(false);
+  }
+  for (const value of [null, undefined, "0", -1, 0.5, Infinity]) {
+    expect(check({ zeroCreditUnconfirmed: value })).toBe(false);
+    expect(check({ expiredLegacyExams: value, unhandedLegacyExams: value })).toBe(false);
+    expect(check({ unknownLegacyDeadlines: value })).toBe(false);
+    expect(check({ graceLegacyExams: value })).toBe(false);
+  }
+  expect(check({ unhandedLegacyExams: 12 })).toBe(false);
+  const free = { zeroCreditUnconfirmed: 8 };
+  const review = { sha, reviewed: 8, unknownDeliveries: 0 };
+  expect(check(free)).toBe(false);
+  expect(check(free, { zeroCreditReview: review })).toBe(true);
+  for (const change of [{ reviewed: 7 }, { sha: "b".repeat(40) }, { unknownDeliveries: 1 }]) {
+    expect(check(free, { zeroCreditReview: { ...review, ...change } })).toBe(false);
+  }
+  for (const unresolved of [{ unresolvedLegacy: 1 }, { unhandedLegacyExams: 12, unknownLegacyDeadlines: 1 }]) {
+    expect(check({ ...free, ...unresolved }, { zeroCreditReview: review })).toBe(false);
+  }
+});
+
 it("10.10 · %5'teki durdurma %25 ve %100 için geçerli, eski yazıcı ve belirsiz teslim engel", () => {
   const first = { percent: 5, sha, writer, critical: 0, high: 0, unknownDeliveries: 0, legacyWritesBlocked: true,
     singleWriterVerified: true, sessionsIntact: true, ledgerReconciled: true,
@@ -198,6 +227,13 @@ it("10.10 · %5'teki durdurma %25 ve %100 için geçerli, eski yazıcı ve belir
   const uncertain = { ...first, writer: { ...writer, snapshot: { ...writer.snapshot, unresolvedLegacy: 1 } } };
   check(25, [uncertain]);
   check(100, [uncertain, next]);
+  for (const change of [{ legacySessions: 1 }, { routes: { ...writer.routes, direct: undefined } },
+    { snapshot: { ...writer.snapshot, unhandedLegacyExams: 1, unknownLegacyDeadlines: 1 } },
+    { snapshot: { ...writer.snapshot, zeroCreditUnconfirmed: 1 } }]) {
+    const held = { ...first, writer: { ...writer, ...change } };
+    check(25, [held]);
+    check(100, [held, next]);
+  }
   check(100, [first, { ...next, writer: { ...writer, legacyWorkers: 1 } }]);
   check(25, [first], false, { ...record, retryReview: false });
   check(25, [first], false, { ...record, gallery: false });

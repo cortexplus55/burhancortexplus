@@ -1,0 +1,6 @@
+Aynı 8+12 yapay kayıt · önce
+PostgreSQL 17.12 (Debian 17.12-0+deb13u1) loopback SCRAM, synthetic parents
+{"guards": true, "pendingLegacy": 0, "openLegacyExams": 12, "unresolvedLegacy": 8}
+Sonra
+PostgreSQL 17.12 (Debian 17.12-0+deb13u1) loopback SCRAM, synthetic parents
+{"guards": true, "pendingLegacy": 0, "openLegacyExams": 0, "graceLegacyExams": 0, "unresolvedLegacy": 0, "expiredLegacyExams": 11, "unhandedLegacyExams": 12, "zeroCreditUnconfirmed": 8, "unknownLegacyDeadlines": 1}

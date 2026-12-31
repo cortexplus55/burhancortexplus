@@ -1,0 +1,181 @@
+PostgreSQL 17.12 (Debian 17.12-0+deb13u1) loopback SCRAM, synthetic parents
+query exam_prep_node_attempts eq.active 1
+old {"event":"schema_missing","missing":["Merkezi kredi: cüzdan havuzları","Davet çarpanı"]}
+
+query exam_prep_node_attempts eq.active 1
+query exam_prep_node_attempts null 0
+query exam_prep_node_attempts eq.completed 0
+capture ders
+query practice_exams null 1
+query practice_exam_questions null 2
+query practice_exam_questions null 2
+query practice_exams null 1
+query exam_prep_node_attempts null 0
+query exam_prep_node_attempts eq.completed 0
+PORT 3178 old -> 3181 POST /api/learning/exam/session start 200
+old ready {
+  ui: 'old',
+  routed: 'old',
+  a: 80,
+  b: 13,
+  grade: null,
+  debits: 0,
+  answers: null,
+  started: '2026-12-31T14:23:05.594+00:00',
+  attempts: 0,
+  deadline: '2026-12-31T15:03:05.594+00:00',
+  podcasts: 0
+}
+query practice_exams null 1
+PORT 3178 old -> 3181 POST /api/learning/exam/session save 200
+capture eski
+old saved {
+  a: 80,
+  b: 13,
+  grade: null,
+  debits: 0,
+  answers: { '00000000-0000-4000-8000-000000007001': 'Işık' },
+  started: '2026-12-31T14:23:05.594+00:00',
+  attempts: 1,
+  deadline: '2026-12-31T15:03:05.594+00:00',
+  podcasts: 0
+}
+SNAP {
+  guards: true,
+  pendingLegacy: 0,
+  openLegacyExams: 1,
+  graceLegacyExams: 0,
+  unresolvedLegacy: 0,
+  expiredLegacyExams: 0,
+  unhandedLegacyExams: 1,
+  zeroCreditUnconfirmed: 0,
+  unknownLegacyDeadlines: 0
+}
+PORT 3178 old -> 3182 POST /api/learning/exam/session save 409
+blocked 409
+PORT 3178 old -> 3182 POST /api/learning/exam/session save 409
+capture yenile
+PORT 3178 old -> 3182 POST /api/learning/exam/grade - 409
+capture teslim
+PORT 3178 old -> 3182 POST /api/learning/podcast/generate - 400
+PORT 3178 old -> 3182 POST /api/learning/podcast/generate - 409
+PORT 3178 old -> 3182 POST /api/cron/prep-jobs - 200
+PORT 3178 old -> 3182 POST /api/payments/paytr/callback - 400
+WORKER empty queue [ 'release_expired_prep_jobs', 'claim_prep_jobs' ] CALLBACK unsigned INVALID
+query practice_exams null 1
+query practice_exam_questions null 2
+query practice_exam_questions null 2
+next {"event":"schema_missing","missing":["Merkezi kredi: cüzdan havuzları","Davet çarpanı"]}
+
+query practice_exams null 1
+PORT 3178 next -> 3182 POST /api/learning/exam/session start 200
+PORT 3178 next -> 3182 POST /api/learning/exam/session save 200
+capture yeni
+new saved {
+  a: 80,
+  b: 13,
+  grade: null,
+  debits: 0,
+  answers: {
+    '00000000-0000-4000-8000-000000007001': 'Işık',
+    '00000000-0000-4000-8000-000000007002': 'Karbondioksit'
+  },
+  started: '2026-12-31T14:23:05.594+00:00',
+  attempts: 1,
+  deadline: '2026-12-31T15:03:05.594+00:00',
+  podcasts: 0
+}
+query practice_exams null 1
+P0421 blocked
+negative unpinned {
+  status: 200,
+  body: { ok: true, savedAt: '2026-12-31T14:23:11.161Z', timeLeftSec: 2394 },
+  writer: undefined
+}
+SNAP {
+  guards: true,
+  pendingLegacy: 0,
+  openLegacyExams: 0,
+  graceLegacyExams: 0,
+  unresolvedLegacy: 0,
+  expiredLegacyExams: 0,
+  unhandedLegacyExams: 0,
+  zeroCreditUnconfirmed: 0,
+  unknownLegacyDeadlines: 0
+}
+PORT 3178 next -> 3182 POST /api/learning/podcast/generate - 409
+PORT 3178 next -> 3182 POST /api/learning/podcast/generate - 200
+replay 200 9b0f7e8e-c66c-5c21-a63a-d4d7df7c8d90 0
+query practice_exams null 1
+query practice_exam_questions null 2
+query practice_exam_questions null 2
+PORT 3178 old -> 3182 POST /api/learning/exam/session start 409
+capture geri
+PORT 3178 old -> 3182 POST /api/learning/exam/session save 409
+rollback 409 exam_update_required next
+PORT 3178 old -> 3182 POST /api/cron/prep-jobs - 200
+PORT 3178 old -> 3182 POST /api/payments/paytr/callback - 400
+WORKER empty queue [ 'release_expired_prep_jobs', 'claim_prep_jobs' ] CALLBACK unsigned INVALID
+before stop legacy ingress, held tab true
+PORT 3181 old -> 3182 POST /api/learning/exam/session save 409
+PORT 3181 old -> 3182 POST /api/learning/podcast/generate - 200
+next security_event {"kind":"cross_origin_blocked","path":"/api/learning/exam/session","origin":"http://127.0.0.1:3181"}
+
+PORT 3181 old -> 3182 POST /api/learning/exam/session save 403
+old-origin 403 cross_origin_blocked
+PORT 3181 old -> 3182 POST /api/cron/prep-jobs - 200
+PORT 3181 old -> 3182 POST /api/payments/paytr/callback - 400
+WORKER empty queue [ 'release_expired_prep_jobs', 'claim_prep_jobs' ] CALLBACK unsigned INVALID
+PORT 3178 old -> 3182 POST /api/learning/podcast/generate - 200
+capture ders-son
+query practice_exams null 1
+query practice_exam_questions null 2
+query practice_exam_questions null 2
+query practice_exams null 1
+PORT 3178 next -> 3182 POST /api/learning/exam/session start 200
+capture yeniden
+query practice_exams null 0
+PORT 3178 next -> 3182 POST /api/learning/exam/session start 404
+PORT 3178 next -> 3182 POST /api/learning/podcast/generate - 409
+B 404 409
+preserved {
+  a: 65,
+  b: 13,
+  grade: null,
+  debits: 1,
+  answers: {
+    '00000000-0000-4000-8000-000000007001': 'Işık',
+    '00000000-0000-4000-8000-000000007002': 'Karbondioksit'
+  },
+  started: '2026-12-31T14:23:05.594+00:00',
+  attempts: 1,
+  deadline: '2026-12-31T15:03:05.594+00:00',
+  podcasts: 1
+}
+SNAP {
+  guards: true,
+  pendingLegacy: 0,
+  openLegacyExams: 0,
+  graceLegacyExams: 0,
+  unresolvedLegacy: 0,
+  expiredLegacyExams: 11,
+  unhandedLegacyExams: 12,
+  zeroCreditUnconfirmed: 0,
+  unknownLegacyDeadlines: 1
+}
+PORT 3178 next -> 3182 POST /api/learning/exam/session save 409
+query practice_exams null 1
+PORT 3178 next -> 3182 POST /api/learning/exam/session start 200
+PORT 3178 next -> 3182 POST /api/learning/exam/session save 409
+EXPIRED Deneme 1 0 { q: 'Işık' } expired
+query practice_exams null 1
+PORT 3178 next -> 3182 POST /api/learning/exam/session start 200
+PORT 3178 next -> 3182 POST /api/learning/exam/session save 409
+query practice_exams null 1
+PORT 3178 next -> 3182 POST /api/learning/exam/session start 200
+PORT 3178 next -> 3182 POST /api/learning/exam/session save 409
+EXPIRED Deneme 2 0 {} expired
+query practice_exams null 1
+PORT 3178 next -> 3182 POST /api/learning/exam/session start 200
+protected responses 32 foreign upstream 0
+PASS
