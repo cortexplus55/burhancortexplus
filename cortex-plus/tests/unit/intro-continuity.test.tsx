@@ -146,3 +146,33 @@ it("61 · geri yüklenen seçimi ilk anda kontrol etmek açıklamayı geri kapat
   expect(finish).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Testi bitir" })).toBeTruthy();
 });
+
+it("61 · şık ve açıklama açılırken eylem düğmesinin altında kaydırma sürmez", async () => {
+  const api = vi.fn().mockResolvedValueOnce(Response.json(start));
+  vi.stubGlobal("fetch", api);
+  const scrolls: { card: boolean; options?: ScrollIntoViewOptions }[] = [];
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value(this: HTMLElement, options?: ScrollIntoViewOptions) {
+      scrolls.push({ card: this.matches(".cp-quiz-feedback"), options });
+    },
+  });
+  try {
+    render(quiz);
+    await screen.findByText("Soru 1 / 3");
+    pick(0);
+    tap("Kontrol et");
+    expect(scrolls).toEqual([
+      { card: false, options: { block: "nearest", behavior: "instant" } },
+      { card: true, options: { block: "nearest", behavior: "instant" } },
+    ]);
+    tap("Devam et");
+    expect(screen.getByText("Soru 2 / 3")).toBeTruthy();
+    expect(JSON.parse(sessionStorage.getItem(key)!)).toEqual({ cursor: 1, picks: [[0], []] });
+    expect(api).toHaveBeenCalledOnce();
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", original);
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
+});

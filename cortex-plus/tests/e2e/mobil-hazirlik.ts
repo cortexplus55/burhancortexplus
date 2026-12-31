@@ -51,7 +51,7 @@ const responses: Record<string, unknown> = {
 
 
 /** Örnek yanıtlar sadece tarayıcı testinde. Düğmelerin tamamı uygulamanın kendi bileşenlerini çalıştırır. */
-export async function open(page: Page, id: PrepScreen) {
+export async function openPrepPage(page: Page, id: PrepScreen) {
   await page.route((url) => Object.prototype.hasOwnProperty.call(responses, url.pathname), (route) =>
     route.fulfill({ json: responses[new URL(route.request().url()).pathname] }));
   if (id === 61) {
@@ -72,6 +72,10 @@ export async function open(page: Page, id: PrepScreen) {
   await page.goto(`/e2e/mobil-hazirlik?ekran=${scenarios[id]}`);
   await page.locator(".cp-sor-root").waitFor();
   await page.evaluate(() => document.fonts.ready);
+}
+
+export async function open(page: Page, id: PrepScreen) {
+  await openPrepPage(page, id);
   if (id === 32) await page.locator(".exam-study-plan").getByText(/Merdivenin uzunluğu/).waitFor();
   if (id === 48) {
     await page.getByRole("button", { name: "Zor soruları aç" }).click();

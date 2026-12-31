@@ -2159,6 +2159,13 @@
   [data-cp-screen="41"] .mock-exam-card button[data-cx-option] + button[data-cx-option] { margin-top: 6px; }
 }
 
+/* Tanışma testinde açıklamanın son satırı, menünün üstündeki eylem çubuğunun altında kalmasın. */
+@media screen and (max-width: 900px) and (min-height: 641px) {
+  .cp-sor-root:has(.cp-sor-bottomnav) [data-cp-screen="61"] .cp-quiz-feedback {
+    scroll-margin-bottom: calc(28px + 84px);
+  }
+}
+
 /* Kısa pencerede sabit bir ikinci alt çubuk, soruyu ya da seçenekleri kapatmasın. */
 @media screen and (max-width: 900px) and (max-height: 640px),
        screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {

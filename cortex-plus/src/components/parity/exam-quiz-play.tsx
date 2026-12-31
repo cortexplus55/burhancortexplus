@@ -40,6 +40,7 @@ export function ExamQuizPlay({
   checkError = null,
   finishError,
   eliminated,
+  instantReveal = false,
   stepMotion = false,
 }: {
   questions: PublicQuizQuestion[];
@@ -90,6 +91,8 @@ export function ExamQuizPlay({
   finishError?: string | null;
   /** "İki Şık Arasında Kaldım" ile elenen çeldiriciler (Faz 5 §3.1): üstü çizili, seçilemez. */
   eliminated?: readonly string[];
+  /** Tanışma testinde şık ve açıklama açılınca eylem çubuğu dokunuş sırasında kaymasın. */
+  instantReveal?: boolean;
   /** Sinematik soru geçişi (5 Aralık 2026): yeni soru sağdan kayarak gelir. Yalnız yol testinde verilir. */
   stepMotion?: boolean;
 }) {
@@ -132,8 +135,8 @@ export function ExamQuizPlay({
     const seen = seenSelection.current;
     seenSelection.current = { index, key: selectedKey };
     if (seen.index !== index || seen.key === selectedKey || !selectedKey || revealed) return;
-    revealInView(twoSlotRef.current ?? optionsRef.current);
-  }, [index, selectedKey, revealed]);
+    revealInView(twoSlotRef.current ?? optionsRef.current, instantReveal);
+  }, [index, selectedKey, revealed, instantReveal]);
   const feedbackRef = useRef<HTMLDivElement | null>(null);
   const feedbackOpen = !examMode && revealed && Array.isArray(question?.correct) && question.correct.length > 0;
   /*
@@ -147,8 +150,8 @@ export function ExamQuizPlay({
     const before = wasOpen.current;
     wasOpen.current = { index, open: feedbackOpen };
     // Başka soruya geçişte (kilitli soruya geri dönüş dahil) kaydırma yok; yalnız bu soruda kart yeni açıldıysa.
-    if (feedbackOpen && !before.open && before.index === index) revealInView(feedbackRef.current);
-  }, [feedbackOpen, index]);
+    if (feedbackOpen && !before.open && before.index === index) revealInView(feedbackRef.current, instantReveal);
+  }, [feedbackOpen, index, instantReveal]);
 
   /*
     Ses ve titreşim (5 Aralık 2026, oyunlaştırma): yalnız bu oturumda "Kontrol et"e basılan soru için, sonuç belli olunca
@@ -467,13 +470,13 @@ export function answeredBeforeLine(letters: string[]): string {
 }
 
 /** Öğeyi yalnız gerekirse görünür alana kaydırır; hareket azaltma açıksa sıçrayarak. */
-function revealInView(node: HTMLElement | null) {
+function revealInView(node: HTMLElement | null, instant: boolean) {
   if (!node || typeof node.scrollIntoView !== "function") return;
   const reduce =
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  node.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  node.scrollIntoView({ block: "nearest", behavior: instant ? "instant" : reduce ? "auto" : "smooth" });
 }
 
 /** Quiz sonuç özeti — soru bazında inceleme ve zayıf konular. */

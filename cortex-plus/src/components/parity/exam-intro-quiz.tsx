@@ -371,6 +371,7 @@ export function ExamIntroQuiz({
           </p>
           <ExamQuizPlay
             key={index}
+            instantReveal
             questions={questions}
             index={index}
             value={answers[String(index)]}
