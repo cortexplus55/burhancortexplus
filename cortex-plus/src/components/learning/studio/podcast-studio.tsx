@@ -8,7 +8,9 @@ import { podcastQuote, podcastRetryPrice, PODCAST_REVIEW, PODCAST_UNCONFIRMED, P
 import { PodcastOffer, usePodcastSession } from "@/components/chat/realtime/podcast-offer";
 import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ledgerDeltaLabel, ledgerTimeLabel, type LedgerEntryView } from "@/lib/credits/wallet-view";
 import { Pause, Play } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -96,6 +98,44 @@ const FORMAT_CHOICES = PODCAST_FORMAT_OPTIONS.map((option) => ({
   value: option.id,
   label: `${option.label} · ${podcastMinutesLabel(option.id)}`,
 }));
+
+const movementMessages = {
+  reserved: "Bölüm için kredi ayrıldı. İşlem sürüyor.",
+  checking: "Teslim ve iade henüz doğrulanamadı. Tekrar ücretli işlem başlatma.",
+  unconfirmed: "Bölümün teslimi doğrulanamadı. Bu işlem için tekrar ödeme yapma.",
+  refunded: "Kredin iade edildi. Yeni bir podcast başlatılmadı.",
+  review: PODCAST_REVIEW,
+  delivered: "Bölümün hazır. Yeniden dinlemek ücretsiz.",
+};
+
+export function PodcastTransaction({ entry, savedAccess }: {
+  entry: LedgerEntryView | null;
+  savedAccess?: "review" | "unconfirmed";
+}) {
+  const router = useRouter();
+  const [checking, refresh] = useTransition();
+  const movement = entry?.podcast;
+  const state = movement?.state ?? savedAccess;
+  return (
+    <StudioFrame tool="podcast" screen={83} kicker="Podcast">
+      <div className="ls-player">
+        <h2 className="ls-entry-title">Podcast</h2>
+        {entry && <p className="ls-credit">{ledgerTimeLabel(entry.at)} · {ledgerDeltaLabel(entry.delta)}</p>}
+        <p className="ls-source-notice" role="status" aria-live="polite" aria-atomic="true">
+          {checking ? "İşlem kontrol ediliyor…" : state ? movementMessages[state] : "İşlem doğrulanamadı."}
+        </p>
+        {movement?.state === "delivered" ? (
+          <Link className="ls-chapter min-h-11" prefetch={false}
+            href={`/studio/podcast?podcastId=${movement.episodeId}`}>Kayıtlı bölümü aç</Link>
+        ) : state !== "refunded" && (
+          <button className="ls-chapter min-h-11" type="button" disabled={checking}
+            onClick={() => refresh(() => router.refresh())}>Durumu kontrol et</button>
+        )}
+        <Link className="ls-chapter min-h-11" href="/krediler" prefetch={false}>Kredi hareketleri</Link>
+      </div>
+    </StudioFrame>
+  );
+}
 
 export function PodcastStudio({
   creditCost,
@@ -191,6 +231,7 @@ export function PodcastStudio({
   const recallTimer = useRef<number|undefined>(undefined);
   const [invalidSeek,setInvalidSeek] = useState(false);
   const [refundReview, setRefundReview] = useState(false);
+  const [deliveryUnknown, setDeliveryUnknown] = useState(false);
   const [retryPrice, setRetryPrice] = useState<number>();
   const pendingScript = useRef<{ spec: string; id: string; checkOnly?: boolean } | null>(null);
   /*
@@ -586,6 +627,7 @@ export function PodcastStudio({
     const attempt = pendingScript.current;
     const { id: clientRequestId, checkOnly } = attempt;
     attempt.checkOnly = true;
+    setDeliveryUnknown(false);
     const script = await postStudio<{
       title?: string;
       tagline?: string;
@@ -618,6 +660,8 @@ export function PodcastStudio({
       }
     }
     if (!script.ok || !script.data.chapters?.length) {
+      setDeliveryUnknown(script.ok || (!script.refunded && script.code !== "document_not_ready" &&
+        script.code !== "missing_operation" && script.code !== "price_changed"));
       toast.error(
         !script.ok && script.code === "missing_operation" ? PODCAST_UPDATE
           : !script.ok && script.code === "document_not_ready" ? "Belge henüz hazır değil ya da içi boş."
@@ -880,6 +924,10 @@ export function PodcastStudio({
     <StudioFrame tool="podcast" screen={phase === "entry" ? 83 : 90} kicker="Podcast">
       {phase === "entry" ? (
         <>
+          {deliveryUnknown && <div role="status" className="ls-source-notice">
+            {PODCAST_UNCONFIRMED}
+            <Link href="/krediler" className="ls-chapter min-h-11" prefetch={false}>Kredi hareketleri</Link>
+          </div>}
           {focusOffer && pdf && focusOffer.length!=="standart" ? (
             <div className="ls-player">
               <p className="ls-credit">{pdf.fileName}</p>

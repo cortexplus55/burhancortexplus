@@ -255,6 +255,13 @@
   color: var(--cx-text-primary);
   overflow-wrap: anywhere;
 }
+a.cx-credit-ledger-label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .cx-credit-ledger-time {
   grid-area: time;
   font: var(--cx-t-meta-s);

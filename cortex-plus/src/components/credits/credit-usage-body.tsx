@@ -117,7 +117,13 @@ export function CreditLedgerList({
         <ul className="cx-credit-ledger" data-testid="credit-ledger">
           {entries.map((entry) => (
             <li key={entry.id} className="cx-credit-ledger-row" data-tone={entry.tone}>
-              <span className="cx-credit-ledger-label">{entry.label}</span>
+              {entry.podcast ? (
+                <Link className="cx-credit-ledger-label" prefetch={false}
+                  href={`/studio/podcast?islem=${encodeURIComponent(entry.id)}`}
+                  aria-label={`${entry.label}, ${ledgerTimeLabel(entry.at)}, ${ledgerDeltaLabel(entry.delta)}. İşlem durumunu aç`}>
+                  {entry.label}
+                </Link>
+              ) : <span className="cx-credit-ledger-label">{entry.label}</span>}
               <span className="cx-credit-ledger-time">{ledgerTimeLabel(entry.at)}</span>
               <span className="cx-credit-ledger-delta">{ledgerDeltaLabel(entry.delta)}</span>
             </li>

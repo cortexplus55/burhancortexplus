@@ -118,6 +118,12 @@ export function PrepPodcastSession({
           return;
         }
         if (!res.ok || !Array.isArray(data.chapters)) {
+          if (data.code === "podcast_delivery_unconfirmed") {
+            readOnlyRetry.current = runningJobId;
+            setMessage("Bölümün teslimi doğrulanamadı. Yeniden denediğinde yalnızca mevcut kayıt aranır.");
+            setStatus("error");
+            return;
+          }
           if (cacheOnly) {
             setMessage("Kayıtlı bölüm açılamadı. Yeniden denediğinde yalnızca mevcut kayıt aranır.");
             setStatus("error");
@@ -219,7 +225,7 @@ export function PrepPodcastSession({
               ? "Podcast hazırlanamadı. Kredin iade edildi. Yeniden deneyebilirsin."
               : body?.job?.settlement === "not_charged"
                 ? "Podcast hazırlanamadı. Kredi harcanmadı."
-                : "Podcast hazırlanamadı. İade durumu henüz doğrulanmadı. İşlem geçmişini kontrol edebilirsin.",
+                : "Bölümün teslimi doğrulanamadı. İade durumu henüz doğrulanmadı. İşlem geçmişini kontrol edebilirsin.",
           );
           setStatus("error");
         }
@@ -285,17 +291,18 @@ export function PrepPodcastSession({
   if (status === "error" || status === "verifying") {
     return (
       <section className="cp-pod">
-        <p role="alert" className="cp-pod-state">
+        <p role="alert" className="cp-pod-state" style={{ color: "var(--cp-text)" }}>
           {message}
         </p>
         <button
           type="button"
-          className="cp-exam-continue"
+          className="cp-exam-continue min-h-11"
           disabled={status === "verifying"}
           onClick={() => refundPending ? setStatus("verifying") : setAttempt((value) => value + 1)}
         >
           {status === "verifying" ? "Kontrol ediliyor…" : refundPending ? "İade durumunu kontrol et" : "Yeniden dene"}
         </button>
+        <Link href="/krediler" className="cp-pod-leave" prefetch={false}>Kredi hareketleri</Link>
         {/* Oturum kabuğunda üst çubuk yok: hata ekranının da bir çıkışı olsun. */}
         <Link href={home} className="cp-pod-leave">
           Çalışma yoluna dön

@@ -70,16 +70,18 @@ export async function verifiedPodcastJobView(
   if (!stored) return null;
   const { creditAttempt, ...job } = stored;
   const view = podcastJobView(job, now);
-  if (!creditAttempt || view?.status !== "failed" || view.settlement !== "pending") return view;
+  if (view?.status !== "failed" || view.settlement === "not_charged") return view;
+  const unresolved = { ...view, settlement: "pending" as const, refunded: false };
+  if (!creditAttempt) return unresolved;
   try {
     const { data, error } = await service.from("credit_ledger").select("reference_id")
       .eq("user_id", userId).eq("entry_type", "debit").eq("action_code", "PODCAST_GENERATE")
       .eq("metadata->>podcast_attempt", creditAttempt).maybeSingle();
-    if (error || !data?.reference_id) return view;
-    const settlement = await podcastRefundState(service, userId, data.reference_id);
+    if (error || !data?.reference_id) return unresolved;
+    const settlement = await podcastRefundState(service, userId, data.reference_id, creditAttempt);
     return { ...view, settlement, refunded: settlement === "refunded" };
   } catch {
-    return view;
+    return unresolved;
   }
 }
 

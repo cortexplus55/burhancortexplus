@@ -96,7 +96,7 @@ export default async function KredilerPage() {
   const forecast = unlimited ? null : await loadCreditForecast(service, user.id);
   const ledgerRead = await service
     .from("credit_ledger")
-    .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, metadata")
+    .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, reference_id, metadata")
     .eq("user_id", user.id)
     .in("entry_type", [...LEDGER_ENTRY_TYPES])
     .order("created_at", { ascending: false })

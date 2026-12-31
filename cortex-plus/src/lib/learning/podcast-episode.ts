@@ -491,8 +491,8 @@ export async function readPodcastCache(
   length: PodcastLength,
   variant: PodcastCacheVariant = "checked",
   strict = false,
-): Promise<(PodcastEpisode & { check: QuizQuestion[] }) | null> {
-  let data: { title?: string; chapters?: unknown; length?: string; listening_check?: unknown } | null = null;
+): Promise<(PodcastEpisode & { check: QuizQuestion[]; receipt?: { owner: string; hasPosition: boolean } }) | null> {
+  let data: { user_id?: string; study_position?: unknown; title?: string; chapters?: unknown; length?: string; listening_check?: unknown } | null = null;
   let error: { code?: string; message?: string } | null = null;
   try {
     const result = await service
@@ -526,6 +526,7 @@ export async function readPodcastCache(
     chapters,
     length: parsePodcastLength(data.length),
     check: podcastCheckOf({ check: data.listening_check }),
+    ...(strict && data.user_id ? { receipt: { owner: data.user_id, hasPosition: !!data.study_position } } : {}),
   };
 }
 

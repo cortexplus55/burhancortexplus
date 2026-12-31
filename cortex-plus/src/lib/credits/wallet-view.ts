@@ -134,10 +134,16 @@ export type LedgerRow = {
   feature_key?: string | null;
   action_code?: string | null;
   idempotency_key?: string | null;
+  reference_id?: string | null;
   metadata?: Record<string, unknown> | null;
 };
 
+export type PodcastMovement =
+  | { state: "unconfirmed" | "reserved" | "checking" | "refunded" | "review" }
+  | { state: "delivered"; episodeId: string };
+
 export type LedgerEntryView = {
+  podcast?: PodcastMovement;
   id: string;
   at: string;
   label: string;

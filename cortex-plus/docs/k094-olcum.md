@@ -17,6 +17,10 @@
 3. `known_usd` yalnız fiyatlanabilen kısmın tahminidir. Bilinmeyen bileşen varsa `estimate_usd` boş kalır. `provider_invoice_usd` her zaman boştur. Fatura ayrı kaynaktan gelir. Olay eksikliği, iptal, ağ kaybı, sıfır kredi veya başarısızlık ücretsiz kullanım kanıtı vermez. `budgeted_completion` teslimi, nakit ödemeyi veya kârı doğrulamaz.
 4. İsteğe bağlı [ölçüm alanı](review/sql/20261229140000_usage_metering.sql) ayrıca incelenmeli ve yetkilendirilmelidir. Uygulanmadı. Eski şemada sınırlı olay kaydı sürer. Geçmiş eksikler geriye dönük doldurulmaz. Yarım kalan süreçler, yazılamayan kayıtlar ve sağlayıcı dökümünde kalem kimliği bulunmayan giderler ayrıca incelenir.
 
+### Eksik eşleşmeler
+
+`reconciliation` ile `funding` ayrı okunur. `matched` yalnız aynı hesaptaki işlem bağını gösterir. `usage_only` kullanım giderini korur. `credit_only` geçerli işlem kimliğindeki olay eksikliğini, `unlinked_debit` güvenli bağ kurulamayan kesintiyi ayrı gösterir. İkincisinde net kredi belirsizdir. Kredi kaydından model kullanıldığı sonucunu çıkarmayın. Yalnız kredi olan satırlarda kalemler boş, tahmini maliyet NULL kalır. Bunları `items` açılımıyla kaybetmeyin. İnceleme için `first_debit` zamanını kullanın. `delivery_status` bu raporda daima doğrulanmamıştır. Teslimi ürünün sahiplik ve kayıt kanıtıyla ayrıca doğrulayın.
+
 ## İki bağımsız finans koşulu
 
 Aynı sürümde ücretli dönemin vergi sonrası net kârı / pozitif net satışları en az %25 olmalı. Web, iOS ve Android için haftalık 350, aylık 600, Sigma 2.200, ek 200 ve ek 600 kredilik hakların her birinde V1 ile izin verilen en pahalı tam kullanımın net sonucu en az sıfır olmalı. Reklam fiyatı yerine gerçekleşen satış, iade, indirim, vergi, kur, mağaza ve ödeme kesintisi, sağlayıcı faturası, altyapı ve dağıtılan diğer giderler gerekir. Dönem ve ek kredi havuzlarından hangi hakkın satın alındığı veya hediye olduğu tek başına çıkmaz. Hak kaynağı satış kayıtlarıyla doğrulanmalıdır.
@@ -28,3 +32,5 @@ Aynı sürümde ücretli dönemin vergi sonrası net kârı / pozitif net satı�
 [PostgreSQL deneyi](../tests/local/k094-reconciliation.sql) iki sentetik hesapta 19 maliyet bileşeni, 14 grup, üç belirsiz ölçüm ve iki geçerli V1 dakikasında 30 kredi doğruladı. Tek Realtime yanıtında iki bileşenin yapay toplamı 0,10 USD. Aynı oturum etiketini taşıyan hatalı anahtar, hediye ve QA bu tutara girmedi. Eski şemada 19 bileşen korundu, doğrulanmış dakika ve fatura üretilmedi. Deney geçici tablolarda geri alındı.
 
 [İstek ve akış testleri](../tests/unit/k094-meter.test.ts), [SDK ve hata tekrarı](../tests/unit/usage-attribution.test.ts), [ortak analiz](../tests/unit/shared-analysis-revision.test.ts) ve [yayın koşulları](../tests/unit/release-acceptance.test.ts) yapay verilerle çalıştı. Gerçek model veya cihaz kabulü açık.
+
+[31 Aralık tekrarı](kanit/2026-12-31-podcast-85/README.md) önceki 14 kullanım grubunu ve ayrıca bir bağsız kesintiyi korudu. Bağımsız podcast örnekleri eklenince 24 kullanım bileşeni, 20 farklı işlem satırı çıktı. Üç podcast kesintisinden kullanım verisi eksik olan artık kaybolmuyor.

@@ -1,3 +1,4 @@
+import { prepSlotAccess } from "@/lib/learning/prep-recording-access";
 import { examPointsInSource } from "@/lib/learning/exam-points";
 import { slotKey } from "@/lib/credits/slot-key";
 import { NextResponse, after } from "next/server";
@@ -135,11 +136,19 @@ export async function POST(request: Request) {
   const background = parsed.data.background === true && Boolean(statusId);
   // İşlev kesilirse de sorgulanabilmesi için kesintiden önce kaydedilir.
   const creditAttempt = background ? crypto.randomUUID() : undefined;
+  const mayReplay = (receipt: { owner: string; hasPosition: boolean } | undefined, variant: "check" | "plain") => {
+    if (receipt?.owner !== userId) return false;
+    const slot = slotKey(`podcast:${userId}:${prepId}:${topic.id}:${length}:${variant}`, 0);
+    return prepSlotAccess(service, userId, slot, receipt.hasPosition).catch(() => null);
+  };
   const continueRequest = async (): Promise<NextResponse> => {
     // Distinguish a miss from a failed read. Never mint credits on a read error.
     const cached = await readPodcastCache(service, prepId, topic.label, length, "checked", true).catch(() => undefined);
     if (cached === undefined) return errorResponse(503, "podcast_cache_unavailable", { settlement: "not_charged" });
     if (cached) {
+      if (!await mayReplay(cached.receipt, "check")) {
+        return errorResponse(409, "podcast_delivery_unconfirmed", { settlement: "pending" });
+      }
       await markStatus("synthesizing_audio");
       return NextResponse.json({
         ok: true,
@@ -158,6 +167,9 @@ export async function POST(request: Request) {
       const plain = await readPodcastCache(service, prepId, topic.label, length, "plain", true).catch(() => undefined);
       if (plain === undefined) return errorResponse(503, "podcast_cache_unavailable", { settlement: "not_charged" });
       if (plain) {
+        if (!await mayReplay(plain.receipt, "plain")) {
+          return errorResponse(409, "podcast_delivery_unconfirmed", { settlement: "pending" });
+        }
         await markStatus("synthesizing_audio");
         return NextResponse.json({
           ok: true,

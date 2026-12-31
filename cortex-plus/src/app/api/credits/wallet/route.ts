@@ -66,7 +66,7 @@ export async function GET(request: Request) {
 
     const { data: rows, error } = await service
       .from("credit_ledger")
-      .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, metadata")
+      .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, reference_id, metadata")
       .eq("user_id", userId)
       .in("entry_type", [...LEDGER_ENTRY_TYPES])
       .order("created_at", { ascending: false })

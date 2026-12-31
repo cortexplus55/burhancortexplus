@@ -6,7 +6,7 @@ type Reservation = { id: string; status: string; ledger_key: string; amount: num
 // Kayıt ve hak farklıdır. Bir iade ancak aynı rezervasyon → kesinti → iade
 // zinciri doğrulanırsa kapanır. Tutarı bugünkü tarifeden tahmin etme.
 export async function studioRefundVerified(
-  service: SupabaseClient, userId: string, row: Reservation, podcastId: string,
+  service: SupabaseClient, userId: string, row: Reservation, podcastId: string | undefined,
 ) {
   const { id, status, amount, ledger_key: key } = row;
   if (status !== "refunded" || !id || !key || !Number.isSafeInteger(amount) || amount <= 0) return false;

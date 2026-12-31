@@ -518,7 +518,7 @@ async function runTeacherPodcastInner(
     });
     if (!loop.episode || loop.problems.length) {
       return {
-        settlement: await releasePodcastCredits(service, input.userId, reservation.reservationId),
+        settlement: await releasePodcastCredits(service, input.userId, reservation.reservationId, input.creditAttempt),
         ok: false,
         status: 503,
         error: "generation_failed",
@@ -551,7 +551,7 @@ async function runTeacherPodcastInner(
     if (reservation.reservationId) await commitCredits(service, reservation.reservationId);
     return { ok: true, episode, check, calls, ms: Date.now() - started };
   } catch (error) {
-    const settlement = await releasePodcastCredits(service, input.userId, reservation.reservationId);
+    const settlement = await releasePodcastCredits(service, input.userId, reservation.reservationId, input.creditAttempt);
     console.error("teacher_podcast_failed", {
       topic: logTopic(input.topicLabel),
       calls,

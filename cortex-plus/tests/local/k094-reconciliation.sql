@@ -49,11 +49,15 @@ from (values ('gift','application'),('reservation','qa'),('technical','applicati
 insert into ai_usage_events(user_id,action_code,tokens_in,cost_usd_estimate) values ('a','ZERO_UNKNOWN',0,0);
 insert into credit_ledger values
   ('m3','a','debit','REALTIME_VOICE_MINUTE','live_voice_minute','live_voice:other:min:3',null,15,-15,15,0,'{"session":"s","minute":3}');
+alter table credit_ledger add column created_at timestamptz default now();
 create temp table actual as
 :query
 do $$
 begin
-  assert (select count(*) = 14 and sum(components) = 19 and sum(unknown_components) = 3 from actual);
+  assert (select count(*) = 14 and sum(components) = 19 and sum(unknown_components) = 3 from actual where components > 0);
+  assert (select count(*)=15 and count(distinct operation)=15 from actual);
+  assert (select count(*)=1 from actual where reconciliation='unlinked_debit' and funding='review'
+    and estimate_usd is null and net_credits is null and not budgeted_completion);
   assert (select count(*) = 1 and sum(debited) = 5 and sum(period_credits) = 2 and sum(bonus_credits) = 3
     and sum(estimate_usd) = .21 and sum(failed_known_usd) = .05 from actual where budgeted_completion);
   assert exists(select from actual where funding='refunded' and net_credits=0 and cancelled_known_usd=.12);
@@ -72,6 +76,60 @@ begin
   assert exists(select from actual where actions=array['ZERO_UNKNOWN'] and estimate_usd is null);
 end $$;
 select actions, funding, components, known_usd, estimate_usd, nominal, net_credits, budgeted_completion from actual order by actions;
+savepoint only_podcast;
+-- Bu kesinti eski yazıcı provasından bağımsız. Başka hesapta aynı başvuru
+-- ve aynı hesapta farklı başvuru olsa da bu işlemin kullanım olayı yok.
+insert into credit_reservations values
+  ('p15','a','PODCAST_GENERATE',15,'episode15','committed'),
+  ('p-ok','a','PODCAST_GENERATE',15,'played','committed'),
+  ('p-back','a','PODCAST_GENERATE',15,'back','refunded');
+insert into credit_ledger values
+  ('episode-debit','a','debit','PODCAST_GENERATE','podcast','episode15','p15',15,-15,15,0,'{}'),
+  ('played-debit','a','debit','PODCAST_GENERATE','podcast','played','p-ok',15,-15,10,5,'{}'),
+  ('back-debit','a','debit','PODCAST_GENERATE','podcast','back','p-back',15,-15,15,0,'{}'),
+  ('back-refund','a','refund','PODCAST_GENERATE','podcast','refund:back','back-debit',15,15,15,0,'{}'),
+  ('other-refund','b','refund','PODCAST_GENERATE','podcast','refund:episode15','episode-debit',15,15,15,0,'{}');
+insert into ai_usage_events(user_id,reservation_id,action_code,metering,cost_usd_estimate) values
+  ('b','p15','PODCAST_GENERATE','{"outcome":"completed","basis":"reservation"}',.11),
+  ('a','p-other','PODCAST_GENERATE','{"outcome":"completed","basis":"reservation"}',.13),
+  ('a','p-ok','PODCAST_GENERATE','{"outcome":"completed","basis":"reservation"}',.02),
+  ('a','p-ok','TTS','{"outcome":"completed","basis":"reservation"}',.03),
+  ('a','p-back','PODCAST_GENERATE','{"outcome":"completed","basis":"reservation"}',.04);
+create temp table podcast_report as
+:query
+do $$
+begin
+  assert (select count(*)=20 and count(distinct operation)=20 and sum(components)=24 from podcast_report);
+  assert (select count(*)=1 from podcast_report where operation=encode(sha256(convert_to('a:r:p15','UTF8')),'hex')
+    and reconciliation='credit_only' and reservation_status='committed' and funding='credit_debit'
+    and first_debit is not null and first_event is null and last_event is null
+    and nominal=15 and debited=15 and returned=0 and net_credits=15 and components=0 and items='[]'::jsonb
+    and known_usd is null and estimate_usd is null and provider_invoice_usd is null and not budgeted_completion);
+  assert (select count(*)=2 and sum(estimate_usd)=.24 and count(debited)=0
+    from podcast_report where actions=array['PODCAST_GENERATE'] and reconciliation='usage_only');
+  assert (select count(*)=1 from podcast_report where actions=array['PODCAST_GENERATE','TTS']
+    and reconciliation='matched' and net_credits=15 and components=2 and estimate_usd=.05 and budgeted_completion);
+  assert (select count(*)=1 from podcast_report where actions=array['PODCAST_GENERATE']
+    and funding='refunded' and reconciliation='matched' and net_credits=0 and returned=15
+    and estimate_usd=.04 and not budgeted_completion);
+  assert (select count(*)=5 and sum(debited)=45 and sum(returned)=15 and sum(net_credits)=30
+    and bool_and(delivery_status='unverified') from podcast_report where 'PODCAST_GENERATE'=any(actions));
+  assert (select count(*)=4 from podcast_report where funding in ('gift','free','technical','qa')
+    and reconciliation='usage_only' and estimate_usd=.03 and net_credits is null);
+end $$;
+select reconciliation, funding, components, estimate_usd, debited, returned, net_credits, budgeted_completion,
+  delivery_status from podcast_report where 'PODCAST_GENERATE'=any(actions) order by reconciliation,funding,estimate_usd;
+-- Aynı hesap, tutar ve kesinti kimliği yeterli değil. İade anahtarı da eşleşmeli.
+update credit_ledger set idempotency_key='refund:other' where id='back-refund';
+create temp table broken as
+:query
+do $$
+begin
+  assert exists(select from broken where reservation_status='refunded' and funding='review'
+    and actions=array['PODCAST_GENERATE'] and estimate_usd=.04 and returned is null
+    and net_credits is null and not budgeted_completion);
+end $$;
+rollback to only_podcast;
 -- Önceki şemada iz yok. Kredi bağını, başarıyı veya sesi uydurma.
 alter table ai_usage_events drop column metering;
 create temp table legacy as

@@ -102,3 +102,16 @@ it.each(["kayıt eksik", "iş belirsiz"] as const)("%s iken elle tekrar yalnız 
     expect(screen.getByRole("alert").textContent).toContain("Kayıtlı bölüm");
   }
 });
+
+it("doğrulanamayan hazırlık teslimi yeni ücretli iş yerine yalnız kayıt kontrolüne döner", async () => {
+  const request = vi.fn().mockImplementation(async () =>
+    Response.json({ code: "podcast_delivery_unconfirmed", settlement: "pending" }, { status: 409 }));
+  vi.stubGlobal("fetch", request);
+  await act(async () => { render(<PrepPodcastSession prepId="p" topicId="t" topicLabel="Ses" length="ozet" />); });
+  expect(screen.getByRole("alert").textContent).toContain("teslimi doğrulanamadı");
+  expect(screen.getByRole("link", { name: "Kredi hareketleri" }).getAttribute("href")).toBe("/krediler");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" })); });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({ cacheOnly: true });
+  expect(JSON.parse(request.mock.calls[1][1].body)).not.toHaveProperty("background");
+});
