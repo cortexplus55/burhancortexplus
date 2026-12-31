@@ -103,3 +103,39 @@ describe("8.8 · öğretmen analizini sürüme bağlama", () => {
     expect(db.tables.document_teacher_analyses.find(r=>r.document_id==="new")?.analysis).toBeNull();
   });
 });
+
+describe("8.8 · aynı başlık ve aynı sayfa farklı sürüm olabilir", () => {
+  it("karta ve podcast'e bağlı dosya yoksa eski dosyanın ikinci sayfasını bu dosya gibi göstermez", async () => {
+    const {client} = makeFakeDb({
+      document_teacher_analyses: [
+        {document_id:"legacy-88",status:"ready",analysis:analysis(original,[1,2,3])},
+        {document_id:"rev-88",status:"ready",analysis:analysis([changed],[2])},
+      ],
+    });
+    const missing = await loadTopicTeaching(client,["missing-88","legacy-88"],"Sürat",[2],"missing-88");
+    expect(missing.examPoints).toEqual([]);
+    expect(missing.brief).toBe("");
+    const active = await loadTopicTeaching(client,["legacy-88","rev-88"],"Sürat",[2],"rev-88");
+    expect(active.examPoints).toEqual([changed]);
+    expect((await loadTeacherAnalysis(client,"legacy-88"))?.topics[1].examPoints).toEqual([original[1]]);
+  });
+
+  it("özet bağlı konu düğümünün sürümünü izler, başka hesabın ve eski sürümün notunu taşımaz", async () => {
+    const {loadCramSheet} = await import("@/lib/learning/cram-sheet-load");
+    const {client,db} = makeFakeDb({
+      exam_preps:[{id:"prep",user_id:"a",document_id:"old",source_document_ids:["new","foreign"]}],
+      exam_prep_topics:[{id:"t",label:"Sürat",exam_prep_id:"prep",document_topic_node_id:"n"}],
+      document_topic_nodes:[{id:"n",document_id:"new"}],
+      documents:["old","new","foreign"].map(id=>({id,user_id:id==="foreign"?"b":"a",deleted_at:null})),
+      document_teacher_analyses:["foreign","old","new"].map((id,i)=>({
+        document_id:id,status:"ready",analysis:analysis([["Başka hesabın örneğinde uçak yol alıyor.",original[1],changed][i]],[2]),
+      })),
+    });
+    const sheet = async () => JSON.stringify(await loadCramSheet(client,{prepId:"prep",userId:"a",targetScore:null}));
+    expect(await sheet()).toContain("parkurda");
+    db.tables.document_topic_nodes[0].document_id="foreign";
+    expect(await sheet()).not.toMatch(/Başka hesabın|eski örnekte|parkurda/);
+    db.tables.document_topic_nodes[0].document_id="old";
+    expect(await sheet()).toContain("eski örnekte");
+  });
+});

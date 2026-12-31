@@ -87,7 +87,7 @@ export function productionReadyHref(
       ? `/deneme-sinavlari/${target.prepId}/video?v=${encodeURIComponent(videoId)}`
       : `/deneme-sinavlari/${target.prepId}/video?topicId=${encodeURIComponent(target.topicId)}&mode=sketch_reel`;
   }
-  return `/deneme-sinavlari/${target.prepId}/podcast?topicId=${encodeURIComponent(target.topicId)}`;
+  return `/deneme-sinavlari/${target.prepId}/podcast?topicId=${encodeURIComponent(target.topicId)}&kayitli=1`;
 }
 
 /**

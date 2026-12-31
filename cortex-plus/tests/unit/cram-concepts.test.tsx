@@ -111,3 +111,17 @@ it("K049 · çekmece yanlış dosya yanıtında PDF açmaz", async () => {
   expect(fetch).toHaveBeenCalledWith(`/api/documents/${doc.id}/page-preview?page=2`, expect.anything());
   expect(document.querySelector("canvas")).toBeNull();
 });
+
+it("8.8 · iki PDF aynı adlıysa analiz maddesi sadece kendi doğrulanmış sayfasını açar", () => {
+  const newer = { ...doc, id: "22222222-2222-4222-8222-222222222222" };
+  const build = (pages: (typeof page & { extraction_ok?: boolean })[]) => buildCramSheet({
+    topics: [{ key:"t", label:"Fotosentez" }], lessons: [],
+    examPoints: [{ topicKey:"t", points:[text], documentId:newer.id, pages:[2,3] }],
+    resolveSource: verifiedCramSources([doc,newer], [page,...pages]),
+  }).sections[0].items[0].source;
+  const current = { ...page, document_id:newer.id };
+  expect(build([current])).toEqual({ documentId:newer.id, fileName:doc.file_name, page:2 });
+  expect(build([])).toBeUndefined();
+  expect(build([{...current, extraction_ok:false}])).toBeUndefined();
+  expect(build([current,{...current,page_number:3}])).toBeUndefined();
+});

@@ -16,7 +16,7 @@ import {
 import { BUSY_NOTE, postJsonWithRetry } from "@/lib/learning/generation-retry";
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { useIsFounder } from "@/lib/student/student-shell-context";
-import { dropRunningJob, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
+import { useRunningJobs } from "@/components/learning/use-running-jobs";
 import {
   announceInsufficientCredits,
   insufficientCreditsDetail,
@@ -39,6 +39,7 @@ export function PrepPodcastSession({
   cacheOnly?: boolean;
   length: PodcastLength;
 }) {
+  const { dropRunningJob, settleRunningJob, trackRunningJob } = useRunningJobs();
   const router = useRouter();
   const isAdmin = useIsFounder();
   const [attempt, setAttempt] = useState(0);
@@ -106,7 +107,7 @@ export function PrepPodcastSession({
           trackRunningJob({
             id: runningJobId,
             label: "Podcast",
-            href: `/deneme-sinavlari/${prepId}/podcast?topicId=${encodeURIComponent(topicId)}&length=${encodeURIComponent(length)}`,
+            href: `/deneme-sinavlari/${prepId}/podcast?topicId=${encodeURIComponent(topicId)}&length=${encodeURIComponent(length)}&kayitli=1`,
             estimate: stepEstimateLabel("podcast"),
             poll: { type: "podcast", jobId: id },
           });
@@ -145,7 +146,7 @@ export function PrepPodcastSession({
     return () => {
       alive = false;
     };
-  }, [attempt, prepId, topicId, topicLabel, length, isAdmin, router, runningJobId, cacheOnly]);
+  }, [attempt, prepId, topicId, topicLabel, length, isAdmin, router, runningJobId, cacheOnly, trackRunningJob]);
 
   // Kalıcı işin yoklaması: bitince aynı istek önbellekten 0 Kredi ile bölümü getirir; iade ancak cüzdanda doğrulanınca gösterilir.
   useEffect(() => {
@@ -227,7 +228,7 @@ export function PrepPodcastSession({
       alive = false;
       window.clearInterval(timer);
     };
-  }, [jobId, status, prepId, topicId, length, topicLabel, runningJobId]);
+  }, [jobId, status, prepId, topicId, length, topicLabel, runningJobId, dropRunningJob, settleRunningJob]);
 
   // Bekleyen iade kontrolü hiçbir zaman yeni podcast üretimi başlatmaz.
   useEffect(() => {

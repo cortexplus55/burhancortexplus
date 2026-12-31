@@ -1,5 +1,7 @@
 "use client";
 
+import { useRunningJobs } from "./use-running-jobs";
+import { examPrepPreviousSetHref } from "@/lib/learning/exam-prep-hrefs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -9,10 +11,7 @@ import {
   RUNNING_JOBS_KEY,
   RUNNING_JOBS_POLL_MS,
   RUNNING_JOB_COPY,
-  dropRunningJob,
   jobProgress,
-  readRunningJobs,
-  settleRunningJob,
   type RunningJob,
   type RunningJobState,
 } from "@/lib/learning/running-jobs";
@@ -21,7 +20,18 @@ import "@/styles/running-jobs.css";
 /** Sunucudaki işin durumu (salt okur; kredi ve model yok). Ulaşılamazsa null: bir sonraki turda yeniden sorulur. */
 async function pollRunningJob(job: RunningJob, signal: AbortSignal): Promise<RunningJobState | { state: "done"; href: string } | { state: "running"; percent: number } | null> {
   try {
-    if (job.poll.type === "cards") return null;
+    if (job.poll.type === "cards") {
+      const request = job.poll.request;
+      if (!request) return null;
+      const query = new URLSearchParams(request);
+      const res = await fetch(`/api/learning/exam-prep/node/cards/status?${query}`, { cache: "no-store", signal });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data?.state === "done" && typeof data.attemptId === "string") {
+        return { state: "done", href: examPrepPreviousSetHref(request.prepId, request.nodeId, data.attemptId) };
+      }
+      return data?.state === "failed" ? "failed" : null;
+    }
     if (job.poll.type === "mock") {
       const params = new URLSearchParams({ prepId: job.poll.prepId, since: job.poll.since });
       if (job.poll.jobId) params.set("jobId", job.poll.jobId);
@@ -83,12 +93,13 @@ async function pollRunningJob(job: RunningJob, signal: AbortSignal): Promise<Run
  * kendi sayfasında görünmez (o sayfa bekleme kartını gösterir). İş yoksa hiçbir şey çizilmez.
  */
 export function RunningJobsIndicator() {
+  const { scope, readRunningJobs, settleRunningJob, dropRunningJob } = useRunningJobs();
   const pathname = usePathname() ?? "";
   const [jobs, setJobs] = useState<RunningJob[]>([]);
   const [expanded, expand] = useState(false);
   const [clock, setClock] = useState(0);
   const [measured, setMeasured] = useState<Record<string, number>>({});
-  const refresh = useCallback(() => setJobs(readRunningJobs()), []);
+  const refresh = useCallback(() => setJobs(readRunningJobs()), [readRunningJobs]);
 
   useEffect(() => {
     refresh();
@@ -117,7 +128,7 @@ export function RunningJobsIndicator() {
       }
       // Yavaş bir iş diğerlerini bekletmesin. Aynı iş için ikinci yoklama açma.
       for (const job of current) {
-        if (requests.has(job.id) || job.poll.type === "cards") continue;
+        if (requests.has(job.id) || (job.poll.type === "cards" && !job.poll.request)) continue;
         const request = new AbortController();
         requests.set(job.id, request);
         const timeout = window.setTimeout(() => request.abort(), 12000);
@@ -142,7 +153,7 @@ export function RunningJobsIndicator() {
       window.clearInterval(timer);
       for (const request of requests.values()) request.abort();
     };
-  }, [runningKey, hasRunning, refresh]);
+  }, [runningKey, hasRunning, refresh, readRunningJobs, settleRunningJob]);
 
   useEffect(() => {
     if (!expanded || !hasRunning) return;
@@ -150,7 +161,7 @@ export function RunningJobsIndicator() {
     return () => window.clearInterval(tick);
   }, [expanded, hasRunning]);
 
-  const visible = jobs.filter((job) => job.href.split("?")[0] !== pathname);
+  const visible = jobs.filter((job) => job.scope === scope && job.href.split("?")[0] !== pathname);
   if (!visible.length) return null;
 
   return (

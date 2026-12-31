@@ -83,6 +83,10 @@ export async function resolveStartSource(context: NodeContext, state: Pick<Start
   const sessionCorePages = unitMain ? unitMain.pages : (sessionMeta?.sourcePages ?? []);
   if (unitMain) prepSource.document_id = unitMain.documentId;
   else if (topicDocumentId) prepSource.document_id = topicDocumentId;
+  const boundDocument = !voiceSession && !topicWiden ? unitMain?.documentId ?? topicDocumentId : null;
+  if (teachingV2 && prepSource.document_id && !prepDocs.includes(prepSource.document_id as string)) {
+    return errorResponse(503, "source_unavailable", { reason: "no_prep_documents", refunded: false });
+  }
   const teachingPlan = teachingV2
     ? await loadTopicTeaching(
         service,
@@ -91,6 +95,7 @@ export async function resolveStartSource(context: NodeContext, state: Pick<Start
           : prepDocs,
         topicLabel,
         sessionCorePages,
+        boundDocument,
       )
     : {
         brief: "",
@@ -155,7 +160,7 @@ export async function resolveStartSource(context: NodeContext, state: Pick<Start
       topicDocumentId,
       prepSource.document_id as string | null,
       ...prepDocs,
-    ];
+    ].filter(id => !boundDocument || id === boundDocument);
     const sourceQuery = `${prep.title ?? ""} ${topicLabel} ${sessionMeta?.objective ?? ""}`.trim();
 
     /*

@@ -46,6 +46,8 @@
 
 .cp-running-job {
   display: flex;
+  /* Büyük yazıda satırları sıkıştırma. Gerekirse liste kendi içinde kayar. */
+  flex-shrink: 0;
   align-items: center;
   gap: 0.25rem;
   min-height: 2.75rem;

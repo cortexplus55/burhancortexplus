@@ -92,6 +92,7 @@ vi.mock("@/lib/learning/source-context", () => ({
   loadTopicSpanContext: async (_s: unknown, _u: string, _d: string[], label: string) => ({
     block: `[s. 3] Pediatri: ${label} konusunun kaynak metni, ayırıcı bulgular ve yaklaşım.`,
     documentName: "Pediatri.pdf",
+    pagesByDocument: [{ documentId: _d.includes("revised") ? "revised" : _d[0], pages: [3] }],
   }),
   loadMergedTopicContext: async () => ({ block: "", documentName: null }),
 }));
@@ -230,6 +231,19 @@ beforeEach(() => {
 });
 
 describe("yazılı deneme: tek ücret, bütün konular", () => {
+  it("deneme sayfayı aldığı sürümü kaydeder, hazırlığın eski ana belgesine bağlamaz", async () => {
+    const service = fakeService({
+      exam_prep_topics: TOPICS.map(t => ({ ...t, source_refs: [{ documentId: "revised", pages: [3] }] })),
+    });
+    const result = await createMockExam({ service: service as never, userId: "u1", isPremium: true, prepId: "p1", preset: "short" });
+    expect(result.ok).toBe(true);
+    const rows = service.inserted.practice_exam_questions[0] as Array<{source_document_id:string; source_page:number}>;
+    expect(rows.length).toBeGreaterThan(0);
+    expect([...new Set(rows.map(r=>r.source_document_id))]).toEqual(["revised"]);
+    expect([...new Set(rows.map(r=>r.source_page))]).toEqual([3]);
+    expect(credits.commitCredits).toHaveBeenCalledTimes(1);
+  });
+
   it("16 konulu hazırlıkta kısa deneme planlanan bütün sorularla çıkar; kredi bir kez ayrılır ve kesinleşir", async () => {
     const service = fakeService();
     const result = await createMockExam({ service: service as never, userId: "u1", isPremium: true, prepId: "p1", preset: "short" });

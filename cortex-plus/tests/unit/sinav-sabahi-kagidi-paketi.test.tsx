@@ -318,7 +318,10 @@ describe("bulunabilirlik ve baskı", () => {
   it("yükleyici soru kökü değil kavramsal ders ve notun kurallarını okur", () => {
     const loader = read("src/lib/learning/cram-sheet-load.ts");
     expect(loader).toContain("missLesson(stored)");
-    expect(loader).toContain("loadSourceRules(service, await loadPrepDocumentIds(service, input.prepId)");
+    expect(loader).toContain("const [topics, documentIds] = await Promise.all([");
+    expect(loader).toContain("settle(() => loadPrepDocumentIds(service, input.prepId), [])");
+    expect(loader).toContain("loadSourceRules(service, documentIds, CRAM_LIMITS.teacherRules)");
+    expect(loader).toContain("loadExamPoints(service, documentIds, topics)");
     expect(loader).not.toContain("reviewItemCramText(row.item)");
   });
 });

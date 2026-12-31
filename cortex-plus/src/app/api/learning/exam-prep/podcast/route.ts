@@ -1,3 +1,4 @@
+import { examPointsInSource } from "@/lib/learning/exam-points";
 import { slotKey } from "@/lib/credits/slot-key";
 import { NextResponse, after } from "next/server";
 import { notifyPodcastReady } from "@/lib/notifications/events";
@@ -234,6 +235,10 @@ export async function POST(request: Request) {
       temiz metinle + aynı konunun dersi; belgeyle eşleme, modelin düzeltmesi.
       Eski taslak + satır silen zincir kalktı. Belge yoksa belgesiz kip.
     */
+    if (teachingV2 && topicDocumentId && !prepDocs.includes(topicDocumentId)) {
+      await markStatus("failed", "source_unavailable");
+      return errorResponse(503, "source_unavailable", { settlement: "not_charged" });
+    }
     if (!pageNumbers.length && topicDocumentId) {
       try {
         const found = await loadSourceContext(service, userId, `${prep.title ?? ""} ${topic.label}`, {
@@ -267,8 +272,10 @@ export async function POST(request: Request) {
     const teaching = teachingV2
       ? await loadTopicTeaching(
           service,
-          topicDocumentId ? [topicDocumentId, ...prepDocs] : prepDocs,
+          prepDocs,
           topic.label,
+          pageNumbers,
+          topicDocumentId,
         )
       : null;
     const corpus = await loadPodcastCorpus(service, userId, prepId, topic.label);
@@ -301,6 +308,7 @@ export async function POST(request: Request) {
       topicLabel: topic.label,
       prepTitle: prep.title ?? "Hazırlık",
       pages: clean.map((item) => ({ page: item.page, text: item.text })),
+      examPoints: clean.length ? examPointsInSource(teaching?.examPoints, clean.map(item => item.text).join("\n")) : [],
       lessonText: lessonBrief || undefined,
       syllabusLine:
         [

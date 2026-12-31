@@ -292,3 +292,14 @@ describe("#12 ekran", () => {
     expect(screen.queryByText("ikiz-yuvası")).toBeNull();
   });
 });
+
+it("K009 · slayttaki tek satır şıklar yalnız açık soru başlığı ve köküyle tanınır", () => {
+  const stem = "Matrisin tekil değerleri 8, 3 ve 0 ise rankını bulun.";
+  const header = "Geçmiş sınav soruları";
+  const choices = "A) 1    B) 2    C) 3";
+  expect(detectPastQuestions([header, stem, choices].join("\n"))).toEqual([{ text: stem, kind: "mcq", optionCount: 3 }]);
+  for (const lines of [[stem, choices], [header, "Üç farklı örnek verilmiştir.", choices],
+    [header, stem, "A) 1 B) 2 D) 4"], [header, stem, "A) 1 B) 2"]]) {
+    expect(detectPastQuestions(lines.join("\n"))).toEqual([]);
+  }
+});

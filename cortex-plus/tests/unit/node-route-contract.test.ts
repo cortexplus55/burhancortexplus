@@ -181,6 +181,7 @@ vi.mock("@/lib/learning/student-memory", async (importOriginal) => ({
   },
 }));
 
+import { GET } from "@/app/api/learning/exam-prep/node/cards/status/route";
 import { POST } from "@/app/api/learning/exam-prep/node/route";
 
 const USER = "00000000-0000-4000-8000-00000000aaaa";
@@ -750,4 +751,38 @@ it.each(["lesson","quiz"] as const)("K036 · Ege başlatma yolunda tercih öğre
   await run(tables, { prepId:PREP, nodeId:NODE, action:"start", clientRequestId:REQ, lessonFormat:3 });
   expect(learner).toContain("Sınav terimlerini İngilizce ver, anlamlarını ve konuyu Türkçe açıkla");
   expect(learner).toContain("resmî metni gibi sunma");
+});
+
+describe("6.9 · kart durumu üretimden bağımsız ve salt okunur", () => {
+  const cards = { type: "cards", cards: [{ front: "Soru", back: "Yanıt" }] };
+  const status = async (overrides: Record<string, unknown>, requestId = REQ) => {
+    h.service = makeRecordingDb({
+      exam_prep_node_attempts: [
+        attemptRow(cards, overrides),
+        attemptRow(cards, { id: "unrelated", client_request_id: NEXT }),
+      ],
+    }, { timeline: h.timeline, rpc }).client;
+    const params = new URLSearchParams({ prepId: PREP, nodeId: NODE, clientRequestId: requestId });
+    return GET(new Request("https://cortexplus.test/api/learning/exam-prep/node/cards/status?" + params));
+  };
+
+  it("aynı kimliğe iki kez bakmak yeni istek, kredi veya içerik döndürmez", async () => {
+    for (const state of ["active", "active", "completed"]) {
+      const response = await status({ status: state });
+      expect(response.headers.get("Cache-Control")).toContain("no-store");
+      expect(await response.json()).toEqual({ state: "done", attemptId: ATTEMPT });
+    }
+    expect(h.timeline.filter(s => /insert|update|delete|rpc |credit_|teacherCards/i.test(s))).toEqual([]);
+  });
+
+  it("başka ders, kullanıcı, işlem, eksik set ve bilinmeyen teslim hazır sayılmaz", async () => {
+    for (const item of [
+      { user_id: PREP }, { exam_prep_id: NODE }, { node_id: NEXT }, { client_request_id: GEN },
+      { payload: null }, { payload: { type: "cards", cards: [] } }, { generation_id: null },
+      { payload: { type: "quiz", cards: cards.cards } },
+    ]) expect(await (await status(item)).json()).toEqual({ state: "unknown" });
+    expect(await (await status({ status: "creating" })).json()).toEqual({ state: "running" });
+    expect(await (await status({ status: "failed" })).json()).toEqual({ state: "failed" });
+    expect((await status({}, "broken")).status).toBe(400);
+  });
 });

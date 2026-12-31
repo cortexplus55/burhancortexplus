@@ -1,7 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
-import { dropRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
+import { useRunningJobs } from "@/components/learning/use-running-jobs";
 import { estimateLabel } from "@/lib/credits/config";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -86,6 +86,7 @@ export function MockExamSetup({
   uploadHref?: string | null;
   isAdmin: boolean;
 }) {
+  const { dropRunningJob, trackRunningJob } = useRunningJobs();
   const router = useRouter();
   const [scope, setScope] = useState<"all" | "topics">("all");
   const [twin, setTwinState] = useState(Boolean(initialTwin && pastQuestions));

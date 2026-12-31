@@ -57,7 +57,10 @@ import { sourceHasMeasurableQuantities } from "@/lib/learning/source-quantities"
 import { studentOptionCount, type OptionCount } from "@/lib/learning/student-pedagogy";
 import { topicWeightsFromText } from "@/lib/learning/mock-exam/weights-from-text";
 import { exclusionPhrases } from "@/lib/learning/cross-material-topics";
-import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
+import { parseTopicSourceRefs } from "@/lib/learning/topic-source-refs";
+import { examPointsForTopic } from "@/lib/learning/teacher-brain";
+import { examPointsBlock, examPointsInSource } from "@/lib/learning/exam-points";
+import { loadPrepDocumentIds, loadTeacherAnalysis } from "@/lib/documents/teacher-analysis-run";
 import { keepAnswerKeyed } from "@/lib/learning/answer-key";
 import { originalForPlan, pastStemKey } from "./source-originality";
 import { mockDraftHasAnswerKey } from "./publication-key";
@@ -803,17 +806,26 @@ async function generateForTopic(input: TopicGenInput): Promise<MockExamQuestionD
     input.allTopics,
   );
   const sourceLabel = sourceLabelFromBlock(ctx.block, ctx.documentName);
+  // Analiz yalnız kapsamı yönlendirir. Sorunun dayanağı ve atfı doğrudan
+  // sahibine ait sayfa metnidir. Belirsiz sürümde eski analiz eklenmez.
+  const analysis = ctx.sourceDocumentId && ctx.block.trim()
+    ? await loadTeacherAnalysis(input.service, ctx.sourceDocumentId)
+    : null;
+  const examPoints = analysis ? examPointsInSource(
+    examPointsForTopic(analysis, input.topic.topicLabel, ctx.pagesByDocument?.[0]?.pages),
+    ctx.block,
+  ) : [];
   const base: DraftBase = {
     topicId: input.topic.topicId,
     topicLabel: input.topic.topicLabel,
-    source: { documentId: input.documentId, page: pageFromLabel(sourceLabel), label: sourceLabel },
+    source: { documentId: ctx.sourceDocumentId, page: ctx.sourceDocumentId ? pageFromLabel(sourceLabel) : null, label: sourceLabel },
     difficulty: "medium",
   };
   const choiceSlots = input.slots.filter((slot) => !OPEN_TYPES.has(slot.type));
   const openSlots = input.slots.filter((slot) => OPEN_TYPES.has(slot.type));
   const [choice, open] = await Promise.all([
-    choiceSlots.length ? choiceDrafts(input, ctx.block, choiceSlots, base) : Promise.resolve([]),
-    openSlots.length ? openDrafts(input, ctx.block, openSlots, base) : Promise.resolve([]),
+    choiceSlots.length ? choiceDrafts(input, ctx.block, choiceSlots, base, examPoints) : Promise.resolve([]),
+    openSlots.length ? openDrafts(input, ctx.block, openSlots, base, examPoints) : Promise.resolve([]),
   ]);
   return [...choice, ...open];
 }
@@ -823,6 +835,7 @@ async function choiceDrafts(
   block: string,
   slots: TopicGenInput["slots"],
   base: DraftBase,
+  examPoints: string[],
 ): Promise<MockExamQuestionDraft[]> {
   const outcome = await generateExamQuiz({
     service: input.service,
@@ -847,6 +860,7 @@ async function choiceDrafts(
     ...(input.previousQuestions?.length ? { previousQuestions: input.previousQuestions } : {}),
     userPrompt: [
       `Sınav: ${input.prepTitle}.`,
+      examPointsBlock(examPoints, "quiz"),
       `Konu: ${input.topic.topicLabel}.`,
       `Tam ${slots.length} çoktan seçmeli soru yaz; yalnız bu konudan.`,
       "Sınav disiplini: ipucu yok, doğru cevabı soru metnine koyma.",
@@ -893,6 +907,7 @@ async function openDrafts(
   block: string,
   slots: TopicGenInput["slots"],
   base: DraftBase,
+  examPoints: string[],
 ): Promise<MockExamQuestionDraft[]> {
   const run = await runWithTeacherModel(input.service, {
     userId: input.userId,
@@ -910,6 +925,8 @@ async function openDrafts(
           mode: "document",
           pages: [],
           sourceBlock: block,
+          examPoints,
+          examPointsUse: "oral",
           brief: [
             "Yazılı deneme: öğrenci cevabı birkaç cümleyle kâğıda ya da uygulamaya yazacak.",
             "Soru doğru kalsın ve bu konuda kalsın. Cümleyi aynen kopyalamak zorunda değilsin; aynı noktayı başka bağlamda, başka sayıyla ya da başka açıdan sorabilirsin.",
@@ -992,23 +1009,31 @@ async function topicContext(
   topics: TopicRow[],
 ) {
   const row = topics.find((t) => t.label === topicLabel);
-  const refs = asRefs(row?.source_refs);
-  const docIds = [
-    ...new Set(
-      [documentId, ...refs.map((r) => r.documentId)].filter((id): id is string => Boolean(id)),
-    ),
-  ];
+  const refs = parseTopicSourceRefs(row?.source_refs);
+  // Konu açıkça bir sürüme bağlıysa eski ana belgeyi aynı sayfa
+  // numarası veya konu başlığıyla adaylar arasına yeniden katma.
+  const linked = [...new Set(refs.map(r => r.documentId))];
+  const docIds = linked.length ? linked : documentId ? [documentId] : [];
+  const selected = docIds[0] ?? null;
+  const ref = refs.find(r => r.documentId === selected) ?? refs[0];
   const span = await loadTopicSpanContext(service, userId, docIds, topicLabel, {
-    preferredNodeId: refs[0]?.nodeId ?? null,
+    preferredNodeId: ref?.nodeId ?? null,
   });
   const ctx = span?.block
     ? span
     : await loadMergedTopicContext(service, userId, topicLabel, {
-        documentId,
-        pageNumbers: refs[0]?.pages,
-        allowSearch: true,
+        documentId: selected,
+        pageNumbers: ref?.pages,
+        allowSearch: Boolean(selected),
+        onlySelectedDocument: true,
       });
-  return scopeTopicBlock(ctx, topicLabel, topics.map((topic) => topic.label));
+  const scoped = scopeTopicBlock(ctx, topicLabel, topics.map((topic) => topic.label));
+  const page = pageFromLabel(sourceLabelFromBlock(scoped.block, scoped.documentName));
+  const loaded = scoped.pagesByDocument?.filter(d => docIds.includes(d.documentId) && (page == null || d.pages.includes(page)));
+  const sourceDocumentId = loaded
+    ? loaded.length === 1 ? loaded[0].documentId : null
+    : scoped.block.trim() ? selected : null;
+  return { ...scoped, sourceDocumentId };
 }
 
 /**
@@ -1045,15 +1070,6 @@ async function loadSyllabusSnippet(
   }
 }
 
-function asRefs(raw: unknown): Array<{ documentId?: string; pages?: number[]; nodeId?: string }> {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((item) => item && typeof item === "object") as Array<{
-    documentId?: string;
-    pages?: number[];
-    nodeId?: string;
-  }>;
-}
-
 /**
  * Kapsam dışı başlıklar: müfredat, konu haritası ve kurulum aynı okuyucuyu kullanır (Paket I, 30 Ekim 2026);
  * eskiden burada ayrı bir kalıp vardı ve "finalde yok" gibi ders notu cümlelerini tanımıyordu.
@@ -1084,7 +1100,7 @@ function sourceLabelFromBlock(block: string, documentName: string | null): strin
 }
 
 function pageFromLabel(label: string): number | null {
-  const m = label.match(/s\.?\s*(\d+)/i);
+  const m = label.match(/(?:^|·\s*)s\.?\s*(\d+)\b/i);
   return m ? Number(m[1]) : null;
 }
 

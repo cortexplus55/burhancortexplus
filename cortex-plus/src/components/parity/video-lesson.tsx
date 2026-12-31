@@ -1,7 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
-import { dropRunningJob, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
+import { useRunningJobs } from "@/components/learning/use-running-jobs";
 import { askPushInContext } from "@/lib/platform/native-push";
 import { CREDIT_COSTS, creditLabel, estimateLabel } from "@/lib/credits/config";
 import { announceInsufficientCredits, insufficientCreditsDetail, isInsufficientCreditsCode } from "@/lib/learning/path-step-access";
@@ -66,6 +66,7 @@ export function VideoLessonSetup({
   initialMode?: "image" | "sketch_reel";
   previous: { id: string; title: string; topicLabel: string; styleLabel: string }[];
 }) {
+  const { dropRunningJob, settleRunningJob, trackRunningJob } = useRunningJobs();
   const router = useRouter();
   const sketchEntry = initialMode === "sketch_reel";
   const [step, setStep] = useState<"intro" | "style" | "topic" | "making" | "failed">(

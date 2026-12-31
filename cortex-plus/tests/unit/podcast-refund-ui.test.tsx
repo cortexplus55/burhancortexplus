@@ -6,7 +6,7 @@ import { PrepPodcastSession } from "@/components/parity/prep-podcast-session";
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/platform/native-push", () => ({ askPushInContext: vi.fn() }));
-vi.mock("@/lib/student/student-shell-context", () => ({ useIsFounder: () => false }));
+vi.mock("@/lib/student/student-shell-context", () => ({ useIsFounder: () => false, useStudentShellAccount: () => ({ draftScope: "podcast" }) }));
 vi.mock("@/components/parity/node-generation-progress", () => ({ NodeGenerationProgress: () => null }));
 vi.mock("@/components/parity/exam-podcast-player", () => ({ ExamPodcastPlayer: () => null }));
 vi.mock("@/components/paywall/credit-gate", () => ({ CreditGate: () => null }));

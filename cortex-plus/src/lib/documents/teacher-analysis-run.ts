@@ -383,9 +383,13 @@ export async function loadTopicTeaching(
   documentIds: string[],
   topicTitle: string,
   pages: number[] = [],
+  boundDocumentId?: string | null,
 ): Promise<TopicTeaching> {
   const groups: { documentId: string; analysis: TeacherAnalysis }[] = [];
-  for (const documentId of documentIds) {
+  // Başlık ve sayfa numarası tek başına sürümü belirlemez. Bağlı belge
+  // okunamazsa aynı adlı eski bir dosyanın notunu yeni sayfaya taşıma.
+  for (const documentId of new Set(documentIds)) {
+    if (boundDocumentId && boundDocumentId !== documentId) continue;
     const analysis = await loadTeacherAnalysis(service, documentId);
     if (analysis) groups.push({ documentId, analysis });
   }

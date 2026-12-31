@@ -58,8 +58,8 @@ import type { PreviousSet } from "@/lib/learning/regenerate-copy";
 /** Önceki set yoksa her çizimde aynı dizi (bağımlılık listeleri yeniden koşmasın). */
 const EMPTY_PREVIOUS_SETS: PreviousSet[] = [];
 import { announceInsufficientCredits, insufficientCreditsDetail, isInsufficientCreditsCode, stepCreditCost, stepEstimateLabel } from "@/lib/learning/path-step-access";
-import { dropRunningJob, readRunningJobs, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
-import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
+import { useRunningJobs } from "@/components/learning/use-running-jobs";
+import { examPrepNodeHref, examPrepPreviousSetHref } from "@/lib/learning/exam-prep-hrefs";
 
 /** Kalıcı arka plan işiyle açılan uzun adımlar (3 Aralık 2026); yazılı deneme ve video kendi işlerinde. */
 const BACKGROUND_STEP_KINDS: ReadonlySet<string> = new Set(["podcast"]);
@@ -302,6 +302,7 @@ export type ExamNodeSessionProps = {
 };
 
 export function useNodeLifecycle(props: ExamNodeSessionProps) {
+  const { dropRunningJob, settleRunningJob, trackRunningJob } = useRunningJobs();
   const {
     prepId,
     nodeId,
@@ -1431,6 +1432,13 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
   }
 
+  function showUnverifiedCards() {
+    const message = "Kartların kaydı doğrulanamadı. Yeni bir işlem başlatmadan önce kredi hareketlerini kontrol et.";
+    setGenerationFailure({ message, retryMintsNewId: false, canRetryNow: false,
+      action: { href: "/krediler", label: "Kredi hareketleri" } });
+    setGenerationError(message);
+  }
+
   async function start(overrides?: {
     difficulty?: Difficulty;
     voiceMode?: boolean;
@@ -1459,13 +1467,18 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     setGenerationFailure(null);
     setLoading(true);
     setGenerationError(null);
-    const cardJob = kind === "flashcards" && !overrides?.review && !overrides?.replay ? `cards:${nodeId}` : null;
-    if (cardJob && clickedAt !== null) trackRunningJob({
-      id: cardJob, label: meta.setupLabel, href: examPrepNodeHref(prepId, nodeId),
-      estimate: stepEstimateLabel(kind), poll: { type: "cards" },
-    });
+    let cardJob: string | null = null;
+    let reqId: string | undefined;
     try {
-      const reqId = resumeEnabled ? getOrCreateClientRequestId() : undefined;
+      reqId = resumeEnabled ? getOrCreateClientRequestId() : undefined;
+      if (kind === "flashcards" && !overrides?.review && !overrides?.replay) {
+        cardJob = `cards:${nodeId}:${reqId ?? "legacy"}`;
+        if (clickedAt !== null || overrides?.autoRetried) trackRunningJob({
+          id: cardJob, label: meta.setupLabel, href: examPrepNodeHref(prepId, nodeId),
+          estimate: stepEstimateLabel(kind),
+          poll: { type: "cards", request: reqId ? { prepId, nodeId, clientRequestId: reqId } : undefined },
+        });
+      }
       if (reqId) setClientRequestId(reqId);
       const requestStartedAt = performance.now();
       const res = await fetch(endpoint, {
@@ -1518,6 +1531,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 402) {
+        if (cardJob) dropRunningJob(cardJob);
         announceShortfall(data);
         setPaywallGate(nodeGateForCode(data.code, gateCopy, isPremiumAccount, data));
         setPaywall(true);
@@ -1559,7 +1573,16 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
         // 19 Ekim 2026 (ürün sahibi: "oluşturulamadı gibi uyarılar olmasın"): üretim düşünce
         // ekran bir kez kendiliğinden yeniden dener; hazırlanıyor ekranı kapanmaz. Hak, paket
         // ve kaynak hataları yeniden denemekle geçmez, onlar hemen söylenir.
+        // Kesinti sonrası tahsilatı belirsiz kart için yeni anahtar üretme.
+        // Aynı anahtarın durumu salt okunur yoldan doğrulanabilir.
+        const uncertainCard = cardJob && reqId && res.status >= 500 && code !== BUSY_CODE &&
+          data.refunded !== true && data.settlement !== "not_charged" && code !== "source_unavailable";
+        if (uncertainCard) {
+          showUnverifiedCards();
+          return;
+        }
         if (typeof code === "string" && AUTO_RETRY_CODES.has(code) && !overrides?.autoRetried) {
+          if (cardJob) dropRunningJob(cardJob);
           clearClientRequestId();
           await new Promise((resolve) => setTimeout(resolve, AUTO_RETRY_DELAY_MS));
           startInFlight.current = false;
@@ -1576,14 +1599,21 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
             reason: typeof data.reason === "string" ? data.reason : undefined,
           },
         );
+        if (cardJob && (data.refunded === true || (res.status < 500 && code !== "generation_in_progress"))) {
+          settleRunningJob(cardJob, "failed");
+        }
         if (failure.retryMintsNewId) clearClientRequestId();
         setGenerationFailure(failure);
         setGenerationError(failure.message);
         return;
       }
+      if (cardJob && (data.payload?.type !== "cards" || !data.payload.cards?.length)) {
+        showUnverifiedCards();
+        return;
+      }
       setQueueNote(false);
       applyStartPayload(data);
-      if (cardJob) settleRunningJob(cardJob, "done");
+      if (cardJob) settleRunningJob(cardJob, "done", data.attemptId ? examPrepPreviousSetHref(prepId, nodeId, data.attemptId) : undefined);
       if (typeof data.balance === "number") {
         window.dispatchEvent(new CustomEvent("cortex-balance", { detail: data.balance }));
       }
@@ -1594,19 +1624,21 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     } catch {
       // Bağlantı ders yazılırken koptuysa sunucu çoğu zaman yazmayı bitiriyor
       // (16 Ekim 2026: hata çıktı, sayfa yenilenince ders oradaydı). Önce bir kez bak.
-      if (resumeEnabled && (await resumeAfterLostStart())) {
-        if (cardJob) settleRunningJob(cardJob, "done");
+      const recovered = resumeEnabled && await resumeAfterLostStart(cardJob ? reqId : undefined);
+      if (recovered) {
+        if (cardJob) settleRunningJob(cardJob, "done", examPrepPreviousSetHref(prepId, nodeId, recovered));
         return;
       }
-      setGenerationError("Hazırlanıyor. Yeniden dene.");
+      if (cardJob && reqId) showUnverifiedCards();
+      else setGenerationError("Hazırlanıyor. Yeniden dene.");
     } finally {
-      if (cardJob && readRunningJobs().some(job => job.id === cardJob && job.state === "running")) dropRunningJob(cardJob);
+      if (cardJob && !reqId) dropRunningJob(cardJob);
       setLoading(false);
       startInFlight.current = false;
     }
   }
 
-  async function resumeAfterLostStart(): Promise<boolean> {
+  async function resumeAfterLostStart(expectedRequest?: string): Promise<string | false> {
     try {
       const res = await fetch(endpoint, {
         method: "POST",
@@ -1615,10 +1647,11 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.resumed || !data.attemptId || !data.payload) return false;
+      if (expectedRequest && (data.clientRequestId !== expectedRequest || data.payload.type !== "cards" || !data.payload.cards?.length)) return false;
       applyStartPayload(data);
       setPlayStartedAt(Date.now());
       setStage("play");
-      return true;
+      return data.attemptId;
     } catch {
       return false;
     }

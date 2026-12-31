@@ -145,3 +145,40 @@ it("çıkışta yeni öğrenciye önceki ders bağlantısı kalmaz", () => {
   settleRunningJob("old","done");
   expect(readRunningJobs()).toEqual([]);
 });
+
+it("6.9 · sekme kapanınca kartı son sete göre değil iş kimliğiyle ücretsiz bulur", async () => {
+  const request = { prepId: "p", nodeId: "n", clientRequestId: "r" };
+  const card = { id: "cards:n:r", label: "Kartlar", href: "/k", estimate: "15 sn", poll: { type: "cards" as const, request } };
+  trackRunningJob(card);
+  trackRunningJob(card);
+  const check = vi.fn().mockResolvedValueOnce(Response.json({ state: "unknown" }))
+    .mockResolvedValueOnce(Response.json({ state: "done", attemptId: "saved" }));
+  vi.stubGlobal("fetch", check);
+  const first = render(<RunningJobsIndicator />);
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+  expect(readRunningJobs()[0].state).toBe("running");
+  first.unmount();
+  render(<RunningJobsIndicator />);
+  fireEvent.click(await screen.findByRole("button", { name: "Hazırlanan içerikler (1)" }));
+  const link = await screen.findByRole("link", { name: /Hazır/ });
+  expect(link.getAttribute("href")).toBe("/deneme-sinavlari/p/dugum/n?incele=1&set=saved");
+  expect(check.mock.calls).toHaveLength(2);
+  for (const [url, init] of check.mock.calls) {
+    expect(url).toBe("/api/learning/exam-prep/node/cards/status?prepId=p&nodeId=n&clientRequestId=r");
+    expect(init.method ?? "GET").toBe("GET");
+    expect(init.cache).toBe("no-store");
+  }
+});
+
+it("6.9 · hesap değişiminde eski sekmenin geç kapanışı diğer hesabı değiştirmez", () => {
+  const job = { id:"same", href:"/ders", label:"Podcast", estimate:null, poll:{type:"podcast" as const,jobId:"p"} };
+  trackRunningJob(job, "a");
+  expect(readRunningJobs(Date.now(), "b")).toEqual([]);
+  trackRunningJob({ ...job, href:"/diger" }, "b");
+  settleRunningJob(job.id, "done", "/kayit", "a");
+  expect(readRunningJobs(Date.now(), "a")[0]).toMatchObject({ state:"done", href:"/kayit" });
+  expect(readRunningJobs(Date.now(), "b")[0]).toMatchObject({ state:"running", href:"/diger" });
+  clearRunningJobs();
+  expect(readRunningJobs(Date.now(), "a")).toEqual([]);
+  expect(readRunningJobs(Date.now(), "b")).toEqual([]);
+});

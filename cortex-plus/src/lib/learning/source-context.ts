@@ -448,6 +448,8 @@ export async function loadMergedTopicContext(
     pageNumbers?: number[];
     sourceBoundaryMode?: "documents_only" | "allow_supporting" | null;
     allowSearch: boolean;
+    /** Bağlı konu için başka belgelerden benzer metin ekleme. */
+    onlySelectedDocument?: boolean;
     /** Önceden yüklenmiş sayfa kaynağı — taban yeniden okunmaz. */
     baseContext?: SourceContext | null;
     mode?: PageSourceMode;
@@ -480,6 +482,7 @@ export async function loadMergedTopicContext(
     throw new SourceUnavailableError();
   }
 
+  if (options.onlySelectedDocument) return base;
   try {
     const related = await searchDocumentChunks(service, userId, query, 4, {
       documentId: null,
@@ -532,6 +535,7 @@ export async function loadTopicSpanContext(
     const pagesByDoc = new Map<string, number[]>();
     for (const link of links) {
       const documentId = link.document_id as string;
+      if (!ids.includes(documentId) || !chosen.some(n => n.id === link.topic_id && n.document_id === documentId)) continue;
       const page = link.page_number as number;
       if (!Number.isInteger(page) || page < 1) continue;
       const list = pagesByDoc.get(documentId) ?? [];
@@ -542,6 +546,7 @@ export async function loadTopicSpanContext(
     const formulas: string[] = [];
     const sparseFlags: boolean[] = [];
     let documentName: string | null = null;
+    const loadedPages: { documentId: string; pages: number[] }[] = [];
     for (const [documentId, pages] of pagesByDoc) {
       const { data: existing } = await service
         .from("document_pages")
@@ -560,6 +565,7 @@ export async function loadTopicSpanContext(
         });
         if (!loaded.block.trim()) continue;
         if (!documentName) documentName = loaded.documentName;
+        loadedPages.push({ documentId, pages: pagesMarkedInSource(loaded.block).filter(n => usable.includes(n)) });
         parts.push(loaded.block);
         sparseFlags.push(Boolean(loaded.repetitiveSparseEvidence));
         formulas.push(...(loaded.formulas ?? []));
@@ -575,10 +581,7 @@ export async function loadTopicSpanContext(
       formulas,
       repetitiveSparseEvidence: parts.length === 1 && sparseFlags[0] === true,
       block: parts.join("\n\n"),
-      pagesByDocument: [...pagesByDoc.entries()].map(([documentId, pages]) => ({
-        documentId,
-        pages: [...pages].sort((a, b) => a - b),
-      })),
+      pagesByDocument: loadedPages,
     };
   } catch (error) {
     if (error instanceof SourceUnavailableError) return null;

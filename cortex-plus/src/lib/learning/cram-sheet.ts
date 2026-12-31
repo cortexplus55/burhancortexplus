@@ -165,7 +165,7 @@ export type CramSheet = {
 };
 
 export type CramConcept = CramItem & { id: string; topic: string };
-export type CramSourceResolver = (source: { file: string; page?: number }, item: CramItem) => LessonSourceMatch | undefined;
+export type CramSourceResolver = (source: { file: string; page?: number }, item: CramItem, analysisDocumentId?: string) => LessonSourceMatch | undefined;
 
 export type CramSheetInput = {
   resolveSource?: CramSourceResolver;
@@ -173,7 +173,7 @@ export type CramSheetInput = {
   topics: readonly { key: string; label: string }[];
   /** Kayıtlı dersler (eskiden yeniye). `topicKey` yoksa ya da hiçbir konuya uymuyorsa dersin adıyla ayrı bölüm. */
   lessons: readonly { topicKey: string | null; lesson: LessonV3 }[];
-  examPoints?: readonly { topicKey: string; points: readonly string[] }[];
+  examPoints?: readonly { topicKey: string; points: readonly string[]; documentId?: string; pages?: number[] }[];
   /** Öncelik sırasıyla (en çok yanılınan önce). Metin kavramsal derstir (`missLesson`), soru kökü değil. */
   weakSpots?: readonly CramWeakSpot[];
   /** En zayıf konular (tek seçici `rankFinalStepTopics`). */
@@ -852,14 +852,18 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
       if (fitted && !wrong(`${fitted.title ?? ""} ${fitted.text}`)) bucket.candidates.push(fitted);
     }
   }
-  for (const { topicKey, points } of input.examPoints ?? []) {
+  for (const { topicKey, points, documentId, pages } of input.examPoints ?? []) {
     const bucket = byKey.get(topicKey);
     if (!bucket) continue;
     for (const point of points) {
       // Madde kayıtta 220 karakterde kesilmiş olabilir: son tam cümlesine çekilir, yoksa basılmaz.
       const row = item(classifyPoint(point), null, point);
       const fitted = row ? fitItem(row, EXAM_POINT_STORED_MAX) : null;
-      if (fitted && !wrong(fitted.text)) bucket.candidates.push(fitted);
+      if (!fitted || wrong(fitted.text)) continue;
+      const refs = documentId && input.resolveSource
+        ? [...new Set(pages)].map(page => input.resolveSource?.({ file: "", page }, fitted, documentId)).filter(Boolean)
+        : [];
+      bucket.candidates.push(refs.length === 1 ? { ...fitted, source: refs[0] } : fitted);
     }
   }
 
