@@ -222,7 +222,6 @@
 }
 .vo-iframe-card {
   padding: 0;
-  overflow: hidden;
 }
 .vo-iframe-note {
   display: flex;
@@ -232,12 +231,6 @@
   font-size: 0.82rem;
   color: var(--vo-muted);
   border-bottom: 1px solid var(--vo-border);
-}
-.vo-iframe {
-  width: 100%;
-  height: 640px;
-  border: 0;
-  display: block;
 }
 .vo-notice {
   text-align: center;

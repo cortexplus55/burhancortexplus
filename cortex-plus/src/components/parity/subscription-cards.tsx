@@ -1,5 +1,9 @@
 "use client";
 
+import { PaytrFrame, usePaytrCheckout } from "@/components/billing/paytr-frame";
+import { useWebPaymentStatus } from "@/components/billing/use-parent-payment-status";
+import { PaymentActivation } from "@/components/billing/payment-activation";
+import { paymentReturnPath } from "@/lib/payments/purchasable";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -179,8 +183,10 @@ export function SubscriptionCards({
     document.querySelector("[data-cx-picked]")?.scrollIntoView({ block: "center" });
   }, [pickedPlan, pickedTopup]);
   const [loadingId, setLoadingId] = useState<string | null>(null);
-  const [iframeUrl, setIframeUrl] = useState<string | null>(null);
-  const [iframeReady, setIframeReady] = useState(false);
+  const checkout = usePaytrCheckout();
+  const order = guestMode || !checkoutEnabled ? null : checkout.orderId;
+  const [checks, setChecks] = useState(0);
+  const status = useWebPaymentStatus(order && checkout.url ? { scope: "student", siparis: order } : null, 8000, 30 * 60_000, checks);
 
   const packages = useMemo(() => packagesFrom(plans), [plans]);
   const topups = useMemo(() => TOPUP_PACKS.map((pack) => ({ pack, plan: topupPlanFor(pack, plans) })), [plans]);
@@ -251,6 +257,8 @@ export function SubscriptionCards({
       toast.error("Paketi hangi çocuk için alacağını seç.");
       return;
     }
+    if (checkout.busy.current || order) return;
+    checkout.busy.current = true;
     setLoadingId(planId);
     try {
       const res = await fetch("/api/payments/paytr/create-token", {
@@ -270,11 +278,11 @@ export function SubscriptionCards({
         toast.error(payload.error ?? "Ödeme başlatılamadı.");
         return;
       }
-      setIframeReady(false);
-      setIframeUrl(payload.iframeUrl);
+      if (!checkout.open(payload.merchantOid, payload.iframeUrl)) toast.error("Ödeme formu doğrulanamadı.");
     } catch {
       toast.error("Bağlantı hatası.");
     } finally {
+      checkout.busy.current = false;
       setLoadingId(null);
     }
   }
@@ -284,7 +292,14 @@ export function SubscriptionCards({
     else router.push(returnTo ?? closeHref ?? "/ogretmen");
   }
 
-  if (iframeUrl) {
+  if (order) {
+    const back = paymentReturnPath(returnTo);
+    const params = new URLSearchParams({ siparis: order });
+    if (back) params.set("donus", back);
+    const verifyPath = `/odeme/basarili?${params}`;
+    if (!checkout.url || status === "paid" || status === "failed") {
+      return <PaymentActivation signedIn orderId={order} homeHref={back ?? undefined} returnPath={verifyPath} />;
+    }
     return (
       <div className={cn("cs-app py-6", embedded ? "" : "min-h-dvh px-4")}>
         <div className="mb-4 flex items-start justify-between gap-3">
@@ -297,32 +312,19 @@ export function SubscriptionCards({
           </div>
           <button
             type="button"
-            className="shrink-0 rounded-full px-3 py-1.5 text-sm text-[var(--cx-text-brand)] hover:bg-[var(--cs-surface)]"
-            onClick={() => {
-              setIframeUrl(null);
-              setIframeReady(false);
-            }}
+            className="min-h-11 rounded-full px-3 text-sm text-[var(--cx-text-brand)] hover:bg-[var(--cs-surface)]"
+            onClick={() => setChecks((value) => value + 1)}
           >
-            Paketlere dön
+            Ödeme durumunu kontrol et
           </button>
         </div>
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--cs-border)] bg-[var(--cs-surface)] shadow-[0_20px_60px_-40px_rgba(0,0,0,0.45)]">
-          {!iframeReady ? (
-            <div
-              className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[color:color-mix(in_srgb,var(--cs-surface)_95%,transparent)]"
-              aria-busy="true"
-              aria-live="polite"
-            >
-              <span className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--cs-border)] border-t-[var(--cs-primary)]" />
-              <p className="text-sm text-[var(--cs-muted)]">Ödeme formu yükleniyor…</p>
-            </div>
+        <div className="rounded-2xl border border-[var(--cs-border)] bg-[var(--cs-surface)] shadow-[0_20px_60px_-40px_rgba(0,0,0,0.45)]">
+          {checks || status === "slow" || status === "unverified" ? (
+            <p className="px-3 pt-2 text-sm" role="status">
+              Ödeme sonucu henüz doğrulanmadı. Tekrar ödeme yapma. <a className="underline" href="/odemeler">Ödeme geçmişini aç</a>
+            </p>
           ) : null}
-          <iframe
-            src={iframeUrl}
-            title="PayTR ödeme formu"
-            className="h-[min(640px,70dvh)] w-full bg-white"
-            onLoad={() => setIframeReady(true)}
-          />
+          <PaytrFrame url={checkout.url} />
         </div>
       </div>
     );
@@ -348,7 +350,7 @@ export function SubscriptionCards({
     if (!plan) return true;
     if (ownedKey === key) return true;
     if (ownedCredits !== null && grantOf(key).credits <= ownedCredits) return true;
-    return loadingId === plan.id;
+    return loadingId !== null;
   }
 
   const packageOrder: PackageKey[] = ["week", "plus", "sigma"];
@@ -507,7 +509,7 @@ export function SubscriptionCards({
                   className="cp-tap cs-btn-primary min-h-[44px] shrink-0 rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
                   data-topup={pack.slug}
                   aria-label={`${pack.name} satın al`}
-                  disabled={!checkoutEnabled || (!plan && !guestMode) || (plan ? loadingId === plan.id : false)}
+                  disabled={!checkoutEnabled || (!plan && !guestMode) || loadingId !== null}
                   onClick={() => (guestMode ? router.push("/kayit") : plan ? startCheckout(plan.id) : undefined)}
                 >
                   {!checkoutEnabled || (!plan && !guestMode) ? "Yakında" : plan && loadingId === plan.id ? "Hazırlanıyor…" : "Satın al"}

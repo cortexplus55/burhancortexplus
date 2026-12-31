@@ -57,6 +57,8 @@ export async function createPaytrCheckout(service: SupabaseClient, input: Checko
   const merchantOid = generateMerchantOid();
   const okUrl = new URL(input.okUrl);
   okUrl.searchParams.set("siparis", merchantOid);
+  const failUrl = new URL(input.failUrl);
+  failUrl.searchParams.set("siparis", merchantOid);
   const { error: insertError } = await service.from("payments").insert({
     user_id: input.userId,
     beneficiary_user_id: input.beneficiaryId,
@@ -75,7 +77,7 @@ export async function createPaytrCheckout(service: SupabaseClient, input: Checko
     userName: input.userName,
     productName: input.productName,
     okUrl: okUrl.toString(),
-    failUrl: input.failUrl,
+    failUrl: failUrl.toString(),
     testMode,
   });
 

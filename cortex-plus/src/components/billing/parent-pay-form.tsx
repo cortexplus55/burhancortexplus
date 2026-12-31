@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { parseOrderId } from "@/lib/payments/activation";
+import { PaytrFrame, usePaytrCheckout } from "./paytr-frame";
 import { useParentPaymentStatus } from "@/components/billing/use-parent-payment-status";
 import { CheckCircle2, Lock } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,8 +24,8 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
   const [performance, setPerformance] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [checkout, setCheckout] = useState<{ iframeUrl: string; orderId: string } | null>(null);
-  const status = useParentPaymentStatus(checkout && { scope: "order", token, siparis: checkout.orderId }, POLL_MS);
+  const checkout = usePaytrCheckout();
+  const status = useParentPaymentStatus(checkout.orderId ? { scope: "order", token, siparis: checkout.orderId } : null, POLL_MS);
 
   async function start() {
     if (!accepted) {
@@ -36,6 +36,8 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
       setError("Ödemeye geçmek için dijital hizmetin hemen başlamasını ve cayma hakkı olmadığını onaylamanız gerekiyor.");
       return;
     }
+    if (checkout.busy.current || checkout.orderId) return;
+    checkout.busy.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -52,8 +54,7 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
         }),
       });
       const payload = (await res.json().catch(() => ({}))) as { iframeUrl?: string; merchantOid?: string; error?: string };
-      const orderId = parseOrderId(payload.merchantOid);
-      if (!res.ok || !payload.iframeUrl || !orderId) {
+      if (!res.ok || !checkout.open(payload.merchantOid, payload.iframeUrl)) {
         setError(
           res.status === 410
             ? "Bu ödeme bağlantısının süresi dolmuş, öğrencinizden yeni link isteyebilirsiniz"
@@ -63,10 +64,10 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
         );
         return;
       }
-      setCheckout({ iframeUrl: payload.iframeUrl, orderId });
     } catch {
       setError("Bağlantı hatası. Yeniden deneyin.");
     } finally {
+      checkout.busy.current = false;
       setBusy(false);
     }
   }
@@ -81,7 +82,11 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
     );
   }
 
-  if (checkout) {
+  if (status === "failed") {
+    return <p role="status" className="vo-card">Ödeme tamamlanmadı. Yeniden denemeden önce banka hareketlerinizi kontrol edin.</p>;
+  }
+
+  if (checkout.orderId) {
     return (
       <section className="vo-card vo-iframe-card" aria-label="PayTR güvenli ödeme">
         <p className="vo-iframe-note">
@@ -90,7 +95,9 @@ export function ParentPayForm({ token, studentName, planName, priceLabel }: { to
         {status === "unverified" ? (
           <p role="alert" className="vo-error">Ödeme durumunu doğrulayamadık. Tekrar ödemeden önce banka hareketlerinizi kontrol edin.</p>
         ) : null}
-        <iframe src={checkout.iframeUrl} title="PayTR güvenli ödeme" className="vo-iframe" allow="payment" />
+        {checkout.url ? <PaytrFrame url={checkout.url} parent /> : status === "waiting" ? (
+          <p className="vo-iframe-note" role="status">Ödemeniz doğrulanıyor. Lütfen tekrar ödeme yapmayın.</p>
+        ) : null}
       </section>
     );
   }

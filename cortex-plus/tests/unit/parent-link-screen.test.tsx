@@ -94,7 +94,7 @@ describe("Veli ödeme ekranları", () => {
   });
 
   it("iframe yalnız bu ödeme oturumunda dönen siparişe göre doğrulanır", async () => {
-    fetchMock.mockResolvedValueOnce(response({ merchantOid: orderId, iframeUrl: "about:blank" }))
+    fetchMock.mockResolvedValueOnce(response({ merchantOid: orderId, iframeUrl: "https://www.paytr.com/odeme/guvenli/test" }))
       .mockResolvedValueOnce(response({ paid: false })).mockResolvedValueOnce(response({ paid: true }));
     render(<ParentPayForm token="linkA" studentName="Ada" planName="Plus" priceLabel="100 TL" />);
     fireEvent.click(screen.getByText("Okudum"));
