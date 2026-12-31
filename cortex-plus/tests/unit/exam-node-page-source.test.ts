@@ -51,9 +51,13 @@ describe("exam activity with an incomplete physical page source", () => {
     });
   });
 
-  it.each(["lesson", "quiz", "true_false", "flashcards", "podcast", "oral", "written_exam"])(
-    "%s stops before retrieval fallback, generation, or progress/credit writes",
-    async (kind) => {
+  it.each([
+    ...["lesson", "quiz", "true_false", "flashcards", "podcast", "oral", "written_exam"]
+      .map(kind => ({ kind, documentOwner: "user" })),
+    { kind: "flashcards", documentOwner: "other" },
+  ])(
+    "$kind ($documentOwner) stops before retrieval fallback, generation, or progress/credit writes",
+    async ({ kind, documentOwner }) => {
       const write = vi.fn().mockReturnValue({
         select: vi.fn().mockReturnValue({
           single: vi.fn().mockResolvedValue({ data: null, error: {} }),
@@ -63,17 +67,25 @@ describe("exam activity with an incomplete physical page source", () => {
       const pageFilter = vi.fn().mockReturnThis();
       const from = vi.fn((table: string) => {
         const data = table === "exam_preps"
-          ? { id: "prep", title: "Trigonometri", document_id: "document", active_topic_id: "topic", source_document_ids: ["document"] }
+          ? { id: "prep", user_id: "user", title: "Trigonometri", document_id: "document", active_topic_id: "topic", source_document_ids: ["document"] }
           : table === "exam_prep_nodes"
           ? { id: "node", kind, status: "ready", session_meta: { topicTitle: "Açı ölçüleri", sourcePages: [3, 4] } }
           : table === "exam_prep_topics"
           ? { id: "topic", label: "Açı ölçüleri", document_topic_node_id: null, source_refs: null }
           : table === "documents"
-          ? { file_name: "trigonometri.pdf", source_boundary_mode: "documents_only" }
+          ? { id: "document", user_id: documentOwner, file_name: "trigonometri.pdf", source_boundary_mode: "documents_only" }
           : null;
         const builder = {
           select: vi.fn().mockReturnThis(),
-          eq: vi.fn().mockReturnThis(),
+          // The ownership read ends at .in("id", ids).eq("user_id", owner).
+          // Only that user's document can reach the incomplete-page gate.
+          data: [] as unknown[],
+          eq: vi.fn((key: string, value: string) => {
+            if (table === "documents" && key === "user_id") {
+              builder.data = value === documentOwner ? [data] : [];
+            }
+            return builder;
+          }),
           or: vi.fn().mockReturnThis(),
           is: vi.fn().mockReturnThis(),
           in: pageFilter,
@@ -125,7 +137,12 @@ describe("exam activity with an incomplete physical page source", () => {
       expect(mocks.search).not.toHaveBeenCalled();
       expect(mocks.generate).not.toHaveBeenCalled();
       expect(mocks.quiz).not.toHaveBeenCalled();
-      if (kind === "lesson") {
+      expect(write).not.toHaveBeenCalled();
+      if (documentOwner !== "user") {
+        expect(body.reason).toBe("no_prep_documents");
+        expect(mocks.resolve).not.toHaveBeenCalled();
+        expect(from).not.toHaveBeenCalledWith("document_pages");
+      } else if (kind === "lesson") {
         expect(mocks.resolve).toHaveBeenCalled();
       } else {
         const pageCalls = pageFilter.mock.calls.filter((call) => call[0] === "page_number");

@@ -150,6 +150,19 @@ describe("açılış", () => {
     await waitFor(() => expect(ready.of("complete")).toHaveLength(1));
   });
 
+  it("başlatma yanıtı kaybolduğunda kayıtlı ders tek sorguyla açılır, yeniden üretim yok", async () => {
+    const lesson = { type: "lesson", title: "Hücre Bölünmesi", contentMd: "Mitoz eş hücre verir." };
+    const net = stubFetch(body => {
+      if (body.action === "start") throw new Error("network");
+      return body.action === "resume" ? started(lesson, { resumed: true }) : { data: {} };
+    });
+    render(<ExamNodeSession {...BASE} kind="lesson" resumeEnabled openAttempt={false} autoStart />);
+    await screen.findByRole("button", { name: "Bitir" });
+    expect(screen.getByText("Mitoz eş hücre verir.")).toBeTruthy();
+    expect(net.actions()).toEqual(["start", "resume"]);
+    expect(net.of("resume")[0]).toMatchObject({ prepId: BASE.prepId, nodeId: BASE.nodeId, lessonFormat: 3 });
+  });
+
   it("yazılı deneme: açık oturum yoksa kayıtlı inceleme sonuç ekranında açılır", async () => {
     const net = stubFetch((body) =>
       body.action === "resume"
