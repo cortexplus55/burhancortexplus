@@ -19,7 +19,7 @@ import { PDF_STEP_DEADLINE_MS, processPdfDocumentStep } from "@/lib/documents/pd
 import { clearDocumentWaitMarkers, runCourseMapRound } from "@/lib/documents/pdf-learning-v2";
 import { fastAllowedFor } from "@/lib/learning/fast-access";
 import { attachDocumentsToPrep } from "@/lib/learning/prep-attach";
-import { clearPendingMaterials, listPendingMaterials } from "@/lib/learning/pending-materials";
+import { clearPendingMaterials, discardPendingMaterials, listPendingMaterials, PendingFinishError } from "@/lib/learning/pending-materials";
 import { recordFirstMaterialsReady } from "@/lib/notifications/in-app";
 import { prepSourceDocumentIds } from "@/lib/learning/prep-source";
 
@@ -268,7 +268,8 @@ export async function advancePendingMaterials(
     const fast = await fastAllowedFor(service, input.userId).catch(() => false);
     const materials = await listPendingMaterials(service, { prepId: input.prepId, userId: input.userId });
     if (!materials) return { ...result, state: "failed" };
-    let allAttached = materials.length > 0;
+    // Yeni kuyrukta son satır ve bildirim aynı SQL işleminde kapanır.
+    let legacyReady = materials.length > 0 && materials.every(m => m.legacyQueue);
     for (const material of materials) {
       if (material.status === "pending") {
         // Yüklemesi yarım belge: öbürleri onu beklemez ama sıra bozulmasın diye burada durulur.
@@ -286,7 +287,7 @@ export async function advancePendingMaterials(
         result,
       });
       if (outcome === "removed") {
-        allAttached = false;
+        legacyReady = false;
         continue;
       }
       if (outcome !== "done") {
@@ -294,7 +295,7 @@ export async function advancePendingMaterials(
         return result;
       }
     }
-    if (allAttached) {
+    if (legacyReady) {
       // Yeni eklenen veya silinemeyen bir bekleyen satır, boş bir ilk okuma
       // ya da bağlantı hatası tamamlanma kanıtı değildir.
       const { count, error } = await service.from("exam_prep_pending_materials")
@@ -410,15 +411,15 @@ async function advanceDocument(
       const state = await documentState(service, { userId, documentId, sources });
       if (state === "unavailable") return fail(null, "processing_failed", true);
       if (!state) {
-        await clearPendingMaterials(service, { prepId, userId, documentIds: [documentId] });
+        await discardPendingMaterials(service, { prepId, userId, documentIds: [documentId] });
         return "removed";
       }
+      if (state.status === "failed") return fail(state, state.error ?? "processing_failed", false);
       // Eski yoldan (bütün belge) eklenmiş: yapılacak bir şey yok.
       if (sources.includes(documentId)) {
         await finalizeDocument(service, { userId, prepId, documentId });
         return "done";
       }
-      if (state.status === "failed") return fail(state, state.error ?? "processing_failed", false);
       if (run.readFailure) return fail(state, run.readFailure.code, run.readFailure.retryable);
 
       if (state.total == null) {
@@ -476,6 +477,9 @@ async function advanceDocument(
       }
       await readUntil(window.to);
     }
+  } catch (error) {
+    if (error instanceof PendingFinishError) return fail(null, "attach_failed", true);
+    throw error;
   } finally {
     // Süre dolarken süren okuma adımı yarım bırakılmaz: kendi süresi içinde biter.
     if (run.reading) await run.reading.catch(() => undefined);
