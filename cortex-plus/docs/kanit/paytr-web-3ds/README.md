@@ -23,3 +23,15 @@ Taban `f1a626409e0f2f92fd0a25662c4064b31ceafc49` (#945). Gerçek web bileşenler
 Chromium'da uygulamanın zorunlu CSP, izinler ve çerçeve başlıklarıyla ayrı denemeler yapıldı. PayTR içindeki ayrı banka çerçevesi açıldı, izin ihlali gözlenmedi. Doğrudan banka çerçevesi ve PayTR çerçevesinin bankaya geçişi `frame-src` engeline takıldı. Uygulama dönüşünü alt çerçevede açmak `frame-ancestors 'none'` engeline takıldı. Denenen üst pencere yönlendirmesi gerçekleşti. Otomatik açılır pencere açılmadı, dokunmayla bir pencere açıldı. Bu sonuçlar tarayıcı ve gezinme koşuluna bağlıdır. İzin listesi genişletilmedi. Gerçek akış doğrudan banka yönlendirmesi gerektiriyorsa PayTR ile desteklenen akış ayrıca teyit edilmeli.
 
 Ödeme sonucu yalnız mevcut sipariş ve sunucu doğrulamasıyla gösterilir. Veli için imzalı bağlantı, öğrenci, plan, zaman ve bağlantı işlem kaydı koşulları geçerlidir. Başarısız dönüş de sipariş durumunu kontrol eder. Bildirim imzası, tutar ve tek teslim kodu değişmedi. Veritabanı, mağaza, fiyatlandırma, haklar ve yayın ayarları değişmedi.
+
+## Next.js paket ekranı
+
+| 390 × 812 önce | 390 × 812 sonra | 390 × 425 daraltılmış yükseklik |
+|---|---|---|
+| ![Next önce](next-before.png) | ![Next sonra](next-after.png) | ![Kısaltılmış ekran](next-short-after.png) |
+
+Ayrı derlenen yerel Next.js geliştirme sayfasında da 360/390/430/1280 px için aynı örnek tekrarlandı. 812 px ekran yüksekliğinde dört eski görünümde 300 px taşma, dört yeni görünümde 134 px pay ölçüldü. Test alanı odaklandı, kısa ekran ve yenilemeden sonra aynı sipariş tek formda kaldı. Görsellerdeki N geliştirme aracı simgesidir. 3D ekranı taklittir.
+
+İki olumsuz dönüş yoluna yerel HTTP isteği yapıldı. Geçerli biçimli siparişte 307 ile tam aynı siparişin durumuna yönlendirdi. Yinelenen veya bozuk numarada iki ekran da onay göstermedi. 17 dosyada 244 birim testi, odaklı TypeScript ve ESLint kontrolleri ile yerel Playwright testi geçti.
+
+Gitleaks 8.24.2 ilk kayıtta prova.json içindeki 32 tarayıcı senaryosu adını yanlış işaretledi. Alan adı scenario olarak düzeltildi. Yalnız eski commit, dosya, satır ve kuralı tek tek eşleşen bu 32 etiket tarihsel yanlış alarm olarak kaydedildi. Nihai değişiklik ayrıca hiçbir istisna dosyası olmadan tarandı.
