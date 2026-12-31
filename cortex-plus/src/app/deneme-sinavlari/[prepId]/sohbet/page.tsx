@@ -1,3 +1,4 @@
+import { voiceHistoryTag } from "@/lib/tutor/realtime/retention";
 import { isVoiceConversationTitle } from "@/lib/tutor/realtime/voice-recap";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
 import { cramConcepts, cramPrompt } from "@/lib/learning/cram-concepts";
@@ -96,6 +97,7 @@ export default async function ExamPrepChatPage({
     role: "user" | "assistant";
     content: string;
     id?: string;
+    voiceHistory?: boolean;
     rating?: 1 | -1 | null;
   }[] = [];
   let conversationId: string | undefined;
@@ -130,19 +132,22 @@ export default async function ExamPrepChatPage({
       const { data: rows } = feedbackOn
         ? await supabase
             .from("messages")
-            .select("id, role, content, rating")
+            .select("id, role, content, rating, citations")
             .eq("conversation_id", conversation.id)
+            .eq("user_id", user.id)
             .order("created_at")
         : await supabase
             .from("messages")
-            .select("id, role, content")
+            .select("id, role, content, citations")
             .eq("conversation_id", conversation.id)
+            .eq("user_id", user.id)
             .order("created_at");
       initialMessages = (rows ?? [])
         .filter((row) => row.role === "user" || row.role === "assistant")
         .map((row) => ({
           role: row.role as "user" | "assistant",
           content: row.content as string,
+          ...voiceHistoryTag(row.citations),
           id: row.id as string,
           rating: ("rating" in row ? (row.rating as 1 | -1 | null) : null) ?? null,
         }));

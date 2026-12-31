@@ -323,3 +323,43 @@ it("K005/K008 · ilk plandan eklenen hazır PDF onaylanınca taslak gizlenmez, d
   expect(typed[0]).not.toHaveProperty("contextPrepId");
   expect(typed[0]).not.toHaveProperty("welcomeAnswer");
 });
+
+it("9.6 · tarayıcı geri dönüşünde silinen sesli satır geri gelmez, yazılı not ve taslak kalır",async () => {
+  const check = vi.fn();
+  vi.mocked(fetch).mockImplementation(async (url,init) => {
+    if (String(url).endsWith("/lesson-memory/history")) {
+      check(JSON.parse(String(init?.body)));
+      return Response.json({voice:false});
+    }
+    return new Response(null,{status:404});
+  });
+  render(panel({initialMessages:[
+    {role:"user",content:"Yazılı not"},
+    {role:"assistant",content:"Silinmiş sesli satır",voiceHistory:true,id:NEW},
+  ]}));
+  fireEvent.change(screen.getByRole("textbox"),{target:{value:"Göndermediğim taslak"}});
+  expect(screen.getByText("Silinmiş sesli satır")).toBeTruthy();
+  fireEvent(window,new PageTransitionEvent("pagehide",{persisted:true}));
+  expect(screen.queryByText("Silinmiş sesli satır")).toBeNull();
+  fireEvent(window,new PageTransitionEvent("pageshow",{persisted:true}));
+  await screen.findByText("Yazılı not");
+  expect(check).toHaveBeenCalledExactlyOnceWith({conversation:CHAT,voice:NEW});
+  expect(screen.queryByText("Silinmiş sesli satır")).toBeNull();
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Göndermediğim taslak");
+  expect(typed).toHaveLength(0);
+});
+
+it("K082 · çevrimdışı ve kapatılan oturum eski metni göstermez",async () => {
+  const response = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValue(new Response(null,{status:403}));
+  vi.mocked(fetch).mockImplementation(async (url) => String(url).endsWith("/lesson-memory/history")
+    ? response() : new Response(null,{status:404}));
+  render(panel());
+  fireEvent(window,new PageTransitionEvent("pageshow",{persisted:true}));
+  await screen.findByText(/Sohbet doğrulanamadı/);
+  expect(screen.queryByText("Önceki soru")).toBeNull();
+  fireEvent.click(screen.getByText("Tekrar dene"));
+  await waitFor(() => expect(response).toHaveBeenCalledTimes(2));
+  await screen.findByText(/Sohbet doğrulanamadı/);
+  expect(screen.queryByText("Önceki yanıt")).toBeNull();
+  expect(typed).toHaveLength(0);
+});

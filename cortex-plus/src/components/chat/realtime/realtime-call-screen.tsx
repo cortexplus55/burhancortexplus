@@ -253,7 +253,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             </label>
           ) : null}
           <small>{tutor.pushToTalk ? "Basılı tutarak konuş. Bırakınca gönderilir." : "Eller serbest açık. Mikrofon görüşme boyunca dinler."}</small>
-          <small>Söylediklerin yazıya çevrilip sohbetine kaydedilir.</small>
+          <small>Sesin yazıya çevrilir. Metin izninle saklanır.</small>
           <button type="button" disabled={preview.selection === "pending"} onClick={preview.onStart}>
             <AudioLines size={18} aria-hidden="true" /> Konuşmaya başla
           </button>

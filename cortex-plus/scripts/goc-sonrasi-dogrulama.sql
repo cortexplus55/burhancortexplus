@@ -312,7 +312,20 @@ satir(sira, goc, kontrol, tamam, deger) AS (
            AND t.tgrelid=to_regclass('public.practice_exam_attempts')
            AND p.oid=to_regprocedure('public.guard_legacy_exam_write()')
            AND strpos(pg_get_triggerdef(t.oid),'service_role')>0
-           AND strpos(p.prosrc,'P0421')>0))), NULL)
+           AND strpos(p.prosrc,'P0421')>0))), NULL),
+  (66, 'voice_device_consent', 'oturum izni, silme ve sohbet okuma koruması',
+    (EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('public.user_device_sessions')
+        AND attname='voice_history_consent' AND NOT attisdropped)
+     AND (SELECT count(*)=2 FROM pg_proc p WHERE p.prosecdef
+       AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+       AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+       AND has_function_privilege('service_role',p.oid,'EXECUTE')
+       AND strpos(p.prosrc,'voice_history_consent')>0 AND strpos(p.prosrc,'auth.sessions')>0
+       AND p.oid IN (to_regprocedure('public.voice_history_policy(uuid,uuid,text,uuid,jsonb)'),
+                     to_regprocedure('public.store_voice_history(uuid,uuid,uuid,jsonb,text,jsonb)')))
+     AND (SELECT count(*)=2 FROM pg_policy WHERE polname='active_lesson_reader' AND NOT polpermissive
+       AND polrelid IN (to_regclass('public.conversations'),to_regclass('public.messages'))
+       AND strpos(pg_get_expr(polqual,polrelid),'lesson_session_active')>0)), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

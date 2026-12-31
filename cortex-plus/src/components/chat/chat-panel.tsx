@@ -1,5 +1,6 @@
 "use client";
 
+import { useLessonReturn } from "./use-lesson-return";
 import { OfflineReview } from "@/components/chat/offline-review";
 
 import { studioScreen } from "@/lib/studio-screen";
@@ -171,6 +172,7 @@ import { DailyMoodBubble } from "@/components/companion/daily-mood-bubble";
 import { DAILY_MOOD_EVENT, parseDailyMood, storedFromDailyMood, type DailyMood } from "@/lib/companion/daily-mood";
 import { rememberDailyMood } from "@/lib/companion/daily-mood-store";
 import { V3SequenceOffer } from "@/components/chat/teacher-v3/teacher-v3-cards";
+import { onLessonPrivacy, onVoiceErase } from "@/lib/auth/lesson-privacy";
 import { TeacherV3Messages, type V3LocalCard } from "@/components/chat/teacher-v3/teacher-v3-messages";
 import { TeacherFace, TeacherIdentity } from "@/components/chat/teacher-v3/teacher-face";
 import { englishOpening, lessonRecommendation } from "@/lib/teacher/lesson-recommendation";
@@ -198,6 +200,7 @@ import {
 type TeachStyle = TutorStyle | TeachModeV2;
 
 type Message = {
+  voiceHistory?: boolean;
   teacherId?: TeacherCharacterId;
   pdfSource?: string;
   role: "user" | "assistant";
@@ -762,6 +765,13 @@ function ChatPanelSession({
   const resetPdfSource = useRef(false);
   const introDocumentId = useRef(initialPdfIntro ? initialDocumentId : undefined);
   const activeDocumentTitle = useRef(initialDocumentTitle);
+  const eraseVoice = useCallback(() => {
+    setVoiceRecap(null);
+    setMessages(current => current.filter(row => !row.voiceHistory));
+  }, []);
+  useEffect(() => onVoiceErase(eraseVoice),[eraseVoice]);
+  const restore = useLessonReturn(initialConversationId,
+    initialMessages.find(row => row.voiceHistory && row.id)?.id ?? null,eraseVoice);
   const firstRequest = messages.find(item => item.role === "user" && !item.local)?.content;
   const suggestion = useDocuments && activeDocumentId.current || selectedPrepId
     ? lessonRecommendation(useDocuments && activeDocumentId.current ? activeDocumentTitle.current : selectedPrepTitle, gradeLevel)
@@ -2779,6 +2789,12 @@ function ChatPanelSession({
     [],
   );
 
+  // A private history check must not tear down an ongoing call, reply or recording.
+  if (!liveOn && !loading && restore.view !== "open") {
+    return restore.view === "checking" ? <p role="status">Geçmiş doğrulanıyor…</p> :
+      <div role="alert">Sohbet doğrulanamadı. <button type="button" className="min-h-11 px-3" onClick={restore.retry}>Tekrar dene</button></div>;
+  }
+
   /** Öğretmenin ilk sözü (model çağrısı yok): v3'te karşılama ekranı açılır. */
   function openWelcome() {
     setMessages([{ role: "assistant", content: startGreeting ?? "", local: true }]);
@@ -2837,7 +2853,7 @@ function ChatPanelSession({
       const teacherId = sessionTeacher.current ?? teacherCharacterInfo.id;
       setMessages((current) => [
         ...current.filter((item) => !item.local),
-        ...saved.map((item) => ({ role: item.role, content: item.content, teacherId })),
+        ...saved.map((item) => ({ role: item.role, content: item.content, teacherId, voiceHistory:true })),
       ]);
     }
     // Görüşme sonu kısayolları: kayıtlı konuşmadan Kartlar ve Konu Testi (tıklanana kadar 0 Kredi).
@@ -5160,6 +5176,11 @@ function ChatPanelSession({
  * ayrışır. Konuşma kimliği değişince oturum baştan kurulur.
  */
 export function ChatPanel(props: ComponentProps<typeof ChatPanelSession>) {
+  const [closed,setClosed] = useState(false);
+  useEffect(() => onLessonPrivacy(change => {
+    if (change === "signout") setClosed(true);
+  }), []);
+  if (closed) return <p role="status">Oturum veya geçmiş değişti. Sayfayı yeniden aç.</p>;
   const key = [props.initialConversationId, props.initialDocumentId, props.initialDocumentUnavailable, props.initialPdfIntro].join(":");
   return <ChatPanelSession key={key} {...props} />;
 }

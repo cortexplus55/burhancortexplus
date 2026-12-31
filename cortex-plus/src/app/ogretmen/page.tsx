@@ -1,3 +1,4 @@
+import { voiceHistoryTag } from "@/lib/tutor/realtime/retention";
 import { savedPdfSource } from "@/lib/teacher/pdf-intro";
 import { GENERAL_PDF_PROMPT } from "@/lib/teacher/lesson-path";
 import { samplePrompt } from "@/lib/platform/guest-plan-transfer";
@@ -148,6 +149,7 @@ export default async function OgretmenPage({
     id?: string;
     rating?: 1 | -1 | null;
     pdfSource?: string;
+    voiceHistory?: boolean;
   }[] = [];
   let conversationId: string | undefined;
   const conversation = (conversationRead as { data: { id: string; title: string | null } | null }).data;
@@ -195,6 +197,7 @@ export default async function OgretmenPage({
         role: row.role as "user" | "assistant",
         content: row.content as string,
         pdfSource: savedPdfSource(row),
+        ...voiceHistoryTag(row.citations),
         id: row.id as string,
         rating: ("rating" in row ? (row.rating as 1 | -1 | null) : null) ?? null,
       }));

@@ -1,3 +1,4 @@
+import { deviceConsent } from "@/lib/tutor/realtime/device-consent";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser, type ApiContext } from "@/lib/api/guards";
@@ -23,6 +24,7 @@ export async function GET(request: Request) {
   const { userId, service } = guard.ctx;
   const on = await isFeatureEnabled(service, TEACHER_V2_FLAG, userId).catch(() => false);
   if (!on) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (!await deviceConsent(guard.ctx)) return errorResponse(403, "unavailable");
   const notes = await listTutorNotes(service, userId);
   if (!notes) return errorResponse(503, "notes_unavailable");
   return NextResponse.json({
@@ -37,6 +39,7 @@ export async function DELETE(request: Request) {
   const { userId, service } = guard.ctx;
   const on = await isFeatureEnabled(service, TEACHER_V2_FLAG, userId).catch(() => false);
   if (!on) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (!await deviceConsent(guard.ctx)) return errorResponse(403, "unavailable");
   const parsed = deleteSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
   if (!(await invalidateOlderWrites(guard.ctx))) return errorResponse(503, "notes_unavailable");
@@ -68,6 +71,7 @@ export async function PATCH(request: Request) {
   const { userId, service, supabase } = guard.ctx;
   const on = await isFeatureEnabled(service, TEACHER_V2_FLAG, userId).catch(() => false);
   if (!on) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (!await deviceConsent(guard.ctx)) return errorResponse(403, "unavailable");
   const parsed = patch.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
   if ("voiceEnabled" in parsed.data) {

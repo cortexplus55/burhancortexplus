@@ -70,7 +70,7 @@ export const REALTIME_IDLE_WARN_SECONDS = 45;
 export const REALTIME_IDLE_END_SECONDS = 60;
 export const REALTIME_IDLE_WARNING =
   "Hâlâ orada mısın? 15 sn içinde kredini korumak için görüşme kapanacak.";
-export const REALTIME_IDLE_ENDED = "Uzun süre ses gelmediği için görüşmeyi kapattık. Konuştuklarınız sohbete kaydedildi.";
+export const REALTIME_IDLE_ENDED = "Uzun süre ses gelmediği için görüşmeyi kapattık.";
 
 /** Söz gönderilemedi, yeniden deneniyor (ek kredi yok): ekrandaki durum metni. */
 export const REALTIME_RECONNECTING_TEXT = "Yeniden bağlanılıyor...";
@@ -227,7 +227,7 @@ export const VOICE_TURN_ERROR_MESSAGE: Record<VoiceTurnErrorCode, string> = {
   stt_empty: "Sesini net duyamadım. Bir kez daha söyler misin?",
   llm_failed: "Cevabımı şu an hazırlayamadım. Sorunu bir kez daha söyler misin?",
   session_gone: "Bu sesli ders sona erdi.",
-  quota: "Kredin bir sonraki dakikaya yetmediği için sesli ders kapandı. Konuştuklarınız sohbete kaydedildi.",
+  quota: "Kredin bir sonraki dakikaya yetmediği için sesli ders kapandı.",
   busy: "Şu an çok yoğunuz. Birkaç saniye sonra yeniden dene.",
   invalid: "Ses alınamadı. Bir kez daha dene.",
 };
@@ -410,14 +410,14 @@ export const REFUSAL_MESSAGE: Record<RealtimeFailureCode, string> & {
 } = {
   plus_required: "Canlı sesli öğretmen Sınav Haftası, Plus ve Sigma'da açık.",
   INSUFFICIENT_CREDITS: `Canlı sesli öğretmenin bir dakikası ${REALTIME_MINUTE_CREDITS} Kredi; kredin yetmiyor.`,
-  quota: "Kredin bir sonraki dakikaya yetmediği için sesli ders kapandı. Konuştuklarınız sohbete kaydedildi.",
+  quota: "Kredin bir sonraki dakikaya yetmediği için sesli ders kapandı.",
   busy: "Şu an bağlantı kurulamadı. Birkaç saniye sonra yeniden dene.",
   unavailable: "Canlı sesli öğretmen şu an kullanılamıyor.",
   session_gone: "Bu sesli ders sona erdi.",
   source_unavailable: "Seçtiğin kaynağa erişemedim. Belgeni yeniden seç veya Genel’e geç.",
   failed: "Eğitmene bağlanılamadı. Yeniden dene.",
   gift_unavailable: "Hediye görüşme hakkın şu an yok. Kredinle hemen konuşabilirsin.",
-  gift_over: "Hediye süren bitti. Konuştuklarınız sohbete kaydedildi.",
+  gift_over: "Hediye süren bitti.",
   spend_limit: "Belirlediğin kredi sınırına ulaştın. Onayın olmadan yeni dakika başlamaz.",
   max_duration: "Bir sesli derste en çok 30 dakika konuşulabiliyor. Yeni bir derse başlayabilirsin.",
 };

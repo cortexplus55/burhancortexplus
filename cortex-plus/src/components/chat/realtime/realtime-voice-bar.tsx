@@ -171,7 +171,7 @@ export const IDLE_CONTINUE_LABEL = "Devam et";
 export const IMAGE_LIMIT_TEXT = `Bu görüşmede en çok ${REALTIME_IMAGE_MAX} fotoğraf gönderebilirsin.`;
 export const IMAGE_FAILED_TEXT = "Görsel gönderilemedi. Daha küçük bir fotoğrafla yeniden dene.";
 export const CREDIT_INVITE_TITLE = "Sesli ders için kredin yetmiyor";
-export const CREDIT_INVITE_BODY = `Dakikası ${REALTIME_MINUTE_CREDITS} Kredi; söylediklerin sohbetine kaydedilir.`;
+export const CREDIT_INVITE_BODY = `Dakikası ${REALTIME_MINUTE_CREDITS} Kredi. Metin izninle saklanır.`;
 
 const PAY_HREF = "/pay";
 

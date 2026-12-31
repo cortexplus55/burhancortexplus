@@ -74,6 +74,8 @@ export const ABUSE_SCOPE_LABELS: Record<string, string> = {
   "voice-history-read": "Sesli ders geçmişi",
   "voice-history-delete": "Sesli ders geçmişi silme",
   "voice-preferences": "Sesli ders tercihleri",
+  "voice-preferences-read": "Sesli ders tercihlerini okuma",
+  "lesson-return": "Kayıtlı sohbeti yeniden açma",
   "documents-delete-preview": "Belge silme önizlemesi",
   "documents-trash": "Belge çöp kutusu",
   "document-compare": "Belge sürümlerini karşılaştırma",

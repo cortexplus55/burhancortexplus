@@ -56,7 +56,7 @@ export const VOICE_GIFT_CAP_MESSAGE = "Bugün hediye görüşmeler doldu, yarın
 /** Hediye bittikten sonraki pencerenin metinleri. */
 export const VOICE_GIFT_END_COPY = {
   title: "Hediye süren bitti",
-  body: "Konuştuklarınız sohbete kaydedildi.",
+  body: "İstersen yazıyla devam edebilirsin.",
   /** Kredi yetiyorsa: öğrenci onaylamadan kesinti başlamaz. */
   continueLabel: (minuteCredits: number) => `Devam et · dakikası ${minuteCredits} Kredi`,
   closeLabel: "Sohbete dön",

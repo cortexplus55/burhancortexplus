@@ -5,6 +5,17 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261231034000_voice_device_consent
+-- Yalnız oturum iznini bilen sürüme dönün. Eski hesap iznini geri yüklemeyin.
+-- Silinen geçmişi, izinleri veya kapanmış oturumları yedekten canlandırmayın.
+-- 66. kontrol ve iki oturumla okuma/silme provası geçmeden ilerlemeyin.
+DO $$ BEGIN
+  IF to_regprocedure('public.voice_history_policy(uuid,uuid,text,uuid,jsonb)') IS NULL
+     OR to_regprocedure('public.lesson_session_active()') IS NULL THEN
+    RAISE EXCEPTION 'Ders gizliliği koruması eksik. Geri dönüşü durdurun.';
+  END IF;
+END $$;
+
 -- ── 20261231021000_exam_first_start
 -- Yalnız uygulamayı uyumlu yazıcıya döndürün. Göç kaydını, iki korumayı
 -- ve devralınmış taslakları tutun. #945 hatalı kayda başarı döndürebilir.
