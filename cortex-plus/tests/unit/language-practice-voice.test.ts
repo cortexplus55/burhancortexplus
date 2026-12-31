@@ -1,3 +1,5 @@
+import { practiceHistory } from "@/lib/tutor/realtime/language-practice";
+import { VOICE_HISTORY_TURNS } from "@/lib/tutor/realtime/config";
 import { afterEach, expect, it, vi } from "vitest";
 import { runVoiceTurn, type VoiceTurnDeps, type VoiceTurnInput } from "@/lib/tutor/realtime/voice-turn";
 import type { VoiceTurnEvent } from "@/lib/tutor/realtime/config";
@@ -10,14 +12,16 @@ const start = user("İngilizce havalimanı diyaloğu yapalım.");
 const sentence = "Sıkıldım demek istedim. I'm boring.";
 
 async function say(text:string, history:VoiceTurnInput["history"], options: {
-  confidence?: number; uncertain?: string[]; speed?: number; off?: boolean; refuse?: boolean;
-  screen?: string; mode?: "general" | "only"; pointedStep?: string;
+  confidence?: number; uncertain?: string[]; live?:boolean; speed?: number; off?: boolean; refuse?: boolean;
+  screen?: string; mode?: "general" | "only" | "mixed"; documentIds?: string[]; unavailable?: true; pointedStep?: string;
 }={}) {
   vi.stubEnv("NEXT_PUBLIC_BILGE_LABS",options.off ? "off" : "on");
   const events: VoiceTurnEvent[] = [];
   const speech: {text:string;speed:number}[] = [];
   const phases: string[] = [];
   const model = vi.fn<VoiceTurnDeps["llm"]>(async ({onEvent})=>onEvent({type:"text",text:"Özgür yanıt."}));
+  const transcript = {text,uncertain:options.uncertain ?? [],model:"fixture",fallback:false,
+    seconds:2,confidence:options.confidence ?? 0.95};
   const deps: VoiceTurnDeps = {
     now:()=>0, log(){}, usage(){}, ttsModel:"fixture", screen:async()=>options.screen ?? null,
     authorizeReply:async(_,phase)=>{
@@ -26,14 +30,13 @@ async function say(text:string, history:VoiceTurnInput["history"], options: {
       return {ok:true,activeBilling:true,active:true,activeMs:100,sequence:1,minute:1,
         paidSeconds:60,balance:20,nextAffordable:true};
     },
-    stt:async()=>({text,uncertain:options.uncertain ?? [],model:"fixture",fallback:false,
-      seconds:2,confidence:options.confidence ?? 0.95}),
+    stt:async()=>transcript,
     tts:async({text,speed})=>{speech.push({text,speed}); return {chars:text.length,audio:Buffer.from([1])};},
     llm:model, searchWeb:async()=>null, searchDocuments:async()=>[], filler:async()=>null,
   };
-  await runVoiceTurn({kind:"speech",audioParts:[new File(["fixture"], "speech.wav")],priorText:[],
+  await runVoiceTurn({kind:"speech",audioParts:options.live ? [] : [new File(["fixture"], "speech.wav")],liveSpeech:options.live ? transcript : undefined,priorText:[],
     imageDataUrl:null,seedHistory:[],history,speed:options.speed ?? 1,voice:"marin",
-    source:{mode:options.mode ?? "general",documentIds:[]}, supportsSpeechCheck:true,
+    source:{mode:options.mode ?? "general",documentIds:options.documentIds ?? [],unavailable:options.unavailable}, supportsSpeechCheck:!options.live,
     instructions:"Ders",greeting:"",pointedStep:options.pointedStep}, deps,
   event=>events.push(event),new AbortController().signal);
   const last = events.at(-1);
@@ -80,7 +83,13 @@ it("7.3 · İngilizce sözde niyeti ayırır, ertelemeyi ve öğrenci hızını 
   expect(ambiguous.reply).toContain("Sıkıldım");
   expect(ambiguous.reply).not.toContain("I’m bored");
   expect((await say("Sıkıcıyım demek istedim. I’m boring.",[start])).reply).not.toContain("I’m bored");
-  expect((await say(sentence,[start,user("Düzeltmeleri sona bırak")])).model).toHaveBeenCalledTimes(1);
+  const later = [start,user("Düzeltmeleri sona bırak")];
+  const deferred = await say(sentence,later);
+  expect(deferred.model).not.toHaveBeenCalled();
+  expect(deferred.reply).toContain("sonunda");
+  expect(deferred.reply).not.toContain("bored");
+  const review = await say("Pratiği bitir",[...later,user(sentence),teacher(deferred.reply)]);
+  expect(review.speech.at(-1)?.text).toBe("I’m bored.");
 });
 
 it("7.3 · düşük güven hataya, belirsiz sözcük sesli düzeltmeye dönüşmez", async()=>{
@@ -91,6 +100,11 @@ it("7.3 · düşük güven hataya, belirsiz sözcük sesli düzeltmeye dönüşm
   expect(uncertain.events).toContainEqual(expect.objectContaining({t:"speech_check"}));
   expect(uncertain.speech).toEqual([]);
   expect(uncertain.phases).toEqual([]);
+  expect(uncertain.events).toContainEqual(expect.objectContaining({t:"speech_check",check:expect.objectContaining({fragment:"boring"})}));
+  const live = await say(sentence,[start],{live:true,uncertain:["boring"]});
+  expect(live.model).not.toHaveBeenCalled();
+  expect(live.reply).toContain("tekrar");
+  expect(live.reply).not.toMatch(/bored|puan|hata/iu);
 });
 
 it("K055 · durdurma, özel bağlam, kaynak, denetim ve kredi kapıları önce gelir", async()=>{
@@ -164,4 +178,91 @@ it("K056 · başka dil, olumsuzlama ve doğrulanmayan telaffuz kişisel hata say
   expect((await say("I has a ticket.", [start], { screen: "Güvenli yanıt." })).reply).toBe("Güvenli yanıt.");
   const refused = await say("I has a ticket.", [start], { refuse: true });
   expect(refused.speech).toEqual([]);
+});
+
+it("K055 · belgesiz dersin karma kaynağında da yardım sırası ayar değişince kaybolmaz", async () => {
+  const turns: VoiceTurnInput["history"] = [];
+  async function next(text: string) {
+    const result = await say(text, turns, { mode: "mixed" });
+    expect(result.model).not.toHaveBeenCalled();
+    turns.push(user(text), teacher(result.reply));
+    return result;
+  }
+  expect((await next(start.text)).reply).toContain("passport");
+  expect((await next("Türkçe ipucu ver")).reply).toContain("pasaport");
+  await next("Düzeltmeleri sona bırak");
+  expect((await next("Bir ipucu daha")).reply).toBe("Here are my…");
+  await next("A2 seviyesinde konuşalım");
+  const third = await next("İpucu ver");
+  expect(third.speech.map(line => line.speed)).toEqual([0.9, 1]);
+  const helped = await next("Here are my passport and ticket.");
+  expect(helped.reply).toMatch(/luggage/i);
+  expect(helped.reply).not.toMatch(/başardın|puan|doğru|kendin/iu);
+  await next("Restoran rolüne geç");
+  expect((await next("Türkçe ipucu ver")).reply).toContain("çorba");
+  expect((await next("Could I have soup, please?")).reply).toMatch(/drink/i);
+  for (const source of [{ unavailable: true as const }, { documentIds: ["book"] }]) {
+    const result = await say(start.text, [], { mode: "mixed", ...source });
+    expect(result.reply).not.toContain("May I see");
+  }
+});
+
+it("K056 · ertelenen anlam hatası küçük hatayla birlikte kapanışa kalır, tek başına boring hata sayılmaz", async () => {
+  const turns: VoiceTurnInput["history"] = [start, user("Düzeltmeleri sona bırak")];
+  const ambiguous = await say("I’m boring.", turns);
+  expect(ambiguous.reply).toContain("Sıkıldım");
+  expect(ambiguous.reply).not.toContain("bored");
+  turns.push(teacher("Peki."), user("I’m boring."), teacher(ambiguous.reply));
+  const confirmed = await say("Sıkıldım demek istedim.", turns);
+  expect(confirmed.reply).not.toContain("bored");
+  const minor = await say("I has a ticket.", turns);
+  const history = [...turns, user("Sıkıldım demek istedim."), teacher(confirmed.reply),
+    user("I has a ticket."), teacher(minor.reply)];
+  const close = await say("Pratiği bitir", history);
+  expect(close.reply.match(/I’m bored\./g)).toHaveLength(1);
+  expect(close.reply).toContain("I have a ticket.");
+  const another = [...turns, user("Sıkıcıyım demek istedim."), teacher(confirmed.reply),
+    user("I has a ticket."), teacher(minor.reply)];
+  expect((await say("Pratiği bitir", another)).reply).not.toContain("bored");
+  expect((await say("Pratiği bitir", history.slice(0,-3))).reply).not.toContain("bored");
+  expect((await say("I am bored.", turns, {confidence:0.4})).reply).toContain("tekrar");
+});
+
+it("K056 · uzun sohbette doğrulanmış iki düzeltme son tur sınırında kalır, başka derse geçmez", async () => {
+  const turns: VoiceTurnInput["history"] = [start, user("Düzeltmeleri sona bırak")];
+  for (const text of [sentence, "I has a passport.", "Restoran rolüne geç", "Serbest sohbete geç"]) {
+    turns.push(user(text), teacher((await say(text, turns)).reply));
+  }
+  turns.push(...Array.from({length:17},()=>[user("It's raining."), teacher("Do you like rain?")]).flat());
+  const saved = practiceHistory(turns, VOICE_HISTORY_TURNS);
+  expect(saved).toHaveLength(VOICE_HISTORY_TURNS);
+  expect(saved.at(-1)).toBe(turns.at(-1));
+  const report = await say("Pratiği bitir",saved);
+  expect(report.reply).toContain("I’m bored.");
+  expect(report.reply).toContain("I have a passport.");
+  const fresh = practiceHistory([...turns,user("Pratiği bitir"),start],VOICE_HISTORY_TURNS);
+  expect((await say("Pratiği bitir",fresh)).reply).not.toMatch(/bored|passport/i);
+});
+
+it("7.3 · doğru alternatif, düzeltme arası tercih ve kapanışta sahte başarıyı ayırır",async()=>{
+  const turns:VoiceTurnInput["history"]=[start];
+  const next=async(text:string)=>{
+    const result=await say(text,turns);
+    turns.push(user(text),teacher(result.reply));
+    return result;
+  };
+  await next("I’m boring.");
+  await next("Sonunda düzelt");
+  await next("Sıkıcıyım demek istedim.");
+  await next("I'm bored.");
+  const report=await next("Pratiği bitir");
+  expect(report.model).not.toHaveBeenCalled();
+  expect(report.reply).toContain("doğrulayabildiğim bir düzeltme yok");
+  expect(report.reply).not.toMatch(/bored|boring|puan|başarı|mükemmel/i);
+  await next(start.text);
+  await next("I’m boring.");
+  await next("Düzeltmeleri sona bırak");
+  expect((await next("Sıkıldım")).reply).not.toMatch(/bored/);
+  await next("Cümle bitince düzelt");
+  expect((await next("Pratiği bitir")).reply).toContain("I’m bored.");
 });

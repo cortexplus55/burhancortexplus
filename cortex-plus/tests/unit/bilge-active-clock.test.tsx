@@ -304,3 +304,32 @@ it("son dakika beklerken tükenmez, gerçekten tükendiğinde bakiyeyi eksiye d�
   expect(charged).toHaveLength(1);
   expect(result.current.endReason).toBe("quota");
 });
+
+it("K055 · aynı pratikte iki dakika düşünme, hız seçimi ve yerel kelime tekrarı yeni dakika açmaz", async () => {
+  vi.stubEnv("NEXT_PUBLIC_BILGE_LABS","on");
+  try {
+    const {rememberWords, readWords, clearWords} = await import("@/lib/lab/practice-words");
+    const {result,charged,endAudio,engine,events} = await lesson();
+    await endAudio();
+    expect(charged).toHaveLength(0);
+    act(()=>{result.current.sendText("İngilizce havalimanı diyaloğu yapalım");});
+    await advance(2_000);
+    await endAudio();
+    expect(engine.llm).not.toHaveBeenCalled();
+    expect(events).toContainEqual(expect.objectContaining({t:"done",text:"May I see your passport and ticket, please?"}));
+    expect(charged).toHaveLength(1);
+    expect(result.current.credits).toBe(45);
+    const elapsed=result.current.elapsed;
+    act(()=>result.current.setSpeed(0.9));
+    await advance(120_000);
+    expect(result.current.elapsed).toBe(elapsed);
+    const reply="İngilizce “cloud”, Türkçede “bulut” demek. İngilizce “rain”, Türkçede “yağmur” demek.";
+    expect(rememberWords("practice","İngilizce",reply)).toBe(2);
+    expect(rememberWords("practice","İngilizce",reply)).toBe(2);
+    expect(readWords("practice")).toHaveLength(2);
+    expect(readWords("other")).toEqual([]);
+    clearWords("practice");
+    expect(charged).toHaveLength(1);
+    expect(result.current.credits).toBe(45);
+  } finally { vi.unstubAllEnvs(); }
+});

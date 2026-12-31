@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { practiceScenes, type languagePractice } from "@/lib/tutor/realtime/language-practice";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
+import { REALTIME_SPEED_OPTIONS } from "@/lib/tutor/realtime/config";
 import { rememberWords } from "@/lib/lab/practice-words";
 
 type Practice = NonNullable<ReturnType<typeof languagePractice>>;
-export function PracticeTools({practice,lines,send}: {
+export function PracticeTools({practice,lines,send,playback}: {
   practice:Practice; lines:TranscriptUpdate[]; send:(text:string)=>void;
+  playback?: {speed:number; setSpeed:(value:number)=>void};
 }) {
   const scope = useStudentShellAccount()?.draftScope ?? "";
   const row = lines.at(-1);
@@ -38,6 +40,10 @@ export function PracticeTools({practice,lines,send}: {
       <option value="" disabled>Seviye</option>
       {["A1","A2","B1","B2","C1","C2"].map(level=><option key={level}>{level}</option>)}
     </select>
+    {playback && <select aria-label="Konuşma hızı" className="cx-call-chip" value={playback.speed}
+      onChange={e=>playback.setSpeed(Number(e.target.value))}>
+      {REALTIME_SPEED_OPTIONS.map(({label,value})=><option key={value} value={value}>{label}</option>)}
+    </select>}
     <button className="cx-call-chip" type="button" onClick={()=>send("Tekrar et")}>Tekrar et</button>
     <button className="cx-call-chip" type="button" onClick={()=>send("Pratiği bitir")}>Pratiği bitir</button>
     {scope && language && <small className="flex shrink-0 items-center" role="status">

@@ -177,3 +177,16 @@ it("K055 · eski cihaz kaydından yanlış anlamı geri getirmez, tekrar ömrü 
   expect(readWords("s")).toEqual([]);
   expect(JSON.stringify(localStorage)).not.toContain("Bahnhof");
 });
+
+it("K055 · cihaz depolamayı reddettiğinde kart yazılmış gibi göstermez ve tekrar ücretli istek göndermez", () => {
+  const intro = {role:"user",text:"İngilizce konuşalım",id:"1",final:true} as const;
+  const practice = languagePractice([intro])!;
+  const send = vi.fn();
+  const denied = vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new DOMException("blocked","SecurityError");});
+  try {
+    const ui = render(<PracticeTools lines={[intro,{role:"assistant",text:reply,id:"2",final:true}]} practice={practice} send={send}/>);
+    expect(ui.getByRole("status").textContent).toBe("Kartlar kaydedilemedi");
+    expect(readWords("student")).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  } finally { denied.mockRestore(); }
+});

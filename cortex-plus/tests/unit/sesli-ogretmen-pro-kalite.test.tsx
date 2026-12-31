@@ -393,6 +393,64 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
     expect(view.calls.filter((call) => call.url.endsWith("/realtime-session")).map((call) => call.body?.voice)).toEqual(["cedar"]);
   });
 
+
+  it("K055 · derste hız seçimi ve ağ dönüşü aynı ses oturumunda, basılıyken değerlendirme yok", async () => {
+    vi.stubEnv("NEXT_PUBLIC_BILGE_LABS","on");
+    try {
+      let attempt = 0;
+      const view = makeVoiceClient({turn: request => {
+        if (request.kind !== "speech") return;
+        if (++attempt === 1) return speechReply("İngilizce havalimanı diyaloğu yapalım", "May I see your passport and ticket, please?");
+        if (attempt === 2) return "network";
+        return speechReply("Türkçe ipucu ver","Passport, pasaport. Ticket, bilet.");
+      }});
+      render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} fullscreen lessonVoice="marin" prepId="p" />);
+      await connected(view);
+      const hold = screen.getByRole("button", {name:PTT_HOLD_LABEL});
+      const holdAndRelease = (pointerId:number) => {
+        const count = view.turns().length;
+        fireEvent.pointerDown(hold,{pointerId,isPrimary:true,button:0});
+        expect(view.track.enabled).toBe(true);
+        act(()=>{
+          for (let n=0;n<10;n++) {
+            view.clock.now+=100;
+            view.capture().core.process(new Float32Array(1600).fill(0.2),view.clock.now);
+          }
+        });
+        expect(view.turns()).toHaveLength(count);
+        fireEvent.pointerUp(hold,{pointerId});
+        act(()=>{
+          view.clock.now+=200;
+          view.capture().core.process(new Float32Array(1600).fill(0.1),view.clock.now);
+        });
+      };
+      holdAndRelease(1);
+      await waitFor(()=>expect(view.sink.plays).toHaveLength(2));
+      await flush();
+      act(()=>view.sink.end());
+      await flush(30);
+      expect(screen.getByLabelText<HTMLSelectElement>("Konuşma ortamı").value).toBe("Havalimanı");
+      fireEvent.change(screen.getByLabelText("Konuşma hızı"),{target:{value:"1.15"}});
+      expect(view.track.enabled).toBe(false);
+      view.clock.now+=5000;
+      await flush(5000);
+      expect(view.turns()).toHaveLength(2);
+      holdAndRelease(2);
+      await waitFor(()=>expect(view.turns()).toHaveLength(4));
+      const [first,retry]=view.turns().slice(-2);
+      expect(first.speed).toBe("1.15");
+      expect(first.history).toContainEqual({role:"user",text:"İngilizce havalimanı diyaloğu yapalım"});
+      expect(retry).toEqual(first);
+      expect(view.calls.filter(c=>c.url.endsWith("/connected"))).toHaveLength(1);
+      expect(view.calls.filter(c=>c.url.endsWith("/tick"))).toHaveLength(0);
+      await waitFor(()=>expect(view.sink.plays).toHaveLength(3));
+      await flush();
+      act(()=>view.sink.end());
+      await flush(30);
+      expect(screen.getByRole("button",{name:"Cümleyi başlat"})).toBeTruthy();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("Bas-Konuş: başlangıçta mikrofon kapalı; basılı tutunca öğretmen susar ve kayıt başlar; bırakınca son hece payıyla söz gider", async () => {
     const view = makeVoiceClient();
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} />);

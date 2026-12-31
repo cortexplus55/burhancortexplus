@@ -566,10 +566,11 @@ export async function runVoiceTurn(
   // Recognized practice exchanges share the normal safety, minute and audio
   // pipeline. A document, a selected line or an open conversation stays intact.
   if (process.env.NEXT_PUBLIC_BILGE_LABS === "on" && !screenFailed && !direct &&
-      !input.imageDataUrl && !input.pointedStep && !uncertain.length &&
-      (!input.source || input.source.mode === "general")) {
+      !input.imageDataUrl && !input.pointedStep &&
+      (!input.source || input.source.mode === "general" ||
+       (input.source.mode === "mixed" && !input.source.unavailable && input.source.documentIds.length === 0))) {
     const example = practiceExample([...input.seedHistory, ...input.history], userText,
-      !deckUncertain && (!hasAudio || verifiedSubject));
+      !uncertain.length && !deckUncertain && (!hasAudio || verifiedSubject));
     if (example) {
       for (const line of example) speak(line.text, line.speed);
       await finish(spoken.join(" "));

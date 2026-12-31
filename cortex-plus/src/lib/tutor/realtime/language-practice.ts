@@ -1,3 +1,4 @@
+import { matchedReview, practiceSetting } from "./practice-feedback";
 import { simpleInterestExample } from "@/lib/lab/lesson-experiment";
 
 const hints = ["Anahtar kelimeler", "Cümleyi başlat", "Cümleyi seslendir"] as const;
@@ -21,8 +22,16 @@ type Turn = { role: string; text: string; uncertain?: unknown; interrupted?: boo
 export function practiceHistory<T extends Turn>(turns: readonly T[], limit: number): T[] {
   if (turns.length <= limit) return turns.slice();
   const choices = new Map<string, number>();
-  if (!readPractice(turns, choices)?.active) return turns.slice(-limit);
+  const reviews = new Map<string, number[]>();
+  if (!readPractice(turns, choices, reviews)?.active) return turns.slice(-limit);
   const keep = new Set(choices.values());
+  // Keep recent dialogue and complete pairs only. A candidate is never proof:
+  // the closing exchange must still match the exact reply in its original role.
+  for (let i = Math.max(0, turns.length - 8); i < turns.length; i++) keep.add(i);
+  for (const pair of [...reviews.values()].reverse()) {
+    const next = new Set([...keep, ...pair]);
+    if (next.size <= limit) for (const index of pair) keep.add(index);
+  }
   for (let i = turns.length - 1; i >= 0 && keep.size < limit; i--) keep.add(i);
   return turns.filter((_, index) => keep.has(index)).slice(-limit);
 }
@@ -41,7 +50,7 @@ function requestedHelp(text: string, step: number) {
   return /^(?:(?:biraz daha )?yardım(?: et| eder misin| edebilir misin)?|(?:bir )?ipucu(?: daha)?(?: ver| verir misin| verebilir misin)?|söyleyemedim|nasıl söyleyebilirim)$/u.test(request) ? step : -1;
 }
 
-function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
+function readPractice(turns: readonly Turn[], choices?: Map<string, number>, reviews?: Map<string, number[]>) {
   let active = false;
   let paused = false;
   let step = 0;
@@ -76,6 +85,7 @@ function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
       const resume = paused && language === lang && /pratiğine (?:geri )?dön$/u.test(text);
       if (!active && !resume) {
         choices?.clear();
+        reviews?.clear();
         choices?.set("start", i);
         defer = false;
         level = "";
@@ -99,6 +109,7 @@ function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
       choices?.set("scene", i);
     }
     if (lang && (!language || /geç|prati[kğ]|konuşalım|rol|diyalo[gğ]/u.test(text))) {
+      if (language !== lang) reviews?.clear();
       language = lang;
       choices?.set("language", i);
     }
@@ -107,13 +118,23 @@ function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
       level = grade.toUpperCase();
       choices?.set("level", i);
     }
-    if (/^(?:düzeltmeleri sona bırak|sonunda düzelt|en son düzelt)$/u.test(text)) {
-      defer = true;
-      choices?.set("defer", i);
+    const setting = practiceSetting(text);
+    if (setting) {
+      if (setting !== "level") {
+        defer = setting === "later";
+        choices?.set("defer", i);
+      }
+      help = -1;
+      continue;
     }
-    if (/^(?:cümle bitince düzelt|hemen düzelt)$/u.test(text)) {
-      defer = false;
-      choices?.delete("defer");
+    if (reviews && choices && language === "İngilizce") {
+      const match = matchedReview({language,scene,level,defer}, turns, i);
+      if (match) {
+        const pair = match.clarification === null ? [i,i+1] : [match.clarification-1,match.clarification,i,i+1];
+        const key = match.lines.at(-1)!.text;
+        reviews.delete(key);
+        reviews.set(key, [...choices.values(), ...pair]);
+      }
     }
     help = requestedHelp(text,step);
     step = help < 0 ? 0 : Math.min(2, help + 1);
@@ -136,7 +157,7 @@ function readPractice(turns: readonly Turn[], choices?: Map<string, number>) {
   return {
     active:true, language, scene, level, defer, help,
     chips: [hints[step], "Devam et", defer ? "Cümle bitince düzelt" : "Düzeltmeleri sona bırak"],
-    instruction: context + " " + (help >= 0 ? instructions[help] :
+    instruction: context + " İpucu sonrası tekrarı bağımsız başarı sayma. Eşdeğer doğru ifadeleri de kabul et. " + (help >= 0 ? instructions[help] :
       "Dil pratiğinde öğrencinin seçtiği rol ve dilde sırayla konuş. Diyalogda bir seferde tek kısa cümle söyle. " +
       (defer ? "Öğrenci düzeltmeleri sona bıraktı. Şimdi düzeltme yapmadan rolü sürdür. " :
         "Cümlesi bitince yalnız anlamı değiştiren hatada öğrencinin ifadesiyle doğru ifadeyi kısaca karşılaştır ve doğru ifadeyi seslendir. " +

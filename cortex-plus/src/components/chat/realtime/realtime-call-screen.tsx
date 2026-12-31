@@ -448,7 +448,8 @@ export function RealtimeCallScreen(props: CallScreenProps) {
                 {chip}
               </button>
             ))}
-            {practicing && practice && <PracticeTools practice={practice} lines={lines.recent ?? []} send={text=>tutor.sendText(text)} />}
+            {practicing && practice && <PracticeTools practice={practice} lines={lines.recent ?? []}
+              playback={props.settings ? undefined : tutor} send={text=>tutor.sendText(text)} />}
           </div>
         ) : null}
       </div>
