@@ -394,6 +394,46 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
   });
 
 
+  it.each([
+    ["A1","0.9",false], ["B1","1",false], ["A1","1",true],
+  ] as const)("K055 · %s hızı %s, önceki normal tercihi %s, pratikten çıkış ve elle seçim", async(level,speed,saved)=>{
+    vi.stubEnv("NEXT_PUBLIC_BILGE_LABS","on");
+    try {
+      if (saved) writeVoicePrefs({voice:"marin",speed:1,pushToTalk:true});
+      const initial=window.localStorage.getItem(VOICE_PREFS_KEY);
+      const view = makeVoiceClient({turn: request=>{
+        if(request.kind!=="speech") return;
+        const text=request.priorText[0] ?? "İngilizce havalimanı diyaloğu yapalım";
+        return speechReply(text, request.priorText.length ? "Tamam." : "May I see your passport and ticket, please?");
+      }});
+      render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={vi.fn()} deps={view.deps} fullscreen lessonVoice="marin" prepId="p" />);
+      await connected(view);
+      async function respond(action:()=>void){
+        const count=view.sink.plays.length;
+        act(action);
+        await waitFor(()=>expect(view.sink.plays).toHaveLength(count+1));
+        await flush();
+        act(()=>view.sink.end());
+        await flush(30);
+      }
+      const change=(label:string,value:string)=>fireEvent.change(screen.getByLabelText(label),{target:{value}});
+      const pace=()=>screen.getByLabelText<HTMLSelectElement>("Konuşma hızı").value;
+      await respond(()=>view.say());
+      expect(pace()).toBe("1");
+      await respond(()=>change("Konuşma seviyesi",level));
+      expect(pace()).toBe(speed);
+      await respond(()=>fireEvent.click(screen.getByRole("button",{name:"Anahtar kelimeler"})));
+      expect(view.turns().at(-1)?.speed).toBe(speed);
+      await respond(()=>fireEvent.click(screen.getByRole("button",{name:"Pratiği bitir"})));
+      await respond(()=>view.say());
+      expect(pace()).toBe("1");
+      change("Konuşma hızı","1.15");
+      await respond(()=>change("Konuşma seviyesi","A1"));
+      expect(pace()).toBe("1.15");
+      expect(window.localStorage.getItem(VOICE_PREFS_KEY)).toBe(initial);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("K055 · derste hız seçimi ve ağ dönüşü aynı ses oturumunda, basılıyken değerlendirme yok", async () => {
     vi.stubEnv("NEXT_PUBLIC_BILGE_LABS","on");
     try {

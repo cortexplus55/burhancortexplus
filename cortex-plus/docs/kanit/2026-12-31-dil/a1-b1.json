@@ -1,0 +1,316 @@
+{
+  "test": "isolated synthetic input only",
+  "teacher": "Bilge",
+  "savedSpeed": null,
+  "initialSpeed": 1,
+  "setSpeedBeforeTurn7": 1.15,
+  "sourceMode": "mixed",
+  "documents": [],
+  "before2388a1c5": {
+    "A1": [
+      {
+        "student": "İngilizce havalimanı diyaloğu yapalım",
+        "response": "May I see your passport and ticket, please?",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "A1 seviyesinde konuşalım",
+        "response": "Seçtiğin düzeyde devam edelim.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Bir ipucu lütfen",
+        "response": "Passport, pasaport. Ticket, bilet.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Bir ipucu daha lütfen",
+        "response": "Here are my…",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Bir ipucu daha lütfen",
+        "response": "Here are my passport and ticket. Here are my passport and ticket.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          0.9,
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Here are my passport and ticket.",
+        "response": "Do you have any luggage to check in?",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "I’m boring, sıkıldım demek istedim.",
+        "response": "I’m boring, sıkıcıyım demek. Sıkıldığını şöyle söyleyebilirsin. I’m bored.",
+        "speedRequest": 1.15,
+        "ttsSpeedArguments": [
+          1.15,
+          1.15
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Pratiği bitir",
+        "response": "Sıkıldığını söylemek için I’m bored.",
+        "speedRequest": 1.15,
+        "ttsSpeedArguments": [
+          1.15
+        ],
+        "source": "local"
+      }
+    ],
+    "B1": [
+      {
+        "student": "İngilizce havalimanı diyaloğu yapalım",
+        "response": "May I see your passport and ticket, please?",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "B1 seviyesinde konuşalım",
+        "response": "Seçtiğin düzeyde devam edelim.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Bir ipucu lütfen",
+        "response": "Let’s continue.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "stub"
+      },
+      {
+        "student": "Bir ipucu daha lütfen",
+        "response": "Let’s continue.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "stub"
+      },
+      {
+        "student": "Bir ipucu daha lütfen",
+        "response": "Let’s continue.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "stub"
+      },
+      {
+        "student": "Here are my passport and ticket.",
+        "response": "Let’s continue.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "stub"
+      },
+      {
+        "student": "I’m boring, sıkıldım demek istedim.",
+        "response": "I’m boring, sıkıcıyım demek. Sıkıldığını şöyle söyleyebilirsin. I’m bored.",
+        "speedRequest": 1.15,
+        "ttsSpeedArguments": [
+          1.15,
+          1.15
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Pratiği bitir",
+        "response": "Sıkıldığını söylemek için I’m bored.",
+        "speedRequest": 1.15,
+        "ttsSpeedArguments": [
+          1.15
+        ],
+        "source": "local"
+      }
+    ]
+  },
+  "candidate": {
+    "A1": [
+      {
+        "student": "İngilizce havalimanı diyaloğu yapalım",
+        "response": "May I see your passport and ticket, please?",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "A1 seviyesinde konuşalım",
+        "response": "Seçtiğin düzeyde devam edelim.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Bir ipucu lütfen",
+        "response": "Passport, pasaport. Ticket, bilet.",
+        "speedRequest": 0.9,
+        "ttsSpeedArguments": [
+          0.9
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Bir ipucu daha lütfen",
+        "response": "Here are my…",
+        "speedRequest": 0.9,
+        "ttsSpeedArguments": [
+          0.9
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Bir ipucu daha lütfen",
+        "response": "Here are my passport and ticket. Here are my passport and ticket.",
+        "speedRequest": 0.9,
+        "ttsSpeedArguments": [
+          0.9,
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Here are my passport and ticket.",
+        "response": "Do you have any bags?",
+        "speedRequest": 0.9,
+        "ttsSpeedArguments": [
+          0.9
+        ],
+        "source": "local"
+      },
+      {
+        "student": "I’m boring, sıkıldım demek istedim.",
+        "response": "I’m boring, sıkıcıyım demek. Sıkıldığını şöyle söyleyebilirsin. I’m bored.",
+        "speedRequest": 1.15,
+        "ttsSpeedArguments": [
+          1.15,
+          1.15
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Pratiği bitir",
+        "response": "Sıkıldığını söylemek için I’m bored.",
+        "speedRequest": 1.15,
+        "ttsSpeedArguments": [
+          1.15
+        ],
+        "source": "local"
+      }
+    ],
+    "B1": [
+      {
+        "student": "İngilizce havalimanı diyaloğu yapalım",
+        "response": "May I see your passport and ticket, please?",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "B1 seviyesinde konuşalım",
+        "response": "Seçtiğin düzeyde devam edelim.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Bir ipucu lütfen",
+        "response": "Passport, pasaport. Ticket, bilet. İki belgeyi kendi sözlerinle sun.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Bir ipucu daha lütfen",
+        "response": "Here are…",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Bir ipucu daha lütfen",
+        "response": "Here are my passport and ticket. Here are my passport and ticket.",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          0.9,
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Here are my passport and ticket.",
+        "response": "Which bag would you like to check in, and why?",
+        "speedRequest": 1,
+        "ttsSpeedArguments": [
+          1
+        ],
+        "source": "local"
+      },
+      {
+        "student": "I’m boring, sıkıldım demek istedim.",
+        "response": "I’m boring, sıkıcıyım demek. Sıkıldığını şöyle söyleyebilirsin. I’m bored.",
+        "speedRequest": 1.15,
+        "ttsSpeedArguments": [
+          1.15,
+          1.15
+        ],
+        "source": "local"
+      },
+      {
+        "student": "Pratiği bitir",
+        "response": "Sıkıldığını söylemek için I’m bored.",
+        "speedRequest": 1.15,
+        "ttsSpeedArguments": [
+          1.15
+        ],
+        "source": "local"
+      }
+    ]
+  }
+}

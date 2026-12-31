@@ -4,7 +4,7 @@ import { OfflineReview } from "@/components/chat/offline-review";
 
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Camera, Maximize2, Mic, MicOff, Plus, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
 import { receiveBoardCard } from "@/lib/tutor/realtime/board-pages";
@@ -41,7 +41,8 @@ import {
   type VoiceSourceMode,
 } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
-import { readVoicePrefs, writeVoicePrefs, type VoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
+import { languagePractice } from "@/lib/tutor/realtime/language-practice";
+import { readVoicePrefs, VOICE_PREFS_KEY, writeVoicePrefs, type VoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
 import { lessonRecommendation } from "@/lib/teacher/lesson-recommendation";
 import { loadTeacherCharacter, saveTeacherCharacter, TEACHER_CHARACTER_EVENT } from "@/lib/teacher/character-client";
 import { teacherCharacter, teacherCharacterByVoice, type TeacherCharacterId } from "@/lib/teacher/characters";
@@ -361,6 +362,35 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     },
   });
 
+  // Only adapt an unconfigured default. A stored normal speed is also a choice.
+  // Keep this override local to the call and release it when the exercise ends.
+  const automaticSpeed = useRef<number | null>(1);
+  const slowPractice = useMemo(() => {
+    if (process.env.NEXT_PUBLIC_BILGE_LABS !== "on") return false;
+    const practice = languagePractice(call.lines.recent ?? []);
+    return practice?.active && practice.level === "A1";
+  }, [call.lines.recent]);
+  const { speed, setSpeed } = tutor;
+  useEffect(() => {
+    const target = slowPractice ? 0.9 : 1;
+    if (automaticSpeed.current === null || target === automaticSpeed.current) return;
+    if (speed !== automaticSpeed.current) {
+      automaticSpeed.current = null;
+      return;
+    }
+    if (slowPractice) {
+      try {
+        if (window.localStorage.getItem(VOICE_PREFS_KEY) !== null) return;
+      } catch { return; }
+    }
+    automaticSpeed.current = target;
+    setSpeed(target);
+  }, [slowPractice, speed, setSpeed]);
+  const selectSpeed = (value: number) => {
+    automaticSpeed.current = null;
+    setSpeed(value);
+  };
+
   const nativeApp = useNativeApp();
   const narrow = useNarrowScreen();
   const fullscreenCapable = props.fullscreen ?? (nativeApp || narrow);
@@ -423,7 +453,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         });
       }}
       onSpeed={(speed) => {
-        tutor.setSpeed(speed);
+        selectSpeed(speed);
         savePrefs({ ...prefs, speed });
       }}
       onPushToTalk={(on) => {
@@ -638,7 +668,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const callScreen = showCall ? (
     <RealtimeCallScreen
       prepId={props.prepId} lessonAttemptId={props.lessonAttemptId}
-      tutor={tutor}
+      tutor={{...tutor, setSpeed:selectSpeed}}
       characterName={teacherCharacterByVoice(sessionVoice).name}
       sourceLabel={props.sourceLabel}
       teacherFace={props.teacherFace}

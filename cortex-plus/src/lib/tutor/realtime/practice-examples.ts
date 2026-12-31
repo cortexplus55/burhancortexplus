@@ -82,8 +82,13 @@ export function practiceExample(history: readonly VoiceHistoryTurn[], text: stri
   const exchange = englishExchange(turn, text, reply);
   if (exchange) return exchange.lines;
   const request = normalized(text);
-  if (!turn.scene || turn.scene === "Serbest sohbet" || turn.level && !/^A[12]$/u.test(turn.level)) return null;
-  const example = scenes[turn.scene][turn.language];
+  if (!turn.scene || turn.scene === "Serbest sohbet") return null;
+  const independent = turn.level === "B1" && turn.scene === "Havalimanı" && turn.language === "İngilizce";
+  if (turn.level && !/^A[12]$/u.test(turn.level) && !independent) return null;
+  const base = scenes[turn.scene][turn.language];
+  const example = independent
+    ? { ...base, words: base.words + " İki belgeyi kendi sözlerinle sun.", stem:"Here are…" }
+    : base;
   if (/^(?:(?:ingilizce|almanca|fransızca|ispanyolca) (?:havalimanı|restoran) diyaloğu yapalım|(?:havalimanı|restoran) rolüne geç)$/u.test(request)) {
     return [{text:example.question}];
   }

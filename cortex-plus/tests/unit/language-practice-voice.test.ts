@@ -266,3 +266,31 @@ it("7.3 · doğru alternatif, düzeltme arası tercih ve kapanışta sahte başa
   await next("Cümle bitince düzelt");
   expect((await next("Pratiği bitir")).reply).toContain("I’m bored.");
 });
+
+it.each([
+  ["A1", "Passport, pasaport. Ticket, bilet.", "Do you have any bags?", 0.9],
+  ["B1", "Passport, pasaport. Ticket, bilet. İki belgeyi kendi sözlerinle sun.", "Which bag would you like to check in, and why?", 1],
+] as const)("K055 · aynı pasaport sorusundan sonra %s için ipucu ve devam",async(level,words,follow,speed)=>{
+  const turns: VoiceTurnInput["history"]=[];
+  const next=async(text:string,pace:number)=>{
+    const result=await say(text,turns,{speed:pace,mode:"mixed"});
+    expect(result.model).not.toHaveBeenCalled();
+    turns.push(user(text),teacher(result.reply));
+    return result;
+  };
+  expect((await next(start.text,1)).reply).toBe("May I see your passport and ticket, please?");
+  await next(level+" seviyesinde konuşalım",1);
+  const first=await next("Bir ipucu lütfen",speed);
+  expect(first.speech).toEqual([{text:words,speed}]);
+  expect(first.reply).not.toMatch(/Here are/);
+  const second=await next("Bir ipucu daha lütfen",speed);
+  expect(second.reply).toMatch(/^Here are( my)?…$/);
+  const third=await next("Bir ipucu daha lütfen",speed);
+  expect(third.speech.map(line=>line.speed)).toEqual([0.9,1]);
+  const repeat=await next("Here are my passport and ticket.",speed);
+  expect(repeat.speech).toEqual([{text:follow,speed}]);
+  const manual=await next(sentence,1.15);
+  expect(manual.speech.at(-1)).toEqual({text:"I’m bored.",speed:1.15});
+  const close=await next("Pratiği bitir",1.15);
+  expect(close.reply).not.toMatch(/passport|başarı|puan/i);
+});

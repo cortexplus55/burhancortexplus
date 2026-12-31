@@ -26,7 +26,26 @@ Aynı 360 × 800 CSS pikselde, özgün ders görüşmesi bileşeninin maskesiz C
 - Yalıtılmış Next.js ders sayfasında iki yapay öğrenci ile Öğretmenle konuş ve Konuşmaya başla kullanıldı. Gerçek PracticeSteps, RealtimeVoiceBar, konuşma paneli, yerel kartlar ve runVoiceTurn çalıştı. Kimlik, ders girdisi, bağlantı, mikrofon, ses dökümü, öğretmen servisi, seslendirme ve yetkilendirme taklit edildi. Yerel Flite ile oluşturulmuş 16 kHz “I am bored” ses dosyası yalnız taşıma örneğiydi. Tanıma fonksiyonu kontrollü metin döndürdü. Öğrenci verisi veya gerçek sağlayıcı kullanılmadı.
 - 360, 390 ve 430 piksel genişlik, açık ve koyu sistem teması, %100 ve %200 kök yazı boyutunda 12 akış. Onaylı görüşme paneli iki temada da koyu. Her akışta 21 yerel tur, 44 piksel hız seçimi, sayfada yatay taşma denetimi, önce havalimanı sonra restoran ve serbest konuşma. İki kelimenin kesilmiş yanıtı kaydedilmedi. Kesin yanıt ve tekrarı yalnız birer “cloud” ile “rain” kartı bıraktı. Yenileme ve hesap değişiminde yalnız sahibi kartlara erişti. /flashcardlar yolunda yalnız gerçek PracticeVocabulary bölümü sınandı. Kartları tekrar açmada üretim veya ücret isteği yoktu. Saklama izni reddedildiğinde bileşen kayıt başarısızlığını gösterdi.
 - [Gerçek mikrofon denetleyicisinin yerel testi](../../../tests/unit/sesli-ogretmen-pro-kalite.test.tsx) sentetik ses kareleri kullanır. Düğme bırakılmadan istek çıkmadı. Ağ hatasından sonra aynı içerik, geçmiş ve 1,15 hızıyla tek oturumda devam edildi. [Etkin dakika testi](../../../tests/unit/bilge-active-clock.test.tsx) uygulamadaki oturum sayacı ve bellek içi taklit defter kullandı. İlk etkin turda 60 krediden 45 kaldı. 120 saniye düşünme, hız değiştirme ve iki kartı tekrar işleme sonrasında yine 45 kredi, tek kesinti vardı. Sağlayıcı maliyeti ve gerçek bakiye ölçülmedi.
-- [Rol ve düzeltme](../../../tests/unit/language-practice-voice.test.ts) ile [kelime ve izinler](../../../tests/unit/practice-definitions.test.tsx) dahil 17 dosyada 270 yerel test geçti. Değişen dosyalar ESLint ve TypeScript denetiminden geçti. Görsel referanslar ve eşikler değişmedi.
+- [Rol ve düzeltme](../../../tests/unit/language-practice-voice.test.ts) ile [kelime ve izinler](../../../tests/unit/practice-definitions.test.tsx) dahil 17 dosyada 275 yerel test geçti. Değişen dosyalar ESLint ve TypeScript denetiminden geçti. Görsel referanslar ve eşikler değişmedi.
+
+## A1 ile B1 için aynı girdi
+
+[2388a1c5](https://github.com/cortexplus55/burhancortexplus/commit/2388a1c5b3178e59a2127ab35995fca621aadb77) üzerinde iki temiz yapay öğrenci aynı görüşmeye 1× hızla başladı. İlk ipucunun ve takip sorusunun hızı iki öğrencide de 1× kaldı. A1 yerel örneği kullandı. [B1 ilk ipucu](B1-once.png) model taklidine gitti. Taklidin yanıtı gerçek öğretmenin düzeye uyumunu göstermez.
+
+Bu iki akış 12 ekran denetimine ek olarak 390 pikselde tekrarlandı. Aynı öğretmen Bilge, aynı “May I see your passport and ticket, please?” sorusu, kayıtlı hız yok. Düzeyi seçtikten sonra öğrenci “Bir ipucu lütfen” dedi.
+
+| Ölçülen adım | A1 | B1 |
+|---|---|---|
+| İlk yardım | [İki somut kelime](A1-hint.png) | [Kendi sözleriyle sunma](B1-hint.png) |
+| İkinci yardım | Here are my… | Here are… |
+| Üçüncü yardım | Tam cümle, 0,9 ve 1 | Tam cümle, 0,9 ve 1 |
+| Aynı cümleyi tekrarlayınca | [Kısa bagaj sorusu](A1-follow.png) | [Çanta seçimi ve gerekçesi](B1-follow.png) |
+| İlk yardım ve takipte seslendirme isteği | 0,9× | 1× |
+| Elle Hızlı seçiminden sonra | 1,15× | 1,15× |
+
+[Aynı girdiler ve taklit seslendirme kayıtları](a1-b1.json) iki tur dizisini saklıyor. İlk iki ipucunda tam yanıt verilmedi. Örneği tekrar etmek tek başına bağımsız başarı veya puan getirmedi. Üçüncü ipucundaki iki örnek hızını otomatik düzey uyarlaması saymadık. Hızı ayrıca seçmeyen A1 öğrencisi için görüşme içinde mevcut Yavaş seçeneğini kullandık. Pratikten çıkınca geçici yavaşlatma sonlandı. Önceden kayıtlı Normal dahil bir ayar, erişilemeyen depolama veya öğrencinin elle seçimi varsa hız zorla değiştirilmez. B1 için belirli İngilizce havalimanı örneği doğrulandı. Diğer serbest yanıtların dile ve düzeye uyumu açık.
+
+**Gerçek ses kabulü açık.** Ayrı izinli ve yalıtılmış ses testinde aynı iki diziyi ayrı profillerde hedef düzeyle aç. Öğretmen kimliğini, ilk ipucunda tam cevap bulunmadığını, öğrencinin söz sırasını ve duyulan hızı kontrol et. Doğal bir farklı cevap da dene. Kimlik, ücret ve harcama sınırı doğrulanmadan sağlayıcıya istek gönderme.
 
 ## Kaynaklar ve sınır
 

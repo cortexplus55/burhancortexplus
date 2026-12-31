@@ -70,11 +70,14 @@ export function englishExchange(turn: Practice, text: string, reply: string): Ex
       ? { lines: [{ text: "Bu sözcüğü kapanışta iki hızda dinleyelim." }], review: sample }
       : { lines: sample };
   }
-  if (turn.level && !/^A[12]$/u.test(turn.level) || /[“”"]/u.test(text)) return null;
+  if (/[“”"]/u.test(text)) return null;
   // Accept common alternatives without claiming independent mastery.
-  if (turn.scene === "Havalimanı" && /^here are (?:my|the) (?:passport and (?:my )?ticket|ticket and (?:my )?passport)$/u.test(request)) {
-    return { lines: [{text:"Do you have any luggage to check in?"}] };
+  if (turn.scene === "Havalimanı" && (!turn.level || /^(?:A[12]|B1)$/u.test(turn.level)) && /^here are (?:my|the) (?:passport and (?:my )?ticket|ticket and (?:my )?passport)$/u.test(request)) {
+    const question = turn.level === "A1" ? "Do you have any bags?" :
+      turn.level === "B1" ? "Which bag would you like to check in, and why?" : "Do you have any luggage to check in?";
+    return { lines: [{text:question}] };
   }
+  if (turn.level && !/^A[12]$/u.test(turn.level)) return null;
   if (turn.scene === "Restoran" && /^(?:[iı] would like|[iı]d like|(?:can|could|may) [iı] have) (?:some )?soup(?: and bread)?(?: please)?$/u.test(request)) {
     return { lines: [{text:"What would you like to drink?"}] };
   }
