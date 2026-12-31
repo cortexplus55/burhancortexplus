@@ -46,8 +46,8 @@ async function save(user:string,consent:Consent,session=randomUUID()) {
   return (await db.query<{id:string|null}>("SELECT store_voice_history($1,$2,NULL,$3,'Ders',$4) AS id",
     [user,session,JSON.stringify(consent),JSON.stringify([{role:"user",content:"örnek",citations:[]}])])).rows[0].id;
 }
-async function visible(user:string,actor:string) {
-  await db.exec(`SET ROLE authenticated; SET request.jwt.claims='{"sub":"${user}","session_id":"${actor}"}'`);
+async function visible(user:string,actor?:string) {
+  await db.exec(`SET ROLE authenticated; SET request.jwt.claims='${JSON.stringify({sub:user,session_id:actor})}'`);
   try {
     return (await db.query("SELECT content FROM messages ORDER BY content")).rows;
   } finally { await db.exec("RESET ROLE"); }
@@ -103,4 +103,17 @@ it("K082 · oturum bitince eski erişim belirteci sohbeti açamaz, diğer cihaz�
   await db.exec("SAVEPOINT access_test; SET LOCAL ROLE authenticated");
   try { await expect(policy(other,b)).rejects.toThrow(/permission denied/); }
   finally { await db.exec("ROLLBACK TO SAVEPOINT access_test"); }
+});
+
+it("9.5 · tek başına hesap kimliği sohbeti açmaz, ilk girişte etkin oturum kendi yazısını okur", async () => {
+  const active = (await policy(owner,phone,"write",(await policy(owner,phone))!))!;
+  expect(await save(owner,active)).toBeTruthy();
+  expect(await visible(owner)).toEqual([]);
+  const fresh = randomUUID();
+  expect(await visible(owner,fresh)).toEqual([]);
+  await db.query("INSERT INTO auth.sessions(id,user_id) VALUES ($1,$2)",[fresh,owner]);
+  expect(await visible(owner,fresh)).toEqual([{content:"örnek"}]);
+  expect(await policy(owner,fresh)).toBeNull();
+  await db.query("DELETE FROM auth.sessions WHERE id=$1",[fresh]);
+  expect(await visible(owner,fresh)).toEqual([]);
 });

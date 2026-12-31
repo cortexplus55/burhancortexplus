@@ -1,7 +1,7 @@
 # CortexPlus · 180 kararın uygulama ve kabul raporu
 ## 31 Aralık · Sesli geçmiş ve ortak cihaz
 
-**117 örnek ölçüt geçti, 59 kısmi, 4 dış test açık.** [İki hesap, oturuma ayrı izin, silme ve ders dönüşü](kanit/2026-12-31-gecmis/README.md). 696 yerel test ve 12 panel ölçümü geçti. Gerçek kimlik, sağlayıcı ve cihaz açık. Göç yalnız yerel ortamda denendi. Önceki yayın engelleri sürüyor.
+**117 örnek ölçüt geçti, 59 kısmi, 4 dış test açık.** [İki hesap, oturuma ayrı izin, silme ve ders dönüşü](kanit/2026-12-31-gecmis/README.md). 697 yerel test ve 12 panel ölçümü geçti. Gerçek kimlik, sağlayıcı ve cihaz açık. Göç yalnız yerel ortamda denendi. Önceki yayın engelleri sürüyor.
 
 ## 31 Aralık · Açık ders ve sınavın sürüm geçişi
 
