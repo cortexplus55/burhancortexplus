@@ -63,7 +63,7 @@ export function HeartAtlas({topic,onPoint,cache,onPrediction}:{onPrediction?:(pr
       <button className="cx-call-chip" type="button" onClick={()=>setPrediction("")}>Tekrar dene</button>
     </div>}
     <div className={styles.paper}>
-      <p aria-live="polite">{index+1} · {selected.name[lang]} → {valves[index][lang]}</p>
+      <p aria-live="polite">{index+1} · {selected.name[lang]} · {valves[index][lang]}</p>
       <svg className={styles.diagram} role="group" aria-label={model ? "Şematik kalp modeli, dönüş " + angle + " derece" : "Önden görünüm, hastanın sağı solda. Şematik dolaşım."}
         style={{touchAction:model?"pan-y":"auto"}}
         onPointerDown={e=>{

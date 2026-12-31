@@ -1,7 +1,7 @@
 # CortexPlus · 180 kararın uygulama ve kabul raporu
 ## 31 Aralık · Stüdyoda deney ve kaynak bağlamı
 
-**117 örnek ölçüt geçti, 59 kısmi, 4 dış test açık.** [Önce ve sonra, kaynaklar ve ölçümler](kanit/2026-12-31-studyo/README.md). 194 yerel test, 12 Chromium akışı ve 72 görünüm ölçümü. Öğretmen, ses ve kullanıcı kimlikleri taklit edildi. Gerçek cihaz ve insan kabulü açık.
+**117 örnek ölçüt geçti, 59 kısmi, 4 dış test açık.** [Önce ve sonra, kaynaklar ve ölçümler](kanit/2026-12-31-studyo/README.md). 211 yerel test, 12 Chromium akışı ve 72 görünüm ölçümü. Öğretmen, ses ve kullanıcı kimlikleri taklit edildi. Gerçek cihaz ve insan kabulü açık.
 
 ## 31 Aralık · Mobil okunabilirlik ve odak
 

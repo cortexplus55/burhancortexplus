@@ -74,7 +74,7 @@ it.each([
   expect(point.mock.lastCall![0].length).toBeLessThanOrEqual(160);
   for (const [i,name] of [tr,en,lat].entries()) {
     change(screen.getByLabelText("Terim dili"),String(i));
-    expect(screen.getByText(new RegExp("→ "+name+"$","u"))).toBeTruthy();
+    expect(screen.getByText(new RegExp("^"+(index+1)+" · .+ · "+name+"$","u"))).toBeTruthy();
     expect((screen.getByLabelText("Odacık") as HTMLSelectElement).value).toBe(String(index));
   }
   change(screen.getByLabelText("Kalbi döndür"),"135");
@@ -88,7 +88,7 @@ it.each([
   expect(flows().map(el=>el.getAttribute("d"))).toEqual(model.paths);
   click("Hafif görünüm");
   expect(flows()).toHaveLength(2);
-  expect(screen.getByText(new RegExp("→ "+lat+"$","u"))).toBeTruthy();
+  expect(screen.getByText(new RegExp("^"+(index+1)+" · .+ · "+lat+"$","u"))).toBeTruthy();
   click("Kan akışı");expect(flows()).toHaveLength(0);
 });
 
