@@ -325,7 +325,23 @@ satir(sira, goc, kontrol, tamam, deger) AS (
                      to_regprocedure('public.store_voice_history(uuid,uuid,uuid,jsonb,text,jsonb)')))
      AND (SELECT count(*)=2 FROM pg_policy WHERE polname='active_lesson_reader' AND NOT polpermissive
        AND polrelid IN (to_regclass('public.conversations'),to_regclass('public.messages'))
-       AND strpos(pg_get_expr(polqual,polrelid),'lesson_session_active')>0)), NULL)
+       AND strpos(pg_get_expr(polqual,polrelid),'lesson_session_active')>0)), NULL),
+  (67, 'private_duel_workspace', 'yalnız sunucu erişimi, tekil grup kaydı ve silinen kaynağın bağlantısı',
+    EXISTS (SELECT 1 FROM pg_class c
+      WHERE c.oid=to_regclass('public.duel_group_work') AND c.relrowsecurity
+        AND NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=c.oid)
+        AND NOT has_any_column_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+        AND NOT has_any_column_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+        AND NOT has_table_privilege('anon',c.oid,'DELETE,TRUNCATE,TRIGGER')
+        AND NOT has_table_privilege('authenticated',c.oid,'DELETE,TRUNCATE,TRIGGER')
+        AND has_table_privilege('service_role',c.oid,'SELECT')
+        AND has_table_privilege('service_role',c.oid,'INSERT')
+        AND has_table_privilege('service_role',c.oid,'UPDATE')
+        AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=c.oid AND contype='p'
+          AND pg_get_constraintdef(oid)='PRIMARY KEY (duel_id, member_id, kind)')
+        AND (SELECT count(DISTINCT confrelid)=2 FROM pg_constraint WHERE conrelid=c.oid
+          AND contype='f' AND convalidated AND confdeltype='n'
+          AND confrelid IN (to_regclass('public.flashcards'),to_regclass('public.documents')))), NULL)
 )
 SELECT goc, kontrol, CASE WHEN tamam THEN 'tamam' ELSE 'EKSIK' END AS durum, coalesce(deger, '') AS deger
   FROM satir ORDER BY sira;

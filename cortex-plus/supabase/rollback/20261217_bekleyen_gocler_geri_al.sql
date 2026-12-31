@@ -5,6 +5,25 @@
 -- Sıra: son uygulanandan ilke doğru (sürüm tarihine göre). Bağımlılıklar ilgili bölümde belirtilir.
 DO $$ BEGIN RAISE EXCEPTION 'Bu dosya bütün olarak çalıştırılmaz; yalnız ilgili bölümü kopyalayın.'; END $$;
 
+-- ── 20261231084000_private_duel_workspace
+-- Yalnız uyumlu uygulama sürümüne dönün. Özel grup yazımlarını boşaltın.
+-- Tabloyu, geri çekilen izin sürümlerini ve göç kaydını koruyun. Eski izni
+-- yedekten açmayın. 67. kontrol ve iki üye ile dış hesap provası zorunlu.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_class c
+      WHERE c.oid=to_regclass('public.duel_group_work') AND c.relrowsecurity
+        AND NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=c.oid)
+        AND NOT has_any_column_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+        AND NOT has_any_column_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+        AND NOT has_table_privilege('anon',c.oid,'DELETE,TRUNCATE,TRIGGER')
+        AND NOT has_table_privilege('authenticated',c.oid,'DELETE,TRUNCATE,TRIGGER')
+        AND has_table_privilege('service_role',c.oid,'SELECT')
+        AND has_table_privilege('service_role',c.oid,'INSERT')
+        AND has_table_privilege('service_role',c.oid,'UPDATE')) THEN
+    RAISE EXCEPTION 'Özel çalışma grubu erişim koruması eksik. Geri dönüşü durdurun.';
+  END IF;
+END $$;
+
 -- ── 20261231034000_voice_device_consent
 -- Yalnız oturum iznini bilen sürüme dönün. Eski hesap iznini geri yüklemeyin.
 -- Silinen geçmişi, izinleri veya kapanmış oturumları yedekten canlandırmayın.
