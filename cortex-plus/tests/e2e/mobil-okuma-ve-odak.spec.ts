@@ -3,11 +3,12 @@ import { open } from "./mobil-hazirlik";
 
 test.use({
   userAgent: "Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36 CortexPlusApp/1 (android)",
-  isMobile: true, hasTouch: true, reducedMotion: "reduce",
+  isMobile: true, hasTouch: true,
   viewport: { width: 320, height: 568 },
 });
 
 test.beforeEach(async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
     for (const key of ["CapacitorStorage.cp.native.onboarding.v1", "cp.native.onboarding.done", "cortex-gamification-v1"]) {
       localStorage.setItem(key, "1");
