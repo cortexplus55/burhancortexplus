@@ -71,3 +71,34 @@ it("başlatma yanıtı kaybolduğunda aynı kimliği sorgular ve tamamlanan böl
   }
   expect(JSON.parse(request.mock.calls[3][1].body)).toMatchObject({ cacheOnly: true });
 });
+
+it.each(["kayıt eksik", "iş belirsiz"] as const)("%s iken elle tekrar yalnız kayıtlı bölümü arar", async (durum) => {
+  vi.useFakeTimers();
+  const missing = () => Response.json({ code: "podcast_cache_unavailable" }, { status: 409 });
+  const request = vi.fn();
+  if (durum === "kayıt eksik") {
+    request.mockResolvedValueOnce(Response.json({ pending: true }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ job: { status: "done" } }))
+      .mockResolvedValueOnce(missing());
+  } else {
+    request.mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce(Response.json({ job: null }));
+  }
+  request.mockImplementation(async () => missing());
+  vi.stubGlobal("fetch", request);
+  await act(async () => { render(<PrepPodcastSession prepId="p" topicId="t" topicLabel="Ses" length="ozet" />); });
+  if (durum === "kayıt eksik") {
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+  } else {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "İade durumunu kontrol et" })); });
+  }
+  const previous = request.mock.calls.length;
+  for (let i = 1; i <= 2; i++) {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" })); });
+    expect(request).toHaveBeenCalledTimes(previous + i);
+    const sent = JSON.parse(request.mock.calls.at(-1)![1].body);
+    expect(sent).toMatchObject({ cacheOnly: true, prepId: "p", topicId: "t", length: "ozet" });
+    expect(sent.background).toBeUndefined();
+    expect(screen.getByRole("alert").textContent).toContain("Kayıtlı bölüm");
+  }
+});

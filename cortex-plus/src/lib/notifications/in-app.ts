@@ -63,13 +63,25 @@ export function safeActionUrl(url: string | null | undefined): string | null {
   return value.slice(0, 400);
 }
 
+// Hazır bildirimi ücretli oluşturma onayı değildir. Eski çan kayıtlarını da
+// okurken koru. Aynı bildirim türünü kullanan yol adımlarının adresi değişmez.
+function noticeTarget(kind: string, url: string | null | undefined): string | null {
+  const path = safeActionUrl(url);
+  if (!path || kind !== "podcast_ready" || !/^\/deneme-sinavlari\/[^/?#]+\/podcast\?/.test(path)) return path;
+  const parsed = new URL(path, "https://local.invalid");
+  if (!parsed.searchParams.get("topicId")) return null;
+  parsed.searchParams.set("kayitli", "1");
+  const target = parsed.pathname + parsed.search + parsed.hash;
+  return target.length <= 400 ? target : null;
+}
+
 function rowOf(input: NotifyInput) {
   return {
     user_id: input.userId,
     kind: input.kind,
     title: input.title.trim().slice(0, TITLE_MAX),
     body: input.body.trim().slice(0, BODY_MAX),
-    action_url: safeActionUrl(input.actionUrl),
+    action_url: noticeTarget(input.kind, input.actionUrl),
     dedupe_key: input.dedupeKey ? input.dedupeKey.slice(0, 200) : null,
   };
 }
@@ -283,7 +295,7 @@ export async function listInAppNotifications(
       kind: row.kind,
       title: row.title,
       body: row.body,
-      actionUrl: safeActionUrl(row.action_url),
+      actionUrl: noticeTarget(row.kind, row.action_url),
       isRead: row.is_read,
       createdAt: row.created_at,
     });

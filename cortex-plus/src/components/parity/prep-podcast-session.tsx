@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { askPushInContext } from "@/lib/platform/native-push";
 import type { PodcastLength } from "@/lib/learning/podcast-formats";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExamPodcastPlayer } from "@/components/parity/exam-podcast-player";
 import { NodeGenerationProgress } from "@/components/parity/node-generation-progress";
 import { PodcastStatusSteps, reportPodcastReady, usePodcastServerStatus } from "@/components/parity/podcast-status-steps";
@@ -30,7 +30,7 @@ export function PrepPodcastSession({
   prepId,
   topicId,
   topicLabel,
-  cacheOnly = false,
+  cacheOnly: savedLink = false,
   length,
 }: {
   prepId: string;
@@ -62,9 +62,13 @@ export function PrepPodcastSession({
   /** Kalıcı işin kimliği (3 Aralık 2026): podcast sunucuda `after()` ile yazılır; ekran ve köşe göstergesi yoklar. */
   const [jobId, setJobId] = useState<string | null>(null);
   const runningJobId = `podcast:${prepId}:${topicId}:${length}`;
+  // Bitmiş veya durum kaydı kaybolmuş bir işte "Yeniden dene" yalnız
+  // kayıtlı bölümü arar. Başka bir konuya bu durumu taşıma.
+  const readOnlyRetry = useRef<string | null>(null);
 
   useEffect(() => {
     let alive = true;
+    const cacheOnly = savedLink || readOnlyRetry.current === runningJobId;
     setStatus("loading");
     const id = crypto.randomUUID();
     setStatusId(id);
@@ -74,7 +78,7 @@ export function PrepPodcastSession({
     // Üretim düşerse bir kez kendiliğinden, aynı istek kimliğiyle yeniden istenir (19 Ekim 2026):
     // öğrenci "üretilemedi" görmeden önce iki tam deneme yapılır.
     // Uygulamada: podcast arka planda hazırlanırken bildirim izni (bir kez, yalnız sorulmadıysa).
-    void askPushInContext();
+    if (!cacheOnly) void askPushInContext();
     void postJsonWithRetry<{
       title?: string;
       chapters?: unknown[];
@@ -102,7 +106,7 @@ export function PrepPodcastSession({
           return;
         }
         // Kalıcı iş başladı (202): ekran işi yoklar, öğrenci sayfadan ayrılabilir (köşedeki gösterge izler).
-        if (res.status === 202 && data.pending) {
+        if (!cacheOnly && res.status === 202 && data.pending) {
           setJobId(id);
           trackRunningJob({
             id: runningJobId,
@@ -114,6 +118,11 @@ export function PrepPodcastSession({
           return;
         }
         if (!res.ok || !Array.isArray(data.chapters)) {
+          if (cacheOnly) {
+            setMessage("Kayıtlı bölüm açılamadı. Yeniden denediğinde yalnızca mevcut kayıt aranır.");
+            setStatus("error");
+            return;
+          }
           const failure = describeGenerationFailure(
             generationFailureCode(data),
             undefined,
@@ -146,7 +155,7 @@ export function PrepPodcastSession({
     return () => {
       alive = false;
     };
-  }, [attempt, prepId, topicId, topicLabel, length, isAdmin, router, runningJobId, cacheOnly, trackRunningJob]);
+  }, [attempt, prepId, topicId, topicLabel, length, isAdmin, router, runningJobId, savedLink, trackRunningJob]);
 
   // Kalıcı işin yoklaması: bitince aynı istek önbellekten 0 Kredi ile bölümü getirir; iade ancak cüzdanda doğrulanınca gösterilir.
   useEffect(() => {
@@ -171,8 +180,9 @@ export function PrepPodcastSession({
         if (!alive || !res.ok) return;
         const state = body?.job?.status;
         if (verifying && body?.job === null) {
+          readOnlyRetry.current = runningJobId;
           setRefundPending(false);
-          setMessage("İş kaydı artık bulunamıyor. Yeniden denemeden önce kredi hareketlerini kontrol edebilirsin.");
+          setMessage("İş durumu doğrulanamadı. Yeniden denediğinde yalnızca kayıtlı bölüm aranır. Kredi hareketlerini kontrol edebilirsin.");
           setStatus("error");
           return;
         }
@@ -191,7 +201,8 @@ export function PrepPodcastSession({
           if (!alive) return;
           dropRunningJob(runningJobId);
           if (!ready.ok || !Array.isArray(data.chapters)) {
-            setMessage("Podcast hazır ama açılamadı. Yeniden dene; kayıtlı bölüm kredi düşmeden gelir.");
+            readOnlyRetry.current = runningJobId;
+            setMessage("Kayıtlı bölüm açılamadı. Yeniden denediğinde yalnızca mevcut kayıt aranır.");
             setStatus("error");
             return;
           }
