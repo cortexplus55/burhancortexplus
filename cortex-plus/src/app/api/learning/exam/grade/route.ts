@@ -3,7 +3,7 @@ import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { gradeMockExam } from "@/lib/learning/mock-exam/grade-exam";
 import { splitExamDraftMeta, unsyncedExamAnswerIds } from "@/lib/learning/mock-exam/exam-draft";
-import { examTransitionFailure, examWrite, examWriteSchema, transitionExam } from "@/lib/learning/mock-exam/handoff";
+import { examTransitionFailure, examWrite, examWriteSchema, invalidExamRequest, transitionExam } from "@/lib/learning/mock-exam/handoff";
 
 const bodySchema = examWriteSchema.extend({
   elapsedSeconds: z.number().finite().nonnegative().optional().catch(undefined),
@@ -13,8 +13,9 @@ export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "exam-grade", limit: 10 });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
-  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return errorResponse(400, "invalid_input");
+  const body = await request.json().catch(() => null);
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) return invalidExamRequest(body);
   const { examId, elapsedSeconds } = parsed.data;
   const frozen = await transitionExam(service, userId, "claim", examWrite(parsed.data, new Date().toISOString()));
   if (frozen.code !== "completed" && frozen.code !== "ok") return examTransitionFailure(frozen);

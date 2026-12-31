@@ -1,5 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { POST as start } from "@/app/api/learning/exam/session/route";
+import { POST as grade } from "@/app/api/learning/exam/grade/route";
+import { POST as paper } from "@/app/api/learning/exam/paper-read/route";
 
 const auth = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/guards", () => ({
@@ -69,4 +71,31 @@ it("K042 · son kontrolden sonra iptal ilk oturumu açmaz", async () => {
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({ code: "incomplete", error: expect.stringContaining("Süre başlamadı") });
   expect(rpc).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["session?action=start", start, {}],
+  ["session?action=save", start, { answers: {}, cursorIndex: 1 }],
+  ["grade", grade, { answers: {}, elapsedSeconds: 19 }],
+  ["paper-read", paper, { photos: ["data:image/png;base64,AAAA"] }],
+] as const)("K097 · eski ekranın %s isteği yazmadan aynı tarayıcıya yönlendirir", async (path, route, fields) => {
+  const { rpc } = setup();
+  const response = await route(new Request("http://localhost/api/learning/exam/" + path, {
+    method: "POST", body: JSON.stringify({ examId, ...fields }),
+  }));
+  expect(response.status).toBe(409);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toMatchObject({
+    ok: false, code: "exam_update_required", error: expect.stringMatching(/aynı tarayıcıda.*yenile/i),
+  });
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it("K097 · hatalı yeni istek eski sürüm olarak yorumlanmaz", async () => {
+  const { rpc } = setup();
+  const response = await start(new Request("http://localhost/api/learning/exam/session?action=save", {
+    method: "POST", body: JSON.stringify({ examId, runnerId, answers: {} }),
+  }));
+  expect(response.status).toBe(400);
+  expect(rpc).not.toHaveBeenCalled();
 });

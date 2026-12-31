@@ -1,4 +1,4 @@
-import { examTransitionFailure, leaseSchema, transitionExam } from "@/lib/learning/mock-exam/handoff";
+import { examTransitionFailure, invalidExamRequest, leaseSchema, transitionExam } from "@/lib/learning/mock-exam/handoff";
 import { isUntimed } from "@/lib/learning/mock-exam/time-limit";
 import { NextResponse } from "next/server";
 import { openaiClient } from "@/lib/ai/openai-client";
@@ -45,8 +45,9 @@ export async function POST(request: Request) {
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
 
-  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return errorResponse(400, "invalid_input");
+  const body = await request.json().catch(() => null);
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) return invalidExamRequest(body);
 
   const { data: exam } = await service
     .from("practice_exams")

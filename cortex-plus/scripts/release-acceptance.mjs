@@ -39,6 +39,17 @@ function fullUseAccepted(review, sha) {
   return missing.size === 0;
 }
 
+// The UI may roll back. The API, workers and callback must stay on the
+// same protected, tested writer. Recheck the counts at every manual step.
+export function writerReady(writer, sha) {
+  const db = writer?.snapshot;
+  return typeof sha === "string" && /^[a-f0-9]{40}$/.test(sha) && writer?.sha === sha &&
+    writer.legacySessions === 0 && writer.legacyWorkers === 0 && writer.refreshVerified === true &&
+    db?.guards === true && db.pendingLegacy === 0 && db.unresolvedLegacy === 0 && db.openLegacyExams === 0 &&
+    ["lesson", "exam", "podcast", "board", "worker", "callback", "rollback"]
+      .every(route => writer.routes?.[route] === sha);
+}
+
 export function accepted(approval, sha, rollout) {
   const ids = approval?.acceptedDecisions;
   if (!Array.isArray(ids) || ids.length !== decisionIds.length) return false;
@@ -51,7 +62,7 @@ export function accepted(approval, sha, rollout) {
   // The same-SHA review attests to actual invoices. Never infer the margin
   // from a displayed, rounded percentage or expose invoice data in a CI variable.
   if (!Number.isFinite(approval.netMarginPct) || approval.netMarginPct < 25 || approval.netMarginPct > 100) return false;
-  if (!fullUseAccepted(approval.fullUseReview, sha)) return false;
+  if (!fullUseAccepted(approval.fullUseReview, sha) || !writerReady(approval.writer, sha)) return false;
   const stages = rollout?.stages;
   return rollout?.target === "production" && Array.isArray(stages) && stages.length === 3 &&
     [5, 25, 100].every((n, i) => stages[i]?.targetPercentage === n &&

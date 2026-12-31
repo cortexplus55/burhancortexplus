@@ -7,6 +7,20 @@ import { MAX_SKETCHES, validSketch } from "./sketch";
 import { withExamDraftMeta } from "./exam-draft";
 
 export const runnerSchema = z.object({ examId: z.string().uuid(), runnerId: z.string().uuid() });
+
+// #945 ne oturum kimliği ne de yazım sırası taşır. Bu isteğe yeni bir
+// oturum uydurma. Eski ekran yalnız HTTP durumuna bakarak taslağı temizliyor.
+export function invalidExamRequest(body: unknown) {
+  if (body && typeof body === "object" && "examId" in body &&
+      !("runnerId" in body || "lease" in body || "sequence" in body) &&
+      runnerSchema.shape.examId.safeParse(body.examId).success) {
+    return NextResponse.json({
+      ok: false, code: "exam_update_required",
+      error: "Bu ekran eski. İstek kaydedilmedi. Son yanıtlarını not al, sayfayı aynı tarayıcıda yenile ve yanıtlarını kontrol et.",
+    }, { status: 409, headers: { "Cache-Control": "no-store" } });
+  }
+  return errorResponse(400, "invalid_input");
+}
 export const leaseSchema = runnerSchema.extend({
   lease: z.string().uuid(), sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });

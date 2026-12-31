@@ -8,6 +8,11 @@ import { STORE_CONSUMABLES, STORE_PRODUCTS } from "../../src/lib/billing/store-p
 import { PLAN_CREDIT_GRANTS, TOPUP_PACKS } from "../../src/lib/credits/config";
 
 const sha = "a".repeat(40);
+const writer = {
+  sha, legacyWorkers: 0, legacySessions: 0, refreshVerified: true,
+  routes: { exam: sha, podcast: sha, lesson: sha, board: sha, callback: sha, worker: sha, rollback: sha },
+  snapshot: { guards: true, pendingLegacy: 0, unresolvedLegacy: 0, openLegacyExams: 0 },
+};
 const acceptedDecisions = [
   ...Array.from({length:100},(_, i) => "K" + String(i+1).padStart(3,"0")),
   ...[3,4,5,6,7,8,9,10].flatMap(section => Array.from({length:10},(_,i)=>section + "." + (i+1))),
@@ -27,7 +32,7 @@ const record = {
   gallery: true, physicalAndroid: true, physicalIOS: true, realTutor: true, payments: true,
   privacy: true, learning: true, restore: true, load: true, retryReview: true, database: true, rollback: true,
   legacyPaidWritesBlocked: true, singleWriterVerified: true, legacyWritesDrained: true,
-  priorChargesReconciled: true, compatibleRollbackVerified: true,
+  priorChargesReconciled: true, compatibleRollbackVerified: true, writer,
 };
 const rollout = { target: "production", stages: [5,25,100].map(targetPercentage =>
   ({ targetPercentage, requireApproval: targetPercentage < 100 })) };
@@ -157,8 +162,24 @@ it("K066 ve K069 · eski yazıcı, eksik mutabakat veya korunmasız geri dönü�
   }
 });
 
+it("K097 · sayımlar ve her yolun sürümü olmadan eski onaylar tek başına %5'i açmaz", () => {
+  for (const field of Object.keys(writer.routes)) {
+    for (const value of [undefined, "f1a626409e0f2f92fd0a25662c4064b31ceafc49"]) {
+      expect(accepted({ ...record, writer: { ...writer, routes: { ...writer.routes, [field]: value } } }, sha, rollout)).toBe(false);
+    }
+  }
+  for (const change of [{ sha: "b".repeat(40) }, { refreshVerified: false }, { legacySessions: 1 },
+    { legacyWorkers: 1 }, { legacyWorkers: "0" }, { snapshot: null }]) {
+    expect(accepted({ ...record, writer: { ...writer, ...change } }, sha, rollout)).toBe(false);
+  }
+  for (const change of [{ pendingLegacy: 1 }, { unresolvedLegacy: 1 }, { openLegacyExams: 1 },
+    { openLegacyExams: undefined }, { guards: false }]) {
+    expect(accepted({ ...record, writer: { ...writer, snapshot: { ...writer.snapshot, ...change } } }, sha, rollout)).toBe(false);
+  }
+});
+
 it("10.10 · %5'teki durdurma %25 ve %100 için geçerli, eski yazıcı ve belirsiz teslim engel", () => {
-  const first = { percent: 5, sha, critical: 0, high: 0, unknownDeliveries: 0, legacyWritesBlocked: true,
+  const first = { percent: 5, sha, writer, critical: 0, high: 0, unknownDeliveries: 0, legacyWritesBlocked: true,
     singleWriterVerified: true, sessionsIntact: true, ledgerReconciled: true,
     compatibleRollbackVerified: true, manualApproval: true };
   const next = { ...first, percent: 25 };
@@ -174,6 +195,10 @@ it("10.10 · %5'teki durdurma %25 ve %100 için geçerli, eski yazıcı ve belir
   check(100, [next]);
   check(100, [next, first]);
   check(100, [first, { ...next, critical: 1 }]);
+  const uncertain = { ...first, writer: { ...writer, snapshot: { ...writer.snapshot, unresolvedLegacy: 1 } } };
+  check(25, [uncertain]);
+  check(100, [uncertain, next]);
+  check(100, [first, { ...next, writer: { ...writer, legacyWorkers: 1 } }]);
   check(25, [first], false, { ...record, retryReview: false });
   check(25, [first], false, { ...record, gallery: false });
   for (const change of [{ critical: 1 }, { high: 1 }, { unknownDeliveries: 1 }, { manualApproval: false },
