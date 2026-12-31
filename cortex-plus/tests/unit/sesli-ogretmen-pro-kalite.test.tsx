@@ -457,8 +457,19 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
     expect(view.calls.filter((call) => call.url.endsWith("/connected"))).toHaveLength(1);
   });
 
-  it("45 sn sessizlikte uyarı ve 'Devam et'; 60 sn'de görüşme temizce kapanır ve kaydedilir", async () => {
-    const view = makeVoiceClient();
+  it.each([
+    { transcript:undefined, saved:true, name:"eski oturum" },
+    { transcript:false, saved:false, name:"izin kapalı" },
+    { transcript:true, saved:false, name:"izin açık, kayıt doğrulanmadı" },
+    { transcript:true, saved:true, name:"izin açık, kayıt doğrulandı" },
+  ])("45 sn sessizlikte uyarı ve Devam et, 60 sn'de tek kapanış · $name", async ({transcript,saved}) => {
+    const view = makeVoiceClient({
+      endSaved:saved,
+      create:transcript === undefined ? undefined : {
+        ok:true,sessionId:"s-1",access:"paid",minuteSeconds:60,minuteCredits:15,warnSeconds:15,
+        maxSeconds:1800,tickLeadSeconds:0,boardCardMax:6,retention:{ transcript,board:false },
+      },
+    });
     const onEnded = vi.fn();
     render(<RealtimeVoiceBar onTranscript={vi.fn()} onEnded={onEnded} deps={view.deps} />);
     await connected(view);
@@ -476,7 +487,17 @@ describe("istemci: ayarlar, bas-konuş, yeniden deneme, sessizlik, fotoğraf", (
     expect(idleDecision(45)).toBe("warn");
     expect(idleDecision(60)).toBe("end");
     expect(REALTIME_IDLE_WARNING).toBe("Hâlâ orada mısın? 15 sn içinde kredini korumak için görüşme kapanacak.");
-    expect(REALTIME_IDLE_ENDED).toContain("kaydedildi");
+    // Sessizlik uyarısı, /end yanıtından önce gösterilir ve kayıt sözü veremez.
+    expect(REALTIME_IDLE_ENDED).toBe("Uzun süre ses gelmediği için görüşmeyi kapattık.");
+    const closing = view.calls.filter(call => call.url.endsWith("/end"));
+    expect(closing).toHaveLength(1);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    if (transcript === false) expect(closing[0]!.body).toMatchObject({turns:[],cards:[]});
+    if (transcript !== undefined) {
+      expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({transcriptSaved:transcript && saved}));
+    } else {
+      expect(onEnded.mock.calls[0]![0]).not.toHaveProperty("transcriptSaved");
+    }
   });
 
   it(`görüşmede en çok ${REALTIME_IMAGE_MAX} fotoğraf (dakikaya dahil); fazlası nazikçe reddedilir`, async () => {

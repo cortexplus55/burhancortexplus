@@ -31,6 +31,7 @@ export type VoiceClientOptions = {
   connectedStatus?: number;
   tick?: Record<string, unknown>;
   tickStatus?: number;
+  endSaved?: boolean;
   /** Tur cevabı: olay listesi ya da HTTP durumu ile gövde. Verilmezse varsayılan selam / cevap. */
   turn?: (request: TurnRequest, index: number) => VoiceTurnEvent[] | { status: number; body: Record<string, unknown> } | "network" | undefined;
 };
@@ -151,7 +152,7 @@ export function makeVoiceClient(options: VoiceClientOptions = {}) {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
       calls.push({ url: path, body });
       if (path.endsWith("/end")) {
-        return new Response(JSON.stringify({ ok: true, conversationId: "conv-9", seconds: 10, chargedMinutes: 1, saved: true }));
+        return new Response(JSON.stringify({ ok: true, conversationId: "conv-9", seconds: 10, chargedMinutes: 1, saved: options.endSaved ?? true }));
       }
       if (path.endsWith("/connected")) {
         return new Response(
