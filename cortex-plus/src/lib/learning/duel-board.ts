@@ -1,4 +1,5 @@
 import "server-only";
+import type { duelAudience } from "./duel-group";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HIDDEN_PLAYER_NAME, isOffensiveName } from "@/lib/moderation/display-name-filter";
 
@@ -100,7 +101,9 @@ export async function loadDuelBoard(
   service: SupabaseClient,
   duel: { id: string; creator_id: string },
   viewerId: string | null,
+  audience: Awaited<ReturnType<typeof duelAudience>>,
 ): Promise<DuelBoardRow[]> {
+  if (!viewerId || !audience) return [];
   const { data, error } = await service
     .from("prep_duel_runs")
     .select("id, player_id, display_name, score, correct, created_at")
@@ -110,7 +113,7 @@ export async function loadDuelBoard(
     .order("created_at", { ascending: true })
     .limit(FETCH_LIMIT);
   if (error || !data) return [];
-  const runs = data as RunRow[];
+  const runs = (data as RunRow[]).filter(run => audience.includes(run.player_id));
   const blockers = [...new Set([duel.creator_id, viewerId].filter((id): id is string => Boolean(id)))];
   const moderation = await moderationFor(service, runs.map((run) => run.id), blockers).catch(() => ({
     hiddenRuns: new Set<string>(),

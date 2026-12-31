@@ -1,0 +1,160 @@
+{
+  "basis": "17b8374bdab9f7bd61d71ef1386a3f66fbe14d25",
+  "environment": "Chromium, local bridge, PostgreSQL 17, synthetic users",
+  "horizontalOverflowPx": [
+    {
+      "screen": "360-light-100",
+      "before": 0,
+      "after": 0
+    },
+    {
+      "screen": "360-light-200",
+      "before": 93,
+      "after": 0
+    },
+    {
+      "screen": "360-dark-100",
+      "before": 0,
+      "after": 0
+    },
+    {
+      "screen": "360-dark-200",
+      "before": 93,
+      "after": 0
+    },
+    {
+      "screen": "390-light-100",
+      "before": 0,
+      "after": 0
+    },
+    {
+      "screen": "390-light-200",
+      "before": 63,
+      "after": 0
+    },
+    {
+      "screen": "390-dark-100",
+      "before": 0,
+      "after": 0
+    },
+    {
+      "screen": "390-dark-200",
+      "before": 63,
+      "after": 0
+    },
+    {
+      "screen": "430-light-100",
+      "before": 0,
+      "after": 0
+    },
+    {
+      "screen": "430-light-200",
+      "before": 23,
+      "after": 0
+    },
+    {
+      "screen": "430-dark-100",
+      "before": 0,
+      "after": 0
+    },
+    {
+      "screen": "430-dark-200",
+      "before": 23,
+      "after": 0
+    }
+  ],
+  "clock": [
+    "paired 00:00   00:00 00:00   00:00",
+    "reused rejected",
+    "offline and return 00:02   00:00 00:02   00:00",
+    "resume freeze 00:05   00:02 00:04   00:02",
+    "stop double + fresh profile +1d {",
+    "  revision: 5,",
+    "  mode: 'stopped',",
+    "  since: 1798701843001,",
+    "  studyMs: 5451,",
+    "  breakMs: 2838,",
+    "  serverNow: 1798701843440,",
+    "  paired: true",
+    "} 00:05   00:02 00:05   00:02",
+    "lost clock acknowledgement recovered"
+  ],
+  "scores": [
+    "result false 105 7 soruda 6 doğru · 1. sıradasın",
+    "result true 80 7 soruda 7 doğru · 1. sıradasın",
+    "same order 7 same request 2 tap ms [",
+    "  19251, 18853,",
+    "  18857, 18844,",
+    "  18840, 18844,",
+    "  18850",
+    "]",
+    "first finisher live 7 soruda 6 doğru · 2. sıradasın",
+    "board [\"1\\nÇınar\\n7 doğru\\n80\",\"2\\nDeniz\\n6 doğru\\n105\"]",
+    "board [\"1\\nÇınar\\n7 doğru\\n80\",\"2\\nDeniz\\n6 doğru\\n105\"]",
+    "outside-after 390 light 100 {\"board\":0,\"overflow\":0,\"buttons\":0}",
+    "outsider { empty: [ 400, 0, 0, null ], other: [ 409, 0, 0, null ], clock: 404 }",
+    "guest"
+  ],
+  "postgres": [
+    "BEGIN",
+    "SET",
+    "SET",
+    "0|0|0",
+    "ROLLBACK",
+    "Çınar|80|7|7",
+    "Deniz|105|6|7",
+    "14|14"
+  ],
+  "load": [
+    {
+      "clients": 2,
+      "p95": 193,
+      "max": 193,
+      "from": 7,
+      "to": 8,
+      "action": "study",
+      "denied": 0,
+      "records": 1
+    },
+    {
+      "clients": 5,
+      "p95": 91,
+      "max": 91,
+      "from": 8,
+      "to": 9,
+      "action": "break",
+      "denied": 1,
+      "records": 1
+    },
+    {
+      "clients": 10,
+      "p95": 157,
+      "max": 157,
+      "from": 9,
+      "to": 10,
+      "action": "stopped",
+      "denied": 1,
+      "records": 1
+    },
+    {
+      "clients": 20,
+      "p95": 242,
+      "max": 266,
+      "from": 10,
+      "to": 11,
+      "action": "study",
+      "denied": 1,
+      "records": 1
+    },
+    {
+      "clients": 40,
+      "p95": 506,
+      "max": 523,
+      "from": 11,
+      "to": 12,
+      "action": "break",
+      "denied": 1,
+      "records": 1
+    }
+  ]
+}

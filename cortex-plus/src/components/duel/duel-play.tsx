@@ -2,7 +2,7 @@
 
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Copy, MessageCircle, Swords, Timer } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,7 @@ import {
 } from "@/lib/learning/duel-bot";
 import { duelChallengeText, duelInviteText, whatsappShareHref } from "@/lib/learning/duel-share";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
+import { DuelStudy } from "./duel-study";
 import { DuelPlayerActions } from "@/components/duel/duel-player-actions";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { NAME_NOT_ALLOWED_MESSAGE, isOffensiveName } from "@/lib/moderation/display-name-filter";
@@ -42,7 +43,7 @@ type RunResult = {
   answers?: number[];
   /** Misafire soru başına yalnız doğru/yanlış (cevap anahtarı gönderilmez). */
   results?: boolean[];
-  rank: number;
+  rank: number | null;
   leaderboard: BoardRow[];
 };
 
@@ -82,6 +83,8 @@ export function DuelPlay({
   questions,
   initialBoard,
   signedIn,
+  viewerId,
+  study,
   initialBot = null,
   countdownSeconds = DUEL_COUNTDOWN_SECONDS,
   signupHref = "/kayit",
@@ -96,6 +99,8 @@ export function DuelPlay({
   questions: DuelPublicQuestion[];
   initialBoard: BoardRow[];
   signedIn: boolean;
+  viewerId?: string | null;
+  study?: { owner: boolean; active: boolean };
   /** Hazırlıktan "AI rakiple hemen başla" ile gelince bu düzey seçili açılır. */
   initialBot?: BotLevel | null;
   /** Oyun öncesi geri sayım (sn); 0 doğrudan başlatır. */
@@ -112,7 +117,7 @@ export function DuelPlay({
   /** Düello kurucunun kendi notundan yazıldıysa paylaşım düğmelerinin altında uyarı (yalnız kurucuya; düello 9B). */
   shareWarning?: string | null;
 }) {
-  const [stage, setStage] = useState<"intro" | "countdown" | "play" | "sending" | "result">("intro");
+  const [stage, setStage] = useState<"intro" | "countdown" | "play" | "sending" | "retry" | "result">("intro");
   /** Oyun öncesi 3-2-1 (30 Ekim 2026, canlı tur): sorular gelince 1. sorunun süresi hemen başlıyor, öğrenci kaçırıyordu. */
   const [countdown, setCountdown] = useState(countdownSeconds);
   const [name, setName] = useState("");
@@ -120,12 +125,19 @@ export function DuelPlay({
   const [answers, setAnswers] = useState<DuelAnswer[]>([]);
   const [elapsed, setElapsed] = useState(0);
   const [result, setResult] = useState<RunResult | null>(null);
+  const [opened, setOpened] = useState(false);
+  const markActive = useCallback(() => setOpened(true), []);
+  const updateResult = useCallback((leaderboard: BoardRow[]) => {
+    setResult(current => current && { ...current, leaderboard, rank: duelRank(leaderboard, current) });
+  }, []);
   const [level, setLevel] = useState<BotLevel>(initialBot ?? "derece");
   const [bot, setBot] = useState<BotTimeline | null>(null);
   const [botLoading, setBotLoading] = useState(false);
   const startedAt = useRef(0);
   const answered = useRef(false);
   const autoBot = useRef(false);
+  const attempt = useRef<string | null>(null);
+  const submitting = useRef(false);
 
   const limitMs = DUEL_SECONDS * 1000;
   // Tam adres sunucudan gelir (31 Ekim 2026): sunucuda göreli, tarayıcıda tam adres hesaplanınca hidrasyon sunucunun
@@ -193,26 +205,30 @@ export function DuelPlay({
   function choose(choice: number) {
     if (answered.current) return;
     answered.current = true;
-    record({ choice, ms: Math.round(performance.now() - startedAt.current) });
+    record({ choice, ms: Math.min(limitMs, Math.round(performance.now() - startedAt.current)) });
   }
 
   async function submit(all: DuelAnswer[]) {
+    if (submitting.current) return;
+    submitting.current = true;
     setStage("sending");
     try {
+      attempt.current ??= crypto.randomUUID();
       const res = await fetch(`/api/duels/${code}/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers: all, name: signedIn ? undefined : name }),
+        body: JSON.stringify({ answers: all, name: signedIn ? undefined : name, viewerId, attempt: attempt.current }),
+        signal: AbortSignal.timeout(15_000),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error ?? "Kaydedilemedi");
+      attempt.current = null;
       setResult(data as RunResult);
       setStage("result");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Sonuç kaydedilemedi.");
-      setStage("intro");
-      setAnswers([]);
-      setIndex(0);
+    } catch {
+      setStage("retry");
+    } finally {
+      submitting.current = false;
     }
   }
 
@@ -270,6 +286,15 @@ export function DuelPlay({
     } catch {
       toast.error("Kopyalanamadı; adres çubuğundan paylaşabilirsin.");
     }
+  }
+
+  if (stage === "retry") {
+    return (
+      <section {...studioScreen(49)} className="cp-duel-card">
+        <p role="status">Sonuç doğrulanamadı. Cevapların bu ekranda duruyor.</p>
+        <button className="cp-duel-primary" type="button" onClick={() => void submit(answers)}>Tekrar gönder</button>
+      </section>
+    );
   }
 
   if (stage === "countdown") {
@@ -375,7 +400,7 @@ export function DuelPlay({
         {versus ? <p className="cp-duel-kicker">{versus.headline}</p> : <p className="cp-duel-kicker">Puanın</p>}
         <p className="cp-duel-score">{result.score}</p>
         <p className="cp-duel-muted">
-          {result.total} soruda {result.correct} doğru · {result.rank}. sıradasın
+          {result.total} soruda {result.correct} doğru{result.rank != null ? ` · ${result.rank}. sıradasın` : ""}
         </p>
         {versus && bot ? (
           <div className="cp-duel-versus" data-winner={versus.winner}>
@@ -435,6 +460,9 @@ export function DuelPlay({
             );
           })}
         </ol>
+        {study && (study.active || opened) ? (
+          <DuelStudy key={code} code={code} shareUrl={shareUrl} owner={study.owner} active onBoard={updateResult} />
+        ) : null}
         <Leaderboard rows={result.leaderboard} code={code} signedIn={signedIn} />
         <div className="cp-duel-actions">
           <ExternalAnchor
@@ -523,7 +551,10 @@ export function DuelPlay({
           <Bot className="h-4 w-4" aria-hidden /> {botLoading ? "Bot hazırlanıyor…" : `${BOT_LEVELS[level].name} ile başla`}
         </button>
       </div>
-      {initialBoard.length ? <Leaderboard rows={initialBoard} code={code} signedIn={signedIn} /> : null}
+      {study ? (
+        <DuelStudy key={code} code={code} shareUrl={shareUrl} owner={study.owner} active={study.active || opened} onActive={markActive} />
+      ) : null}
+      {initialBoard.length && (!opened || study?.active) ? <Leaderboard rows={initialBoard} code={code} signedIn={signedIn} /> : null}
       <div className="cp-duel-actions">
         <ExternalAnchor
           className="cp-duel-secondary"

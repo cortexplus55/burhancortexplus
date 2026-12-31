@@ -282,10 +282,17 @@ describe("düello: misafire cevap anahtarı gitmez", () => {
   function duelService() {
     state.from.mockImplementation((table: string) => {
       if (table === "prep_duels") {
-        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "d1", questions } }) }) }) };
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "d1", creator_id: "player-1", exam_prep_id: "prep-1", questions } }) }) }) };
       }
       if (table === "profiles") {
         return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { full_name: "Ayşe Y" } }) }) }) };
+      }
+      if (table === "adaptive_learning_events") {
+        const query = {
+          select: () => query, eq: () => query, order: () => query, limit: () => query,
+          maybeSingle: async () => ({ data: null }),
+        };
+        return query;
       }
       // prep_duel_runs: kayıt, tablo ve "daha iyi" sayısı.
       const ordering: [string, boolean][] = [];
@@ -320,6 +327,24 @@ describe("düello: misafire cevap anahtarı gitmez", () => {
     });
   }
 
+  it("boş, eksik ve geçersiz şık içeren turlar ile hesap değişimi yanıt anahtarı açmaz", async () => {
+    state.user = { id: "player-1" };
+    duelService();
+    const { POST } = await import("@/app/api/duels/[code]/run/route");
+    const answer = { choice: 1, ms: 100 };
+    for (const data of [
+      { answers: [] }, { answers: [answer] }, { answers: [answer, { ...answer, choice: 4 }] },
+      { answers: [answer, answer], viewerId: crypto.randomUUID() },
+    ]) {
+      const response = await POST(new Request(runRequest().url, { method: "POST", body: JSON.stringify(data) }),
+        { params: Promise.resolve({ code: "abcdef" }) });
+      expect(response.status).toBe("viewerId" in data ? 403 : 400);
+      expect(await response.json()).not.toHaveProperty("answers");
+    }
+    expect(state.from).not.toHaveBeenCalledWith("prep_duel_runs");
+    expect(state.awardStars).not.toHaveBeenCalled();
+  });
+
   it("misafir yalnız doğru/yanlış alır, yıldız verilmez", async () => {
     duelService();
     const { POST } = await import("@/app/api/duels/[code]/run/route");
@@ -328,6 +353,8 @@ describe("düello: misafire cevap anahtarı gitmez", () => {
     expect(response.status).toBe(200);
     expect(body.answers).toBeUndefined();
     expect(body.results).toEqual([true, false]);
+    expect(body.leaderboard).toEqual([]);
+    expect(body.rank).toBeNull();
     expect(body.correct).toBe(1);
     expect(state.awardStars).not.toHaveBeenCalled();
   });

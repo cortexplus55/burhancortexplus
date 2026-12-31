@@ -5,11 +5,13 @@ import { duelLimit, errorResponse } from "@/lib/api/guards";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import {
   DUEL_QUESTIONS,
+  duelRank,
   cleanDisplayName,
   scoreDuel,
   type DuelQuestion,
 } from "@/lib/learning/duel";
 import { awardStars } from "@/lib/stars/award";
+import { duelAudience } from "@/lib/learning/duel-group";
 import { loadDuelBoard } from "@/lib/learning/duel-board";
 import { GUEST_FALLBACK_NAME, isOffensiveName } from "@/lib/moderation/display-name-filter";
 import { duelStars } from "@/lib/stars/rules";
@@ -23,6 +25,8 @@ const bodySchema = z.object({
       }),
     )
     .max(DUEL_QUESTIONS),
+  attempt: z.string().uuid().optional(),
+  viewerId: z.string().uuid().nullable().optional(),
   name: z.string().max(60).optional(),
 });
 
@@ -55,14 +59,17 @@ export async function POST(
   const service = createServiceClient();
   const { data: duel } = await service
     .from("prep_duels")
-    .select("id, questions, creator_id")
+    .select("id, questions, creator_id, exam_prep_id")
     .eq("share_code", code)
     .maybeSingle();
   if (!duel) return errorResponse(404, "not_found");
   const questions = (Array.isArray(duel.questions) ? duel.questions : []) as DuelQuestion[];
   if (!questions.length) return errorResponse(404, "not_found");
 
+  if (parsed.data.answers.length !== questions.length || parsed.data.answers.some((answer, i) =>
+    answer.choice !== null && answer.choice >= questions[i].options.length)) return errorResponse(400, "invalid_input");
   const playerId = sessionUserId;
+  if (parsed.data.viewerId !== undefined && parsed.data.viewerId !== playerId) return errorResponse(403, "forbidden");
   let displayName = cleanDisplayName(parsed.data.name);
   if (playerId) {
     const { data: profile } = await service
@@ -78,8 +85,8 @@ export async function POST(
   if (isOffensiveName(displayName)) displayName = playerId ? "Öğrenci" : GUEST_FALLBACK_NAME;
 
   const result = scoreDuel(questions, parsed.data.answers);
-  // Turun kimliği burada üretilir: misafirin kendi satırı sıralamada "kendi" sayılsın (kendini bildiremesin).
-  const ownRunId = randomUUID();
+  // Yanıtı kaybolan tur yalnız aynı hesap, düello ve aynı cevaplarla yeniden okunabilir.
+  const ownRunId = parsed.data.attempt ?? randomUUID();
   const { error } = await service.from("prep_duel_runs").insert({
     id: ownRunId,
     duel_id: duel.id,
@@ -89,7 +96,16 @@ export async function POST(
     correct: result.correct,
     score: result.score,
   });
-  if (error) return errorResponse(500, "save_failed");
+  if (error) {
+    if (!parsed.data.attempt || error.code !== "23505") return errorResponse(500, "save_failed");
+    const { data: previous } = await service.from("prep_duel_runs").select("player_id,answers")
+      .eq("id", ownRunId).eq("duel_id", duel.id).maybeSingle();
+    if (!previous || previous.player_id !== playerId || !Array.isArray(previous.answers)
+      || previous.answers.length !== questions.length || parsed.data.answers.some((answer, i) =>
+        previous.answers[i]?.choice !== answer.choice || previous.answers[i]?.ms !== answer.ms)) {
+      return errorResponse(409, "save_failed");
+    }
+  }
 
   // Yıldızlar (17 Ekim 2026): düello kıyas ürünündeki okul maçının yerinde. Hesaplı oyuncuya, düello başına bir kez:
   // `award_stars` (öğrenci, kaynak, ref) tekil — cevapları bilerek yeniden oynamak ikinci kez yıldız vermez.
@@ -97,9 +113,10 @@ export async function POST(
     ? await awardStars(service, { userId: playerId, source: "duel", ref: `duel:${duel.id}`, amount: duelStars(result.correct) })
     : 0;
 
+  const audience = await duelAudience(service, duel, playerId, questions.length).catch(() => null);
   const [board, { count: better }] = await Promise.all([
-    loadDuelBoard(service, { id: duel.id as string, creator_id: duel.creator_id as string }, playerId),
-    service
+    loadDuelBoard(service, duel, playerId, audience),
+    !audience || audience.entry ? { count: null } : service
       .from("prep_duel_runs")
       .select("id", { count: "exact", head: true })
       .eq("duel_id", duel.id)
@@ -108,7 +125,7 @@ export async function POST(
 
   // Doğru şıklar yalnız hesaplı oyuncuya (6 Kasım 2026): misafir hesap açmadan oynayıp cevap anahtarını
   // alıyor ve paylaşabiliyordu (sıralama tablosu bozulur). Misafire soru başına yalnız doğru/yanlış gider.
-  const perQuestion = playerId
+  const perQuestion = playerId && audience
     ? { answers: result.perQuestion.map((item) => item.answer) }
     : { results: result.perQuestion.map(item => item.points > 0) };
 
@@ -117,9 +134,8 @@ export async function POST(
     score: result.score,
     total: questions.length,
     ...perQuestion,
-    rank: (better ?? 0) + 1,
+    rank: !audience ? null : audience.entry ? duelRank(board, result) : better === null ? null : better + 1,
     stars,
-    // Misafirin kendi turu da "kendi" sayılır (kendini bildiremesin).
-    leaderboard: board.map((row) => (row.runId === ownRunId ? { ...row, own: true } : row)),
+    leaderboard: board,
   });
 }
