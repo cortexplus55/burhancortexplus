@@ -1,3 +1,37 @@
 # Bilinen yanlış alarmlar: testlerdeki sahte anahtarlar (sır değil). Biçim: commit:dosya:kural:satır.
 # A5 (#863) ilk commit'i: testin APP_SECRET değeri; sonraki commit satıra gitleaks:allow ekledi.
 b6672dd1cd9af3f9ad624c907836ed9bf56cb2c5:cortex-plus/tests/unit/a5-onden-uretim.test.ts:generic-api-key:16
+# #946 ilk raporu. Yalnız ab630c95 içindeki 32 tarayıcı senaryosu adı (ör. after-student-390-paid-normal).
+# Alan adı sonraki kayıtta scenario oldu. Başka commit, dosya, satır veya kural kapsam dışı bırakılmaz.
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:12
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:13
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:14
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:15
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:16
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:17
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:18
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:19
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:20
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:23
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:24
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:27
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:30
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:31
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:32
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:33
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:34
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:35
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:36
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:37
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:38
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:39
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:40
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:41
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:42
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:43
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:44
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:45
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:46
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:48
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:49
+ab630c9550580a7eeb74dc33de6afee73e2d9359:cortex-plus/docs/kanit/paytr-web-3ds/prova.json:generic-api-key:51

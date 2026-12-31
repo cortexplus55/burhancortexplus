@@ -44,13 +44,14 @@ export async function POST(request: Request) {
     .eq("beneficiary_user_id", studentId)
     .eq("plan_id", planId)
     .gte("created_at", new Date(parentLinkIssuedAt(verified.claims)).toISOString())
-    .in("status", ["paid", "pending"]);
+    .in("status", orderId ? ["paid", "pending", "failed"] : ["paid", "pending"]);
   if (orderId) payments = payments.eq("merchant_oid", orderId);
   const { data, error } = await payments;
   if (error) return failure(503, "unavailable");
 
   let paid = false;
   let pending = false;
+  let failed = false;
   if (data?.length) {
     // Yalnız eşleşen sipariş numaralarını oku. Sözleşme ve IP bilgisi yanıta taşınmaz.
     let proof = service
@@ -68,7 +69,8 @@ export async function POST(request: Request) {
     const own = data.filter((row) => row.merchant_oid && orders.has(row.merchant_oid));
     paid = own.some((row) => row.status === "paid");
     pending = !paid && own.some((row) => row.status === "pending");
+    failed = !!orderId && own.length === 1 && own[0]?.status === "failed";
   }
   if (Date.now() >= expiresAt) return failure(410, "expired");
-  return NextResponse.json({ paid, pending }, { headers: NO_STORE });
+  return NextResponse.json({ paid, pending, ...(failed ? { failed: true } : {}) }, { headers: NO_STORE });
 }

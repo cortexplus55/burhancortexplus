@@ -112,6 +112,11 @@ describe("Veli ödeme bağlantısı ve sipariş eşleşmesi", () => {
     expect(await check(token, oidB)).toEqual({ paid: false, pending: true });
     payment.status = "paid";
     expect(await check(token, oidB)).toEqual({ paid: true, pending: false });
+    payment.status = "failed";
+    expect(await check(token, oidB)).toEqual({ paid: false, pending: false, failed: true });
+    expect(await check(token, oidA)).toEqual({ paid: true, pending: false });
+    expect(await check(createParentPayToken({ studentId, planId }, Date.now(), "otherNonce")!, oidB))
+      .toEqual({ paid: false, pending: false });
     payment.status = "refunded";
     expect((await check(token, oidB)).paid).toBe(false);
   });

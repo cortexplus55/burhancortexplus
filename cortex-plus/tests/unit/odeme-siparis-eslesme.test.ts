@@ -100,6 +100,7 @@ async function checkout(plan: typeof small | typeof plus, via: CheckoutInput["vi
   const form = forms.at(-1)!;
   const url = new URL(form.get("merchant_ok_url")!);
   expect(form.get("merchant_oid")).toBe(row.merchant_oid);
+  expect(new URL(form.get("merchant_fail_url")!).searchParams.getAll("siparis")).toEqual([row.merchant_oid]);
   expect(form.get("payment_amount")).toBe(String(plan.price_try));
   expect(form.get("test_mode")).toBe("1");
   return { row, url };

@@ -36,6 +36,10 @@ export function ParentPayConfirm({ token, orderId, studentFirst, planName }: {
 
   if (state === "unverified") return <ParentPaymentUnverified />;
 
+  if (state === "failed") {
+    return <p role="status" className="vo-card">Ödeme tamamlanmadı. Yeniden denemeden önce banka hareketlerinizi kontrol edin.</p>;
+  }
+
   if (state === "paid") {
     return (
       <section className="vo-card vo-notice vo-notice--ok" role="status" data-testid="veli-paid">
