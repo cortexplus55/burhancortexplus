@@ -124,17 +124,43 @@ for (const [width, height] of [[360,800], [390,844]]) {
 }
 
 test("K073 · telefonda sistem temasını izler, elle seçim yeniden açılışta korunur @public", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem("CapacitorStorage.cp.native.onboarding.v1", "1");
+    localStorage.setItem("cp.native.onboarding.done", "1");
+  });
   await page.emulateMedia({ colorScheme:"light" });
-  await page.goto("/e2e/mobil/ana-ekran?durum=hazirlik");
+  const home = "/e2e/mobil/ana-ekran?durum=hazirlik";
+  const settings = "/e2e/mobil-hesap?ekran=122";
+  const preference = (name: string) => page.getByRole("radiogroup", { name: "Görünüm" }).getByRole("radio", { name, exact: true });
+  await page.goto(home);
   const html = page.locator("html");
   await expect(html).toHaveClass(/\blight\b/);
   await expect(page.locator(".cxm-continue")).toBeVisible();
   await page.emulateMedia({ colorScheme:"dark" });
   await expect(html).toHaveClass(/\bdark\b/);
-  await page.evaluate(() => localStorage.setItem("theme","light"));
+  await page.goto(settings);
+  await expect(preference("Sistem")).toBeChecked();
+  await preference("Açık").tap();
+  await expect(preference("Açık")).toBeChecked();
+  await expect(html).toHaveClass(/\blight\b/);
+  await page.goto(home);
   await page.reload();
   await expect(html).toHaveClass(/\blight\b/);
   await expect(page.locator(".cxm-continue")).toBeVisible();
+  await page.goto(settings);
+  await expect(preference("Açık")).toBeChecked();
+  await preference("Koyu").tap();
+  await expect(preference("Koyu")).toBeChecked();
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.reload();
+  await expect(preference("Koyu")).toBeChecked();
+  await expect(html).toHaveClass(/\bdark\b/);
+  await preference("Sistem").tap();
+  await expect(preference("Sistem")).toBeChecked();
+  await expect(html).toHaveClass(/\blight\b/);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(html).toHaveClass(/\bdark\b/);
 });
 
 test("K073 · ilk açılış ve ücretsiz örneğin içeriği aynı ekranda temaya uyar @public", async ({ page }) => {

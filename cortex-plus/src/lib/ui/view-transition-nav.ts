@@ -60,6 +60,8 @@ type ViewTransitionLike = {
 type DocumentWithTransitions = Document & { startViewTransition?: (update: () => Promise<void> | void) => ViewTransitionLike };
 
 export function prefersReducedMotion(): boolean {
+  // Kabuk, Hafif seçimini ve Otomatik moddaki cihaz koşullarını burada birleştirir.
+  if (typeof document !== "undefined" && document.documentElement.hasAttribute("data-calm")) return true;
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }

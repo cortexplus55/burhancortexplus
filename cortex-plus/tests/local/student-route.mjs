@@ -90,6 +90,7 @@ function fixture(s, index, undated = false, published) {
   return { user, profile, wallet, token, cookie, tables, prep, node, path, lessonPath: path + "/dugum/" + node.id, attempt, auth: 0, reads: 0 };
 }
 
+const preferences = process.argv.includes("--preferences");
 const visual = process.argv.includes("--lesson-control");
 const voice = process.argv.includes("--voice");
 const postgres = process.argv.includes("--practice-db");
@@ -654,8 +655,20 @@ try {
       await checkResume({ ...runner, browser, api, fixture });
     } else if (upload) await runUploads({ ...runner, browser, api, dir, fixture });
     else await runGeneral({ ...runner, record: (await preparePractice())[0] });
-  } else browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-  if (visual) {
+  } else if (!preferences) browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  if (preferences) {
+    assert.ok(!integrated && !voice && !closed && !visual);
+    const { settingsRoute } = await import("./settings-route.mjs");
+    for (const width of [360, 390, 430]) for (const large of [false, true]) {
+      state = fixture(subjects[0], 73);
+      state.billingWrites = [];
+      await settingsRoute({ base, api, row: state, width, large });
+      assert.ok(state.auth && state.reads);
+      assert.deepEqual(state.billingWrites, []);
+      assert.equal(state.wallet.balance, 100);
+      console.log("PASS preferences", width, large ? "200%" : "100%", "no credit writes");
+    }
+  } else if (visual) {
     assert.ok(!integrated && !voice && !closed && process.env.CP_CAPTURE);
     for (const width of [360, 390]) await exercise(browser, { ...subjects[2], width }, width);
   } else if (process.argv.includes("--dated-stream")) {

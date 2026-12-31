@@ -51,6 +51,7 @@ afterEach(() => {
   vi.useRealTimers();
   delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
   delete document.documentElement.dataset.vt;
+  delete document.documentElement.dataset.calm;
 });
 
 describe("sekme yönü", () => {
@@ -70,6 +71,16 @@ describe("sekme yönü", () => {
 
 describe("görünüm geçişiyle gezinme", () => {
   beforeEach(() => stubMotion(false));
+
+  it("telefon hareketi azaltmasa da hafif kabukta sekme bağlantısını tarayıcı geçişiyle sarmalamaz", () => {
+    const { start } = stubViewTransitions();
+    document.documentElement.dataset.calm = "";
+    const { event, preventDefault } = click();
+    navigateWithTransition(event, { href: "/deneme-sinavlari", push: vi.fn(), direction: "forward" });
+    expect(start).not.toHaveBeenCalled();
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(document.documentElement.dataset.vt).toBeUndefined();
+  });
 
   it("destek yoksa hiçbir şey yapmaz: bağlantı bugünkü gibi", () => {
     const push = vi.fn();
@@ -186,6 +197,17 @@ describe("adım girişi", () => {
     expect(Number((animate.mock.calls[0]![0] as Keyframe[])[0]!.opacity)).toBeGreaterThan(0.3);
     act(() => view.rerender(<Step index={0} enabled />));
     expect(animate.mock.calls[1]![0]).toEqual(stepEnterKeyframes(-1));
+  });
+
+  it("hafif kabukta adım hemen görünür, standart ayara dönünce yalnız sonraki adım kayar", () => {
+    const view = render(<Step index={0} enabled />);
+    document.documentElement.dataset.calm = "";
+    view.rerender(<Step index={1} enabled />);
+    expect(view.getByText("Adım 1")).toBeTruthy();
+    expect(animate).not.toHaveBeenCalled();
+    delete document.documentElement.dataset.calm;
+    view.rerender(<Step index={2} enabled />);
+    expect(animate).toHaveBeenCalledTimes(1);
   });
 
   it("kapalıyken ve hareket azaltmada hareket yok", () => {
