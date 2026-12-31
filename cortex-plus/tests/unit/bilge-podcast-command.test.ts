@@ -230,3 +230,56 @@ it("10.10 · yazılı bölüm ve doğrulanmış iade birlikteyken teslim veya ye
   expect(db.reservations()).toHaveLength(1);
   expect(db.db.tables.podcasts).toHaveLength(1);
 });
+
+it.each([
+  ["Bu konuyu ilk kez öğreniyorum", "basit"],
+  ["Bu konuyu ilk kez öğrenmek istiyorum", "basit"],
+  ["Bu konuya yeni başlıyorum", "basit"],
+  ["Kendimi sınamak istiyorum", "soru_cevap"],
+  ["kendimi denemek istiyorum", "soru_cevap"],
+  ["Hızlı tekrar yapmak istiyorum", "ozet"],
+  ["Derinlemesine öğrenmek istiyorum", "derin"],
+  ["Sohbet dinlemek istiyorum", "diyalog"],
+])("K048 · amaç tek başına komut olmaz, açık isteği yönlendirir · %s", (goal, length) => {
+  expect(readPodcastCommand(goal)).toBeNull();
+  expect(readPodcastCommand(goal + ". Bu PDF’den podcast hazırla")).toEqual({
+    kind: "podcast", length, topic: null, pdf: true,
+  });
+  expect(readPodcastCommand("Fotosentez için podcast hazırla, " + goal)).toEqual({
+    kind: "podcast", length, topic: "Fotosentez", pdf: false,
+  });
+  expect(readPodcastCommand(goal + " bu konudan podcast hazırla")).toEqual({
+    kind: "podcast", length, topic: null, pdf: false,
+  });
+  expect(readPodcastCommand(goal + ", bu konudan kısa bir podcast hazırla")).toMatchObject({
+    length: "ozet", topic: null, pdf: false,
+  });
+});
+
+it.each([
+  "Bu konuyu ilk kez öğreniyorum. Podcast hazırlama",
+  "Bu konuya yeni başlıyorum, Ali podcast hazırla dedi",
+  "Bu konuya yeni başlıyorum. İki podcast hazırla",
+  "Kendimi sınamak istemiyorum. Bu PDF’den podcast hazırla",
+  "Kendimi denemek istiyorum, bu PDF’den podcast hazırla ama şimdi değil",
+  "Bu konuya yeni başlıyorum. Podcast hazırla. Bir de beş kart hazırla",
+  "Bu konuyu ilk kez öğreniyorum. PDF’den podcast hazırla",
+])("K048 · amacın yanından belirsiz işlem çıkarılmaz · %s", text => {
+  expect(readPodcastCommand(text)).toBeNull();
+});
+
+it("K048 · son öğrenci amacı konunun yerini almaz, başka konuya ya da elle seçime taşınmaz", () => {
+  const history = [
+    { role: "user", text: "Fotosentez" },
+    { role: "user", text: "Kendimi sınamak istiyorum." },
+    { role: "assistant", text: "Peki." },
+  ] as const;
+  const command = readPodcastCommand("Bu konudan bir podcast hazırla", history)!;
+  expect(resolveDeckTopic(command, history)).toBe("Fotosentez");
+  expect(command.length).toBe("soru_cevap");
+  expect(readPodcastCommand("Bu konudan diyalog podcast hazırla", history)?.length).toBe("diyalog");
+  expect(readPodcastCommand("Geometri için podcast hazırla", history)?.length).toBe("diyalog");
+  expect(readPodcastCommand("Bu PDF’den podcast hazırla", history)?.length).toBe("diyalog");
+  expect(readPodcastCommand("Bu konudan podcast hazırla", [...history, { role: "user", text: "Üslü sayılar" }])?.length)
+    .toBe("diyalog");
+});

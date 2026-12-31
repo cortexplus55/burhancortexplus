@@ -192,3 +192,45 @@ it("10.10 · iade doğrulanıp teslim belirsiz kaldığında konuşma ve sohbet 
   expect(screen.queryByRole("link")).toBeNull();
   expect(api).toHaveBeenCalledTimes(2);
 });
+
+it("K048 · Bilge’de ayar ve geri dönüş ücretsiz, aynı onay ve durum sorgusu aynı biçimi korur", async () => {
+  const posts: RequestInit[] = [];
+  const api = vi.fn(async (_path: string, init: RequestInit) => {
+    if (init.method !== "POST") return Response.json({ price: 15, total: 80 });
+    posts.push(init);
+    if (posts.length === 1) throw new Error("yanıt kaybı");
+    return Response.json({ ...ready, length: "derin" });
+  });
+  vi.stubGlobal("fetch", api);
+  const page = render(<Panel voice />);
+  const confirm = await screen.findByRole("button", { name: "Podcast hazırla · 15 Kredi" });
+  expect(screen.queryByRole("combobox")).toBeNull();
+  const settings = screen.getByRole("button", { name: "Ayarları değiştir" });
+  fireEvent.click(settings);
+  const select = screen.getByRole("combobox", { name: "Tür ve süre" });
+  expect(screen.getAllByRole("option")).toHaveLength(5);
+  fireEvent.change(select, { target: { value: "basit" } });
+  fireEvent.click(screen.getByRole("button", { name: "Öneriye dön" }));
+  expect((select as HTMLSelectElement).value).toBe("ozet");
+  fireEvent.change(select, { target: { value: "derin" } });
+  fireEvent.click(settings);
+  expect(confirm.isConnected).toBe(true);
+  page.rerender(<Panel />);
+  expect(screen.getByRole("group", { name: "Podcast isteği" }).textContent)
+    .toContain("Derinlemesine · ~6-10 dk · Ada ve Kerem");
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(posts).toHaveLength(0);
+  const buy = screen.getByRole("button", { name: "Podcast hazırla · 15 Kredi" });
+  fireEvent.click(buy);
+  fireEvent.click(buy);
+  await screen.findByText(/Kayıt doğrulanamadı/);
+  expect(screen.queryByRole("button", { name: "Ayarları değiştir" })).toBeNull();
+  page.rerender(<Panel voice />);
+  fireEvent.click(screen.getByText("Aynı isteği tekrar dene · 0 Kredi"));
+  await screen.findByRole("link");
+  expect(posts.map(req => new Headers(req.headers).get("X-Podcast-Check"))).toEqual([null, "1"]);
+  expect(posts[0].body).toBe(posts[1].body);
+  expect(JSON.parse(String(posts[0].body))).toMatchObject({
+    clientRequestId: initial, approvedCredits: 15, length: "derin", topic: "Üslü sayılar",
+  });
+});

@@ -3366,7 +3366,7 @@ function ChatPanelSession({
     const pdfTitle = draftPdf ? pendingFile?.name ?? pendingRemote?.fileName ??
       (useDocuments && activeDocumentId.current ? activeDocumentTitle.current : undefined) : undefined;
     const needsPdf = draftPdf && (pdfTitle ? !/\.pdf$/iu.test(pdfTitle) : !(useDocuments && activeDocumentId.current));
-    const podcast = voiceOffer ? readPodcastCommand(explanationDeckMessage(voiceOffer.message) ?? voiceOffer.message) : null;
+    const podcast = voiceOffer ? readPodcastCommand(explanationDeckMessage(voiceOffer.message) ?? voiceOffer.message, voiceOffer.history) : null;
     const offer = allowDecks && voiceOffer ? podcast ? (
       <PodcastOffer key={voiceOffer.operationId} session={podcastSession} command={podcast} request={voiceOffer}
         onStart={() => { podcastActive.current = true; }}

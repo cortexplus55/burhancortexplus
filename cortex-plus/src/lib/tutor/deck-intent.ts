@@ -1,3 +1,5 @@
+import { podcastSuggestion, type SelectablePodcastLength } from "@/lib/learning/podcast-formats";
+
 /** Öğrencinin açık deste isteği. Konu işaretle belirtilmişse ders bağlamından ayrıca çözülür. */
 export type DeckCommand = { kind: "true_false" | "flashcards"; count: number; topic: string | null; fromMistakes?: true };
 
@@ -62,29 +64,50 @@ function subject(raw: string): string | null | undefined {
 // Üretim eylemi asla serbest model metninden veya alıntıdan çıkarılmaz.
 export type PodcastCommand = {
   kind: "podcast";
-  length: "diyalog" | "ozet" | "soru_cevap" | "basit" | "derin";
+  length: SelectablePodcastLength;
   topic: string | null;
   pdf: boolean;
   weakFocus?: true;
 };
 
 const formats: Record<string, PodcastCommand["length"]> = {
-  "": "diyalog", diyalog: "diyalog", sohbet: "diyalog", kisa: "ozet", ozet: "ozet",
+  diyalog: "diyalog", sohbet: "diyalog", kisa: "ozet", ozet: "ozet", "hizli tekrar": "ozet",
   "bir dakikalik": "ozet", "1 dakikalik": "ozet", "soru cevap": "soru_cevap",
   basit: "basit", "basit anlatimli": "basit", derinlemesine: "derin", detayli: "derin",
 };
 
-export function readPodcastCommand(message: string): PodcastCommand | null {
+// Yalnız tek başına anlamı açık bir amaç cümlesini ayır. Kalan metnin
+// tamamı yine tek, olumlu ve kaynaklı bir podcast isteği olmalı.
+const GOAL = /(?:bu konuyu )?ilk (?:kez|defa) öğren(?:iyorum|mek istiyorum)|(?:bu konuya )?yeni başlıyorum|kendimi (?:sınamak|denemek) istiyorum|hızlı tekrar yapmak istiyorum|derinlemesine öğrenmek istiyorum|sohbet dinlemek istiyorum/u;
+const GOAL_ONLY = new RegExp(`^(?:${GOAL.source})[.!…]*$`, "u");
+const FIRST_GOAL = new RegExp(`^(${GOAL.source})[ .,;!…]+`, "u");
+const LAST_GOAL = new RegExp(`[ .,;!…]+(${GOAL.source})$`, "u");
+function podcastGoal(text: string): boolean {
+  return GOAL_ONLY.test(text.normalize("NFC").toLocaleLowerCase("tr").trim());
+}
+
+export function readPodcastCommand(
+  message: string,
+  history: readonly { role: "user" | "assistant"; text: string }[] = [],
+): PodcastCommand | null {
   if (typeof message !== "string" || message.length > 480) return null;
-  const text = message.normalize("NFC").trim().replace(/[.!?…]+$/u, "").replace(/[, ]+/gu, " ");
+  const input = message.normalize("NFC").trim().replace(/[.!?…]+$/u, "").replace(/ +/gu, " ");
+  const lower = input.toLocaleLowerCase("tr");
+  if (!lower.includes("podcast")) return null;
+  // Ses dökümünde amaçla komut arasında noktalama olmayabilir.
+  const edge = FIRST_GOAL.exec(lower) ?? LAST_GOAL.exec(lower);
+  const goal = edge?.[1];
+  const request = edge ? input.slice(0, edge.index) + input.slice(edge.index + edge[0].length) : input;
+  const text = request.replace(/[, ]+/gu, " ");
   if (!/^[\p{L}\d '’]+$/u.test(text)) return null;
   const line = fold(text).replace(/(?: lutfen| hocam)$/u, "");
   const verb = REQUEST.exec(line);
   if (!verb || verb[0].startsWith(" cikar")) return null;
   const prefix = line.slice(0, verb.index);
-  const ending = /(?:^| )(?:(?:bir )?(bir dakikalik|1 dakikalik|kisa|ozet|sohbet|diyalog|soru cevap|basit anlatimli|basit|detayli|derinlemesine) )?(?:bir )?podcast(?:i)?$/u.exec(prefix);
+  const ending = /(?:^| )(?:(?:bir )?(bir dakikalik|1 dakikalik|kisa|ozet|hizli tekrar|sohbet|diyalog|soru cevap|basit anlatimli|basit|detayli|derinlemesine) )?(?:bir )?podcast(?:i)?$/u.exec(prefix);
   if (!ending) return null;
-  const length = formats[ending[1] ?? ""];
+  const selected = ending[1] ? formats[ending[1]] : undefined;
+  const length = selected ?? podcastSuggestion(goal ?? "", false).length;
   const words = text.slice(0, ending.index).trim().split(" ");
   while (words.length && (FILLER.test(fold(words[0])) || fold(words[0]) === "peki")) words.shift();
   while (words.length && FILLER.test(fold(words.at(-1)!))) words.pop();
@@ -101,6 +124,12 @@ export function readPodcastCommand(message: string): PodcastCommand | null {
   if (EXTERNAL.test(key) || REPORTED.test(key) || /(?:\d|podcast|dakika|kart|degil|['’](?: |$))/u.test(key)) return null;
   const topic = subject(raw);
   if (topic === undefined || (topic && topic.length < 3)) return null;
+  if (!topic && !selected && !goal) {
+    const last = history.slice(-8).reverse().find(turn => turn.role === "user");
+    if (last && podcastGoal(last.text)) {
+      return { kind: "podcast", topic, pdf: false, length: podcastSuggestion(last.text, false).length };
+    }
+  }
   return { kind: "podcast", topic, pdf: false, length };
 }
 
@@ -302,6 +331,7 @@ export function resolveDeckTopic(
   for (let i = recent.length - 1; i >= 0; i--) {
     const turn = recent[i]!;
     const text = turn.text.replace(/\s+/gu, " ").trim();
+    if (command.kind === "podcast" && turn.role === "user" && podcastGoal(text)) continue;
     if (text.length < 3 || /https?:|@|[<>]|\d{7}/iu.test(text) || readDeckCommand(text) || readPodcastCommand(text) || explanationDeckMessage(text) || asksForPdfDeck(text)) continue;
     const plain = fold(text).replace(/[^\p{L}\d]+/gu, " ").trim();
     // Hitap içeren gerçek ders sorusunu da tanı. Dönen başlık geçmişle birebir eşleşsin.

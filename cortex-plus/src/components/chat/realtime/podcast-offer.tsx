@@ -5,7 +5,7 @@ import { isPodcastRefund, isPodcastReview, PODCAST_REVIEW } from "@/lib/learning
 import Link from "next/link";
 import { OperationCost } from "@/components/credits/operation-cost";
 import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PODCAST_FORMAT_OPTIONS, podcastMinutesLabel } from "@/lib/learning/podcast-formats";
 import { normalizeChapters } from "@/lib/learning/podcast-script";
 import { studioPodcastReadyHref } from "@/lib/mobile/chat-production";
@@ -15,7 +15,7 @@ import type { DeckRequest } from "@/lib/tutor/deck-types";
 type Quote = { price: number; total: number; weakTopics?: string[] };
 type Phase = "quote" | "ready" | "running" | "failed" | "refunded" | "review" | "unavailable" | "saved" | "no-focus" | "focus-changed";
 
-type Snapshot = { phase: Phase; quote: Quote | null; saved: string; attemptId?: string };
+type Snapshot = { phase: Phase; quote: Quote | null; saved: string; attemptId?: string; choice?: PodcastCommand["length"] };
 
 // Teklif, sesli görüşmeden sohbete ve küçültülmüş derse taşınır. Tek
 // işlemi ChatPanel tutar. Pencere değişse de bekleyen istek aynı kalır.
@@ -74,22 +74,33 @@ export function PodcastOffer({ request, command, close, onStart, session, action
   onStart: () => void;
   session: ReturnType<typeof newSession>;
 }) {
-  const { phase, quote, saved, attemptId } = useSyncExternalStore(session.subscribe, session.get, session.get);
+  const snapshot = useSyncExternalStore(session.subscribe, session.get, session.get);
+  const { phase, quote, saved, attemptId, choice } = snapshot;
+  const [editing, setEditing] = useState(false);
   const topic = command.pdf ? "Seçili PDF" : resolveDeckTopic(command, request.history);
-  const format = PODCAST_FORMAT_OPTIONS.find(option => option.id === command.length);
+  const length = choice ?? command.length;
+  const format = PODCAST_FORMAT_OPTIONS.find(option => option.id === length);
   const valid = session.operationId === request.operationId && Boolean(request.documentId) === command.pdf && Boolean(topic && topic.length >= 3);
   useEffect(() => {
     if (valid && phase === "quote") void session.loadQuote(command.weakFocus ? request.documentId : undefined);
   }, [valid, phase, session, command.weakFocus, request.documentId]);
 
   if (!valid || !format) return null;
+  function choose(next?: string) {
+    if (phase !== "ready" || session.get() !== snapshot) return;
+    if (!next) return session.update({ choice: undefined });
+    const option = PODCAST_FORMAT_OPTIONS.find(item => item.id === next);
+    if (option) session.update({ choice: option.id });
+  }
+
   async function start() {
     if (!quote || Boolean(command.weakFocus) !== Boolean(quote.weakTopics) ||
-        phase !== session.get().phase || (phase !== "ready" && phase !== "failed")) return;
+        session.get() !== snapshot || (phase !== "ready" && phase !== "failed")) return;
     // Oturum kimliği pencere değişiminde sabittir. Yeni ücretli kimlik yalnız açık onayla oluşur.
-    if (session.get().quote !== quote || (phase === "failed" && !attemptId)) return;
+    if (phase === "failed" && !attemptId) return;
     const clientRequestId = attemptId ?? crypto.randomUUID();
-    session.update({ phase: "running", attemptId: clientRequestId });
+    session.update({ phase: "running", attemptId: clientRequestId, choice: length });
+    setEditing(false);
     onStart();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 310000);
@@ -98,7 +109,7 @@ export function PodcastOffer({ request, command, close, onStart, session, action
         method: "POST", signal: controller.signal, headers: {
           "Content-Type": "application/json", ...(phase === "failed" ? { "X-Podcast-Check": "1" } : {}),
         },
-        body: JSON.stringify({ topic, documentId: request.documentId, length: command.length,
+        body: JSON.stringify({ topic, documentId: request.documentId, length,
           clientRequestId, approvedCredits: quote.price, weakTopics: quote.weakTopics }),
       });
       const data = await res.json();
@@ -119,7 +130,7 @@ export function PodcastOffer({ request, command, close, onStart, session, action
         return;
       }
       if (!res.ok || typeof data?.podcastId !== "string" || !/^[a-f0-9-]{36}$/i.test(data.podcastId) ||
-          !data.title?.trim() || !normalizeChapters(data.chapters).length || data.length !== command.length ||
+          !data.title?.trim() || !normalizeChapters(data.chapters).length || data.length !== length ||
           (request.documentId ? data.source?.kind !== "document" || data.source.documentId !== request.documentId
             : data.source?.kind !== "topic")) throw new Error();
       session.update({ phase: "saved", saved: studioPodcastReadyHref(data.podcastId) });
@@ -134,7 +145,20 @@ export function PodcastOffer({ request, command, close, onStart, session, action
     <div className="min-w-0 shrink-0 text-sm" role="group" aria-label="Podcast isteği">
       <p className="truncate" title={topic ?? ""}>{command.weakFocus ? "Seçili PDF · Eksiklerim" : topic}</p>
       {quote?.weakTopics ? <p className="break-words">{quote.weakTopics.join(" · ")}</p> : null}
-      <p>{format.label} · {podcastMinutesLabel(command.length)} · {command.length === "ozet" || command.length === "basit" ? "Ada" : "Ada ve Kerem"}</p>
+      <p aria-live="polite">{format.label} · {podcastMinutesLabel(length)} · {length === "ozet" || length === "basit" ? "Ada" : "Ada ve Kerem"}</p>
+      {phase === "ready" && quote && <>
+        <button type="button" className="min-h-11 underline underline-offset-4" aria-expanded={editing}
+          onClick={() => setEditing(!editing)}>{editing ? "Ayarları kapat" : "Ayarları değiştir"}</button>
+        {editing && <>
+          <select aria-label="Tür ve süre" className="block min-h-11 w-full rounded-xl border bg-transparent px-2"
+            value={length} onChange={event => choose(event.target.value)}>
+            {PODCAST_FORMAT_OPTIONS.map(option => (
+              <option key={option.id} value={option.id}>{option.label}</option>
+            ))}
+          </select>
+          {length !== command.length && <button type="button" className="min-h-11" onClick={() => choose()}>Öneriye dön</button>}
+        </>}
+      </>}
       {phase === "quote" ? <p role="status">Ücret kontrol ediliyor…</p> : null}
       {phase === "no-focus" ? <p role="status">Bu PDF ile eşleşen açık yanlış bulamadım. Kredi harcanmadı.</p> : null}
       {phase === "focus-changed" ? <p role="status">Konular değişti veya sayfalar doğrulanamadı. Kredi harcanmadı.</p> : null}

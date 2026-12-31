@@ -122,3 +122,30 @@ it("K048 · önce tek öneri görünür, amaç ve doğrulanmış eksik öneriyi 
   expect(request).toHaveBeenCalledWith("/api/learning/podcast/generate?weakDocumentId="+documentId,
     expect.not.objectContaining({method:"POST"}));
 });
+
+it.each([[], ["Tilakoit zarı"]].map(weakTopics => ({ weakTopics })))(
+  "K048 · Stüdyo Türkçe amaç ekleri, doğrulanmış eksikler $weakTopics", async ({ weakTopics }) => {
+    const documentId = crypto.randomUUID();
+    const quote = vi.fn(async () => Response.json({ total: 80, price: 15, weakTopics }));
+    vi.stubGlobal("fetch", quote);
+    render(<PodcastStudio account={"a".repeat(32)} creditCost={15}
+      documents={[{ id: documentId, fileName: "Biyoloji.pdf", topics: ["Tilakoit zarı"] }]}
+      initialDocumentId={documentId} />);
+    const proposal = await screen.findByText(/önerim.*15 Kredi/);
+    const topic = screen.getByRole("textbox", { name: "Konu" });
+    for (const [value, label] of [
+      ["Bu konuyu ilk kez öğreniyorum", "Basit anlatım"],
+      ["Bu konuyu ilk kez öğrenmek istiyorum", "Basit anlatım"],
+      ["Bu konuya yeni başlıyorum", "Basit anlatım"],
+      ["Kendimi sınamak istiyorum", "Soru-Cevap"],
+      ["kendimi denemek istiyorum", "Soru-Cevap"],
+      ["Hızlı tekrar yapmak istiyorum", "Özet"],
+      ["Derinlemesine öğrenmek istiyorum", "Derinlemesine"],
+      ["Sohbet dinlemek istiyorum", "Diyalog"],
+    ] as const) {
+      fireEvent.change(topic, { target: { value } });
+      expect(proposal.textContent).toContain("önerim · " + label);
+    }
+    expect(quote).toHaveBeenCalledOnce();
+    expect(quote).toHaveBeenCalledWith(expect.any(String), expect.not.objectContaining({ method: "POST" }));
+  });

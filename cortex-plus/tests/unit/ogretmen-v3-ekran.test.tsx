@@ -130,6 +130,27 @@ afterEach(() => {
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
+it("K048 · Bilge seçilmiş PDF için önce biçimi ve bedeli sunar, iptal model veya üretim çağırmaz", async () => {
+  const pdf = "33333333-3333-4333-8333-333333333333";
+  const calls = mockFetch({ "/api/learning/podcast/generate": () => Response.json({ total: 80, price: 15 }) });
+  renderPanel({ teacherV2: true, teacherFace: true, hasDocuments: true, initialDocumentId: pdf, initialDocumentTitle: "Biyoloji.pdf" });
+  fireEvent.change(screen.getByPlaceholderText(V3_PH), {
+    target: { value: "Bu konuyu ilk kez öğrenmek istiyorum. Bu PDF’den podcast hazırla" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Gönder" }));
+  const offer = within(await screen.findByRole("group", { name: "Podcast isteği" }));
+  await offer.findByRole("button", { name: "Podcast hazırla · 15 Kredi" });
+  expect(offer.getByText("Seçili PDF")).toBeTruthy();
+  expect(offer.getByText(/Basit anlatım.*Ada/)).toBeTruthy();
+  fireEvent.click(offer.getByRole("button", { name: "Ayarları değiştir" }));
+  fireEvent.change(offer.getByRole("combobox"), { target: { value: "soru_cevap" } });
+  expect(offer.getByText(/Soru-Cevap.*Ada ve Kerem/)).toBeTruthy();
+  fireEvent.click(offer.getByRole("button", { name: "Vazgeç" }));
+  expect(screen.queryByRole("group", { name: "Podcast isteği" })).toBeNull();
+  expect(calls.filter(call => call.url.includes("/api/ai/chat") || call.url.includes("/podcast/generate"))
+    .map(call => [call.url, call.init?.method ?? "GET"])).toEqual([["/api/learning/podcast/generate", "GET"]]);
+});
+
 describe("bayrak kapalıyken bugünkü ekran", () => {
   it("K051 · öğretmen bayrağı kapalıyken sınavsız PDF onaysız işleme veya sohbete gitmez", async () => {
     const calls = mockFetch();

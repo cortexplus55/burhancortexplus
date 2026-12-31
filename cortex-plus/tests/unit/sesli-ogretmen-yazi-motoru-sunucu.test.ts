@@ -856,6 +856,7 @@ describe("Bilge · doğrudan üretim yerine onay", () => {
   const history = [{ role: "user" as const, text: "Üslü sayılar" }];
   const audioParts = (text: string) => [new File([text], "ders.wav", { type: "audio/wav" })];
   it.each(["Bu konudan kısa bir podcast hazırla.", "Üslü sayılar hakkında podcast oluşturur musun?",
+    "Bu konuya yeni başlıyorum bu konudan podcast hazırla", "Kendimi sınamak istiyorum. Bu konudan podcast hazırla.",
     "Hocam, bana bir dakikalık podcast yap."])("tek konu ve işlem kimliği korunur · %s", async text => {
     const h = turnHarness();
     const events = await run(h, baseInput({ deckOperationId, history, audioParts: audioParts(text) }));
