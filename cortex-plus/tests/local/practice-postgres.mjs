@@ -13,7 +13,7 @@ export const rollback = readFileSync("docs/review/sql/20261218203442_lesson_prac
 
 // Use the actual base table definitions and the subset of later columns touched by the RPC.
 // This is not a Supabase Auth emulator or a complete replay of all project migrations.
-function parentTables() {
+export function parentTables() {
   const source = ["20250825120000_init", "20260830120000_plus_parity_exam_flow",
     "20260830220000_exam_prep_activity_path"].map((file) => read("migrations/" + file + ".sql")).join("\n");
   const names = ["profiles", "documents", "document_pages", "exam_preps", "exam_prep_topics", "exam_prep_nodes", "exam_prep_node_attempts"];

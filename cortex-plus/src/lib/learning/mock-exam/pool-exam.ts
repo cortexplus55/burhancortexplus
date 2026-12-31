@@ -102,7 +102,7 @@ export async function tryPoolMockExam(input: {
     service
       .from("item_bank")
       // Açıklama ve denetim kaydı aynı satırdan okunur, çelişkili aday daha seçimden önce elenir.
-      .select("id, unit_id, outcome_id, difficulty, stem, choices, answer, explanation, qa")
+      .select("id, program_id, unit_id, outcome_id, version, difficulty, stem, choices, answer, explanation, qa")
       .in("unit_id", unitIds)
       .eq("status", "verified")
       .limit(2000),
@@ -134,7 +134,17 @@ export async function tryPoolMockExam(input: {
       title: `${String(prep.title)} · yazılı deneme`,
       duration_minutes: blueprint.durationMinutes,
       exam_prep_id: prepId,
-      blueprint: { ...blueprint, pool: true, cpQuestionCharge: { policy: "pool-free-v1" } },
+      blueprint: {
+        ...blueprint, pool: true, cpQuestionCharge: { policy: "pool-free-v1" },
+        // K042: Kâğıdın sort_order sırasıyla kapsamı dondur. Havuz kimliği zaten soru
+        // satırında. Anahtar, öğrenci cevabı ve puanı plana eklenmez.
+        ...(blueprint.durationMinutes > 0 ? {
+          poolScopeV1: flat.map(({ item, row }) => ({
+            program: item.program_id, unit: item.unit_id, outcome: item.outcome_id,
+            version: item.version, topic: row.topicId,
+          })),
+        } : {}),
+      },
       scope: input.scope ?? "all",
       topic_ids: input.topicIds ?? null,
     })
