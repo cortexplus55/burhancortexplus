@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * Lansman öncesi yük testi (4 Aralık 2026, ürün sahibinin kararı: canlı site, 50 eşzamanlı sanal öğrenci, bütçe ≤ 5 $).
+ * Yük deneyi yalnız yerel uygulama ve yerel Supabase ile çalışır.
+ * YUK_TESTI_SUPABASE_URL, YUK_TESTI_SECRET_KEY ve YUK_TESTI_PUBLISHABLE_KEY ile
+ * yalıtılmış test hesabını tanımla. Canlı ortam değişkenleri okunmaz.
+ * Önce ücretsiz SQL provası için npm run test:credit-ramp kullan.
  *
  *   YUK_TESTI_ONAY=evet node scripts/yuk-testi.mjs --users=2                 # ön deneme
  *   YUK_TESTI_ONAY=evet node scripts/yuk-testi.mjs --users=50 --ramp=30      # asıl koşu
@@ -8,10 +11,10 @@
  *   node scripts/yuk-testi.mjs --dry-run --users=3                            # ne yapacağını söyler
  *
  * Her sanal öğrenci (ücretsiz hesap, gerçek model hızı): sayfalar → sohbet → hazırlık kur → ders yazdır (ilk ekran +
- * tamamı) → konu testi → kartlar → ikinci sohbet. Aynı yollardan, çerezle, canlı sitenin gerçek uçlarına gider.
+ * tamamı) → konu testi → kartlar → ikinci sohbet. Aynı yollardan, çerezle, yerel uygulamanın uçlarına gider.
  *
  * Güvenlik:
- *  - `YUK_TESTI_ONAY=evet` olmadan koşmaz. Hedef Supabase projesi `dgjfyewgrukglsehyntc` değilse durur.
+ *  - `YUK_TESTI_ONAY=evet` olmadan koşmaz. Yerel adres dışındaki hedefler reddedilir.
  *  - Hesaplar yönetici API'siyle, e-posta GÖNDERMEYEN yolla, ulaşılamaz `.test` adreslerle açılır (`seed-e2e-users.mjs` ile aynı
  *    "sessiz hesap" kalıbı: hoş geldin/davet e-postası "gönderildi" işaretli). Parola bellekte kalır, dosyaya yazılmaz.
  *  - Bütçe tavanı: koşu sırasında gerçek maliyet `ai_usage_events`ten 15 sn'de bir okunur; tavanın %90'ında yeni adım
@@ -38,9 +41,9 @@ const DRY = args.includes("--dry-run");
 const USERS = Math.max(1, Math.min(100, Number(flag("users", "2"))));
 const RAMP_SEC = Math.max(0, Number(flag("ramp", "20")));
 const BUDGET_USD = Number(flag("budget", "4"));
-const BASE = (flag("base", process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://cortexplus.app")).replace(/\/$/, "");
+const BASE = flag("base", "http://127.0.0.1:3000");
 const STAGES = new Set(flag("stages", "pages,chat,lesson,quiz,cards").split(",").map((s) => s.trim()));
-const EXPECTED_REF = "dgjfyewgrukglsehyntc";
+
 const EMAIL_DOMAIN = "yuktesti.cortexplus.test";
 const AUTH_DIR = path.join(ROOT, "tests/.auth");
 
@@ -49,14 +52,24 @@ function die(message, code = 1) {
   process.exit(code);
 }
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-const secretKey = process.env.SUPABASE_SECRET_KEY?.trim();
-const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
-if (!url || !secretKey || !publishableKey) die("Supabase anahtarları .env.local'de yok; betik çalışmadı.", 2);
-const ref = /^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(url)?.[1];
-if (ref !== EXPECTED_REF) die(`Beklenmeyen Supabase projesi (${ref ?? "?"}); yalnız ${EXPECTED_REF}. Durdu.`, 2);
+const url = process.env.YUK_TESTI_SUPABASE_URL?.trim();
+const secretKey = process.env.YUK_TESTI_SECRET_KEY?.trim();
+const publishableKey = process.env.YUK_TESTI_PUBLISHABLE_KEY?.trim();
+function isolatedOrigin(value) {
+  try {
+    const target = new URL(value);
+    return target.origin === value && target.protocol === "http:" && target.hostname === "127.0.0.1" &&
+      Number(target.port) >= 1024;
+  } catch { return false; }
+}
+if (!isolatedOrigin(BASE) || !isolatedOrigin(url) || url === BASE || process.env.VERCEL_ENV === "production") {
+  die("Yük testi yalnız ayrı yerel uygulama ve yerel veri projesiyle çalışır.", 2);
+}
+if (!secretKey || !publishableKey) die("Yalıtılmış test anahtarları eksik.", 2);
+if (!Number.isInteger(USERS) || !Number.isFinite(RAMP_SEC) || !Number.isFinite(BUDGET_USD) || BUDGET_USD <= 0) die("Geçersiz yük ayarı.", 2);
 
-const service = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });
+const noRedirect = (input, init) => fetch(input, { ...init, redirect: "error" });
+const service = createClient(url, secretKey, { global: { fetch: noRedirect }, auth: { persistSession: false, autoRefreshToken: false } });
 const isMissing = (error) => error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|schema cache/i.test(error.message ?? ""));
 
 /* ------------------------------------------------------------------------------------------------ yardımcılar */
@@ -94,7 +107,7 @@ function stateFile(id) {
 }
 function saveState() {
   fs.mkdirSync(AUTH_DIR, { recursive: true });
-  fs.writeFileSync(stateFile(runId), `${JSON.stringify({ runId, base: BASE, startedAt: state.startedAt, users: state.users }, null, 2)}\n`);
+  fs.writeFileSync(stateFile(runId), `${JSON.stringify({ runId, base: BASE, project: url, startedAt: state.startedAt, users: state.users }, null, 2)}\n`);
 }
 
 /* ------------------------------------------------------------------------------------------------ hesap açma */
@@ -141,6 +154,7 @@ async function createStudent(index) {
 async function signIn({ email, password }) {
   const jar = new Map();
   const client = createServerClient(url, publishableKey, {
+    global: { fetch: noRedirect },
     cookies: {
       getAll: () => [...jar].map(([name, value]) => ({ name, value })),
       setAll: (list) => list.forEach((cookie) => (cookie.value ? jar.set(cookie.name, cookie.value) : jar.delete(cookie.name))),
@@ -383,6 +397,7 @@ async function removeRun(id) {
     : `yuk-testi-${id}.json`;
   if (!file) die("Silinecek koşu dosyası yok (tests/.auth/yuk-testi-*.json).", 2);
   const saved = JSON.parse(fs.readFileSync(path.join(AUTH_DIR, file), "utf8"));
+  if (saved.base !== BASE || saved.project !== url) die("Koşu ile hedef ortam eşleşmiyor.", 2);
   console.log(`Koşu ${saved.runId}: ${saved.users.length} hesap silinecek${DRY ? " (deneme)" : ""}`);
   let removed = 0;
   let failed = 0;
@@ -456,12 +471,12 @@ async function main() {
     console.log(`Deneme: ${USERS} hesap (${EMAIL_DOMAIN}), hedef ${BASE}, bütçe ${BUDGET_USD} $, adımlar ${[...STAGES].join(",")}, açılış ${RAMP_SEC} sn.`);
     return;
   }
-  if (process.env.YUK_TESTI_ONAY !== "evet") die("YUK_TESTI_ONAY=evet olmadan koşmaz (canlı siteye ve gerçek modele istek gider).", 2);
+  if (process.env.YUK_TESTI_ONAY !== "evet") die("YUK_TESTI_ONAY=evet olmadan koşmaz (yerel uygulama ücretli modele istek gönderebilir).", 2);
   runId = new Date().toISOString().replace(/[-:T]/g, "").slice(2, 12) + crypto.randomBytes(2).toString("hex");
   state.startedAt = new Date().toISOString();
   console.log(`Koşu ${runId}: ${USERS} öğrenci → ${BASE} (bütçe ${BUDGET_USD} $, açılış ${RAMP_SEC} sn)`);
 
-  const health = await fetch(`${BASE}/api/health`).then((r) => r.status).catch(() => 0);
+  const health = await fetch(`${BASE}/api/health`, { redirect: "error" }).then((r) => r.status).catch(() => 0);
   if (health !== 200) die(`${BASE}/api/health ${health || "ulaşılamadı"}; koşu başlamadı.`, 2);
 
   const prices = await priceMap();

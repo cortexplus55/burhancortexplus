@@ -1,5 +1,7 @@
 "use client";
 
+import { isPodcastRefund, isPodcastReview } from "@/lib/learning/podcast-retry";
+
 import { studioScreen, type StudioScreenId } from "@/lib/studio-screen";
 import Link from "next/link";
 import { Icon3D } from "@/components/ui/icon-3d";
@@ -34,16 +36,19 @@ export type { StudioToolId };
 export async function postStudio<T>(
   url: string,
   body: Record<string, unknown>,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; checkOnly?: boolean } = {},
 ): Promise<
   | { paywall: true; code?: string }
   | { ok: true; data: T }
-  | { ok: false; error: string; code?: string; refunded?: boolean }
+  | { ok: false; error: string; code?: string; refunded?: boolean; refundReview?: boolean }
 > {
   try {
+    const podcast = url === "/api/learning/podcast/generate";
     // Üretim düşünce bir kez kendiliğinden yeniden (19 Ekim 2026, "üretilemedi" görülmesin).
     const { res, data: payload } = await postJsonWithRetry<T & { error?: string; code?: string; refunded?: boolean }>(url, () => body, {
       signal: options.signal,
+      attemptHeaders: podcast ? (afterFailure): Record<string, string> =>
+        afterFailure || options.checkOnly ? { "X-Podcast-Check": "1" } : {} : undefined,
     });
     /*
       402 iki ayrı sebeple geliyor ve ikisine farklı kapı açılıyor: kredisi
@@ -52,7 +57,11 @@ export async function postStudio<T>(
       kullanıcıya "kredin yetmiyor" denirdi — kredi alsa da açılmayan bir kapı.
     */
     if (res.status === 402) return { paywall: true, code: payload.code };
-    if (!res.ok) return { ok: false, code: payload.code, refunded: payload.refunded === true, error: payload.error ?? "İşlem tamamlanamadı." };
+    if (!res.ok) return {
+      ok: false, code: payload.code, error: payload.error ?? "İşlem tamamlanamadı.",
+      ...(podcast && isPodcastReview(res.status, payload, body.clientRequestId) ? { refundReview: true } : {}),
+      refunded: podcast ? isPodcastRefund(res.status, payload, body.clientRequestId) : payload.refunded === true,
+    };
     onGenerationSucceeded();
     // Araçlar'ın her çıktısı aynı süzgeçten (29 Ekim 2026): kart, önerme, sözlü ve podcast metni.
     return { ok: true, data: studentOutputPayload(payload) };
@@ -117,6 +126,7 @@ export function StudioEntry({
   setup,
   belowHero,
   onSubmit,
+  onTopicChange,
 }: {
   tool: StudioToolId;
   title: string;
@@ -131,6 +141,7 @@ export function StudioEntry({
   /** Başlığın hemen altında küçük ek (ör. podcast'te "Örnek bölümü dinle"). */
   belowHero?: ReactNode;
   onSubmit: (topic: string) => void;
+  onTopicChange?: (topic: string) => void;
 }) {
   const intro = STUDIO_INTRO[tool];
   const chips = suggestions?.length ? suggestions : intro.suggestions;
@@ -156,7 +167,7 @@ export function StudioEntry({
 
       {belowHero}
 
-      {setup}
+      {!onTopicChange && setup}
 
       <div className="ls-msg">
         <span className="ls-msg-mark" aria-hidden>
@@ -174,6 +185,7 @@ export function StudioEntry({
             aria-pressed={draft.trim() === suggestion}
             onClick={() => {
               setDraft(suggestion);
+              onTopicChange?.(suggestion);
               submitRef.current?.focus();
             }}
           >
@@ -182,6 +194,8 @@ export function StudioEntry({
         ))}
       </div>
 
+      {/* Keep the changing recommendation beside its confirmation. */}
+      {onTopicChange && setup}
       <form className="ls-chat-form" onSubmit={handleSubmit}>
         <label className="sr-only" htmlFor="studio-topic">
           Konu
@@ -192,7 +206,7 @@ export function StudioEntry({
           className="ls-field"
           placeholder={placeholder}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => { setDraft(event.target.value); onTopicChange?.(event.target.value); }}
           minLength={3}
           autoComplete="off"
         />

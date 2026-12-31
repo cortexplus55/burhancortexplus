@@ -1,8 +1,15 @@
+import { readChoiceHistory } from "@/lib/learning/mock-exam/exam-draft";
+import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags";
+import { unresolvedExamReports } from "@/lib/learning/mock-exam/pending-reports";
+import { reviewCards } from "@/lib/learning/mock-exam/review-cards";
+import { reviewNotes } from "@/lib/learning/mock-exam/review-followup";
 import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { parseExamAnalysis } from "@/lib/learning/exam-analysis";
+import { examThreadKey, reviewIndex, reviewKey } from "@/lib/learning/mock-exam/review-thread";
+import { teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { ExamQuestionReviewClient } from "@/components/parity/exam-question-review-client";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
@@ -97,12 +104,13 @@ export default async function ExamQuestionReviewPage({
   // gösterilmiyordu: öğrenci yalnızca doğru/yanlış listesini görüyordu.
   const analysis = parseExamAnalysis(attempt?.analysis as string | null);
 
-  const [{ data: questions }, { data: reviews }] = await Promise.all([
+  const notes = reviewNotes(attempt.analysis as string | null);
+  const [{ data: questions }, { data: reviews }, pending, reviewEnabled] = await Promise.all([
     // Cevap anahtarı sütunları yalnız sunucu anahtarıyla okunur (göç 20261119150000). Buraya yalnız sınavın sahibi ve
     // yalnız NOTLANMIŞ kayıtla gelinir (yukarıdaki iki kontrol); süren sınavda anahtar hiçbir yoldan açılmaz.
     createServiceClient()
       .from("practice_exam_questions")
-      .select("id, question_text, question_type, options, correct_answer, correct_answers, sort_order, rubric, model_answer")
+      .select("id, question_text, question_type, options, correct_answer, correct_answers, sort_order, rubric, model_answer, option_why, topic_id, topic_label, source_document_id, source_page")
       .eq("exam_id", examId)
       .order("sort_order"),
     attempt
@@ -111,6 +119,8 @@ export default async function ExamQuestionReviewPage({
           .select("id, question_id, user_answer, is_correct, explanation, liked, verdict, points_earned, points_max, feedback")
           .eq("attempt_id", attempt.id)
       : Promise.resolve({ data: [] as never[] }),
+    unresolvedExamReports(createServiceClient(), user.id, examId),
+    notes.uncertain.length ? isFeatureEnabled(createServiceClient(), SPACED_REVIEW_FLAG) : false,
   ]);
 
   if (!questions || !reviews) throw new Error("exam_review_unavailable");
@@ -120,6 +130,9 @@ export default async function ExamQuestionReviewPage({
   const mappedQuestions = reviewable.map((q) => ({
     id: q.id as string,
     question_text: q.question_text as string,
+    topic_id: q.topic_id as string | null,
+    topic_label: q.topic_label as string | null,
+    option_why: Array.isArray(q.option_why) && q.option_why.every((v: unknown) => typeof v === "string") ? q.option_why as string[] : [],
     options: (q.options as string[]) ?? [],
     correct_answer: q.correct_answer as string | null,
     model_answer: q.model_answer as string | null,
@@ -140,6 +153,7 @@ export default async function ExamQuestionReviewPage({
         }),
   }));
 
+  const changes = readChoiceHistory(notes.fields.choiceHistory);
   const mappedReviews = (reviews ?? []).filter((r) => ids.has(r.question_id)).map((r) => ({
     id: r.id as string,
     question_id: r.question_id as string,
@@ -147,12 +161,31 @@ export default async function ExamQuestionReviewPage({
     is_correct: Boolean(r.is_correct),
     explanation: r.explanation as string | null,
     liked: Boolean(r.liked),
+    pending: pending?.has(String(r.question_id)) ?? false,
+    choiceChanges: Math.max(0, (changes[r.question_id]?.length ?? 0) - 1),
+    uncertain: notes.uncertain.includes(String(r.question_id)),
     verdict: (r.verdict as string | null) ?? null,
     points_earned: r.points_earned != null ? Number(r.points_earned) : null,
     points_max: r.points_max != null ? Number(r.points_max) : null,
     keyFixed: (r.feedback as { keyFixed?: boolean } | null)?.keyFixed === true,
     feedback: reviewFeedback(r.feedback),
   }));
+
+  // Scope saved explanations to the current completed review and its current
+  // key. Missing history must never stop a student from reading the exam.
+  const keys = new Map<string,string>();
+  const byId = new Map(reviewable.map(q=>[q.id,q]));
+  for (const r of reviews) {
+    const q = byId.get(r.question_id);
+    if (q && pending && !pending.has(q.id)) keys.set(reviewKey(r.id,q.id,q,r),r.id);
+  }
+  const threads = attempt.completed_at && keys.size
+    ? await reviewIndex(createServiceClient(),user.id,examThreadKey(user.id,prepId,examId,attempt.id),keys).catch(()=>null)
+    : null;
+
+  // Kartlar isteğe bağlıdır. Kaynağı doğrulayamazsak inceleme kesilmesin.
+  const cards = pending === null ? null : await reviewCards(supabase, user.id, prepId, reviewable, mappedReviews)
+    .catch(() => null);
 
   // Deftere düşen sorular doğru olmayanlardır; ama "yanlış" diye sayılmaz (30 Ekim 2026, canlı tur: 1 yanlış + 6 boş
   // "7 yanlışın" diye yazıyordu). Sayım sonuç sayfasıyla aynı işlevden.
@@ -182,10 +215,15 @@ export default async function ExamQuestionReviewPage({
           score={attempt?.score != null ? Number(attempt.score) : null}
           excludedCount={excludedCount}
           questions={mappedQuestions}
-          reviews={mappedReviews}
+          coachHistory={threads}
+          teacherName={teacherCharacter(teacherCharacterFromMetadata(user.user_metadata)).name}
+          reviews={mappedReviews.map(row => ({ ...row, savedCard: cards?.get(row.question_id) }))}
+          reviewEnabled={reviewEnabled}
+          initialOutOfTime={notes.outOfTime}
+          recommendationsReady={pending !== null}
           initialFilter={filtre === "yanlis" ? "wrong" : "all"}
         >
-          {!excludedCount && analysis.summary ? (
+          {!excludedCount && pending?.size === 0 && analysis.summary ? (
             <section className="exam-review-analysis mb-6 rounded-2xl border border-white/10 p-5">
               <h2 className="text-base font-semibold text-[var(--cs-text)]">
                 Bu sınav sana ne söylüyor

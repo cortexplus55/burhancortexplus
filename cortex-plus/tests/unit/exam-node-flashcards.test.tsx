@@ -168,3 +168,28 @@ describe("exam-prep flashcards — kıyas ürünü gibi tekrar turu ve kaynak", 
     expect(open.getAttribute("target")).toBe("_blank");
   });
 });
+
+it.each(["network", "gateway"])("6.9 · %s kaybında eski deste veya ikinci ücretli başlangıç yok", async mode => {
+  const starts: string[] = [];
+  const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    if (body.action === "resume") return Response.json(starts.length
+      ? { resumed:true, clientRequestId:"old", attemptId:"previous", payload:{type:"cards",cards:CARDS} }
+      : { resumed:false });
+    if (body.action === "start") {
+      starts.push(body.clientRequestId);
+      if (mode === "network") throw new Error("offline");
+      return Response.json({code:"generation_failed",refunded:false},{status:502});
+    }
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<ExamNodeSession prepId="prep-jobs" nodeId={"node-"+mode} kind="flashcards" prepTitle="Fen"
+    topicLabel="Işık" initialFamiliarity="heard" todayMood="ready" resumeEnabled openAttempt={false} />);
+  fireEvent.click(await screen.findByRole("button", {name:"Kartları Hazırla"}));
+  expect((await screen.findByRole("link",{name:"Kredi hareketleri"})).getAttribute("href")).toBe("/krediler");
+  expect(screen.queryByText(CARDS[0].front)).toBeNull();
+  expect(screen.queryByRole("button",{name:"Kartları Hazırla"})).toBeNull();
+  expect(starts).toHaveLength(1);
+  expect(sessionStorage.getItem("exam-node-req:prep-jobs:node-"+mode)).toBe(starts[0]);
+});

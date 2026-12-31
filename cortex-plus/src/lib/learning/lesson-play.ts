@@ -4,7 +4,8 @@
  * Notlandırma sunucuda yapılır.
  */
 
-import { requestsSkip } from "./turn-intent";
+import { ratioVerdict, type RatioIssue } from "./ratio-reasoning";
+import { lessonRequest } from "./turn-intent";
 import { explainEvidence, needsClarification, followUp, partialFollowUp, correctionMessage, type AnswerRubric } from "./response-evidence";
 import { decimalKey, parseNumberResponse, supportedReason, unitKey } from "./number-response";
 import { z } from "zod";
@@ -26,7 +27,7 @@ export type CheckGradeVariant = "primary" | "retry";
 
 export type PublicSectionCheck = Omit<
   SectionCheck,
-  "answerIndex" | "answer" | "expectedPoints" | "acceptedPhrasings" | "optionWhy" | "whyRight" | "whyWrong" | "explanation"
+  "answerIndex" | "answer" | "expectedPoints" | "acceptedPhrasings" | "optionWhy" | "whyRight" | "whyWrong" | "explanation" | "repairExample"
 > & {
   /** Açıklama cevaptan sonra sunucudan gelir; oynatmada yok. */
   explanation?: string;
@@ -402,6 +403,8 @@ export function gradeExplainAnswer(
 }
 
 export type GradeCheckResult = {
+  ratioIssue?: RatioIssue;
+  repairExample?: { prompt: string; solution: string };
   /** Ne yanlış ne başarı. Cevabı açıklama, tekrara alma, ilerlemeye yazma. */
   unmeasured?: true;
   clarification?: "partial" | "skip";
@@ -451,8 +454,13 @@ export function gradeSectionCheck(
 
   const clarify = (message: string): GradeCheckResult => ({ correct: false, unmeasured: true, message });
   const text = typeof answer.text === "string" ? answer.text.trim() : "";
-  if ((check.type === "numerical" || check.type === "explain") && requestsSkip(text)) {
-    return { ...clarify("Bunu puanlamadım. Hazır olduğunda kaldığın yerden devam edebilirsin."), clarification: "skip" };
+  if (check.type === "numerical" || check.type === "explain") {
+    const request = lessonRequest(text);
+    if (request === "repeat") return clarify(check.prompt);
+    if (request === "pause") return clarify("Düşünebilirsin. Bu adımı puanlamadım.");
+    if (request === "listen" || request === "skip") {
+      return { ...clarify("Bunu puanlamadım. Hazır olduğunda kaldığın yerden devam edebilirsin."), clarification: "skip" };
+    }
   }
   // Açıklamanın belirsizliği, sorunun kendi ölçütleriyle explainEvidence içinde değerlendirilir.
   if (check.type === "numerical" && needsClarification(text)) {
@@ -460,6 +468,8 @@ export function gradeSectionCheck(
   }
   if (check.type === "numerical") {
     const expected = check.answer ?? "";
+    const ratio = ratioVerdict(check.prompt, expected, text);
+    if (ratio) return "unmeasured" in ratio ? ratio : { ...base, ...ratio };
     const parsed = parseNumberResponse(text, expected, check.prompt);
     if (parsed.kind === "clarify") return clarify("Sonucu tek bir değerle, varsa birimiyle yazar mısın?");
     const graded = gradeNumericalAnswer(parsed.value, expected);
@@ -486,7 +496,8 @@ export function gradeSectionCheck(
     const correct = evidence.kind === "correct";
     return {
       ...base, correct, expectedPoints: points, pointMatches: evidence.matched,
-      message: correct ? explanationSummary(count, points.length) : correctionMessage(check.explanation, check.whyWrong),
+      message: correct ? explanationSummary(count, points.length) :
+        "feedback" in evidence ? evidence.feedback : correctionMessage(check.explanation, check.whyWrong),
       ...(evidence.kind === "incorrect" ? { repairPoint: evidence.point } : {}),
     };
   }
@@ -509,7 +520,7 @@ export function gradeSectionCheck(
  * yazılıyordu: zaman aşımına düşüp "Okuduklarımla bitir" diyen öğrenci sonuçta "%100" görüyordu.
  */
 // Only a server-rebuilt map may accompany completed answers. A retry never changes first-pass evidence.
-function recordedGrade(check: SectionCheck, entry: LessonCheckAnswer, answers: Record<string, unknown>, index: number): GradeCheckResult {
+export function recordedGrade(check: SectionCheck, entry: LessonCheckAnswer, answers: Record<string, unknown>, index: number): GradeCheckResult {
   const grade = gradeSectionCheck(check, entry);
   if (!grade.unmeasured || grade.clarification || check.type !== "explain" || typeof entry.text !== "string" || !entry.text.trim()) return grade;
   const verified = (answers.__lessonMeaningV1 as Record<string, unknown> | undefined)?.[index];

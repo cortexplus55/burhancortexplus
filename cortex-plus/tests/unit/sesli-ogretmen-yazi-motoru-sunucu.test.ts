@@ -289,12 +289,50 @@ async function run(h: ReturnType<typeof turnHarness>, input: VoiceTurnInput, sig
 describe("sesli kart isteği", () => {
   const deckOperationId = "00000000-0000-4000-8000-000000000003";
   const message = "Fotosentez için 5 kart hazırla.";
+  it.each(["Anlamadım, bir de beş kart hazırla.", "Bunu anlamadım, bir de beş kart hazırla",
+    "Son adımı anlamadım. Bir de beş kart hazırla.",
+    "Bilge, bu adımı tam anlamadım, bir de, beş tane kart hazırlar mısın?",
+    "Hocam, burayı anlamadım. Ardından bu konudan 5 kart yap."])(
+    "K015 · önce açıklar, sonra beş kartı tek onaya bırakır · %s", async text => {
+    const history = [{ role: "user" as const, text: "Fotosentez nedir?" }];
+    const h = turnHarness({ llm: [{ text: ["Bitki ışığı kullanarak besin üretir."] }] });
+    const events = await run(h, baseInput({ deckOperationId, audioParts: audio(text), history }));
+    expect(h.llmCalls).toHaveLength(1);
+    expect(JSON.stringify(h.llmCalls[0].messages.at(-1))).toContain("daha basit bir örnek");
+    expect(JSON.stringify(h.llmCalls[0].messages.at(-1))).not.toContain("kart hazırla");
+    expect(events.filter(e => e.t === "deck_request")).toEqual([
+      { t: "deck_request", request: { operationId: deckOperationId, message: text, history } },
+    ]);
+    const audioIndex = events.findIndex(e => e.t === "audio");
+    expect(audioIndex).toBeGreaterThan(0);
+    expect(events.findIndex(e => e.t === "deck_request")).toBeGreaterThan(audioIndex);
+    expect(events.at(-1)).toMatchObject({ t: "done", text: expect.stringContaining("Bitki") });
+  });
+
+  it("K015 · belirsiz, iptal edilen veya yanıtı üretilemeyen istek teklif vermez", async () => {
+    const history = [{ role: "user" as const, text: "Fotosentez nedir?" }];
+    const text = "Anlamadım, bir de beş kart hazırla";
+    for (const input of [
+      { priorDeckUncertain: true }, { history: [] }, { audioParts: audio(text + "ma") },
+      { audioParts: audio(text + " ve beni test et") },
+    ]) {
+      const events = await run(turnHarness(), baseInput({ deckOperationId, audioParts: audio(text), history, ...input }));
+      expect(events.some(e => e.t === "deck_request")).toBe(false);
+    }
+    const h = turnHarness({ llm: Array.from({ length: 5 }, () => ({ fail: true })) });
+    const events = await run(h, baseInput({ deckOperationId, audioParts: audio(text), history }));
+    expect(events.some(e => e.t === "deck_request")).toBe(false);
+    expect(events.some(e => e.t === "error")).toBe(true);
+  });
   const audio = (text: string) => [new File([text], "komut.wav", { type: "audio/wav" })];
 
-  it("PDF kartlarına önceki dersin metnini katmadan tek doğrulanmış dosyayı iletir", async () => {
+  it.each([
+    "Bu PDF’den 5 kart hazırla.",
+    "Hocam, bu PDF’den, bana beş tane bilgi kartı hazırlar mısın?",
+    "Seçtiğim PDF’yi kullanarak, beş kart hazırla.",
+  ])("K078 · PDF kartlarına önceki dersin metnini katmadan tek doğrulanmış dosyayı iletir · %s", async text => {
     const documentId = "00000000-0000-4000-8000-000000000005";
     const prepId = "00000000-0000-4000-8000-000000000006";
-    const text = "Bu PDF’den 5 kart hazırla.";
     const h = turnHarness();
     const events = await run(h, baseInput({
       deckOperationId, audioParts: audio(text), prepId,
@@ -307,6 +345,22 @@ describe("sesli kart isteği", () => {
     expect(h.llmCalls).toHaveLength(0);
     expect(h.searchDocuments).not.toHaveBeenCalled();
     expect(h.searchWeb).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "Son adımı anlamadım. Bir de beş kart hazırla demedim.",
+    "Son adımı anlamadım. Bir de, on, beş kart hazırla.",
+    "Bu adımı tam anlamadım, bir de beş kart hazırla ve podcast oluştur.",
+    "Bu PDF’den, beş kart hazırlama.",
+    "Bu PDF’den, değil diğerinden beş kart hazırla.",
+    "Bu PDF’den, on, beş kart hazırla.",
+  ])("K015 ve K078 · duraksamalı sözlerde iptali, alıntıyı veya belirsizliği teklife çevirmez · %s", async text => {
+    const h = turnHarness({ llm: [{ text: ["Nereden devam edelim?"] }] });
+    const events = await run(h, baseInput({
+      deckOperationId, audioParts: audio(text), history: [{ role: "user", text: "Fotosentez nedir?" }],
+      source: { mode: "mixed", documentIds: ["a"], documentNames: { a: "Ders.pdf" } },
+    }));
+    expect(events.some(e => e.t === "deck_request")).toBe(false);
   });
 
   it("sesli PDF komutunda belirsiz ses, dosya veya adet sohbet ya da deste başlatmaz", async () => {
@@ -795,4 +849,245 @@ describe("sunucu kimliği ve güvenli ses sırası", () => {
         expect(tts).toHaveBeenCalledWith(expect.objectContaining({ voice }));
       }
     });
+});
+
+describe("Bilge · doğrudan üretim yerine onay", () => {
+  const deckOperationId = "00000000-0000-4000-8000-000000000022";
+  const history = [{ role: "user" as const, text: "Üslü sayılar" }];
+  const audioParts = (text: string) => [new File([text], "ders.wav", { type: "audio/wav" })];
+  it.each(["Bu konudan kısa bir podcast hazırla.", "Üslü sayılar hakkında podcast oluşturur musun?",
+    "Bu konuya yeni başlıyorum bu konudan podcast hazırla", "Kendimi sınamak istiyorum. Bu konudan podcast hazırla.",
+    "Hocam, bana bir dakikalık podcast yap."])("tek konu ve işlem kimliği korunur · %s", async text => {
+    const h = turnHarness();
+    const events = await run(h, baseInput({ deckOperationId, history, audioParts: audioParts(text) }));
+    expect(events.filter(event => event.t === "deck_request")).toEqual([
+      { t: "deck_request", request: { operationId: deckOperationId, message: text, history } },
+    ]);
+    expect(h.llmCalls).toHaveLength(0);
+  });
+  it.each(["Daha basit anlat ve beş kart hazırla", "Bir örnekle açıkla, ardından bu konuda 5 kart yap",
+    "Bilge, anlamadım, bir de bu konudan kısa bir podcast hazırla"])("önce açıklama · %s", async text => {
+    const h = turnHarness({ llm: [{ text: ["İkinin karesi iki çarpı ikidir."] }] });
+    const events = await run(h, baseInput({ deckOperationId, history, audioParts: audioParts(text) }));
+    const sound = events.findIndex(e => e.t === "audio");
+    expect(sound).toBeGreaterThan(-1);
+    expect(events.findIndex(e => e.t === "deck_request")).toBeGreaterThan(sound);
+    expect(JSON.stringify(h.llmCalls[0].messages.at(-1))).not.toMatch(/kart|podcast/iu);
+  });
+  it.each(["Podcast hazırlama", "Bu PDF’den podcast hazırla", "Ali podcast hazırla dedi", "Üç veya dört podcast yap",
+    "Bir podcast yap ve beş kart oluştur", "Podcast hazırla ama şimdi değil"])("belirsiz, olumsuz veya eksik kaynak · %s", async text => {
+    const events = await run(turnHarness(), baseInput({ deckOperationId, history, audioParts: audioParts(text) }));
+    expect(events.some(e => e.t === "deck_request")).toBe(false);
+  });
+});
+
+it("K087 · iki PDF içinden okunan sayfaları tahta ve ses birlikte karşılaştırır", async () => {
+  const { PDFDocument } = await import("pdf-lib");
+  const { extractText } = await import("@/lib/documents/extract-text");
+  const document = async (id: string, pageNumber: number, content: string) => {
+    const pdf = await PDFDocument.create();
+    for (let i = 0; i < pageNumber; i++) {
+      pdf.addPage().drawText(i === pageNumber - 1 ? content : "Kapak");
+    }
+    const result = await extractText(Buffer.from(await pdf.save()), "application/pdf");
+    expect(result.total).toBe(pageNumber);
+    const index = result.pages.findIndex(page => page.includes("Deney hacmi"));
+    expect(index).toBe(pageNumber - 1);
+    return { documentId: id, documentName: id + ".pdf", pageNumber: index + 1, content: result.pages[index] };
+  };
+  const docs = [await document("A", 2, "Deney hacmi: 250 mL"), await document("B", 4, "Deney hacmi = 0,5 litre")];
+  const h = turnHarness({ searchDocuments: async () => docs });
+  const events = await run(h, baseInput({
+    source: { mode: "only", documentIds: ["A", "B"] },
+    audioParts: [new File(["Notlarımda deney hacmi nedir?"], "not.wav", { type: "audio/wav" })],
+  }));
+  expect(events.find(e => e.t === "card")?.card.body).toBe("A.pdf · s. 2 · 250 mL / B.pdf · s. 4 · 0,5 litre");
+  expect(events.at(-1)).toMatchObject({ t: "done", text: expect.stringContaining("farklı değerler") });
+  expect(h.llmCalls).toHaveLength(0);
+  expect(h.searchWeb).not.toHaveBeenCalled();
+});
+
+it("K087 · yalnız notlar kipinde iki sayfanın çelişkisini gösterir, üçüncü değer üretmez", async () => {
+  const docs = [
+    { documentId: "a", documentName: "Birinci.pdf", pageNumber: 4, content: "Deney süresi: 45 dakika." },
+    { documentId: "b", documentName: "İkinci.pdf", pageNumber: 9, content: "Deney süresi: 60 dakika." },
+  ];
+  const h = turnHarness({ searchDocuments: async () => docs });
+  const events = await run(h, baseInput({ source: { mode: "only", documentIds: ["a", "b"] },
+    audioParts: [new File(["Notlarımda deney süresi kaç dakika?"], "not.wav", { type: "audio/wav" })] }));
+  const card = events.find(e => e.t === "card");
+  expect(card?.card.body).toContain("Birinci.pdf · s. 4 · 45 dakika");
+  expect(card?.card.body).toContain("İkinci.pdf · s. 9 · 60 dakika");
+  expect(events.at(-1)).toMatchObject({ t: "done", text: expect.stringContaining("farklı değerler") });
+  expect(h.llmCalls).toHaveLength(0);
+  expect(h.searchWeb).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["Deney süresi", "45 dk", "1 saat"],
+  ["Numune kütlesi", "1,5 kg", "1450 g"],
+  ["Süre", "45 dakika", "1 saat"],
+  ["Çözelti hacmi", "250 mL", "0,5 litre"],
+])("K087 · %s çelişkisinde tahta her kaynağın kendi ölçüsünü korur", async (title, left, right) => {
+  const docs = [
+    { documentId: "a", documentName: "Deney.pdf", pageNumber: 6, content: `${title}: ${left}.` },
+    { documentId: "b", documentName: "Sonuç.pdf", pageNumber: 2, content: `${title} = ${right}.` },
+  ];
+  const h = turnHarness({ searchDocuments: async () => docs });
+  const events = await run(h, baseInput({
+    source: { mode: "only", documentIds: ["a", "b"] },
+    audioParts: [new File([`Notlarımda ${title} nedir?`], "not.wav", { type: "audio/wav" })],
+  }));
+  expect(events.find(e => e.t === "card")?.card.body).toBe(`Deney.pdf · s. 6 · ${left} / Sonuç.pdf · s. 2 · ${right}`);
+  expect(events.at(-1)).toMatchObject({ t: "done", text: expect.stringContaining("farklı değerler") });
+  expect(h.llmCalls).toHaveLength(0);
+  expect(h.searchWeb).not.toHaveBeenCalled();
+});
+
+describe("Bilge · öğrencinin kendi sözleriyle yeni kart istemesi", () => {
+  const operation = "00000000-0000-4000-8000-000000000027";
+  const history = [{role:"user" as const, text:"Mitoz bölünmeyi anlatır mısın?"}];
+  const source = {mode:"only" as const, documentIds:["d"], documentNames:{d:"Konu.pdf"}};
+
+  it.each([
+    ["Bilge, şu an çalıştığımız konudan bana beş yeni bilgi kartı hazırlar mısın?", "flashcards", "lesson", null],
+    ["Az önce anlattığın konuyla ilgili beş yeni doğru yanlış kartı oluştur.", "true_false", "lesson", null],
+    ["Bu konuyu tekrar etmek için beş tane yeni bilgi kartı yapalım.", "flashcards", "lesson", null],
+    ["Hocam, kaldığımız konudan beş yeni doğru yanlış kartı çıkarabilir misin?", "true_false", "lesson", null],
+    ["Seçtiğim PDF’den beş yeni bilgi kartı hazırla.", "flashcards", "pdf", null],
+    ["Şu an seçili olan PDF’yi kullanarak bana beş yeni doğru yanlış kartı oluşturur musun?", "true_false", "pdf", null],
+    ["Yanlış yaptığım sorulardan beş yeni bilgi kartı çıkar.", "flashcards", "mistakes", "Yanlışlar Defteri · Açık konular"],
+    ["Bilge, yanlışlarımdan beş tane yeni doğru yanlış kartı hazırlar mısın?", "true_false", "mistakes", "Yanlışlar Defteri · Açık konular"],
+    ["Fotosentez hakkında beş yeni bilgi kartı oluştur.", "flashcards", "named", "Fotosentez"],
+    ["Üslü sayılarla ilgili beş tane yeni doğru yanlış kartı yapar mısın?", "true_false", "named", "Üslü sayılar"],
+  ] as const)("tek bir teklif, seçili kaynak ve tam adet · %s",async(text,kind,scope,topic)=>{
+    const {readDeckCommand,readPdfDeckCommand} = await import("@/lib/tutor/deck-intent");
+    const pdf = scope === "pdf";
+    const command = pdf ? readPdfDeckCommand(text) : readDeckCommand(text);
+    expect(command).toEqual({kind, count:5, topic, ...(scope==="mistakes"?{fromMistakes:true}:{})});
+    const h = turnHarness();
+    const events = await run(h,baseInput({
+      deckOperationId:operation, history, ...(pdf?{source}:{}),
+      audioParts:[new File([text],"komut.wav",{type:"audio/wav"})],
+    }));
+    expect(events.filter(e=>e.t==="deck_request")).toEqual([{t:"deck_request",request:{
+      message:text, operationId:operation, history:pdf || scope==="mistakes"?[]:history, ...(pdf?{documentId:"d"}:{}),
+    }}]);
+    expect(h.llmCalls).toHaveLength(0);
+  });
+
+  it.each([
+    "Hocam örnek olarak “Bu konudan beş kart hazırla” dedi, neyi kastetti?",
+    "Kartları kendim hazırlasam daha iyi öğrenir miyim?",
+    "Az önce beş kart istedim ama vazgeçtim.",
+    "Bu konudan kart çıkarma, önce mantığını anlayayım.",
+    "Dün ödevim için on kart hazırlamıştım, bugün onları nasıl tekrar edeyim?",
+    "Bu PDF’den yirmi kart çıkartsam kaç kredim gider?",
+    "Beni yanlış anladın, kart hazırla demedim, kartlarım nerede dedim.",
+    "Sence bu konuyu kartlarla mı çalışayım, yoksa soru mu çözeyim?",
+    "Şu son anlattığından beş tane kart… şey, bir saniye…",
+    "Bilge dur, kart hazırlamayı bırak.",
+    "Az önce anlattığın konudan beş yeni kart oluşturma",
+    "Şu an seçili PDF’den beş yeni kart hazırla desem?",
+    "Bilge seçtiğim PDF’den yeni beş kart ve bir podcast hazırla",
+    "Yanlış yaptığım sorulardan 5 kartı çıkar",
+    "Yanlışlarımdan 5 yeni kartı çıkar",
+    "Yedi veya sekiz yeni kart yapalım",
+    "Üç değil beş yeni kart yapalım",
+  ])("işleme çevrilmez · %s",async text=>{
+    const h = turnHarness({llm:[{text:["Nasıl ilerlemek istersin?"]}]});
+    const events = await run(h,baseInput({
+      deckOperationId:operation, history, source,
+      audioParts:[new File([text],"komut.wav",{type:"audio/wav"})],
+    }));
+    expect(events.some(e=>e.t==="deck_request")).toBe(false);
+  });
+});
+
+describe("Bilge · yeni öğrenci ifadelerinde doğru kaynak ve alt sınır", () => {
+  const operation = "00000000-0000-4000-8000-000000000016";
+  const history = [{role:"user" as const, text:"Mitoz bölünmeyi anlatır mısın?"}];
+  const source = {mode:"only" as const, documentIds:["d"], documentNames:{d:"Ders.pdf"}};
+
+  it.each([
+    ["Bu dersten bana üç kart hazırla.", "ders", 3],
+    ["Şu anki dersle ilgili beş tane çalışma kartı yapar mısın?", "ders", 5],
+    ["Şimdi işlediğimiz dersten 3 kart çıkar.", "ders", 3],
+    ["Seçtiğim PDF'den beş kart hazırla.", "pdf", 5],
+    ["Şu an seçili olan PDF'yi kullanıp 3 kart yap.", "pdf", 3],
+    ["Yanlışlarımdan üç tane tekrar kartı çıkar.", "defter", 3],
+    ["Yanlış yaptığım sorulardan bana 5 kart hazırlar mısın?", "defter", 5],
+    ["Fotosentezle ilgili beş kart oluştur.", "konu", 5],
+    ["Şu an seçili olan PDF’yi kullanıp beş kart hazırla.", "pdf", 5],
+    ["Yanlışlarımdan beş tane tekrar kartı çıkar.", "defter", 5],
+  ] as const)("kaynağı korur, üçü beşe yuvarlamaz · %s", async (text, scope, count) => {
+    const { readDeckCommand, readPdfDeckCommand, resolveDeckTopic } = await import("@/lib/tutor/deck-intent");
+    const pdf = scope === "pdf";
+    const command = pdf ? readPdfDeckCommand(text) : readDeckCommand(text);
+    expect(command).toEqual({
+      kind:"flashcards", count,
+      topic:scope === "konu" ? "Fotosentez" : scope === "defter" ? "Yanlışlar Defteri · Açık konular" : null,
+      ...(scope === "defter" ? {fromMistakes:true} : {}),
+    });
+    if (scope === "ders") expect(resolveDeckTopic(command!, history)).toBe(history[0].text);
+    const h = turnHarness();
+    const events = await run(h,baseInput({
+      deckOperationId:operation, history, ...(pdf ? {source} : {}),
+      audioParts:[new File([text],"komut.wav",{type:"audio/wav"})],
+    }));
+    expect(h.llmCalls).toHaveLength(0);
+    const offers = events.filter(e => e.t === "deck_request");
+    if (count === 3) {
+      expect(offers).toHaveLength(0);
+      expect(events.at(-1)).toMatchObject({t:"done",text:expect.stringContaining("4 ile 25")});
+    } else {
+      expect(offers).toEqual([{t:"deck_request",request:{
+        message:text, operationId:operation, history:pdf || scope==="defter" ? [] : history,
+        ...(pdf ? {documentId:"d"} : {}),
+      }}]);
+    }
+  });
+
+  it.each([
+    "Bu dersten üç kart yap, yok vazgeçtim.",
+    "PDF'den beş kart istemiştim ama artık gerek yok.",
+    "Bu dersten üç kart yeter mi sence?",
+    "Yanlışlarımdan beş kart hazırlamış mıydın?",
+    "Arkadaşım bana “Bu dersten üç kart çıkar” dedi.",
+    "“PDF'den beş kart hazırla” dersem ne olur?",
+    "Yanlışlarımdan üç kart yapma.",
+    "Fotosentezle ilgili beş kart istemiyorum.",
+    "Yanlışlarımdan beş tekrar kartını çıkar.",
+    "Yanlışlar defterimden beş kartı çıkar.",
+  ])("teklif açmaz · %s", async text => {
+    const h = turnHarness({llm:[{text:["Nasıl ilerleyelim?"]}]});
+    const events = await run(h,baseInput({
+      deckOperationId:operation, history,
+      audioParts:[new File([text],"komut.wav",{type:"audio/wav"})],
+    }));
+    expect(events.some(e => e.t === "deck_request")).toBe(false);
+  });
+});
+
+it.each([
+  ["Çözelti hacmi değil, deney sıcaklığı kaç?", "Çözelti hacmi: 250 mL. Deney sıcaklığı: 23 °C.",
+    "Çözelti hacmi: 500 mL. Deney sıcaklığı: 23 °C.", "23 °C", "250 mL"],
+  ["Notlarımda çözelti hacmi kaç?", "Deney A\nÇözelti hacmi: 250 mL.", "Deney B\nÇözelti hacmi: 500 mL.", "Hangi deneyi", "farklı değerler"],
+  ["Notlarımda eğim formülü nedir?", "Eğim = Δx/Δy", "Eğim = Δy/Δx", "Pay ve payda", "OpenStax"],
+])("K087 · sesli turda yalnız istenen bağlamı yanıtlar · %s", async (question, first, second, expected, excluded) => {
+  const docs = [
+    { documentId: "a", documentName: "Bir.pdf", pageNumber: 6, content: first },
+    { documentId: "b", documentName: "İki.pdf", pageNumber: 2, content: second },
+  ];
+  const h = turnHarness({ searchDocuments: async () => docs });
+  const events = await run(h, baseInput({ source: { mode: "only", documentIds: ["a", "b"] }, audioParts: [new File([question], "not.wav", { type: "audio/wav" })] }));
+  expect(events.at(-1)).toMatchObject({ t: "done", text: expect.stringContaining(expected) });
+  expect(JSON.stringify(events.filter(e => e.t === "card" || e.t === "done"))).not.toContain(excluded);
+  if (first.includes("Δ")) {
+    const board = events.find(e => e.t === "card")?.card.body;
+    expect(board).toContain("Bir.pdf · s. 6 · Δx/Δy");
+    expect(board).toContain("İki.pdf · s. 2 · Δy/Δx");
+  }
+  expect(h.llmCalls).toHaveLength(0);
+  expect(h.searchWeb).not.toHaveBeenCalled();
 });

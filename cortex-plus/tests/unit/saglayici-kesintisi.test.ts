@@ -15,6 +15,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(), createServiceCl
 
 import {
   guardedFetch,
+  failoverModel,
   isQuotaExhaustedError,
   markProviderQuotaSeen,
   PROVIDER_QUOTA_LIVE_MS,
@@ -147,4 +148,21 @@ describe("sunucu uçları sözleşmesi", () => {
     expect(read("src/lib/learning/node/generation.ts")).toContain('errorResponse(status, code, { refunded: true })');
     expect(read("src/lib/api/guards.ts")).toContain('if (code === "generation_failed" && providerQuotaLive())');
   });
+});
+
+it("yalnız başarılı yedek yanıtı bir kez bildirir ve ders bağlamını korur", async () => {
+  const messages = [{ role:"system", content:"Öğretmen Bilge. Konu kesirler." },{ role:"user", content:"Neden?" }];
+  const body = JSON.stringify({ model:"gpt-6-luna", messages });
+  const backup = vi.fn();
+  const inner = vi.fn().mockResolvedValueOnce(new Response(null,{status:503}))
+    .mockResolvedValueOnce(new Response("hazır",{status:200}));
+  const response = await guardedFetch(inner as never, null, backup)(URL_CHAT,{method:"POST",body});
+  expect(response.ok).toBe(true);
+  expect(JSON.parse(inner.mock.calls[1]![1].body).messages).toEqual(messages);
+  expect(backup).toHaveBeenCalledTimes(1);
+  expect(backup).toHaveBeenCalledWith(failoverModel());
+  const down = vi.fn(async () => new Response(null,{ status:503 }));
+  await guardedFetch(down as never,null,backup)(URL_CHAT,{method:"POST",body});
+  expect(down).toHaveBeenCalledTimes(2);
+  expect(backup).toHaveBeenCalledTimes(1);
 });

@@ -1,4 +1,7 @@
-import { changePage, type BoardPages } from "./board-pages";
+import { newStudioRequest, voiceFocus } from "./voice-topic";
+import { readBoardCommand } from "./board-command";
+import { boardSignLine, REPHRASE_LINE } from "./lesson-point";
+import { changePage, visibleLesson, type BoardPages } from "./board-pages";
 import { TRANSCRIPT_MAX_TURNS, type BoardCard } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
 import { formatElapsed } from "@/lib/tutor/realtime/session-info";
@@ -77,6 +80,8 @@ export function boardItems(card: BoardCard): string[] {
 
 /** Görüşmenin görünen sözleri: öğrencinin son iki sözü (altyazı) ve öğretmenin son sözü. */
 export type CallLines = BoardPages & {
+  /** The quoted row stays on its own board until the learner makes a choice. */
+  focus?: { step: string; answered: boolean };
   /** Yalnız bu görüşmenin son satırları. Kapatılırken kaydedilen metni değiştirmez. */
   recent?: TranscriptUpdate[];
   /** Sadece son soruya ait kart. Yeni söz kabul edilir edilmez eski kart ayrılır. */
@@ -94,7 +99,7 @@ export const EMPTY_CALL_LINES: CallLines = { previousUser: null, lastUser: null,
  * Söz güncellemesini görüşmenin satırlarına işler (saf). Boş metinle kesinleşen öğrenci satırı (yankı, gürültü) düşer;
  * öğretmenin aynı kimlikli sözü büyür.
  */
-export function applyCallUpdate(lines: CallLines, update: TranscriptUpdate, userIds: string[]): { lines: CallLines; userIds: string[] } {
+export function applyCallUpdate(lines: CallLines, update: TranscriptUpdate, userIds: string[], selected?: string | null): { lines: CallLines; userIds: string[] } {
   const recent = (lines.recent ?? []).slice();
   const index = recent.findIndex((line) => line.id === update.id && line.role === update.role);
   const wasFinal = index >= 0 && recent[index]?.final;
@@ -104,7 +109,20 @@ export function applyCallUpdate(lines: CallLines, update: TranscriptUpdate, user
   } else if (update.final && index >= 0) recent.splice(index, 1);
   if (update.role === "user" && update.final && (!wasFinal || lines.lastUser !== update.text.trim())) {
     if (update.text.trim()) {
-      lines = { ...lines, ...changePage(lines, update), currentCard: undefined };
+      // Interim microphone text is not a new page. Resolve against the last
+      // audible board, even when a draft of this same turn has already arrived.
+      const prior = index < 0 ? lines : { ...lines, recent: lines.recent?.slice(0, index) };
+      const lesson = visibleLesson(prior, prior.currentCard ?? null);
+      const changed = lesson && voiceFocus(update.text, [{ role: "user", text: lesson.question }]).changed;
+      const step = !update.uncertain && lesson && !changed && !newStudioRequest(update.text) && !readBoardCommand(update.text) && (selected ||
+        (update.text === REPHRASE_LINE && lines.focus?.step) ||
+        boardSignLine(update.text, lesson, lesson.card ? boardItems(lesson.card) : []));
+      const page = changePage(prior, update);
+      if (step && lesson && !page.cleared) {
+        lines = { ...lines, pinned: lesson, focus: { step, answered: false }, currentCard: undefined };
+      } else {
+        lines = { ...lines, ...page, focus: lines.focus && page.pinned === lines.pinned && page.pinned ? lines.focus : undefined, currentCard: undefined };
+      }
     }
   }
   lines = { ...lines, recent: recent.slice(-TRANSCRIPT_MAX_TURNS) };
@@ -121,6 +139,9 @@ export function applyCallUpdate(lines: CallLines, update: TranscriptUpdate, user
     if (userIds[userIds.length - 1] === update.id) return { lines: { ...lines, lastUser: text }, userIds };
     const nextIds = [...userIds.filter((id) => id !== update.id), update.id].slice(-2);
     return { lines: { ...lines, previousUser: lines.lastUser, lastUser: text }, userIds: nextIds };
+  }
+  if (lines.focus && update.final && update.text.trim() && !update.interrupted) {
+    lines = { ...lines, focus: { ...lines.focus, answered: true } };
   }
   const teacher = { id: update.id, text: update.text.trim(), upcoming: (update.upcoming ?? "").trim(), final: update.final };
   return { lines: { ...lines, teacher }, userIds };

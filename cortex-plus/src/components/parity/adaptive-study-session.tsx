@@ -1,7 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 type GovernorAction = {
@@ -90,6 +90,27 @@ export function AdaptiveStudySession({
     null,
   );
 
+  const activeMs = useRef<() => number>(() => 0);
+  useEffect(() => {
+    if (!content?.question || !lessonOpen || loading || contentLoading) return;
+    let start = document.hidden ? null : performance.now();
+    let shown = 0;
+    const update = () => {
+      const now = performance.now();
+      if (start != null) shown += now - start;
+      start = document.hidden ? null : now;
+    };
+    activeMs.current = () => {
+      update();
+      return Math.min(3600000, Math.max(0, Math.round(shown)));
+    };
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      activeMs.current = () => 0;
+    };
+  }, [content, lessonOpen, loading, contentLoading]);
+
   const loadContent = useCallback(
     async (sess: SessionPayload, act: GovernorAction, misconception?: string | null) => {
       setContentLoading(true);
@@ -170,10 +191,16 @@ export function AdaptiveStudySession({
         body: JSON.stringify({
           examPrepId: prepId,
           sessionId: session.id,
+          decisionTraceId: action?.decisionTraceId,
           ...extra,
         }),
       });
       const data = await res.json().catch(() => null);
+      if (res.status === 409 && data?.error === "stale_version") {
+        await start();
+        setStepNote("Başka bir ekranda soru değişti. Son kayıt açıldı.");
+        return false;
+      }
       if (!res.ok || !data?.ok) {
         setActionError({ message: "Sıradaki adım şu an alınamadı.", retry });
         return false;
@@ -195,7 +222,7 @@ export function AdaptiveStudySession({
     if (!session || !action || !content?.question) return;
     setSubmitting(true);
     setStepNote(null);
-    const idempotencyKey = `${session.id}:${action.decisionTraceId}:${Date.now()}`;
+    const idempotencyKey = `${session.id}:${action.decisionTraceId}`;
     try {
       const res = await fetch("/api/adaptive/session/evidence", {
         method: "POST",
@@ -209,6 +236,7 @@ export function AdaptiveStudySession({
           topicKey: action.topicKey,
           studentAnswer: answer,
           difficulty: action.difficulty,
+          activeAnswerMs: activeMs.current(),
           independent: true,
           hintUsed: false,
           transfer: Boolean(content.question.transfer),
@@ -226,8 +254,11 @@ export function AdaptiveStudySession({
             data.misconceptionTag ?? null,
           );
         }
+      } else if (res.status === 409 && data.error === "stale_version") {
+        await start();
+        setStepNote("Başka bir ekranda soru değişti. Son kayıt açıldı.");
       } else {
-        setStepNote("Cevap kaydedilemedi; tekrar dene.");
+        setStepNote("Cevap kaydedilemedi. Tekrar dene.");
       }
     } catch {
       setStepNote("Bağlantı sorunu; cevabın kaydedilemedi, tekrar dene.");
@@ -276,8 +307,7 @@ export function AdaptiveStudySession({
     }
     setStepNote(null);
     const ok = await refreshNext({
-      lastAnswerCorrect: kind === "harder" ? true : null,
-      hintCount: kind === "easier" ? 1 : 0,
+      ...(kind === "harder" || kind === "easier" ? {practiceDirection:kind} : {}),
     });
     if (ok) setStepNote("Tercihin kaydedildi; plan bozulmadan devam ediyoruz.");
   }

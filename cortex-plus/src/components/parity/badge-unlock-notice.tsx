@@ -1,6 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
+import { readFeedbackPrefs, useFeedbackPrefs } from "@/lib/feedback/prefs";
 import { useAutoLayer } from "@/lib/ui/use-auto-layer";
 import { useEffect, useState } from "react";
 import type { BadgeJourney, BadgeState } from "@/lib/gamification/badges";
@@ -52,6 +53,7 @@ export function BadgeUnlockNotice({
   onOpenBadges: () => void;
   onJourney?: (journey: BadgeJourney) => void;
 }) {
+  const [prefs] = useFeedbackPrefs();
   const [badge, setBadge] = useState<BadgeState | null>(null);
   const [unlockedIds, setUnlockedIds] = useState<string[]>([]);
 
@@ -71,7 +73,7 @@ export function BadgeUnlockNotice({
       const next = newestUnseenBadge(journey, seen);
       // İlk bakış: geçmiş rozetler sessizce görüldü sayılır. Yeni rozet ancak gösterilince görüldü sayılır (P1: sıra
       // vermezse bir sonraki oturumda yeniden duyurulur).
-      if (!next) {
+      if (!next || readFeedbackPrefs().celebrations === false) {
         writeSeen([...new Set([...(seen ?? []), ...unlocked])]);
         return;
       }
@@ -88,14 +90,15 @@ export function BadgeUnlockNotice({
     layer.release();
   }
   // Kendiliğinden açılan katmanların tek sırasından (P1): ilk ekranda açılmaz, oturumda tek katman.
-  const layer = useAutoLayer("badge_unlock", Boolean(badge), () => close());
+  const allowed = Boolean(badge) && prefs.celebrations !== false;
+  const layer = useAutoLayer("badge_unlock", allowed, () => close());
   useEffect(() => {
     if (layer.granted && unlockedIds.length) writeSeen(unlockedIds);
   }, [layer.granted, unlockedIds]);
 
-  useEscapeKey(Boolean(badge) && layer.granted, close);
+  useEscapeKey(allowed && layer.granted, close);
 
-  if (!badge || !layer.granted) return null;
+  if (!allowed || !badge || !layer.granted) return null;
 
   return (
     <div

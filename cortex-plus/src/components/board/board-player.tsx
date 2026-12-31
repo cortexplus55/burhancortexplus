@@ -10,6 +10,7 @@ import {
   Download,
   FileStack,
   MoreHorizontal,
+  NotebookPen,
   Pause,
   Pencil,
   Play,
@@ -61,7 +62,11 @@ export type BoardPlayerProps = {
   /** Kapat düğmesi (verilmezse `closeHref` bağlantısı). */
   onClose?: () => void;
   onInterrupt?: () => void;
+  onOpenNotebook?: (beat:number) => void;
+  savedStep?: number;
   suspended?: boolean;
+  /** Kredi yetmeyen takip sorusundan ücretsiz dönüşte son satırda bekle. */
+  resumeAtEnd?: boolean;
   /** PNG ve hikâye kartı (tarayıcıda tuval). */
   onExport?: (kind: "png" | "story", model: BoardModel, extras: readonly BoardElement[]) => void;
   /** Örnek tahta rozeti. */
@@ -119,9 +124,13 @@ const LETTERS = ["A", "B", "C"];
 /** Öğrenci tahtayı kendisi kaydırınca kalem izlemesinin bekleme süresi. */
 const USER_SCROLL_HOLD_MS = 4_000;
 
-export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel, note, onFollowUp, onClose, onInterrupt, suspended = false, onExport, demo = false, notice = null }: BoardPlayerProps) {
+export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel, note, onFollowUp, onClose, onInterrupt, onOpenNotebook, savedStep, suspended = false, resumeAtEnd = false, onExport, demo = false, notice = null }: BoardPlayerProps) {
   const playbackRef = useRef<BoardPlayback | null>(null);
-  if (!playbackRef.current) playbackRef.current = new BoardPlayback(model, { sound: audio !== null, reducedMotion: prefersReduced() });
+  if (!playbackRef.current) {
+    playbackRef.current = new BoardPlayback(model, { sound: audio !== null, reducedMotion: prefersReduced() });
+    if (resumeAtEnd) playbackRef.current.finishNow();
+  }
+  const [audioRequested, setAudioRequested] = useState(!resumeAtEnd);
   const playback = playbackRef.current;
   const [ui, setUi] = useState<UiState>(() => uiFrom(playback.state));
   const [captions, setCaptions] = useState(true);
@@ -143,7 +152,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const askHeadingRef = useRef<HTMLParagraphElement | null>(null);
-  const noteSentRef = useRef(false);
+  const noteSentRef = useRef(resumeAtEnd);
   const menuId = useId();
 
   const reactionElements = useMemo(() => {
@@ -208,7 +217,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
   }, [model.beats, playback]);
 
   useEffect(() => {
-    if (!audio) return;
+    if (!audio || !audioRequested) return;
     const loader = new BoardAudioLoader(model.speech, "tracks" in audio
       ? async (ids) => Object.fromEntries(ids.map((id) => [id, audio.tracks[id] ?? null]))
       : boardAudioFetcher(audio, model.speech));
@@ -229,7 +238,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
       playingSpeechRef.current = null;
       boardAudioElement()?.pause();
     };
-  }, [audio, model.speech, playback, playSpeech, currentSpeechId]);
+  }, [audio, audioRequested, model.speech, playback, playSpeech, currentSpeechId]);
 
   const handleEvents = useCallback(
     (events: PlaybackEvent[]) => {
@@ -313,7 +322,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
     if (!stage) return;
     const renderer = createBoardRenderer({ stage, pen: penRef.current, geometry: () => geometryRef.current });
     rendererRef.current = renderer;
-    handleEvents(playback.start());
+    if (!resumeAtEnd) handleEvents(playback.start(savedStep));
     let frame = 0;
     let last = 0;
     const step = (now: number) => {
@@ -332,7 +341,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
       renderer.destroy();
       rendererRef.current = null;
     };
-  }, [model, playback, handleEvents, followPen]);
+  }, [model, playback, handleEvents, followPen, resumeAtEnd, savedStep]);
 
   useEffect(() => {
     rendererRef.current?.refresh();
@@ -372,6 +381,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
         else playSpeech(id);
       }
     } else if (playback.state.status === "ended") {
+      setAudioRequested(true);
       handleEvents(playback.replay());
     } else {
       playback.pause();
@@ -411,6 +421,7 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
     userScrollAtRef.current = 0;
     const viewport = viewportRef.current;
     if (viewport && typeof viewport.scrollTo === "function") viewport.scrollTo({ top: 0, left: 0 });
+    setAudioRequested(true);
     handleEvents(playback.replay());
     setUi(uiFrom(playback.state));
   }, [handleEvents, playback]);
@@ -574,6 +585,16 @@ export function BoardPlayer({ model, teacherName, audio, closeHref, returnLabel,
           </button>
           {menuOpen ? (
             <div ref={menuRef} id={menuId} role="menu" className="cx-board-menu">
+              {onOpenNotebook && (
+                <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => {
+                  setMenuOpen(false);
+                  menuButtonRef.current?.focus();
+                  if (!paused && !ended) togglePlay();
+                  onOpenNotebook(playback.state.status === "ended" ? model.beats.length : playback.state.beat);
+                }}>
+                  <NotebookPen aria-hidden /> Matematik defteri
+                </button>
+              )}
               <button type="button" role="menuitem" onClick={replay} data-board-replay>
                 <RotateCcw aria-hidden /> {BOARD_COPY.replay}
               </button>

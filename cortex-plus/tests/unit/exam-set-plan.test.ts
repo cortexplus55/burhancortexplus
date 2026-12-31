@@ -82,14 +82,16 @@ describe("sınav seti: yol öğrencinin listesiyle kurulur", () => {
     expect([...new Set(lessonOrder)]).toEqual(TITLES);
     // Bir konunun bütün işleri, sonraki konunun dersinden önce gelir (kilitli yol sırayla açılır).
     const ordered = [...schedule.sessions].sort((a, b) => a.sortOrder - b.sortOrder);
-    const topicRuns = ordered.filter((s) => s.role !== "mock").map((s) => s.topicId);
+    const topicRuns = ordered.filter((s) => s.role !== "mock" && s.kind !== "flashcards").map((s) => s.topicId);
     const firstSeen = topicRuns.filter((id, index) => topicRuns.indexOf(id) === index);
     expect(firstSeen).toEqual(topics.map((topic) => topic.id));
     for (const id of firstSeen) {
       const at = topicRuns.map((value, index) => (value === id ? index : -1)).filter((index) => index >= 0);
       expect(at[at.length - 1]! - at[0]!).toBe(at.length - 1);
     }
-    expect(ordered[ordered.length - 1]!.role).toBe("mock");
+    expect(ordered[ordered.length - 2]!.role).toBe("mock");
+    expect(ordered[ordered.length - 1]!).toMatchObject({ kind: "flashcards", role: "review", dayIndex: 25 });
+    expect(ordered.filter(s => s.kind === "flashcards")).toHaveLength(1);
     expect(ordered.map((s) => s.sortOrder)).toEqual(ordered.map((_, index) => index));
   });
 

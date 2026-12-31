@@ -46,3 +46,45 @@ describe("Sınavsız dersin gerçek kayıt geçişleri", () => {
     expect(advance(p, application, answer("Mektup."), now)).toMatchObject({ answers: { apply: { correct: true } } });
   });
 });
+
+it("ışığın görevi için karışan rolü tanır, başka cümleye yanlış yazmaz",()=>{
+  const p=sample(example);
+  for (const [text, clue] of [["Bence enerjiyi su veriyor.","Su"],["Işık şekere dönüşüyor diye düşündüm.","şeker"]]){
+    const miss=advance(p,application,answer(text),now) as Checkpoint;
+    expect(miss).toMatchObject({phase:"repair",answers:{apply:{correct:false}}});
+    const feedback=view(p,miss,now).feedback;
+    expect(feedback).toContain(clue);
+    expect(feedback).toContain("Bir fırında");
+  }
+  for(const text of ["Bence enerjiyi güneş ışığı veriyor.","Bitki enerjisini ışıktan alıyor."])
+    expect(advance(p,application,answer(text),now)).toMatchObject({answers:{apply:{correct:true}}});
+  for(const text of ["Benim için su enerji sağlar yazan soru zor.", "Hangi kitapta ışık şekere dönüşüyor yazıyor", "Su enerji sağlar demedim","Işık su sağlar mı?", "Su enerji sağlar ama emin değilim"])
+    expect(advance(p,application,answer(text),now)).toBe("unclear");
+});
+
+it("K014 • ikinci hatada örneği değiştirir, ertesi gün yardım ve önceki cevap görünmez", () => {
+  const p = sample(example);
+  const first = advance(p, application, answer("Su enerji sağlar."), now) as Checkpoint;
+  expect(view(p, first, now).feedback).toContain("fırında");
+  const retry = advance(p, first, { action: "next", revision: 3, requestId: randomUUID() }, now) as Checkpoint;
+  const done = advance(p, retry, answer("Karbondioksit enerji sağlar.", 4), now) as Checkpoint;
+  const result = view(p, JSON.parse(JSON.stringify(done)), now + DAY - 1);
+  expect(result).toMatchObject({ phase: "result", outcomes: { apply: false, retry: false }, evidence: "none" });
+  expect(result.feedback).toMatch(/Karbondioksit.*oyuncak/iu);
+  expect(result.feedback).not.toContain("fırında");
+  const later = view(p, done, now + DAY);
+  expect(later.prompt).toBe(p.transfer.check.prompt);
+  expect(later.feedback).toBeUndefined();
+  expect(later.outcomes).toBeUndefined();
+});
+
+it("K013 • kaynakla eş anlamlı enerji cümlelerini tanır, ters veya çelişkili yargılara puan yazmaz", () => {
+  const p = sample(example);
+  for (const text of ["Bitki ışığı enerji kaynağı olarak kullanır.", "Enerji kaynağı ışıktır.", "Bence ışık bitkiye enerji veriyor."]) {
+    expect(advance(p, application, answer(text), now)).toMatchObject({ answers: { apply: { correct: true } } });
+  }
+  for (const text of ["Işık enerji sağlar çünkü ışık şekere dönüşür.", "Bitki ışığı enerji kaynağı olarak kullanmaz.",
+    "Işık bitkiyi enerji kaynağı olarak kullanır.", "Enerji kaynağı ışıktır ama emin değilim."]) {
+    expect(advance(p, application, answer(text), now)).toBe("unclear");
+  }
+});

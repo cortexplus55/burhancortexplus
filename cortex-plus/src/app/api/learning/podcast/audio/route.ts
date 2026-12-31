@@ -1,12 +1,13 @@
+import { requiresStudioReceipt, studioPodcastAccess } from "@/lib/learning/studio-podcast-settlement";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
-import { synthesizeCharged, synthesizeIncluded, synthesizeShared, type AudioTrack } from "@/lib/learning/audio-cache";
+import { cachedAudioOnly, synthesizeCharged, synthesizeIncluded, synthesizeShared, type AudioTrack } from "@/lib/learning/audio-cache";
 import { isOwnedPodcastScript } from "@/lib/learning/podcast-ownership";
 import { isSharedPodcastScript, sharedBudgetAllows } from "@/lib/content-pool/shared-media";
 import { podcastLineSpeech } from "@/lib/learning/podcast-speech";
 import { flattenLines, normalizeChapters } from "@/lib/learning/podcast-script";
-import { MAX_PODCAST_AUDIO_CHARS, MAX_PODCAST_AUDIO_LINES, MAX_SPEECH_LINE_CHARS } from "@/lib/learning/podcast-audio-contract";
+import { podcastBufferEnd, MAX_PODCAST_AUDIO_CHARS, MAX_PODCAST_AUDIO_LINES, MAX_SPEECH_LINE_CHARS } from "@/lib/learning/podcast-audio-contract";
 import { durationVerdict, stampChapterDurations, sumDurationMs } from "@/lib/learning/podcast-duration";
 import { PODCAST_LENGTHS, type PodcastLength } from "@/lib/learning/podcast-formats";
 
@@ -25,10 +26,15 @@ export const maxDuration = 300;
  */
 
 const bodySchema = z.object({
-  chapters: z.array(z.unknown()).min(1).max(10),
+  cachedOnly: z.literal(true).optional(),
+  savedPodcastId: z.string().uuid().optional(),
+  chapters: z.array(z.unknown()).min(1).max(10).optional(),
   stream: z.boolean().optional(),
+  bufferFrom: z.number().int().min(0).max(MAX_PODCAST_AUDIO_LINES - 1).optional(),
   length: z.enum(PODCAST_LENGTHS).optional(),
-});
+}).refine(body => Boolean(body.savedPodcastId) !== Boolean(body.chapters))
+  .refine(body => !body.cachedOnly || (body.savedPodcastId && body.stream))
+  .refine(body => body.bufferFrom === undefined || (body.savedPodcastId && body.stream));
 
 function logMeasuredDuration(
   chapters: ReturnType<typeof normalizeChapters>,
@@ -57,7 +63,29 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
 
-  const chapters = normalizeChapters(parsed.data.chapters);
+  // Kütüphane kaydı açılırken ses her zaman ilk ücretin içindedir. Eski
+  // kayıtlarda yalnız "script" vardır, ilk cümle araması eşleşmeyebilir.
+  // İstemciden metin alma, öğrencinin tam kaydını yeniden oku. Okuma
+  // hatasını hiçbir zaman bağımsız, ücretli seslendirmeye dönüştürme.
+  const { savedPodcastId } = parsed.data;
+  let includedReceipt: string | undefined;
+  let source: unknown = parsed.data.chapters;
+  if (savedPodcastId) {
+    try {
+      const { data, error } = await guard.ctx.service.from("podcasts")
+        .select("chapters").eq("user_id", guard.ctx.userId).eq("id", savedPodcastId).maybeSingle();
+      if (error) return errorResponse(503, "audio_unavailable");
+      if (!data) return errorResponse(404, "not_found");
+      if (requiresStudioReceipt(data.chapters) &&
+          await studioPodcastAccess(guard.ctx.service, guard.ctx.userId, savedPodcastId, id => { includedReceipt = id; }) !== "ready") {
+        return errorResponse(409, "podcast_delivery_unverified");
+      }
+      source = data.chapters;
+    } catch {
+      return errorResponse(503, "audio_unavailable");
+    }
+  }
+  const chapters = normalizeChapters(source);
   if (!chapters.length) return errorResponse(400, "invalid_input");
 
   const lines = flattenLines(chapters);
@@ -67,22 +95,47 @@ export async function POST(request: Request) {
     return errorResponse(400, "invalid_input");
   }
 
+  const { bufferFrom } = parsed.data;
+  const end = bufferFrom === undefined ? lines.length : podcastBufferEnd(lines.length, bufferFrom);
+  if (end === null) return errorResponse(400, "invalid_input");
+
   const speech = lines.map((line) => ({ text: podcastLineSpeech(line), speaker: line.speaker }));
   if (speech.some((line) => line.text.length > MAX_SPEECH_LINE_CHARS) ||
       speech.reduce((sum, line) => sum + line.text.length, 0) > MAX_PODCAST_AUDIO_CHARS) {
     return errorResponse(400, "invalid_input");
   }
 
+  // A device bookmark replays a verified recording. A missing segment never
+  // authorizes a fresh synthesis, even when the original price included speech.
+  if (parsed.data.cachedOnly) {
+    if (!includedReceipt) return errorResponse(409, "podcast_delivery_unverified");
+    const cached = await cachedAudioOnly(guard.ctx.service, speech.slice(0,end)).catch(() => null);
+    if (!cached?.ok) return errorResponse(503, "audio_unavailable");
+    const event = {
+      type: end === lines.length ? "done" : "buffer",
+      creditsSpent: 0,
+      lines: cached.tracks.map((track,i) => ({
+        chapterIndex: lines[i].chapterIndex, speaker: lines[i].speaker, text: lines[i].text,
+        url: track.url, durationMs: track.durationMs,
+      })),
+    };
+    return new Response(JSON.stringify(event)+"\n", {
+      headers: {"Content-Type":"application/x-ndjson","Cache-Control":"private, no-store"},
+    });
+  }
+
   // Paylaşımlı ünite podcast'i: kredi yok, maliyet SHARED_CONTENT_MEDIA; tavan doluysa öğrencinin podcast'i gibi.
-  const shared =
+  const shared = !savedPodcastId &&
     (await isSharedPodcastScript(guard.ctx.service, lines).catch(() => false)) &&
     (await sharedBudgetAllows(guard.ctx.service, "podcast").catch(() => false));
-  const owned = shared ? false : await isOwnedPodcastScript(guard.ctx.service, guard.ctx.userId, lines).catch(() => false);
+  const owned = Boolean(savedPodcastId) ||
+    (!shared && await isOwnedPodcastScript(guard.ctx.service, guard.ctx.userId, lines).catch(() => false));
   const synthesize: typeof synthesizeCharged = (...args) =>
     shared ? synthesizeShared(...args) : owned ? synthesizeIncluded(...args) : synthesizeCharged(...args);
 
+  const attribution = savedPodcastId ? { includedReceipt, includedOperation: "podcast:" + savedPodcastId } : undefined;
   if (!parsed.data.stream) {
-    const result = await synthesize(guard.ctx.service, guard.ctx.userId, speech);
+    const result = await synthesize(guard.ctx.service, guard.ctx.userId, speech, attribution);
     if (!result.ok && result.reason === "insufficient_credits") {
       return creditRefusalResponse(result);
     }
@@ -107,7 +160,7 @@ export async function POST(request: Request) {
   }
 
   const encoder = new TextEncoder();
-  // İstemci yavaş parçayı bırakıp yeniden isteyebilir (19 Kasım 2026, Faz 1-A §4.2). Akış kapandıktan sonra yazmak
+  // Tam senaryo isteyen eski istemci yavaş parçayı bırakıp yeniden isteyebilir (19 Kasım 2026, Faz 1-A §4.2). Akış kapandıktan sonra yazmak
   // atar ve sentezi ortada düşürürdü; sentez sürer, satırlar önbelleğe girer, yeniden istek aynı anahtarla onları bekler
   // (`waitForInFlightAudio`), kredi ikinci kez yazılmaz.
   let streamOpen = true;
@@ -125,8 +178,12 @@ export async function POST(request: Request) {
           console.warn("podcast_audio_client_gone", { code: closed instanceof Error ? closed.name : "closed" });
         }
       };
-      let ready = 0;
+      let ready = bufferFrom ?? 0;
       const result = await synthesize(guard.ctx.service, guard.ctx.userId, speech, {
+        ...attribution,
+        ...(bufferFrom === undefined ? {} : {
+          playback: { from: bufferFrom, end, stopped: () => !streamOpen || request.signal.aborted },
+        }),
         onTrack: (index, track: AudioTrack) => {
           ready += 1;
           const line = lines[index];
@@ -148,6 +205,17 @@ export async function POST(request: Request) {
         send({ type: "error", code: "INSUFFICIENT_CREDITS", required: result.required, available: result.available, deficit: result.deficit });
       } else if (!result.ok) {
         send({ type: "error", code: "audio_unavailable" });
+      } else if (bufferFrom !== undefined && result.tracks.length < lines.length) {
+        send({
+          type: "buffer",
+          lines: result.tracks.map((track, index) => ({
+            chapterIndex: lines[index].chapterIndex,
+            speaker: lines[index].speaker,
+            text: lines[index].text,
+            url: track.url,
+            durationMs: track.durationMs,
+          })),
+        });
       } else {
         const measured = logMeasuredDuration(
           chapters,

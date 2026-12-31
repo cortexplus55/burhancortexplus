@@ -97,6 +97,7 @@ export function pcm16FromBase64(value: string): Int16Array {
 }
 
 export type PlaybackHandlers = {
+  onBuffering?: (waiting: boolean) => void;
   /** Çalmaya başladı; süre biliniyorsa (ms, hız dahil). */
   onStart: (durationMs: number | null) => void;
   onEnd: () => void;
@@ -116,6 +117,7 @@ export type PlaybackSink = {
 };
 
 export type QueueEvents = {
+  onBuffering?: () => void;
   onStart: (key: string, durationMs: number | null) => void;
   onEnd: (key: string) => void;
   /** Sesi olmayan cümle sırası geldi: metni beklemeden gösterilir. */
@@ -135,6 +137,7 @@ export class SentenceAudioQueue {
   private stop: (() => void) | null = null;
   private current: string | null = null;
   private repeating = false;
+  private waiting = false;
   private epoch = 0;
   private rate = 1;
   private held = false;
@@ -151,6 +154,10 @@ export class SentenceAudioQueue {
 
   get replaying(): boolean {
     return this.repeating;
+  }
+
+  get buffering(): boolean {
+    return this.waiting;
   }
 
   get playingKey(): string | null {
@@ -247,6 +254,7 @@ export class SentenceAudioQueue {
     this.stop = null;
     this.current = null;
     this.repeating = false;
+    this.waiting = false;
     this.entries.clear();
     this.filler = null;
     this.next = 0;
@@ -285,6 +293,7 @@ export class SentenceAudioQueue {
 
   private start(key: string, clip: AudioClip | PcmStream, ordered: boolean, replay = false): void {
     const epoch = this.epoch;
+    this.waiting = false;
     this.repeating = replay;
     this.current = key;
     this.forgetLast();
@@ -301,6 +310,7 @@ export class SentenceAudioQueue {
         this.entries.delete(this.next);
         this.next += 1;
       }
+      if (failed) this.forgetLast();
       if (key !== FILLER_KEY) {
         if (failed) this.events.onSkip(key);
         else this.events.onEnd(key);
@@ -311,6 +321,11 @@ export class SentenceAudioQueue {
       if (this.current === null) this.repeating = false;
     };
     const handlers: PlaybackHandlers = {
+      onBuffering: waiting => {
+        if (epoch !== this.epoch || settled || this.waiting === waiting) return;
+        this.waiting = waiting;
+        this.events.onBuffering?.();
+      },
       onStart: (durationMs) => {
         if (epoch !== this.epoch || settled) return;
         if (key !== FILLER_KEY) this.events.onStart(key, durationMs);
@@ -393,7 +408,8 @@ export function primeVoiceEngine(): void {
     if (stream && stream.state !== "running" && !streamHeld) void stream.resume().catch(() => undefined);
   }
   const audio = audioElement();
-  if (!audio || !audio.paused || heldClip) return;
+  // A call can pause the element without a user hold. Keep its source and position.
+  if (!audio || !audio.paused || heldClip || audio.onplaying) return;
   try {
     audio.src = silentWavUrl();
     void audio.play().catch(() => undefined);
@@ -517,6 +533,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
       sources.add(source);
       source.onended = () => {
         sources.delete(source);
+        if (!stopped && !finished && !sources.size && !stream.ended) handlers.onBuffering?.(true);
         finish();
       };
       if (!started) {
@@ -526,6 +543,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
       }
     }
     stream.take();
+    if (sources.size) handlers.onBuffering?.(false);
     finish();
   };
   const stop = () => {
@@ -581,6 +599,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
   // çıkışı durdurabilir. Bekleyen örnekleri koru, başlamış sesi tekrarlama.
   const recover = (): void => {
     if (!active || stopped || finished || streamHeld) return;
+    if (context.state !== "running" && started) handlers.onBuffering?.(true);
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     // Bazı WebView'lar görünürlük olayından önce çıkışı kendisi uyandırır.
     if (context.state === "running") return play();
@@ -603,6 +622,7 @@ function playPcmStream(stream: PcmStream, handlers: PlaybackHandlers, controls: 
   controls.resume = () => {
     if (!streamHeld) return;
     streamHeld = false;
+    if (started) handlers.onBuffering?.(true);
     begin(true);
   };
   begin(false);
@@ -670,12 +690,24 @@ function mediaSink(controls: Controls): PlaybackSink {
         heldClip = false;
         controls.pause = controls.resume = undefined;
         audio.onplaying = null;
+        audio.onwaiting = null;
+        audio.onpause = null;
+        if (typeof document !== "undefined") document.removeEventListener("visibilitychange", recover);
         audio.onended = null;
         audio.onerror = null;
         URL.revokeObjectURL(url);
       };
+      audio.onpause = () => {
+        // An OS interruption can fire pause without waiting. A late pause from
+        // the previous source must not stop the clock for a playing sentence.
+        if (audio.paused && !audio.ended && started && !stopped && !heldClip) handlers.onBuffering?.(true);
+      };
+      audio.onwaiting = () => {
+        if (started && !stopped && !heldClip) handlers.onBuffering?.(true);
+      };
       audio.onplaying = () => {
-        if (stopped || started || heldClip) return;
+        if (stopped || heldClip) return;
+        if (started) return handlers.onBuffering?.(false);
         started = true;
         const seconds = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null;
         handlers.onStart(seconds ? (seconds * 1000) / (rate || 1) : null);
@@ -702,6 +734,10 @@ function mediaSink(controls: Controls): PlaybackSink {
         };
         try { void audio.play().catch(rejected); } catch { rejected(); }
       };
+      const recover = () => {
+        if (document.visibilityState === "visible" && started && !stopped && !heldClip && audio.paused && !audio.ended) play();
+      };
+      if (typeof document !== "undefined") document.addEventListener("visibilitychange", recover);
       controls.pause = () => {
         heldClip = true;
         try { audio.pause(); } catch {
@@ -712,6 +748,7 @@ function mediaSink(controls: Controls): PlaybackSink {
       controls.resume = () => {
         if (!heldClip) return;
         heldClip = false;
+        if (started) handlers.onBuffering?.(true);
         play();
       };
       play();

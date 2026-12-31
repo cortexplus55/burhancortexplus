@@ -1,4 +1,6 @@
+import { studyAvailabilitySchema } from "@/lib/learning/study-availability";
 import { NextResponse, after } from "next/server";
+import { DRAFT_OWNER_HEADER } from "@/lib/learning/exam-wizard-draft";
 import { recordPendingMaterials } from "@/lib/learning/pending-materials";
 import { requestPendingAdvance } from "@/lib/learning/pending-windows";
 import { ensureTeacherAnalyses, loadPrepDocumentIds, TEACHER_ANALYSIS_WAIT_MS } from "@/lib/documents/teacher-analysis-run";
@@ -41,8 +43,10 @@ import { getProgram } from "@/lib/curriculum/registry";
 import { reportPrepError } from "@/lib/observability/prep-error";
 import { queuePrepJob } from "@/lib/learning/prep-jobs";
 import { PREP_SPINE_SHADOW_FLAG } from "@/lib/learning/spine/spine";
-import { orderOfficialUnits, type OrderableUnit } from "@/lib/curriculum/official-plan-order";
-import { officialUnitTopic, verifyPlannedUnits } from "@/lib/curriculum/official-setup";
+import type { OrderableUnit } from "@/lib/curriculum/official-plan-order";
+import { planOfficialUnits } from "@/lib/curriculum/official-plan-priority";
+import { subjectKeysForAlan } from "@/lib/curriculum/yks-alan";
+import { buildSetupTree, officialUnitTopic, verifyPlannedUnits } from "@/lib/curriculum/official-setup";
 import { applySetupWrites, runPrepSetupFinish, saveSetupFinish } from "@/lib/learning/prep-setup-finish";
 import {
   splitSetupWrites,
@@ -50,6 +54,7 @@ import {
   type SetupNodeWrite,
   type SetupTopicWrite,
 } from "@/lib/learning/prep-setup-split";
+import { readExamGoal, readProgramGoal } from "@/lib/learning/target-plan";
 import { linkScanResponsesToPrep, SCAN_LINK_MAX_TOKENS } from "@/lib/level-check/link-scan";
 
 
@@ -74,7 +79,16 @@ const prefsSchema = z
       .optional(),
     modalities: z.array(z.enum(["reading", "listening", "watching", "practice"])).max(4).optional(),
     language: z.enum(["tr", "en"]).optional(),
-    examTrack: z.enum(["tyt", "ayt", "yks", "kpss", "tus", "lgs", "ales", "uni"]).optional(),
+    examTermLanguage: z.literal("en").optional(),
+    examGoal: z.object({
+      exam: z.enum(["lgs", "kpss", "ales", "dgs", "yds", "tus", "dus"]),
+      value: z.number(),
+    }).optional(),
+    programGoal: z.object({
+      programId: z.string().min(1).max(64),
+      targetRank: z.number().int().min(1).max(9_999_999),
+    }).optional(),
+    examTrack: z.enum(["tyt", "ayt", "yks", "kpss", "tus", "lgs", "ales", "uni", "dus", "yds", "dgs"]).optional(),
     studyBand: z.enum(["ortaokul", "lise", "sinav", "universite"]).optional(),
     examOccasion: z.enum(["okul", "vize", "genel"]).optional(),
     /** Sınavın saati ve yeri (30 Ekim 2026, isteğe bağlı): göç yok, bu jsonb alanında durur. */
@@ -120,6 +134,24 @@ const prefsSchema = z
   })
   .optional();
 
+// Geçerli bir ünite başka sınava, alana veya oturuma ait olabilir.
+// Öğrenci konu/kazanım çıkarabilir. Kalanların tamamı seçilen ağaçta olmalı.
+function goalMatchesUnits(plan: NonNullable<z.infer<typeof prefsSchema>>["officialPlan"]) {
+  if (!plan) return false;
+  const allowed = plan.alan && new Set(subjectKeysForAlan(plan.alan));
+  const outcomes = new Map<string, Set<string>>();
+  for (const subject of buildSetupTree(plan.exam).subjects) {
+    if (allowed && !allowed.has(subject.key)) continue;
+    for (const unit of subject.units) {
+      outcomes.set(subject.part + "|" + unit.id, new Set(unit.outcomes.map(item => item.code)));
+    }
+  }
+  return plan.units.every(unit => {
+    const codes = outcomes.get(unit.part + "|" + unit.unitId);
+    return unit.unitId.startsWith(unit.programId + "#") && codes && unit.codes.every(code => codes.has(code));
+  });
+}
+
 /** Resmî kurulum planı kayıtla doğrulanır; konu listesi planın konularıyla birebir aynı olmalı. */
 function checkedOfficialPlan<
   T extends { officialPlan?: { units: (OrderableUnit & { unitId: string; codes: string[] })[] } },
@@ -131,10 +163,9 @@ function checkedOfficialPlan<
   const units = verifyPlannedUnits(prefs.officialPlan.units);
   if (units.length !== prefs.officialPlan.units.length) return null;
   if (units.length !== topics.length || units.some((u, i) => u.topic !== topics[i])) return null;
-  // Öz değerlendirme sırayı belirler: Zayıf öne (ders içi sıra korunur), Biliyorum sona.
   // Eski istemciden gelen numaralı ünite adı ("· 2. Hikâye") yolda numarasız yazılır.
   const clean = units.map((u) => ({ ...u, topic: officialUnitTopic(u.unitId, u.topic) }));
-  return { ...prefs, officialPlan: { ...prefs.officialPlan, units: orderOfficialUnits(clean) } };
+  return { ...prefs, officialPlan: { ...prefs.officialPlan, units: clean } };
 }
 
 // Serbest metinler reddedilmez, kırpılır (Paket I #12): 43 karakterlik ders adı kurulumu 400 ile düşürüyordu.
@@ -152,6 +183,7 @@ const bodySchema = z.object({
    * Hazırlığa bekleyen olarak yazılır, hazırlık sayfası okunup haritalanınca add-source ile ekler.
    */
   pendingDocumentIds: z.array(z.string().uuid()).max(PREP_DOCUMENT_REQUEST_MAX).optional(),
+  availability: studyAvailabilitySchema.optional(),
   dailyMinutes: z.number().int().min(5).max(480).optional(),
   studyDays: z.array(z.number().int().min(1).max(7)).max(7).optional(),
   hardTopics: z.array(lenientText(120)).max(PREP_TOPIC_CAP).optional(),
@@ -199,9 +231,23 @@ export async function POST(request: Request) {
   const guard = await withUser(request, { scope: "exam-prep-create", limit: 12 });
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
+  const owner = request.headers.get(DRAFT_OWNER_HEADER);
+  if (owner !== null && owner !== userId) return errorResponse(409, "session_changed");
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return invalidInputResponse(parsed.error, CREATE_FIELD_LABELS);
+  // Alan, puan türü ve yıl katalogla doğrulanmadan ücret ayırma veya kayıt yapma.
+  if (parsed.data.learningPreferences?.programGoal &&
+      (process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL !== "1" || !readProgramGoal(parsed.data.learningPreferences) ||
+       parsed.data.examType !== "YKS" || !goalMatchesUnits(parsed.data.learningPreferences.officialPlan))) {
+    return NextResponse.json({ error: "Bölüm hedefi bu planla eşleşmiyor. Hedefi yeniden seç veya kaldır." }, { status: 400 });
+  }
+  const examGoal = parsed.data.learningPreferences?.examGoal;
+  if (examGoal && (process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL !== "1" ||
+      parsed.data.examType !== examGoal.exam.toUpperCase() || !readExamGoal(parsed.data.learningPreferences) ||
+      !goalMatchesUnits(parsed.data.learningPreferences?.officialPlan))) {
+    return NextResponse.json({ error: "Sınav hedefi bu planla eşleşmiyor. Hedefi düzelt veya boş bırak." }, { status: 400 });
+  }
   const learningPreferences = parsed.data.learningPreferences
     ? checkedOfficialPlan(parsed.data.learningPreferences, parsed.data.topics)
     : undefined;
@@ -213,6 +259,12 @@ export async function POST(request: Request) {
   // kalktı). Belgesiz ders yolu planı 2 Kredi (aşağıda); belgeli kurulumda belge ücreti iskeleti kapsar.
 
   const v2 = await isFeatureEnabled(service, PDF_LEARNING_V2_FLAG);
+  if (learningPreferences?.officialPlan) {
+    learningPreferences.officialPlan.units = await planOfficialUnits(
+      service, userId, learningPreferences.officialPlan,
+      { manualOrder: parsed.data.topicOrderManual === true, preferences: learningPreferences },
+    );
+  }
   const officialUnits = learningPreferences?.officialPlan?.units ?? null;
   const requestedTopics = officialUnits ? officialUnits.map((u) => u.topic) : parsed.data.topics;
   const knownTopics = officialUnits ? officialUnits.filter((u) => u.rating === "iyi").map((u) => u.topic) : [];
@@ -342,6 +394,7 @@ export async function POST(request: Request) {
     scheduleSummary = buildExamScheduleV2({
       daysToExam: daysUntilExam(parsed.data.examDate),
       dailyMinutes,
+      availability: parsed.data.availability,
       studyDays,
       topics: scheduleTopics,
       targetScore: parsed.data.targetScore,
@@ -431,6 +484,11 @@ export async function POST(request: Request) {
         ? {
             schedule_v2: {
               fits: scheduleSummary.fits,
+              ...(scheduleSummary.availability ? {
+                availability: scheduleSummary.availability,
+                slots: scheduleSummary.slots,
+                unscheduledCount: scheduleSummary.unscheduledCount,
+              } : {}),
               availableMinutes: scheduleSummary.availableMinutes,
               requiredMinutes: scheduleSummary.requiredMinutes,
               cutTopicIds: scheduleSummary.cutTopicIds,

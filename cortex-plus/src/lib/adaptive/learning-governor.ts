@@ -38,9 +38,11 @@ import type {
   TeachingMode,
   TopicMasteryState,
 } from "@/lib/adaptive/types";
+import { levelForAction, type PracticeLevel } from "./practice-level";
 import { prerequisitesMet } from "@/lib/adaptive/exam-graph";
 
 export type GovernorContext = {
+  practiceLevel?: PracticeLevel;
   lastAnswerCorrect?: boolean | null;
   hintCount?: number;
   repeatedMisconception?: boolean;
@@ -354,6 +356,12 @@ export async function nextAction(
           ? Math.min(8, sessionMinutes)
           : Math.min(15, sessionMinutes);
 
+  const difficulty = ctx.planItem?.kind === "mock" || ctx.highImpactAssessment
+    ? policy.difficulty : levelForAction(topic.topicKey, finalAction, policy.difficulty, ctx.practiceLevel);
+  const manual = !ctx.highImpactAssessment && ctx.planItem?.kind !== "mock" &&
+    ctx.practiceLevel?.topicKey === topic.topicKey && ctx.practiceLevel.manual &&
+    (finalAction === "practice" || finalAction === "retrieval_practice");
+
   // Persist decision action on session events for anti-loop (best-effort).
   if (sessionId) {
     void service.from("adaptive_learning_events").insert({
@@ -365,7 +373,7 @@ export async function nextAction(
       payload: {
         action: finalAction,
         teachingMode,
-        difficulty: policy.difficulty,
+        difficulty,
         decisionTraceId,
         phase,
         overridden: policy.overridden || Boolean(ctx.planItem),
@@ -381,7 +389,8 @@ export async function nextAction(
     topicKey: topic.topicKey,
     subtopicId: null,
     teachingMode,
-    difficulty: policy.difficulty,
+    difficulty,
+    ...(manual ? { manualPracticeLevel: true } : {}),
     model: routed.model,
     durationTarget,
     sourceRefs: graphTopic?.sourceRefs ?? [],
@@ -394,6 +403,7 @@ export async function nextAction(
 
 /** Student-safe action payload — no model/provider internals. */
 export function toStudentActionPayload(action: GovernorAction) {
-  const { model: _model, ...rest } = action;
+  const { model, ...rest } = action;
+  void model;
   return rest;
 }

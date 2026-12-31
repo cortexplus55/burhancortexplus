@@ -397,6 +397,16 @@
   .cp-video-page[data-cp-design] .cp-video-frame:is(.is-reel,.is-sketch):not(:fullscreen) .cp-video-center button {
     color: var(--v2-ink); background: var(--v2-surface); border: 1px solid var(--v2-line);
   }
+  /* “15” sayılarını büyütürken okla aralarında boşluk bırak, kontrol kutusunu sabit tut. */
+  [data-cp-screen="93"] .cp-video-center button:not(.cp-video-play) svg {
+    width: 1.875rem;
+    height: 1.875rem;
+    stroke-width: 1.5;
+  }
+  [data-cp-screen="93"] .cp-video-center button span {
+    font-size: 0.75rem;
+    line-height: 1;
+  }
   .cp-video-page[data-cp-design] .cp-video-frame:is(.is-reel,.is-sketch):not(:fullscreen) .cp-video-center .cp-video-play {
     color: var(--v2-on-primary); background: var(--v2-cta); width: 56px; height: 56px;
   }
@@ -578,6 +588,10 @@
   .st-document[data-cp-design] > header h1 { color: var(--v2-ink); letter-spacing: -.035em; }
   .st-document[data-cp-design] > header p { color: var(--v2-muted); }
   .st-document[data-cp-screen="76"] > header { text-align: center; }
+  :root .st-document[data-cp-screen="76"] .cp-docs-delete { color: #ffaaa7; background: var(--v2-raised); }
+  .cp-solver[data-cp-screen="72"] .cp-solver-subject { color: var(--v2-ink); background: var(--v2-raised); }
+  .cxm-flow[data-cp-screen="86"] .cxm-flow-status[data-status="weak"] { color: #ffbc91; }
+  .cxm-flow[data-cp-screen="86"] .cxm-flow-status[data-status="learned"] { color: #88ebc6; }
 
   .st-document[data-cp-screen="76"] .st-failed { padding: 0; border: 0; background: none; }
   .st-document[data-cp-screen="76"] .st-failed button { font-size: 16px; }

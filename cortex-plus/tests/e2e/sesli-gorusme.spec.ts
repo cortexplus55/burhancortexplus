@@ -21,6 +21,7 @@ type Setup = {
   ended: Record<string, unknown>[];
   created: Record<string, unknown>[];
   turns: (TurnInfo & { body: string })[];
+  holdNext: () => void;
   release: () => void;
 };
 
@@ -99,16 +100,16 @@ async function setup(page: Page, options: { giftSeconds?: number; power?: boolea
     ended,
     created,
     turns,
+    // Sonraki yanıtı bekleterek öğrencinin ağda geçen süresini ölç.
+    holdNext: () => {
+      hold = new Promise<void>((resolve) => {
+        release = () => {
+          hold = null;
+          resolve();
+        };
+      });
+    },
     release: () => release(),
-  };
-  // Bir sonraki cevabı bekletir (düşünüyor ekranı).
-  (setup as Setup & { holdNext: () => void }).holdNext = () => {
-    hold = new Promise<void>((resolve) => {
-      release = () => {
-        hold = null;
-        resolve();
-      };
-    });
   };
   return setup;
 }
@@ -150,7 +151,7 @@ for (const size of [
     test.use({ viewport: size, userAgent: APP_UA, hasTouch: true });
 
     test("dinliyor, düşünüyor, anlatıyor; kesme düğmesi sözü keser; çip; küçült ve Bitir @public", async ({ page }) => {
-      const mocks = (await setup(page)) as Setup & { holdNext: () => void };
+      const mocks = await setup(page);
       await page.goto("/e2e/sesli-gorusme?baslat=0");
       await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
       const call = page.getByRole("dialog", { name: "Sesli görüşme" });
@@ -322,6 +323,39 @@ test.describe("masaüstü", () => {
 
 test.describe("Bilge · işlemle konuş", () => {
   test.use({ viewport: { width: 390, height: 844 }, userAgent: APP_UA, hasTouch: true });
+  test("Bilge · büyük yazıda tahta düğmeleri sürenin altında kalmaz @public", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.route("**/api/teacher/lesson-memory", route => route.fulfill({ json: { memory: null } }));
+    await setup(page, { power: true });
+    await page.goto("/e2e/sesli-gorusme?baslat=0");
+    await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
+    const call = page.getByRole("dialog", { name: "Sesli görüşme" });
+    await expect(call.locator(".cx-call-headline")).toHaveText("Dinliyorum", { timeout: 12_000 });
+    expect(await speak(page, 700)).toBe(true);
+    await expect(call.locator('[data-visual="power"]')).toBeVisible({ timeout: 12_000 });
+    await page.evaluate(() => document.documentElement.style.setProperty("font-size", "200%", "important"));
+    const zoom = call.getByRole("button", { name: "Tahtayı büyüt" });
+    const closeBoard = call.getByRole("button", { name: "Sohbet · Tahtayı kapat" });
+    await zoom.click({ trial: true });
+    await closeBoard.click({ trial: true });
+    const clock = call.locator(".cx-lesson-meta .cx-call-clock");
+    await expect(clock).toBeVisible();
+    expect(await clock.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await zoom.click();
+    await expect(call.getByRole("button", { name: "Tahtayı küçült" })).toBeVisible();
+    await call.getByRole("button", { name: "Tahtayı küçült" }).click();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await call.locator('[data-visual="power"]').getByRole("button", { name: /9 × 9/ }).click();
+    const selection = call.getByRole("group", { name: "Seçilen adım" });
+    await expect(selection.locator("b")).toHaveText("9 × 9");
+    await expect.poll(() => selection.locator("small,b").evaluateAll(nodes =>
+      nodes.length === 2 && nodes.every(n => n.scrollWidth <= n.clientWidth + 1 && n.scrollHeight <= n.clientHeight + 1),
+    )).toBe(true);
+    await selection.getByRole("button", { name: "Burayı anlat" }).click({ trial: true });
+    await selection.getByRole("button", { name: "Seçimi kaldır" }).click();
+    await expect(selection).toBeHidden();
+  });
+
   test("üslü sayılar, seçim, duraklatma ve araçlar @public", async ({ page }) => {
     await page.route("**/api/teacher/lesson-memory", route => route.fulfill({ json: { memory: null } }));
     const mocks = await setup(page, { power: true });
@@ -355,6 +389,9 @@ test.describe("Bilge · işlemle konuş", () => {
     const settings = call.getByRole("dialog", { name: "Ses ayarları" });
     await expect(settings).toBeInViewport({ ratio: .99 });
     const memory = settings.getByRole("button", { name: "Ders hafızasına izin ver" });
+    await expect(memory).toBeHidden();
+    await settings.getByText("Ders hafızası ve yazılı geçmiş").click();
+    await expect(memory).toBeVisible();
     await memory.scrollIntoViewIfNeeded();
     await expect(memory).toBeInViewport({ ratio: .99 });
     await page.keyboard.press("Escape");
@@ -374,8 +411,20 @@ test.describe("Bilge · bas-konuş", () => {
   test("varsayılan mikrofon, yanlış dokunma, sola iptal ve kilitli kayıt @public", async ({ page }) => {
     test.setTimeout(70_000);
     const mocks = await setup(page, { useDefault: true });
-    await page.goto("/e2e/sesli-gorusme?baslat=0");
-    await page.locator('[data-call-ready="true"]').getByRole("button", { name: "Konuşmaya başla" }).click();
+    await page.route("**/api/teacher/character", route => route.fulfill({ json: { character: "bilge" } }));
+    await page.goto("/e2e/sesli-gorusme?baslat=0&sinir=1");
+    await expect(page.locator('[data-call-ready="true"]')).toHaveCount(1);
+    const budget = page.getByLabel(/Süre hedefi ve kredi sınırı/);
+    await expect(budget).toHaveValue("2");
+    await expect(budget.locator("option:checked")).toHaveText("2 dk · en çok 30 kredi");
+    await budget.selectOption("3");
+    await expect(budget.locator("option:checked")).toHaveText("3 dk · en çok 45 kredi");
+    await budget.selectOption("2");
+    const start = page.getByRole("dialog", { name: "Sesli öğretmen" }).getByRole("button", { name: "Konuşmaya başla" });
+    await expect(start).toBeEnabled();
+    expect(mocks.created).toEqual([]);
+    await shot(page, "bilge-360-sinir");
+    await start.click();
     const call = page.getByRole("dialog", { name: "Sesli görüşme" });
     const mic = call.getByRole("button", { name: "Basılı tut ve konuş" });
     await expect(call.locator(".cx-call-headline")).toHaveText("Mikrofon kapalı", { timeout: 12_000 });
@@ -423,14 +472,26 @@ test.describe("Bilge · bas-konuş", () => {
     expect(speech()).toHaveLength(0);
     expect(mocks.activity).toEqual([]);
     await expect(clock).toHaveText("00:00 · Kredi durdu");
+    mocks.holdNext();
     await call.getByRole("button", { name: "Soruyu gönder" }).click();
     await expect.poll(() => speech().length).toBe(1);
     expect(speech()[0]).toMatchObject({ kind: "speech", audioParts: 1 });
+    try {
+      await expect(call.locator(".cx-call-headline")).toHaveText("Düşünüyorum");
+      // Bir tam sayaç aralığından sonra bile yeni bir etkin dakika başlamamalı.
+      await page.waitForTimeout(1250);
+      expect(mocks.activity).toEqual([]);
+      await expect(clock).toHaveText("00:00 · Kredi durdu");
+    } finally {
+      mocks.release();
+    }
     await expect(call.locator(".cx-call-question")).toHaveText(HEARD);
     await expect(call.locator(".cx-call-headline")).toHaveText("Bilge anlatıyor", { timeout: 10_000 });
     await page.setViewportSize({ width: 390, height: 844 });
     await callTargets(page);
     expect(mocks.activity).toEqual([true]);
+    await expect(clock).toContainText("KALAN 2 DK");
+    if (SHOTS) await page.waitForTimeout(1800);
     await shot(page, "bilge-390-bas-konus-tahta");
     await call.getByRole("button", { name: "Anlatımı duraklat" }).click();
     await expect.poll(() => mocks.activity).toEqual([true, false]);

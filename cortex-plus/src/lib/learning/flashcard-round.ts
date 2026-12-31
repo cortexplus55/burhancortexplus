@@ -1,5 +1,5 @@
 /**
- * Kartlarda tekrar turu: ilk turda hiç bilinmeyen kartlar destenin sonunda bir kez daha gelir.
+ * Kartlarda tekrar turu: ilk turda hiç bilinmeyen kartlar iki başka karttan sonra veya son kısa turda bir kez daha gelir.
  *
  * İlk tur cevabı kayıtta kalır. Tekrar turu skoru yükseltmez: ekrandaki yüzde de ilk turun
  * ağırlıklı kredisidir. "Zorlandım" kısmi kredidir, tam puan değildir.
@@ -49,6 +49,17 @@ export function missedCards(answers: Record<string, unknown>, count: number): nu
     if (cardWasMissed(answers[String(index)])) out.push(index);
   }
   return out;
+}
+
+/** One intervening repeat must not shift the primary index or overwrite its score. */
+export function spacedRetry(answers: Record<string, unknown>, completed: number, count: number) {
+  const due = completed - 2;
+  return completed + 1 < count && due >= 0 && cardWasMissed(answers[String(due)]) ? due : null;
+}
+
+export function finalRetries(answers: Record<string, unknown>, count: number) {
+  // Earlier entries were already re-shown at their own two-card interval.
+  return missedCards(answers, count).filter(index => index >= count - 3);
 }
 
 /** İlk turda bilinenler + tekrar turunda bilinenler. */

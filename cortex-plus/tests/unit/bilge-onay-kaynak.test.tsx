@@ -128,3 +128,81 @@ it("hesap seçimi değişmişse mikrofon kapanır, ücret başlamaz, yeni öğre
   expect(client.captures[0].closed).toBe(true);
   expect(screen.getByText(/Kredi düşmedi/)).toBeTruthy();
 });
+
+it.each([
+  ["Oran", "6. sınıf", null, "Aras", "cedar"],
+  ["Tarih", "11. sınıf", null, "Duru", "coral"],
+  ["Fotosentez", "12. sınıf", null, "Bilge", "marin"],
+  ["Matematik", "6. sınıf", "bilge", "Bilge", "marin"],
+  ["Biyoloji", "10. sınıf", "duru", "Duru", "coral"],
+] as const)("K052 • %s, %s, tercih %s → %s, tek onay ve tek oturum", async (topic, gradeLevel, favorite, name, voice) => {
+  const get = vi.mocked(globalThis.fetch).mockImplementation(async () =>
+    Response.json(favorite ? { character: favorite } : { character: "bilge", automatic: true }));
+  const props = { prepId: A, conversationId: B, gradeLevel, sourceMode: "mixed" as const, confirmStart: true,
+    fullscreen: true, onTranscript: vi.fn(), onEnded: vi.fn() };
+  const view = render(<RealtimeVoiceBar {...props} sourceLabel={topic} />);
+  await screen.findByText(name + " ile konuş");
+  expect(client.deps.getUserMedia).not.toHaveBeenCalled();
+  expect(client.calls).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Konuşmaya başla" }));
+  await waitFor(() => expect(client.calls[0]?.body).toMatchObject({
+    prepId: A, conversationId: B, sourceMode: "mixed", voice, requireVoiceMatch: true,
+  }));
+  view.rerender(<RealtimeVoiceBar {...props} sourceLabel="Tarih ve edebiyat" />);
+  expect(client.calls.filter(c => c.url.endsWith("/realtime-session"))).toHaveLength(1);
+  expect(get.mock.calls.filter(([url]) => String(url).includes("/teacher/character"))).toHaveLength(1);
+  if (!favorite) expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!).voice).toBe("cedar");
+});
+
+it("K052 • elle seçimden sonra yazıya dönüşte eski yanıtın yüzü ve kaynağı korunur, yeni öğretmen değişir", async () => {
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) =>
+    String(input).includes("/api/teacher/character")
+      ? Response.json(init?.method === "PATCH" ? { ok: true, character: "duru" } : { character: "bilge", automatic: true })
+      : Response.json({}, { status: 404 }));
+  const view = render(<ChatPanel variant="parity" composerMode="parity" teacherV2 teacherFace
+    hasDocuments initialDocumentTitle="Oran.pdf" initialDocumentId={PDF} initialConversationId={B}
+    gradeLevel="6. sınıf" initialMessages={[{ role: "user", content: "Önce hangisi?" },
+      { role: "assistant", content: "Önce sarı balonları say." }]} />);
+  const identity = () => view.container.querySelector(".cx-v3-identity")?.getAttribute("data-teacher");
+  expect(identity()).toBe("aras");
+  fireEvent(window, new Event(HOME_VOICE_EVENT, { cancelable: true }));
+  await screen.findByText("Aras ile konuş");
+  fireEvent.click(screen.getByRole("button", { name: "Ses ayarları" }));
+  expect(screen.getByRole("dialog", { name: "Ses ayarları" }).textContent).toContain("somut nesnelerle");
+  fireEvent.click(screen.getByRole("radio", { name: /^Duru/ }));
+  await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith("/api/teacher/character",
+    expect.objectContaining({ method: "PATCH", body: JSON.stringify({ character: "duru" }) })));
+  fireEvent.keyDown(document, { key: "Escape" });
+  await screen.findByText("Duru ile konuş");
+  expect(screen.getByText(/Kaynak · Oran.pdf/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Yazıyla devam et" }));
+  await waitFor(() => expect(identity()).toBe("duru"));
+  expect(screen.getByText("Önce hangisi?")).toBeTruthy();
+  expect(screen.getByText("Önce sarı balonları say.")).toBeTruthy();
+  expect(view.container.querySelector(".cx-v3-turn--teacher .cx-tface")?.getAttribute("data-teacher")).toBe("aras");
+  expect(client.calls).toHaveLength(0);
+});
+
+it.each([
+  [null, "Duru", "coral"],
+  ["bilge", "Bilge", "marin"],
+] as const)("K052 · dosyasız sohbette son soru sürer, seyahat önerisi favorinin önüne geçmez · %s", async (favorite, name, voice) => {
+  vi.mocked(globalThis.fetch).mockImplementation(async () =>
+    Response.json(favorite ? { character: favorite } : { character: "bilge", automatic: true }));
+  render(<ChatPanel variant="parity" composerMode="parity" teacherV2 teacherFace
+    hasDocuments={false} teacherCharacterId={favorite} gradeLevel="6. sınıf" initialConversationId={B}
+    initialMessages={[{ role: "user", content: "Seyahat için İngilizce öğrenmek istiyorum." },
+      { role: "assistant", content: "Bilet istemeyi deneyelim." }, { role: "user", content: "Ticket ne demek?" },
+      { role: "assistant", content: "Ticket bilet demek." }]} />);
+  fireEvent(window, new Event(HOME_VOICE_EVENT, { cancelable: true }));
+  await screen.findByText(name + " ile konuş");
+  fireEvent.click(screen.getByRole("button", { name: "Ses ayarları" }));
+  expect(screen.getByRole("dialog", { name: "Ses ayarları" }).textContent).toContain("yolculuktan basit günlük örneklerle");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(client.calls).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Konuşmaya başla" }));
+  await waitFor(() => expect(client.calls[0]?.body).toMatchObject({
+    conversationId: B, voice, sourceMode: "general", requireVoiceMatch: true,
+  }));
+  expect(client.calls[0].body).not.toHaveProperty("documentId");
+});

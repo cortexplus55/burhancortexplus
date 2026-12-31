@@ -2,7 +2,9 @@
 
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
-import { useContext, useId, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { istanbulDay } from "@/lib/istanbul-day";
+import { readDayChoice, studyDay, type DayChoice } from "@/lib/mobile/study-day";
 import { ArrowRight, Plus } from "lucide-react";
 import { triggerHaptic } from "@/lib/platform/native";
 import { AskBar } from "@/components/mobile/ask-bar";
@@ -39,6 +41,7 @@ export function MobileHome({
   preps,
   lastPrepId,
   rememberedPrepId = null,
+  dayScope,
   characterName,
   emptyState,
 }: {
@@ -46,6 +49,7 @@ export function MobileHome({
   lastPrepId: string | null;
   /** Hatırlanan seçim (sunucu çerezden okur). */
   rememberedPrepId?: string | null;
+  dayScope?: string;
   /** Öğrencinin seçtiği öğretmen karakterinin adı (soru çubuğu). */
   characterName: string;
   /** Hazırlığı olmayan öğrenciye ilk ekran. */
@@ -80,7 +84,9 @@ export function MobileHome({
         {prep ? (
           <>
             {preps.length > 1 && <ExamStrip items={items} selectedId={prep.prepId} onSelect={select} />}
-            <PrepFocus prep={prep} switched={switched} single={preps.length === 1} />
+            {dayScope && preps.some(p => p.dayProgress) ?
+              <DayHome key={dayScope} scope={dayScope} preps={preps} selected={prep} switched={switched} /> :
+              <PrepFocus prep={prep} switched={switched} single={preps.length === 1} />}
           </>
         ) : (
           (emptyState ?? null)
@@ -131,13 +137,13 @@ function ExamStrip({ items, selectedId, onSelect }: { items: StripItem[]; select
 const RING_SIZE = 212;
 const RING_STROKE = 13;
 
-function ReadinessRing({ percent }: { percent: number }) {
+function ReadinessRing({ percent, daily = false }: { percent: number; daily?: boolean }) {
   const gradientId = useId();
   const radius = (RING_SIZE - RING_STROKE) / 2;
   const length = 2 * Math.PI * radius;
   const offset = length * (1 - percent / 100);
   return (
-    <div className="cxm-ring" role="img" aria-label={`Hazırlık yüzde ${percent}`}>
+    <div className="cxm-ring" role="img" aria-label={`${daily ? "Bugünkü plan" : "Hazırlık"} yüzde ${percent}`}>
       <svg viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} aria-hidden>
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
@@ -167,13 +173,86 @@ function ReadinessRing({ percent }: { percent: number }) {
       </svg>
       <span className="cxm-ring-center" aria-hidden>
         <strong className="cxm-ring-pct">%{percent}</strong>
-        <span className="cxm-ring-label">HAZIRLIK</span>
+        <span className="cxm-ring-label">{daily ? "BUGÜN" : "HAZIRLIK"}</span>
       </span>
     </div>
   );
 }
 
-function PrepFocus({ prep, switched, single }: { prep: HomePrep; switched: boolean; single: boolean }) {
+function DayHome({ scope, preps, selected, switched }: {
+  scope: string; preps: HomePrep[]; selected: HomePrep; switched: boolean;
+}) {
+  const key = "cp.study-day.1." + scope;
+  const [choice, setChoice] = useState<DayChoice | null>(null);
+  const [open, setOpen] = useState(false);
+  const [editedFor, setEditedFor] = useState<string | null>(null);
+  useEffect(() => {
+    function refresh() {
+      const day = istanbulDay();
+      let raw: string | null = null;
+      try { raw = localStorage.getItem(key); } catch { /* Private browsing. */ }
+      setChoice(previous => previous?.day === day ? previous : readDayChoice(raw, day));
+    }
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [key]);
+  const day = useMemo(() => choice ? studyDay(preps, choice,
+    switched && selected.prepId !== editedFor ? selected.prepId : undefined) : null,
+    [preps, choice, switched, selected.prepId, editedFor]);
+  useEffect(() => {
+    if (!choice || !day) return;
+    try { localStorage.setItem(key, JSON.stringify({...choice, order:day.order})); } catch { /* Session only. */ }
+  }, [choice, day, key]);
+  if (!choice || !day) return <PrepFocus prep={selected} switched={switched} single={preps.length === 1} />;
+  const next = day.active[0];
+  const minutes = choice.minutes;
+  function moveUp(index: number) {
+    if (!choice || !day || index <= 0) return;
+    const order = [...day.order];
+    const at = index + day.done.length;
+    [order[at-1], order[at]] = [order[at]!, order[at-1]!];
+    setEditedFor(selected.prepId);
+    setChoice({...choice, order});
+  }
+  if (!open && next) {
+    return <PrepFocus prep={{...next.prep,steps:[next.step]}} switched={switched} single={preps.length === 1}
+      openDay={() => setOpen(true)} />;
+  }
+  return <section className="cxm-focus" aria-label="Bugünkü planım">
+    <ReadinessRing percent={day.progress} daily />
+    <h2 className="cxm-focus-title">Bugünkü planım</h2>
+    <label className="cxm-focus-hint">Bugün ayıracağım süre · {minutes} dk
+      <input type="range" min={5} max={180} step={5} value={minutes} aria-label="Bugünkü süre"
+        className="block min-h-11 w-full" onChange={event =>
+          setChoice({...choice, order:day.order, minutes:Number(event.target.value)})} />
+    </label>
+    <p className="cxm-focus-hint">{day.used} dk · {day.done.length} / {day.order.length} tamamlandı</p>
+    {day.done.length > 0 && <details><summary className="min-h-11">Tamamlananlar ({day.done.length})</summary>
+      {day.done.map((step, index) => <p key={step.href}>{index + 1}. çalışma · {step.minutes} dk</p>)}
+    </details>}
+    <ol className="w-full">
+      {day.active.map(({step, minutes: duration, prep}, index) => <li key={step.href} className="flex items-center gap-2">
+        <Link prefetch={false} href={step.href} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center text-left">
+          <strong>{step.heading}</strong>
+          <span className="cxm-focus-hint">{prep.subject || prep.title} · {duration} dk · {stepCreditCost(step.kind)} Kredi</span>
+        </Link>
+        {index > 0 && <button type="button" className="min-h-11 min-w-11" aria-label={step.heading + " öne al"}
+          onClick={() => moveUp(index)}>↑</button>}
+      </li>)}
+    </ol>
+    {next ? <>
+      <Link prefetch={false} href={next.step.href} className="cxm-continue">Çalışmaya başla<ArrowRight aria-hidden /></Link>
+      <button type="button" className="v2-other min-h-11" onClick={() => setOpen(false)}>Ana ekrana dön</button>
+    </> : <>
+      <p className="cxm-focus-hint">{day.done.length ? "Bugünkü görevlerini tamamladın." : "Bu süreye sığan hazır bir görev yok."}</p>
+      <Link href={selected.href ?? `/deneme-sinavlari/${selected.prepId}`} className="cxm-continue">Hazırlığa git</Link>
+    </>}
+  </section>;
+}
+
+function PrepFocus({ prep, switched, single, openDay }: { prep: HomePrep; switched: boolean; single: boolean; openDay?: () => void }) {
   const [first] = prep.steps;
   const target = first?.href ?? prep.href ?? `/deneme-sinavlari/${prep.prepId}`;
   const meta = first ? homeStepMeta(first.minutes, first.kind ? stepCreditCost(first.kind) : 0) : "";
@@ -187,7 +266,7 @@ function PrepFocus({ prep, switched, single }: { prep: HomePrep; switched: boole
     : /bitki|fotosentez|ekoloji/.test(subject) ? 13
     : /matematik|geometri|türev|integral/.test(subject) ? 3 : 2;
   return (
-    <section className="cxm-focus" data-switched={switched || undefined} aria-label={prep.title}>
+    <section className="cxm-focus" data-cp-active-prep={prep.prepId} data-switched={switched || undefined} aria-label={prep.title}>
       <div aria-hidden="true" className="v2-focus-art">
         <span className={`v2-gem v2-gem-${art}`} />
       </div>
@@ -236,9 +315,10 @@ function PrepFocus({ prep, switched, single }: { prep: HomePrep; switched: boole
         </p>
       ) : null}
       <Link href={target} className="cxm-continue">
-        {first ? (single ? "Derse devam et" : "Devam et") : "Hazırlığa git"}
+        {openDay ? "Çalışmaya başla" : first ? (single ? "Derse devam et" : "Devam et") : "Hazırlığa git"}
         <ArrowRight aria-hidden />
       </Link>
+      {openDay && <button type="button" className="v2-other min-h-11" onClick={openDay}>Bugünkü planımı gör</button>}
       {single && <Link className="v2-other" href={NEW_PREP_HREF}>{NEW_PREP_LABEL}</Link>}
     </section>
   );

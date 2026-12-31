@@ -30,8 +30,7 @@ async function probeOpus(): Promise<boolean> {
   }
 }
 
-// Keep a continuous decoder per sentence. Do not wait for flush before
-// playing the first packet. Drain it before delivering the final audio event.
+// Keep a continuous decoder per sentence. Short sentences drain on flush.
 export function openOpus(output: (pcm: Int16Array) => void) {
   let failed = false;
   let timestamp = 0;
@@ -41,7 +40,28 @@ export function openOpus(output: (pcm: Int16Array) => void) {
     supported = Promise.resolve(false); // use PCM for later turns
   };
   let decoder: AudioDecoder | undefined;
-  const close = () => { if (decoder && decoder.state !== "closed") decoder.close(); };
+  // İlk iki ağ grubunda 2 + 6 adet 20 ms kare gelir. İlk kare tek başına
+  // çalarken arayüz yenilenirse kalan ses gecikebilir. Hazır kareleri ilk
+  // kaynakta birleştir. Yavaş ağda 40 ms sonra eldeki sesle başla.
+  let opening: Int16Array[] | null = [];
+  let openingTimer: ReturnType<typeof setTimeout> | undefined;
+  const start = () => {
+    clearTimeout(openingTimer);
+    if (!opening?.length || failed) return;
+    const pcm = new Int16Array(opening.reduce((n, frame) => n + frame.length, 0));
+    let offset = 0;
+    for (const frame of opening) {
+      pcm.set(frame, offset);
+      offset += frame.length;
+    }
+    opening = null;
+    try { output(pcm); } catch { fail(); }
+  };
+  const close = () => {
+    clearTimeout(openingTimer);
+    opening = null;
+    if (decoder && decoder.state !== "closed") decoder.close();
+  };
   try {
     decoder = new AudioDecoder({
       error: fail,
@@ -58,7 +78,12 @@ export function openOpus(output: (pcm: Int16Array) => void) {
           }
           if (samples.length) {
             decoded = true;
-            output(samples);
+            if (!opening) output(samples);
+            else {
+              opening.push(samples);
+              if (opening.length === 8) start();
+              else openingTimer ??= setTimeout(start, 40);
+            }
           }
         } catch {
           fail();
@@ -88,6 +113,7 @@ export function openOpus(output: (pcm: Int16Array) => void) {
       try {
         if (!failed && decoder) await decoder.flush();
         if (!decoded) fail();
+        else start();
       } catch {
         fail();
       } finally {

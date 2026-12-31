@@ -191,7 +191,15 @@ for (const width of [390, 1280]) {
   });
 }
 
+// Üyelik yan istekleri bu dört komutun parçası değil. Kart, konuşma ve podcast
+// istekleri kendi senaryosunda ayrıca sayılır ve içeriklerine bakılır.
+async function offlineStudent(page: Page) {
+  await page.route(/\/api\/(?:rozetler|streak|teacher\/character|credits\/wallet)(?:[/?].*)?$/, route =>
+    route.fulfill({ status: 401, json: { code: "AUTH_REQUIRED" } }));
+}
+
 test("Öğretmen v3 · yazılı kart isteği tek işlemle sohbet içinde oynanır @public", async ({ page }) => {
+  await offlineStudent(page);
   await page.setViewportSize({ width: 320, height: 700 });
   await page.addInitScript(() => window.localStorage.setItem("cortex-gamification-v1", "1"));
   const message = "Fotosentez konusunda 5 tane doğru yanlış kartı oluştur";
@@ -220,7 +228,13 @@ test("Öğretmen v3 · yazılı kart isteği tek işlemle sohbet içinde oynanı
 
   await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
   await page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...").fill(message);
+  await expect(page.getByText("5 kartlık set · 3 Kredi")).toBeVisible();
   await page.getByRole("button", { name: "Gönder", exact: true }).click();
+  const offer = page.getByRole("group", { name: "Kart üretimi onayı" });
+  await expect(offer).toContainText("Fotosentez");
+  expect(requests).toHaveLength(0);
+  expect(chatCalls).toBe(0);
+  await offer.getByRole("button", { name: /5 doğru yanlış sorusu hazırla/ }).click();
   const deck = page.getByRole("region", { name: "Doğru / Yanlış" });
   await expect(deck).toContainText("Klorofil ışığı soğurur.");
   await expect(deck).toContainText("3 Kredi");
@@ -236,19 +250,53 @@ test("Öğretmen v3 · yazılı kart isteği tek işlemle sohbet içinde oynanı
   await deck.getByRole("button", { name: "Kartları kapat" }).click();
   await expect(deck).toHaveCount(0);
   expect(requests).toHaveLength(1);
-  expect(requests[0]).toMatchObject({ operationId: expect.any(String), message, history: expect.any(Array) });
+  expect(requests[0]).toMatchObject({ operationId: expect.any(String), message, history: expect.any(Array), approvedCredits: 3 });
   expect(chatCalls).toBe(0);
 });
 
 test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta geri @public", async ({ page }) => {
+  await offlineStudent(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await setup(page);
   await page.addInitScript(() => window.localStorage.setItem("cortex-gamification-v1", "1"));
-  const message = "Doğru yanlış olarak bu konudan bana 5 tane kart oluştur.";
+  const task = "Doğru yanlış olarak bu konudan bana 5 tane kart oluştur.";
+  const message = "Daha basit anlat ve " + task;
   const history = [{ role: "user", text: HEARD }, { role: "assistant", text: ANSWER }];
   const requests: unknown[] = [];
   let operationId = "";
   let speech = 0;
+  // route.fulfill tek parça döner. Yalnız işaretli turu ikiye bölüp ikinci
+  // parçayı tarayıcı açıklamanın WAV kaydını gerçekten çalana kadar tut.
+  await page.addInitScript(() => {
+    const fetchTurn = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await fetchTurn(input, init);
+      if (!response.headers.has("x-test-explanation")) return response;
+      const body = await response.text();
+      const split = body.indexOf('{"t":"deck_request"');
+      if (split < 1) throw new Error("Açıklamadan sonra teklif bekleniyordu");
+      const bytes = new TextEncoder();
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        if (this instanceof HTMLAudioElement && this.src.startsWith("blob:")) {
+          HTMLMediaElement.prototype.play = play;
+          this.addEventListener("playing", () => {
+            document.documentElement.dataset.explanationPlaying = "yes";
+          }, { once: true });
+        }
+        return play.call(this);
+      };
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes.encode(body.slice(0, split)));
+          window.addEventListener("test:send-deck", () => {
+            controller.enqueue(bytes.encode(body.slice(split)));
+            controller.close();
+          }, { once: true });
+        },
+      }), { headers: { "Content-Type": "application/x-ndjson" } });
+    };
+  });
   await page.route("**/api/tutor/realtime-session/turn", async (route) => {
     if (parseTurn(route).kind === "greeting") return route.fulfill(ndjson(greetingEvents(GREETING)));
     speech++;
@@ -256,9 +304,9 @@ test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta ge
     if (speech > 2) return route.fulfill(ndjson(answerEvents("Su zardan nasıl geçer?", "Su osmozla geçebilir.")));
     const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
     operationId = body.match(/name="deckOperationId"\r\n\r\n([\da-f-]+)/i)?.[1] ?? "";
-    const events = answerEvents(message, "Beş doğru yanlış sorusu istediğini anladım.");
-    events.splice(1, 1, { t: "deck_request", request: { operationId, message, history } });
-    return route.fulfill(ndjson(events));
+    const events = answerEvents(message, "Zarı bazı maddeleri geçiren bir kapı gibi düşün.");
+    events.splice(-1, 0, { t: "deck_request", request: { operationId, message, history } });
+    return route.fulfill({ ...ndjson(events), headers: { "x-test-explanation": "1" } });
   });
   await page.route("**/api/tutor/study-deck", (route) => {
     requests.push(route.request().postDataJSON());
@@ -280,10 +328,18 @@ test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta ge
   await say();
   await expect(call.locator(".cx-call-board-title")).toHaveText(HEARD, { timeout: 12_000 });
   await say();
+  const offer = call.getByRole("group", { name: "Kart üretimi onayı" });
+  await expect(page.locator("html")).toHaveAttribute("data-explanation-playing", "yes", { timeout: 12_000 });
+  await expect(offer).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("test:send-deck")));
+  await expect(offer).toBeVisible({ timeout: 12_000 });
+  expect(requests).toHaveLength(0);
+  await offer.getByRole("button", { name: /5 doğru yanlış sorusu hazırla · \d+ Kredi/ }).click();
   const deck = call.getByRole("region", { name: "Doğru / Yanlış" });
   await expect(deck).toContainText("Kart 1 / 5", { timeout: 12_000 });
   expect(operationId).toHaveLength(36);
-  expect(requests).toEqual([{ operationId, message, history }]);
+  expect(requests).toEqual([{ operationId, message: task, history, approvedCredits: 3 }]);
   await deck.getByRole("button", { name: "Doğru", exact: true }).click();
   await deck.getByRole("button", { name: "Sonraki kart" }).click();
   await expect(deck).toContainText("Kart 2 / 5");
@@ -296,4 +352,170 @@ test("Bilge · sesli komuttan beş karta, yeni soruyla tahtaya ve aynı karta ge
   await call.getByRole("button", { name: "Görüşmeyi bitir" }).click();
   await expect(call).toHaveCount(0);
   expect(requests).toHaveLength(1);
+});
+
+test("Bilge · podcast öncesi ücret, vazgeçme, kayıp yanıt ve tek işlem @public", async ({ page }) => {
+  await offlineStudent(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests: Record<string, unknown>[] = [];
+  const chat: unknown[] = [];
+  const podcastId = "10000000-0000-4000-8000-000000000123";
+  await page.route("**/api/ai/chat**", route => {
+    chat.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: { code: "unexpected_chat" } });
+  });
+  await page.route("**/api/learning/podcast/generate", route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { price: 30, total: 42 } });
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1) return route.abort("failed");
+    return route.fulfill({ json: { podcastId, length: "ozet", title: "Üslü sayılar", chapters: [{ title: "Taban", lines: [{ speaker: "ada", text: "Taban çarpılan sayıyı gösterir." }] }],
+      source: { kind: "topic" }, cached: true, creditsSpent: 0 } });
+  });
+  await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
+  const input = page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...");
+  const offer = page.getByRole("group", { name: "Podcast isteği" });
+  for (const cancel of [true, false]) {
+    await input.fill("Bilge, üslü sayılar hakkında kısa bir podcast hazırlar mısın?");
+    await page.getByRole("button", { name: "Gönder", exact: true }).click();
+    await expect(offer).toContainText("İşlem sonrası 12 Kredi");
+    expect(requests).toHaveLength(0);
+    if (cancel) {
+      await offer.getByRole("button", { name: "Vazgeç" }).click();
+      await expect(offer).toHaveCount(0);
+    }
+  }
+  expect(await offer.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await offer.getByRole("button", { name: "Podcast hazırla · 30 Kredi" }).click();
+  await expect(offer).toContainText("Kayıt doğrulanamadı");
+  await offer.getByRole("button", { name: /Aynı isteği tekrar dene/ }).click();
+  await expect(offer.getByRole("link")).toHaveAttribute("href", "/studio/podcast?podcastId=" + podcastId);
+  await offer.getByRole("button", { name: "Derse dön" }).click();
+  await expect(offer).toHaveCount(0);
+  expect(chat).toEqual([]);
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toEqual({ topic: "üslü sayılar", approvedCredits: 30, length: "ozet", clientRequestId: expect.any(String) });
+  expect(requests[0]).toEqual(requests[1]);
+});
+
+for (const request of ["Anlamadım, bir de beş kart hazırla.", "Bunu anlamadım, bir de beş kart hazırla"]) {
+test("Bilge · yazılı açıklama biter, kart onayı iptal edilebilir @public · " + request, async ({ page }) => {
+  await offlineStudent(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const chat: string[] = [];
+  let produced = 0;
+  await page.route("**/api/ai/chat**", route => {
+    chat.push(route.request().postDataJSON().message);
+    return route.fulfill({ contentType: "text/plain", body: chat.length === 1 ?
+      "Bitkiler ışık enerjisiyle besin üretir." : "Yaprağı küçük bir mutfak gibi düşün." });
+  });
+  await page.route("**/api/tutor/study-deck", route => { produced++; return route.abort(); });
+  await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
+  const input = page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...");
+  const submit = page.getByRole("button", { name: "Gönder", exact: true });
+  await input.fill("Fotosentez nedir?");
+  await submit.click();
+  await expect(page.getByText(/Bitkiler ışık enerjisiyle/).first()).toBeVisible();
+  await input.fill(request);
+  await submit.click();
+  const offer = page.getByRole("group", { name: "Kart üretimi onayı" });
+  await expect(offer).toContainText("Fotosentez nedir?");
+  await expect(page.getByText(/Yaprağı küçük bir mutfak/).first()).toBeVisible();
+  expect(chat).toHaveLength(2);
+  expect(chat[1]).toContain("daha basit bir örnek");
+  expect(chat[1]).not.toContain("kart");
+  await offer.getByRole("button", { name: "Vazgeç" }).click();
+  await expect(offer).toHaveCount(0);
+  expect(produced).toBe(0);
+  await expect(input).toBeEditable();
+});
+
+}
+
+test("Bilge · onaylı podcast görüşme bitince sohbete taşınır @public", async ({ page }) => {
+  await offlineStudent(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await setup(page);
+  const message = "Üslü sayılar hakkında kısa bir podcast hazırla.";
+  let operationId = "", quotes = 0;
+  const requests: unknown[] = [];
+  const podcastId = "10000000-0000-4000-8000-000000000125";
+  let finish!: () => void;
+  const pending = new Promise<void>(r => { finish = r; });
+  await page.route("**/api/tutor/realtime-session/turn", async route => {
+    if (parseTurn(route).kind === "greeting") return route.fulfill(ndjson(greetingEvents(GREETING)));
+    const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
+    operationId = body.match(/name="deckOperationId"\r\n\r\n([\da-f-]+)/i)?.[1] ?? "";
+    const events = answerEvents(message, "Podcast isteğini aldım.");
+    events.splice(1, 1, { t: "deck_request", request: { operationId, message, history: [] } });
+    return route.fulfill(ndjson(events));
+  });
+  await page.route("**/api/learning/podcast/generate", async route => {
+    if (route.request().method() === "GET") {
+      quotes++;
+      return route.fulfill({ json: { price: 30, total: 42 } });
+    }
+    requests.push(route.request().postDataJSON());
+    await pending;
+    return route.fulfill({ json: { podcastId, length: "ozet", title: "Üslü sayılar", source: { kind: "topic" },
+      chapters: [{ title: "Taban", lines: [{ speaker: "ada", text: "Taban çarpılan sayıyı gösterir." }] }] } });
+  });
+  await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
+  await page.getByRole("button", { name: "Konuş" }).click();
+  await page.getByRole("button", { name: "Konuşmaya başla" }).click();
+  const call = page.getByRole("dialog", { name: "Sesli görüşme" });
+  await expect(call.getByText(GREETING, { exact: false }).first()).toBeVisible();
+  await expect(page.locator("section.cx-rv")).toHaveAttribute("data-status", "listening", { timeout: 12_000 });
+  expect(await speak(page)).toBe(true);
+  const offer = page.getByRole("group", { name: "Podcast isteği" });
+  try {
+    await call.getByRole("button", { name: "Podcast hazırla · 30 Kredi" }).click({ timeout: 12_000 });
+    await expect.poll(() => requests.length).toBe(1);
+    await call.getByRole("button", { name: "Görüşmeyi bitir" }).click();
+    await expect(call).toHaveCount(0);
+    await expect(offer).toContainText("Podcast hazırlanıyor");
+    await expect(offer.getByRole("button")).toHaveCount(0);
+  } finally {
+    finish();
+  }
+  await expect(offer.getByRole("link")).toHaveAttribute("href", "/studio/podcast?podcastId=" + podcastId);
+  expect(quotes).toBe(1);
+  expect(operationId).toHaveLength(36);
+  expect(requests).toEqual([{ topic: "Üslü sayılar", length: "ozet", approvedCredits: 30, clientRequestId: operationId }]);
+});
+
+test("Bilge · yanlış konularında açık onay ve boş defterde ücretsiz dönüş @public", async ({ page }) => {
+  await offlineStudent(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const message = "Yanlış yaptığım konulardan beş kart oluştur.";
+  const requests: unknown[] = [];
+  let chat = 0;
+  await page.route("**/api/ai/chat**", route => { chat++; return route.abort(); });
+  const detail = "Yanlışlar Defteri’nde çalışabileceğim açık bir konu bulamadım. Kredi kullanılmadı.";
+  await page.route("**/api/tutor/study-deck", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ status: 422, json: { code: "deck_mistakes_empty", detail } });
+  });
+  await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus");
+  const input = page.getByPlaceholder("Sorunu yaz, fotoğraf veya PDF ekle...");
+  const offer = page.getByRole("group", { name: "Kart üretimi onayı" });
+  const unanswered = page.getByText("Bu soruya cevap gelmedi.", { exact: true });
+  const repeat = page.getByRole("button", { name: "Tekrar sor", exact: true });
+  for (const accept of [false, true]) {
+    await input.fill(message);
+    await page.getByRole("button", { name: "Gönder", exact: true }).click();
+    await expect(offer).toContainText("Yanlışlar Defteri · Açık konular");
+    const confirm = offer.getByRole("button", { name: /5 kart hazırla · 3 Kredi/ });
+    await expect(confirm).toBeVisible();
+    await expect(unanswered).toHaveCount(0);
+    await expect(repeat).toHaveCount(0);
+    expect(requests).toHaveLength(0);
+    await (accept ? confirm : offer.getByRole("button", { name: "Vazgeç" })).click();
+    await expect(offer).toHaveCount(0);
+    await expect(unanswered).toHaveCount(0);
+    await expect(repeat).toHaveCount(0);
+  }
+  await expect(page.getByText(detail, { exact: true })).toBeVisible();
+  expect(requests).toEqual([{ message, operationId: expect.any(String), history: [], approvedCredits: 3 }]);
+  expect(chat).toBe(0);
+  await expect(input).toBeEditable();
 });

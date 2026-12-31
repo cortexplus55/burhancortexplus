@@ -15,13 +15,15 @@ export type PrepTopicOption = { id: string; label: string };
 export function PrepPodcastPicker({
   prepId,
   topics,
+  initialLength = DEFAULT_PODCAST_LENGTH,
 }: {
   prepId: string;
   topics: PrepTopicOption[];
+  initialLength?: PodcastLength;
 }) {
   const router = useRouter();
   const [topicId, setTopicId] = useState(topics[0]?.id ?? "");
-  const [length, setLength] = useState<PodcastLength>(DEFAULT_PODCAST_LENGTH);
+  const [length, setLength] = useState<PodcastLength>(initialLength);
 
   if (!topics.length) {
     return (

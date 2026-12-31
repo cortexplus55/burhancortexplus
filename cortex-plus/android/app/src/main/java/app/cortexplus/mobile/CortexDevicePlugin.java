@@ -2,6 +2,13 @@ package app.cortexplus.mobile;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import android.os.Bundle;
 import android.provider.Settings;
 import androidx.annotation.NonNull;
@@ -57,6 +64,41 @@ public class CortexDevicePlugin extends Plugin {
         data.put("action", action);
         if (positionMs >= 0) data.put("positionMs", positionMs);
         plugin.notifyListeners("mediaAction", data);
+    }
+
+    @PluginMethod
+    public void readReportText(PluginCall call) {
+        String jpeg = call.getString("jpeg");
+        if (jpeg == null || jpeg.length() > 6000000) {
+            call.reject("Geçersiz görsel.");
+            return;
+        }
+        try {
+            byte[] bytes = Base64.decode(jpeg, Base64.DEFAULT);
+            BitmapFactory.Options size = new BitmapFactory.Options();
+            size.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, size);
+            if (size.outWidth < 1 || size.outHeight < 1 || size.outWidth > 2048 || size.outHeight > 2048) {
+                call.reject("Görsel boyutu geçersiz.");
+                return;
+            }
+            Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (bitmap == null) {
+                call.reject("Görsel okunamadı.");
+                return;
+            }
+            TextRecognizer reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            reader.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener(result -> {
+                    JSObject output = new JSObject();
+                    output.put("text", result.getText());
+                    call.resolve(output);
+                })
+                .addOnFailureListener(error -> call.reject("Net belgesi okunamadı."))
+                .addOnCompleteListener(task -> reader.close());
+        } catch (RuntimeException error) {
+            call.reject("Görsel okunamadı.");
+        }
     }
 
     @PluginMethod

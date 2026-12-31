@@ -19,7 +19,7 @@ import {
   type TopicMasterySnapshot,
 } from "@/lib/learning/learning-tracking";
 import { buildReadinessScreen, topicState } from "@/lib/learning/readiness-screen";
-import { ExamReadinessScreen } from "@/components/parity/exam-readiness-screen";
+import { ExamReadinessScreen, reportActionPlan } from "@/components/parity/exam-readiness-screen";
 import type { PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -125,6 +125,18 @@ describe("her ders aynı kurala bağlı", () => {
 });
 
 describe("ekran ve düğüm", () => {
+  it("K033 · yanılgı uyarısı dahil iki doğrudan işlem gösterir, diğer önerileri korur", () => {
+    const actions = ["Odaklı pratik", "Yazılı deneme", "Yol"].map((label, i) => ({ label, href: "/a" + i }));
+    const bar = [{ label: "Tekrar", href: "/tekrar" }];
+    for (const trap of [null, { count: 1, line: "Yanılgı", action: bar[0]! }]) {
+      for (const options of [{}, { onContinue: () => undefined }, { nextHref: "/sonraki" }]) {
+        const plan = reportActionPlan({ actions, bar, trap }, options);
+        expect(Number(Boolean(plan.primary)) + plan.secondary.length + Number(Boolean(trap))).toBe(2);
+        expect([...plan.secondary, ...plan.more]).toEqual([...actions, ...bar].slice("nextHref" in options || "onContinue" in options ? 0 : 1));
+      }
+    }
+  });
+
   // Faz 4 karnesi: dört rozet (Öğrendin / Gelişiyor / Zayıf / Ölçülmedi), grup başlıkları rozete göre.
   it("Hazırsın ekranı Öğrendin / Gelişiyor gruplarını ayrı başlıkla gösterir", () => {
     const screen = buildReadinessScreen({

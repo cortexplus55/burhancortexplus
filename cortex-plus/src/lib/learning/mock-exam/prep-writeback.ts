@@ -4,7 +4,7 @@ import { isFeatureEnabled, PDF_LEARNING_V2_FLAG } from "@/lib/admin/feature-flag
 import { recordLearningTrackingAfterComplete } from "@/lib/learning/learning-tracking-persist";
 import type { MockGradeItem } from "@/lib/learning/mock-exam";
 import { mockNodePayload, mockNodeRequestId } from "@/lib/learning/mock-exam/prep-node-link";
-import { mockRemediationMeta, mockRemediationTargets, type PathNodeRow } from "@/lib/learning/path-change";
+import { mockRemediationMeta, sameTopic, type PathNodeRow, type MockRemediationItem } from "@/lib/learning/path-change";
 import { awardStars } from "@/lib/stars/award";
 import { prepStars } from "@/lib/stars/rules";
 
@@ -122,21 +122,7 @@ export async function writeBackMockToPrep(
   if (!attempt) return null;
   if (attempt.status === "completed") return { nodeId };
 
-  // Telafi tamamlamadan ÖNCE yazılır: tamamlama işlevi sıradaki adımı açar, eklenen telafi o olur.
-  await insertMockRemediation(service, {
-    prepId: input.prepId,
-    mockNode: {
-      id: nodeId,
-      sortOrder: Number(node.sort_order ?? 0),
-      dayIndex: Number(node.day_index ?? 1),
-      sessionMeta: node.session_meta && typeof node.session_meta === "object" ? (node.session_meta as Record<string, unknown>) : null,
-    },
-    items: input.items,
-  }).catch((error: unknown) => {
-    console.error("mock_remediation_failed", { cause: error instanceof Error ? error.message.slice(0, 120) : "unknown" });
-    return [];
-  });
-
+  // Deneme tamamlanır. Odaklı pratik ancak öğrenci "Planıma ekle" derse yazılır.
   const score = Math.max(0, Math.min(100, Math.round(input.scorePct)));
   const { error: completeError } = await service.rpc("complete_exam_prep_node", {
     p_user_id: input.userId,
@@ -179,54 +165,42 @@ export function writtenExamStars(items: readonly MockGradeItem[]): number {
   return prepStars("written_exam", correct, items.length);
 }
 
-/**
- * Denemede yanlış yapılan konuya hedefli telafi (29 Kasım 2026, canlı P0; bkz. `mockRemediationTargets`). Denemenin
- * hemen arkasına, konu başına tek odaklı pratik; en çok iki konu. Düğüm uyarlamalıdır: konunun ve hazırlığın yüzdesine
- * yalnız bitince girer. Yazılamazsa deneme yine biter (yol değişikliği tamamlamaya ektir).
- */
-async function insertMockRemediation(
+/** Öğrencinin seçtiği tek konuyu ekle. Açık bir odaklı çalışma varsa onu koru. */
+export async function addMockRemediation(
   service: SupabaseClient,
-  input: {
-    prepId: string;
-    mockNode: { id: string; sortOrder: number; dayIndex: number; sessionMeta: Record<string, unknown> | null };
-    items: readonly MockGradeItem[];
-  },
-): Promise<string[]> {
-  const { data, error } = await service
-    .from("exam_prep_nodes")
-    .select("id, kind, status, sort_order, session_meta")
-    .eq("exam_prep_id", input.prepId)
-    .order("sort_order");
-  if (error || !Array.isArray(data)) return [];
-  const nodes: PathNodeRow[] = data.map((row) => ({
-    id: row.id as string,
-    kind: row.kind as string,
-    status: row.status as string,
-    sortOrder: (row.sort_order as number) ?? 0,
-    sessionMeta: row.session_meta && typeof row.session_meta === "object" ? (row.session_meta as Record<string, unknown>) : null,
+  input: { prepId: string; topic: Pick<MockRemediationItem, "topicId" | "topicLabel">; mockReview?: { examId: string; firstQuestionId: string } },
+): Promise<"added" | "existing" | "failed"> {
+  const { data, error } = await service.from("exam_prep_nodes")
+    .select("id, kind, status, sort_order, day_index, session_meta").eq("exam_prep_id", input.prepId).order("sort_order");
+  if (error || !data?.length) return "failed";
+  const nodes: (PathNodeRow & { dayIndex: number })[] = data.map((row) => ({
+    id: row.id, kind: row.kind, status: row.status, sortOrder: Number(row.sort_order ?? 0),
+    dayIndex: Number(row.day_index ?? 1),
+    sessionMeta: row.session_meta && typeof row.session_meta === "object" ? row.session_meta : null,
   }));
-  const targets = mockRemediationTargets(input.items, nodes);
-  const calendarDate =
-    typeof input.mockNode.sessionMeta?.calendarDate === "string"
-      ? input.mockNode.sessionMeta.calendarDate
-      : new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
-  const added: string[] = [];
-  // Aynı sıranın arkasına eklenen her düğüm öncekini bir sıra iter: tersten eklenir, en çok yanlış olan önde kalır.
-  for (const target of [...targets].reverse()) {
-    const { error: insertError } = await service.rpc("exam_path_insert_after", {
-      p_prep_id: input.prepId,
-      p_after_sort: input.mockNode.sortOrder,
-      p_kind: "focused",
-      p_title: `Odaklı pratik · ${target.topicTitle}`,
-      p_day_index: input.mockNode.dayIndex,
-      p_session_meta: mockRemediationMeta(target, input.mockNode.id, calendarDate),
-    });
-    if (insertError) {
-      console.error("mock_remediation_insert_failed", { prepId: input.prepId, cause: insertError.message?.slice(0, 120) });
-      continue;
-    }
-    added.unshift(target.topicTitle);
-  }
-  if (added.length) console.info("mock_remediation_added", { prepId: input.prepId, topics: added.length });
-  return added;
+  const probe = { topicTitle: input.topic.topicLabel, topicId: input.topic.topicId };
+  if (nodes.some(node => {
+    if (node.kind !== "focused" || node.status === "done") return false;
+    if (!input.mockReview) return sameTopic(node.sessionMeta, probe);
+    const review = (node.sessionMeta as { mockReview?: typeof input.mockReview } | null)?.mockReview;
+    return review?.examId === input.mockReview.examId && review.firstQuestionId === input.mockReview.firstQuestionId;
+  })) return "existing";
+  const own = nodes.filter(node => !node.sessionMeta?.adaptive && sameTopic(node.sessionMeta, probe));
+  const target = { ...probe, wrong: 0, anchor: own.find(node => node.kind === "lesson") ?? own[0] ?? null };
+  const after = nodes.find(node => node.kind === "written_exam" && node.status === "done")
+    ?? nodes.find(node => node.kind === "written_exam")
+    ?? [...nodes].reverse().find(node => node.status === "done") ?? nodes[0];
+  const calendarDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
+  const { error: insertError } = await service.rpc("exam_path_insert_after", {
+    p_prep_id: input.prepId, p_after_sort: after.sortOrder, p_kind: "focused",
+    p_title: `Odaklı pratik · ${target.topicTitle}`, p_day_index: after.dayIndex,
+    p_session_meta: {
+      ...mockRemediationMeta(target, after.id, calendarDate),
+      ...(input.mockReview ? { mockReview: input.mockReview } : {}),
+    },
+  });
+  // Yalnız aynı açık tekrarın eşzamanlı eklenmesi başarıya eşdeğerdir.
+  if (input.mockReview && insertError?.code === "23505" &&
+      insertError.message?.includes("exam_nodes_open_mock_review_key")) return "existing";
+  return insertError ? "failed" : "added";
 }

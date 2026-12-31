@@ -177,3 +177,77 @@ it("kısmi cevabın taslağını korur ve ertesi gün yardım taşımaz", async 
     page.unmount();
   }
 });
+
+it("mobil PDF dersi yazımı başlatmadan 16/C Defter ile açılır, Gece seçilirse yeniden açılış onu korur", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width: 900px"), media: query,
+    addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {},
+  }));
+  const look = "cp:ders:gorunum";
+  localStorage.removeItem(look);
+  try {
+    const view = mount({ uploaded: true, openBoard: false });
+    await waitFor(() => expect(localStorage.getItem(look)).toBe("defter"));
+    const paper = document.querySelector('.als[data-cp-screen="16"][data-cp-design="C"][data-gorunum="defter"]');
+    expect(paper).toBeTruthy();
+    expect(body(".als-slide .als-body")).toContain(intro);
+    expect(screen.queryByText("Hepsini göster")).toBeNull();
+    fireEvent.click(screen.getByTitle("Gece"));
+    view.unmount();
+    mount({ uploaded: true, phase: "example", openBoard: false });
+    expect(localStorage.getItem(look)).toBe("gece");
+    expect(document.querySelector('.als[data-gorunum="gece"]')).toBeTruthy();
+    expect(fake).not.toHaveBeenCalled();
+  } finally {
+    localStorage.removeItem(look);
+  }
+});
+
+it.each(["Devam et", "Atla.", "Soru sorma", "Test istemiyorum", "Sadece dinlemek istiyorum"])(
+  "K013 • %s yazılınca atlama düğmesiyle aynı puansız kayıt", async text => {
+    fake.mockResolvedValueOnce(Response.json({ practice: { ...initial, phase: "result", openBoard: false, deferred: true } }));
+    mount({ phase: "apply", uploaded: true, openBoard: false, prompt: definition.apply.check.prompt });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+    fireEvent.click(screen.getByText("Yanıtı kontrol et"));
+    const request = JSON.parse(fake.mock.calls[0][1].body);
+    expect(request.lessonTurn.action).toBe("defer");
+    expect(request).not.toHaveProperty("checkAnswer");
+    await screen.findByText("Ders tamamlandı");
+  },
+);
+it.each(["Soruyu tekrar et", "Emin değilim", "Bir dakika düşünmek istiyorum"])(
+  "K013 • %s soruyu ve aynı adımı korur", text => {
+    mount({ phase: "apply", uploaded: true, openBoard: false, prompt: definition.apply.check.prompt });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+    fireEvent.click(screen.getByText("Yanıtı kontrol et"));
+    expect(fake).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain(text.startsWith("Soruyu") ? definition.apply.check.prompt : "puan");
+    expect(screen.getByRole("textbox")).toBeTruthy();
+  },
+);
+
+it("Bilmiyorum ipucu açar, bildirim kaybolunca aynı yardım kaydını doğrular", async () => {
+  fake.mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(Response.json({ practice: { ...initial, phase: "repair", assisted: true, openBoard: false, feedback: "Kısa ipucu" } }));
+  mount({ phase: "apply", uploaded: true, openBoard: false, prompt: definition.apply.check.prompt });
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Bilmiyorum." } });
+  fireEvent.click(screen.getByText("Yanıtı kontrol et"));
+  await screen.findByText(/Kayıt doğrulanamadı/);
+  fireEvent.click(screen.getByText("Yanıtı kontrol et"));
+  await screen.findByText("Kısa ipucu");
+  const [first, again] = fake.mock.calls.map(([, options]) => JSON.parse(options.body));
+  expect(again).toEqual(first);
+  expect(first.lessonTurn.action).toBe("help");
+  expect(first).not.toHaveProperty("checkAnswer");
+});
+
+it.each(["Bir dakika", "Bilmiyorum ama sanırım su", "Test istemiyorum çünkü ışık enerji verir", "Enerji dönüşümü devam eder."])(
+  "yanıtın içinden komut çıkarmaz • %s", async text => {
+    fake.mockResolvedValueOnce(Response.json({ error: "unclear" }, { status: 422 }));
+    mount({ phase: "apply", uploaded: true, openBoard: false, prompt: definition.apply.check.prompt });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+    fireEvent.click(screen.getByText("Yanıtı kontrol et"));
+    await screen.findByRole("alert");
+    expect(JSON.parse(fake.mock.calls[0][1].body)).toMatchObject({ lessonTurn: { action: "submit" }, checkAnswer: { text } });
+  },
+);

@@ -1,3 +1,6 @@
+import { studentLedger } from "@/lib/credits/ledger-status";
+import { creditTariff } from "@/lib/credits/tariff";
+import { loadCreditForecast } from "@/lib/credits/forecast-server";
 import { PageShell } from "@/components/parity/page-shell";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { CreditUsageBody } from "@/components/credits/credit-usage-body";
@@ -15,7 +18,6 @@ import { grantWelcomeWithNotice } from "@/lib/credits/welcome";
 import {
   LEDGER_ENTRY_TYPES,
   REFERRAL_EARN_LINE,
-  ledgerEntriesFromRows,
   type LedgerRow,
   type WalletSummary,
 } from "@/lib/credits/wallet-view";
@@ -91,9 +93,10 @@ export default async function KredilerPage() {
   }
   const unlimited = Boolean(shell.account?.isAdmin) && !(await freePreview(service, user.id).catch(() => null));
 
+  const forecast = unlimited ? null : await loadCreditForecast(service, user.id);
   const ledgerRead = await service
     .from("credit_ledger")
-    .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, metadata")
+    .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, reference_id, metadata")
     .eq("user_id", user.id)
     .in("entry_type", [...LEDGER_ENTRY_TYPES])
     .order("created_at", { ascending: false })
@@ -101,6 +104,7 @@ export default async function KredilerPage() {
 
   const summary: WalletSummary | null = wallet
     ? {
+        tariff: forecast?.tariff ?? await creditTariff(service, user.id),
         periodCredits: wallet.periodCredits,
         periodCreditsTotal: wallet.periodCreditsTotal,
         periodExpiresAt: wallet.periodExpiresAt,
@@ -111,7 +115,16 @@ export default async function KredilerPage() {
     : unlimited
       ? { periodCredits: 0, periodCreditsTotal: 0, periodExpiresAt: null, bonusTopupCredits: 0, totalCredits: 0, unlimited }
       : null;
-  const ledger = ledgerRead.error ? null : ledgerEntriesFromRows((ledgerRead.data ?? []) as LedgerRow[]);
+  const ledger = ledgerRead.error ? null : await studentLedger(service, user.id, (ledgerRead.data ?? []) as LedgerRow[]);
+
+  const billing = (
+    <nav className="cx-credit-actions" aria-label="Ödeme ve abonelik">
+      <Link className="cx-credit-btn cx-glass" href="/odemeler">Makbuzlar ve web aboneliği</Link>
+      {shell.account?.isPremium && !shell.account?.isAdmin ? (
+        <Link className="cx-credit-btn cx-glass" href="/ayarlar#kullanim">Mağaza aboneliğini yönet</Link>
+      ) : null}
+    </nav>
+  );
 
   // K2 (bayrak ui.v2.kullanim; kabuk okudu): tek çubuk, dönemin dökümü, kazanılan krediler; paketler en altta.
   if (shell.usage) {
@@ -119,7 +132,9 @@ export default async function KredilerPage() {
     return (
       <ParitySorShell {...shell} account={shell.account ? { ...shell.account, credits: usage.summary ?? shell.account.credits } : shell.account}>
         <PageShell studioId={129} width="read" title="Kredi & Kullanım" lead="Kredini nereye harcadığını ve ne kadar kaldığını burada görürsün.">
+          {billing}
           <UsagePageBody
+            forecast={forecast}
             summary={usage.summary}
             unlimited={unlimited}
             rows={usage.rows}
@@ -137,10 +152,11 @@ export default async function KredilerPage() {
       <PageShell studioId={129}
         width="read"
         title="Kredi & Kullanım"
-        lead="Her özellik krediyle açılır; paket bazlı kilit yok. Kredini ve son işlemlerini burada görürsün."
+        lead="Kalan kredini, işlem ücretlerini ve son harcamalarını burada görebilirsin."
       >
         <div className="cx-credit-page">
-          <CreditUsageBody summary={summary} ledger={ledger} ledgerStatus={ledger ? "ready" : "error"} headingLevel="h2" />
+          {billing}
+          <CreditUsageBody summary={summary} forecast={forecast} ledger={ledger} ledgerStatus={ledger ? "ready" : "error"} headingLevel="h2" />
           {/* Davet: iki tarafa Ek Kredi (kredi kazanmanın yolu). */}
           {unlimited ? null : (
             <Link href="/davet" className="cx-credit-invite">

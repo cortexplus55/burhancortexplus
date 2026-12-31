@@ -1,0 +1,33 @@
+{
+  "ozet": [
+    "Son tekrarımızda iki farklı karşılaştırmayı ayıralım. Önümüzde yedi sarı, iki turuncu ve beş pembe balon var. Sarı balonların turunculara oranını sorduğumuzda önce sarıları, sonra turuncuları sayıyoruz.",
+    "Yediyi ikiye bölerek yazıyoruz. Pembe balonları saymadık, çünkü soruda pembe balonlarla bir karşılaştırma istenmedi. Peki ya sarı balonların bütün balonlara oranını sorsaydık? O zaman üçünü de toplayarak on dört bulurduk.",
+    "Şimdi yedinin on dörde oranı bir bölü iki eder. Önce karşılaştırılan grubu, sonra neyle karşılaştırıldığını söyle. Aynı sayılar kullanılsa bile sorunun sırası veya paydadaki grup değişince sonucun nasıl değiştiğini hatırla. Şimdi başlangıçtaki örneğe bakmadan hangi grubu önce sayacağını ve pembe balonların hangi soruda toplama katılacağını kendine bir cümleyle açıkla."
+  ],
+  "diyalog": [
+    "Renklerin sırası neden bu kadar önemli? İki rengi de karşılaştırıyoruz. Sarı balon sayısı yedi, turuncu balon sayısı iki. Bu sayıları hangi sırayla yazarsak yazalım elimizde aynı balonlar yok mu?",
+    "Balonlar aynı. Değişen şey kime göre karşılaştırdığımız. Her turuncu balona kaç sarı balon düştüğünü arıyorsak yedi sarıyı iki turuncuya paylaştırırız. Bunun için oranı yedinin ikiye bölümü biçiminde düşünürüz.",
+    "Bir turuncuya üç buçuk sarı düşer. Ama yarım bir balonumuz olmadığını hatırlayınca bu sonuç bana biraz tuhaf geliyor. Bölme işlemi burada gerçekten fiziksel bir paylaşım anlamına mı geliyor?",
+    "Burada amacımız hiçbir balonu kesmeden sayıları karşılaştırmak. İstersen aynı renk düzeninden iki tane olduğunu varsay. Artık on dört sarı ve dört turuncu var. Dört turuncuya on dört sarı karşılık geliyor.",
+    "On dördü dörde böldüğümde yine üç buçuk buluyorum. Demek ki birimleri değiştirmeden iki grubun da sayısını aynı katsayıyla çarptığımda karşılaştırma değişmiyor. Peki ya her birine iki balon daha eklersem?",
+    "Yediye iki eklersem dokuz, ikiye iki eklersem dört olur. Dokuz bölü dört, yedi bölü ikiden farklıdır. İki renge aynı sayıyı eklemek, ikisinin sayısını aynı oranda büyütmek anlamına gelmiyor.",
+    "Şimdi baştaki örneğe dönelim. Yedi sarı ve iki turuncu dışında beş pembe balon da vardı. Bu beş balonu ilk oran hesabında kullanmıyorduk. Tam olarak hangi durumda onları da hesaba katmamız gerekir?",
+    "Sarı balonların tüm balonlara oranını istediğimizi düşün. Toplam balon sayısının içinde artık pembe balonlar da var. Yedi sarı, iki turuncu ve beş pembe balonu topladığımızda on dört balon buluruz.",
+    "Bu kez pay aynı kaldı ama payda değişti. Yedinin on dörde oranı bir bölü iki oluyor. Elimizdeki balonların yarısı sarı. Bir de sarı olmayan balonları ayrıca karşılaştırmak istiyorum.",
+    "Diğer yedi balonun ikisi turuncu, beşi pembe. Sarıların sarı olmayanlara oranı böylece yedi bölü yedi, yani bir. Sarıların tümüne oranında ise payda on dört olarak kalır.",
+    "Bunu kalemlerle kendim denesem, üç kırmızı kalemle sekiz mavi kalem için önce üç bölü sekiz yazarım. Tamamına göre sorsaydık üç bölü on bir olacaktı. Tersine çevirirken hangilerini değiştirmem gerekir?",
+    "Mavi kalemlerin kırmızı kalemlere oranı için sekizi üçe bölersin. Tüm kalemler içindeki mavilerin payını ararsan sekiz bölü on bir yazarsın. Sayıları yerleştirmeden önce iki grubu ayrı ayrı adlandırmak yeterli.",
+    "Bir soruda dört kedi ve yedi köpek verilsin. Kedilerin köpeklere oranını dört bölü yedi, köpeklerin kedilere oranını yedi bölü dört yazarım. Tüm hayvanların sayısı ise on bir.",
+    "Evet. Paydanın ne olduğuna bakman yeterli. Her grubu kendi adıyla yazarsan, ilk sayıyı büyük olduğu için seçmezsin. Bu özellikle aynı iki sayının farklı sıralarda verildiği seçeneklerde işe yarar.",
+    "Şimdi de bir sınıftaki dokuz öğrencinin altısında kitap olduğunu varsayalım. Kitabı olanların tüm öğrencilere oranını altı bölü dokuz yazarım. Kitabı olmayanlara oranını bulmak istiyorsam hangi bilgi eksik?",
+    "Kitabı olmayanların sayısını henüz ayrı söylemedik ama bulabiliriz. Dokuz kişiden altısını çıkarırsak üç kalır. Altı kişinin üç kişiye oranı ikidir. Sınıfın tamamına oran ise iki bölü üçtür.",
+    "Bazen soruda hangi karşılaştırmanın istendiğini okurken hemen ilk sayıya yöneliyorum. Bu durumda sayıların veriliş sırası ile istenen sıra aynı değilse soruyu nasıl düzenli biçimde çözebilirim?",
+    "Önce sayıların üzerine hiç bakmadan istenen grupları küçük iki kutuya yazabilirsin. Sonra soruda verilen değerleri o grupların altına koy. Eğer tümü denmişse bütün grupları bir kere topladığından emin ol.",
+    "Şu örneği de kontrol edelim. Kırmızı şeridin uzunluğu altı santimetre, mavi şeridinki dokuz santimetre. Kırmızıyı maviyle karşılaştırdığımızda ilk sayının iki çıkması kırmızı şeridin kısa olmasından mı kaynaklanır?",
+    "İlk sayının kırmızıya ait olmasının nedeni soruda önce kırmızının istenmesidir. Altı ile dokuzu aynı sayıya, üçe böldüğümüzde iki ile üç kalır. Kırmızı daha uzun olsaydı da ilk sayı yine kırmızıya ait olurdu.",
+    "Peki kırmızı şeridin iki şeridin toplam uzunluğuna oranını ararsam mavi ile kırmızıyı önce toplarım. Payda on beş santimetre, pay altı santimetre olur. Sadeleştirirsem iki bölü beş elde ederim.",
+    "Bir kontrol daha yapalım. Bir parçanın bütüne oranı bu örnekte birden küçük olmalı. İki bölü beş bu beklentiye uyuyor. İki ayrı parçanın oranının ise birden büyük olmasında hiçbir sakınca yok.",
+    "İki uzunluğun birimleri farklı olsaydı ne yapardık? Bir metre ve elli santimetre için sayıları aynı biçimde karşılaştırmak anlamsız görünüyor. Önce ikisini de santimetreye dönüştürmem gerekirdi.",
+    "Bir metre yüz santimetredir. Yüzün elliye oranı iki olur. Sıra, karşılaştırma grubu ve birim doğru seçildiğinde geriye yalnız sadeleştirme kalır. Tekrarı bitirirken bu üç kontrolü aklında tutabilirsin."
+  ]
+}

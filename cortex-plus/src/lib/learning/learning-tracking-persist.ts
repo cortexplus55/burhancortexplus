@@ -4,6 +4,7 @@ import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
  */
 
 import { bestAttemptPct } from "@/lib/learning/best-attempt";
+import { readyLessonAfter } from "@/lib/learning/lesson-revisit";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlanNodeKind, NodeStatus } from "@/lib/learning/exam-prep-plan";
 import {
@@ -121,7 +122,7 @@ export async function recordLearningTrackingAfterComplete(
     /** Serbest tekrar (29 Kasım 2026): yalnız doğru cevaplar kanıt olur; hâkimiyet düşmez, yalnız yükselebilir. */
     restudy?: boolean;
   },
-): Promise<{ nextNodeId: string | null; tracking: ReturnType<typeof toPersistedTracking>; topicGain: TopicGain | null }> {
+): Promise<{ nextNodeId: string | null; readyLessonId: string | null; tracking: ReturnType<typeof toPersistedTracking>; topicGain: TopicGain | null }> {
   const priorCount = input.nodeId
     ? await countPriorCompletedAttempts(service, {
         userId: input.userId,
@@ -402,7 +403,10 @@ export async function recordLearningTrackingAfterComplete(
     skipKinds: input.skipKinds,
   });
 
-  return { nextNodeId: next?.id ?? null, tracking, topicGain };
+  // Bitişten sonra okunan aynı yol. Tercih edilen adım başka bir etkinlikse ders etiketi verme.
+  const readyLessonId = input.kind === "lesson" && input.nodeId && next?.kind === "lesson" &&
+    readyLessonAfter(nodes, input.nodeId) === next.id ? next.id : null;
+  return { nextNodeId: next?.id ?? null, readyLessonId, tracking, topicGain };
 }
 
 export { stripAnswerMeta };

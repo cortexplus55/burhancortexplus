@@ -130,7 +130,48 @@ afterEach(() => {
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 
+it("K048 · Bilge seçilmiş PDF için önce biçimi ve bedeli sunar, iptal model veya üretim çağırmaz", async () => {
+  const pdf = "33333333-3333-4333-8333-333333333333";
+  const calls = mockFetch({ "/api/learning/podcast/generate": () => Response.json({ total: 80, price: 15 }) });
+  renderPanel({ teacherV2: true, teacherFace: true, hasDocuments: true, initialDocumentId: pdf, initialDocumentTitle: "Biyoloji.pdf" });
+  fireEvent.change(screen.getByPlaceholderText(V3_PH), {
+    target: { value: "Bu konuyu ilk kez öğrenmek istiyorum. Bu PDF’den podcast hazırla" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Gönder" }));
+  const offer = within(await screen.findByRole("group", { name: "Podcast isteği" }));
+  await offer.findByRole("button", { name: "Podcast hazırla · 15 Kredi" });
+  expect(offer.getByText("Seçili PDF")).toBeTruthy();
+  expect(offer.getByText(/Basit anlatım.*Ada/)).toBeTruthy();
+  fireEvent.click(offer.getByRole("button", { name: "Ayarları değiştir" }));
+  fireEvent.change(offer.getByRole("combobox"), { target: { value: "soru_cevap" } });
+  expect(offer.getByText(/Soru-Cevap.*Ada ve Kerem/)).toBeTruthy();
+  fireEvent.click(offer.getByRole("button", { name: "Vazgeç" }));
+  expect(screen.queryByRole("group", { name: "Podcast isteği" })).toBeNull();
+  expect(calls.filter(call => call.url.includes("/api/ai/chat") || call.url.includes("/podcast/generate"))
+    .map(call => [call.url, call.init?.method ?? "GET"])).toEqual([["/api/learning/podcast/generate", "GET"]]);
+});
+
 describe("bayrak kapalıyken bugünkü ekran", () => {
+  it("K051 · öğretmen bayrağı kapalıyken sınavsız PDF onaysız işleme veya sohbete gitmez", async () => {
+    const calls = mockFetch();
+    HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+    const { container } = renderPanel({ teacherV2: false, generalUpload: "teacher" });
+    const picker = container.querySelector('input[type="file"][accept*="pdf"]') as HTMLInputElement;
+    const file = new File(["pdf"], "ders.pdf", { type: "application/pdf" });
+    fireEvent.change(picker, { target: { files: [file] } });
+    const box = screen.getByLabelText("Mesajın") as HTMLTextAreaElement;
+    const request = "Bu PDF’yi sınavsız öğrenmek istiyorum.";
+    fireEvent.change(box, { target: { value: request } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    const dialog = await screen.findByRole("dialog", { name: "Ders yolunu seç" });
+    fireEvent.click(within(dialog).getByText("Sınavsız öğren"));
+    expect(within(dialog).getByText("PDF’yi kontrol et")).toBeTruthy();
+    fireEvent.click(within(dialog).getByText("Sohbete dön"));
+    expect(box.value).toBe(request);
+    expect(calls.filter(c => /\/api\/(?:ai|learning|documents|tutor)\//.test(c.url))).toEqual([]);
+  });
+
   it("imza, kaynak çipleri ve devam önerileri bugünkü gibi; v3 parçalarının hiçbiri yok", () => {
     mockFetch();
     const { container } = renderPanel({ initialConversationId: CONV, initialMessages: THREAD });
@@ -306,7 +347,7 @@ describe("karşılama", () => {
   it("hazırlık ve ad yoksa sıcak genel karşılama; ad yoksa 'Selam!'", () => {
     expect(welcomeLines({}).hello).toBe("Selam!");
     expect(welcomeLines({ firstName: "Can" }).body).toBe(
-      "Bugün neyi birlikte çalışalım? Nasıl öğrenmeyi sevdiğini ya da nerede zorlandığını anlatırsan hatırlarım.",
+      "Bugün neyi birlikte çalışalım? Nasıl öğrenmeyi sevdiğini ya da nerede zorlandığını anlatırsan oradan başlayabiliriz.",
     );
   });
 
@@ -332,6 +373,23 @@ describe("karşılama", () => {
     expect(chat.body).toMatchObject({ message: resume.prompt, conversationId: resume.conversationId });
     expect(chat.body).not.toHaveProperty("welcomeAnswer");
     expect(calls.filter((call) => call.url.includes("/api/teacher/start-cards"))).toHaveLength(1);
+  });
+
+  it("K061 · başka cihazda kaldırılan devam notunu öğrenci adına göndermiyor", async () => {
+    const note = { line: "Dün kesirleri çalışmıştık.", prompt: "Kesirleri çalışalım.", fromNote: true, conversationId: null };
+    let allowed = true;
+    const calls = mockFetch({
+      "/api/teacher/start-cards": () => new Response(JSON.stringify({ cards: [], resume: allowed ? note : null }), { status: 200 }),
+      "/api/ai/chat": () => chatReply("Derse geçelim."),
+    });
+    renderPanel({ teacherV2: true });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Başla" })); });
+    const resume = await screen.findByRole("button", { name: new RegExp(RESUME_HAP) });
+    allowed = false;
+    await act(async () => { fireEvent.click(resume); });
+    expect(screen.queryByRole("button", { name: new RegExp(RESUME_HAP) })).toBeNull();
+    expect(calls.some(call => call.url.includes("/api/ai/chat"))).toBe(false);
+    expect(calls.filter(call => call.url.includes("/api/teacher/start-cards"))).toHaveLength(2);
   });
 
   it("start-cards düşerse ya da resume null ise ekran değişmez", async () => {
@@ -416,6 +474,30 @@ describe("yazma kapsülü", () => {
     expect(box.value).toBe(request);
     expect(screen.getByText("denetim.pdf")).toBeTruthy();
     expect(calls.filter(c => /\/api\/(?:ai|learning|documents|tutor)\//.test(c.url))).toEqual([]);
+  });
+
+  it("K051 · öğrenci PDF’sini tarihli hazırlığa göndermeden aynı öğretmene aktarır", async () => {
+    const id = "33333333-3333-4333-8333-333333333333";
+    const calls = mockFetch({"/api/documents/preflight":()=>Response.json({completedPdf:true})});
+    HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+    const { dispatchComposerAttach } = await import("@/lib/student/composer-bridge");
+    const {container} = renderPanel({teacherV2:true,generalUpload:"teacher",initialConversationId:CONV,initialMessages:THREAD});
+    await act(async()=>dispatchComposerAttach({type:"remote",doc:{documentId:id,fileName:"Not.pdf"}}));
+    const box = container.querySelector("textarea.cx-v3-input") as HTMLTextAreaElement;
+    const request = "Bu PDF’yi sınavsız ders yoluna dönüştür";
+    fireEvent.change(box,{target:{value:request}});
+    fireEvent.keyDown(box,{key:"Enter"});
+    fireEvent.click(await screen.findByText("Sınavsız öğren"));
+    fireEvent.click(await screen.findByText("PDF’yi kontrol et"));
+    await waitFor(()=>expect(screen.queryByRole("dialog",{name:"Ders yolunu seç"})).toBeNull());
+    expect(calls.some(c=>c.url.includes("/api/ai/"))).toBe(false);
+    expect(box.value).toBe(request);
+    await act(async()=>{ fireEvent.keyDown(box,{key:"Enter"}); });
+    const chat = calls.find(c=>c.url.includes("/api/ai/chat"));
+    expect(chat?.body).toMatchObject({imageDocumentId:id,useDocuments:true,message:request,pdfIntro:true});
+    expect(chat?.body?.contextPrepId).toBeUndefined();
+    expect(calls.some(c=>/exam-prep|general-lesson|documents\/process/.test(c.url))).toBe(false);
   });
 
   it("sesli mod dışarıdan verilmezse Konuş sohbetin kendi sesli dersini açar: önce ücret görünür ve mikrofon kapalı kalır", async () => {

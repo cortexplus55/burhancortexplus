@@ -7,6 +7,7 @@
 // Kullanım (cortex-plus klasöründe):
 //   node scripts/dosya-yedegi.mjs yedekle  --hedef <klasör> [--kova documents]
 //   node scripts/dosya-yedegi.mjs dogrula  --hedef <klasör> [--kova documents] [--canli]
+//   node scripts/dosya-yedegi.mjs geri-yukle --hedef <eski> --guncel <yeni> --kullanici <kimlik> --adres http://127.0.0.1:54321
 //   node scripts/dosya-yedegi.mjs geri-yukle --hedef <klasör> --adres http://127.0.0.1:54321   (yalnız yerel deneme)
 // Anahtar: SUPABASE_SECRET_KEY ortam değişkeni; yoksa sorulur (ekrana yazılmaz). Yalnız listeleme ve indirme yapar;
 // canlıya yazan tek kip `geri-yukle` ve o yalnız yerel adrese (127.0.0.1 / localhost) izin verir.
@@ -46,7 +47,7 @@ async function istek(url, secenek, deneme = 3) {
   let son;
   for (let i = 0; i < deneme; i += 1) {
     try {
-      const yanit = await fetch(url, secenek);
+      const yanit = await fetch(url, { ...secenek, redirect: "error" });
       if (yanit.status < 500 && yanit.status !== 429) return yanit;
       son = new Error(`HTTP ${yanit.status}`);
     } catch (hata) {
@@ -92,18 +93,35 @@ export async function dosyalariListele({ adres, anahtar, kova }) {
 const ozet = (veri) => createHash("sha256").update(veri).digest("hex");
 const manifestYolu = (hedef, kova) => path.join(hedef, `${kova}.manifest.json`);
 
-export async function manifestOku(hedef, kova) {
+const gecerliTarih = (tarih) => typeof tarih === "string" && /^\d{4}-\d{2}-\d{2}T/.test(tarih) && Number.isFinite(Date.parse(tarih));
+
+export async function manifestOku(hedef, kova, ilkYedek = false) {
+  let liste;
   try {
-    return JSON.parse(await readFile(manifestYolu(hedef, kova), "utf8"));
-  } catch {
-    return { bucket: kova, takenAt: null, files: [] };
+    liste = JSON.parse(await readFile(manifestYolu(hedef, kova), "utf8"));
+  } catch (error) {
+    if (ilkYedek && error?.code === "ENOENT") return { bucket: kova, takenAt: null, files: [] };
+    throw new Error("Yedek listesi okunamadı.");
   }
+  if (liste?.bucket !== kova || !Array.isArray(liste.files) || !gecerliTarih(liste.takenAt)) {
+    throw new Error("Yedek listesi geçersiz.");
+  }
+  const yollar = new Set();
+  for (const satir of liste.files) {
+    if (!guvenliYol(satir?.path) || yollar.has(satir.path) || typeof satir.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(satir.sha256) ||
+        !Number.isSafeInteger(satir.size) || satir.size < 0 ||
+        (satir.removedAt !== undefined && !gecerliTarih(satir.removedAt))) {
+      throw new Error("Yedek listesinde geçersiz veya yinelenen dosya.");
+    }
+    yollar.add(satir.path);
+  }
+  return liste;
 }
 
 /** Yeni ve değişen dosyaları indirir; silinenleri manifestte `removedAt` ile işaretler (yerel kopya silinmez). */
 export async function yedekle({ adres, anahtar, kova, hedef, simdi = () => new Date().toISOString(), yaz = () => {}, silGun = SILINEN_SAKLAMA_GUN }) {
   const canli = await dosyalariListele({ adres, anahtar, kova });
-  const eski = await manifestOku(hedef, kova);
+  const eski = await manifestOku(hedef, kova, true);
   const eskiHarita = new Map(eski.files.map((dosya) => [dosya.path, dosya]));
   const sonuc = { indirilen: 0, ayni: 0, atlanan: [], silinmis: 0, temizlenen: 0, bayt: 0 };
   const yeni = [];
@@ -186,20 +204,50 @@ export function yerelAdresMi(adres) {
   }
 }
 
-/** Geri yükleme DENEMESİ: yalnız yerel adrese. Var olan dosyanın üstüne yazmaz. */
-export async function geriYukle({ adres, anahtar, kova, hedef }) {
+/**
+ * Geri yükleme denemesi yalnız yerel adrese yapılır. Var olan dosyanın üstüne yazmaz.
+ * @param {{adres: string, anahtar: string, kova: string, hedef: string, kullanici?: string, guncel?: string}} secenekler
+ */
+export async function geriYukle({ adres, anahtar, kova, hedef, kullanici, guncel }) {
   if (!yerelAdresMi(adres)) throw new Error("Geri yükleme yalnız yerel adrese (127.0.0.1 / localhost) yapılır.");
   const manifest = await manifestOku(hedef, kova);
-  let yuklenen = 0;
-  for (const dosya of manifest.files.filter((satir) => !satir.removedAt)) {
+  let secilen = manifest.files.filter(satir => !satir.removedAt);
+  // Tek hesapta bir anlık görüntü silme geçmişini kanıtlamaz. Son doğrulanmış
+  // listeyle kesişim al. Aynı yola daha sonra farklı içerik geldiyse eskiyi yazma.
+  if (kullanici !== undefined || guncel !== undefined) {
+    if (!kullanici || !guvenliYol(kullanici) || kullanici.includes("/") || !guncel) {
+      throw new Error("Tek hesap için kullanıcı ve güncel yedek dizini birlikte gerekli.");
+    }
+    const yeni = await manifestOku(guncel, kova);
+    const yollar = new Map(yeni.files.map(dosya => [dosya.path, dosya]));
+    if (Date.parse(yeni.takenAt) <= Date.parse(manifest.takenAt)) throw new Error("Liste yedekten daha yeni olmalı.");
+    secilen = secilen.filter(dosya => {
+      const son = yollar.get(dosya.path);
+      return dosya.path.startsWith(kullanici + "/") && son && !son.removedAt && son.sha256 === dosya.sha256 && son.size === dosya.size;
+    });
+  }
+  // Önce tüm seçkiyi kontrol et. Dosyaları topluca bellekte tutma,
+  // gönderim sırasında değişen yerel kopyaları da yeniden denetle.
+  async function oku(dosya) {
     const veri = await readFile(path.join(hedef, kova, ...dosya.path.split("/")));
-    if (ozet(veri) !== dosya.sha256) throw new Error(`Yerel kopya bozuk: ${dosya.path}`);
-    const yanit = await istek(`${adres}/storage/v1/object/${encodeURIComponent(kova)}/${yolKodla(dosya.path)}`, {
+    if (veri.length !== dosya.size || ozet(veri) !== dosya.sha256) throw new Error(`Yerel kopya bozuk: ${dosya.path}`);
+    return veri;
+  }
+  for (const dosya of secilen) await oku(dosya);
+  let yuklenen = 0;
+  for (const dosya of secilen) {
+    const veri = await oku(dosya);
+    const url = `${adres}/storage/v1/object/${encodeURIComponent(kova)}/${yolKodla(dosya.path)}`;
+    const yanit = await istek(url, {
       method: "POST",
       headers: { ...yetkiBasliklari(anahtar), "Content-Type": dosya.mime, "x-upsert": "false" },
       body: veri,
     });
     if (!yanit.ok) throw new Error(`Yüklenemedi (HTTP ${yanit.status}): ${dosya.path}`);
+    const kopya = await istek(url, { headers: yetkiBasliklari(anahtar), cache: "no-store" });
+    if (!kopya.ok || ozet(Buffer.from(await kopya.arrayBuffer())) !== dosya.sha256) {
+      throw new Error(`Yükleme doğrulanamadı: ${dosya.path}`);
+    }
     yuklenen += 1;
   }
   return { yuklenen };
@@ -212,6 +260,8 @@ export function secenekler(argv) {
     if (kalan[i] === "--hedef") sonuc.hedef = kalan[++i] ?? "";
     else if (kalan[i] === "--kova") sonuc.kova = kalan[++i] ?? "";
     else if (kalan[i] === "--adres") sonuc.adres = kalan[++i] ?? "";
+    else if (kalan[i] === "--kullanici") sonuc.kullanici = kalan[++i] ?? "";
+    else if (kalan[i] === "--guncel") sonuc.guncel = kalan[++i] ?? "";
     else if (kalan[i] === "--canli") sonuc.canli = true;
     else throw new Error(`Bilinmeyen seçenek: ${kalan[i]}`);
   }

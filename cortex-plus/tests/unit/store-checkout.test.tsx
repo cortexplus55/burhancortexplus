@@ -2,21 +2,32 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { act, cleanup, fireEvent, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { loadStoreIntent, loadStoreReturn, saveStoreIntent } from "@/lib/billing/pending-store";
 import { useStoreCheckout } from "@/components/billing/use-store-checkout";
 import { NativeSubscriptionScreen } from "@/components/billing/native-subscription-screen";
 import { storeConsumableOffers, storeOffersFromPlans } from "@/lib/billing/store-products";
 import { STORE_PURCHASE_COPY } from "@/lib/platform/native-purchases";
 
 const h = vi.hoisted(() => ({
-  buy: vi.fn(), restore: vi.fn(), ensure: vi.fn(), prices: vi.fn(), credit: vi.fn(), status: vi.fn(), refresh: vi.fn(),
+  recover: vi.fn(), buy: vi.fn(), restore: vi.fn(), ensure: vi.fn(), prices: vi.fn(), credit: vi.fn(), status: vi.fn(), refresh: vi.fn(),
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
+}));
+// jsdom lacks IndexedDB. Only the storage transport is simulated here.
+// The process-restart test covers strict writes and actual Chromium storage.
+const journal = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("@/lib/billing/store-journal", () => ({
+  journalTransaction: async (user: string, change: (stored: unknown) => { value: unknown; write?: unknown }) => {
+    const result = change(journal.get(user));
+    if (result.write !== undefined) journal.set(user, result.write);
+    return result.value;
+  },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
 vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("@/lib/credits/wallet-store", () => ({ refreshCredits: h.credit }));
 vi.mock("@/lib/platform/native-purchases", async original => ({
   ...await original<typeof import("@/lib/platform/native-purchases")>(),
-  ensureStorePurchases: h.ensure, buyStoreProduct: h.buy, restoreStorePurchases: h.restore,
+  recoverStoreTransaction: h.recover, ensureStorePurchases: h.ensure, buyStoreProduct: h.buy, restoreStorePurchases: h.restore,
   storePriceStrings: h.prices, storeTrialDays: async () => 3,
 }));
 
@@ -350,4 +361,209 @@ it.each(["pass", "subscription", "credits", "refunded", "pending"])("Go geri yü
   expect(h.status).toHaveBeenCalledTimes(1);
   expect(h.toast.success).toHaveBeenCalledTimes(state === "pass" ? 1 : 0);
   expect(h.credit).toHaveBeenCalledTimes(state === "pass" ? 1 : 0);
+});
+
+it("geciken kredi onayı ilk dersin seçimini bekler ve başka hesaba taşınmaz", async () => {
+  const lesson = "/deneme-sinavlari/prep-1/dugum/node-1";
+  const store = (userId: string, returnTo: string | null) => (
+    <NativeSubscriptionScreen platform="android" offers={offers} consumables={consumables}
+      billing={{ live: true, apiKey: "test" }} userId={userId} currentPlan="Sigma" returnTo={returnTo} />
+  );
+  const first = render(store(student, lesson));
+  await act(async () => { fireEvent.click(first.container.querySelector("[data-product]")!); });
+  await advance();
+  expect(first.queryByText("Derse devam et")).toBeNull();
+  first.unmount();
+  const second = render(store(student, "/deneme-sinavlari/prep-2/dugum/node-2"));
+  h.status.mockImplementation(() => Response.json({ state: "credits" }));
+  const retry = second.getByRole("button", { name: "Tekrar kontrol et" });
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  await advance();
+  const link = second.getByRole("link", { name: "Derse devam et" });
+  expect(link.getAttribute("href")).toBe(lesson);
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.toast.success).toHaveBeenCalledOnce();
+  expect(h.credit).toHaveBeenCalledOnce();
+  expect(request.mock.calls.every(([url]) => url === "/api/payments/store-status")).toBe(true);
+  second.rerender(store("other-student", lesson));
+  expect(second.queryByText("Derse devam et")).toBeNull();
+  expect(second.queryByText("Ödemen onaylandı")).toBeNull();
+});
+
+it("uygulama tamamen kapandıktan sonra mağaza geçmişini okur, aynı ürünü yeniden satın almaz", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  const lesson = "/deneme-sinavlari/prep-1/dugum/node-1";
+  const startedAt = Date.now()-30000;
+  saveStoreIntent(student, { productId:"ek_kredi_200", kind:"consumable", startedAt, returnTo:lesson+"?private=private-text" });
+  expect(loadStoreIntent("other")).toBeNull();
+  expect(loadStoreIntent(student)?.returnTo).toBe(lesson);
+  h.recover.mockResolvedValueOnce(null).mockResolvedValueOnce(transactionId);
+  h.status.mockResolvedValueOnce(Response.json({ state:"credits" }));
+  const view = mount();
+  const retry = view.getByRole("button",{ name:"Tekrar kontrol et" });
+  await act(async()=> { fireEvent.click(retry); });
+  expect(h.status).not.toHaveBeenCalled();
+  expect(view.queryByText("Derse devam et")).toBeNull();
+  await act(async()=> { fireEvent.click(retry); });
+  expect(h.recover).toHaveBeenCalledWith(student,"ek_kredi_200","consumable",startedAt);
+  expect(h.status).toHaveBeenCalledWith({ transactionId, productId:"ek_kredi_200" });
+  expect(view.getByRole("link",{ name:"Derse devam et" }).getAttribute("href")).toBe(lesson);
+  expect(h.buy).not.toHaveBeenCalled();
+  expect(h.credit).toHaveBeenCalledOnce();
+  expect(loadStoreIntent(student)).toBeNull();
+});
+
+it("yerel sipariş kaydı makbuz içermez, dış adresi ve eski siparişi geri getirmez", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "ios" });
+  const startTime = Date.now();
+  const intent = { productId:"plus_monthly", kind:"subscription" as const, startedAt:startTime, returnTo:"//other.example/ogretmen", transactionId };
+  saveStoreIntent(student,intent);
+  expect(loadStoreIntent(student)).toEqual({ productId:"plus_monthly", kind:"subscription", startedAt:startTime, returnTo:null });
+  expect(JSON.stringify(localStorage)).not.toContain(transactionId);
+  vi.advanceTimersByTime(7200001);
+  expect(loadStoreIntent(student)).toBeNull();
+});
+
+it("mağaza dönüşü yalnız tahta hazırlığı ve düğümünü tutar, ikinci üretimi tetikleyecek soru saklanmaz", () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  const prep = "22222222-2222-4222-8222-222222222222";
+  const node = "33333333-3333-4333-8333-333333333333";
+  const path = `/tahta?hazirlik=${prep}&dugum=${node}`;
+  const intent = { productId: "ek_kredi_200", kind: "consumable" as const, startedAt: Date.now() };
+  saveStoreIntent(student, { ...intent, returnTo: path + "&soru=gizli-soru&kaynak=cozum#ek" });
+  expect(loadStoreIntent(student)?.returnTo).toBe(path);
+  expect(JSON.stringify(localStorage)).not.toContain("gizli-soru");
+  saveStoreIntent(student, { ...intent, returnTo: path + "&hazirlik=" + prep });
+  expect(loadStoreIntent(student)?.returnTo).toBe("/tahta");
+  saveStoreIntent(student, { ...intent, returnTo: "/tahta?soru=gizli-soru" });
+  expect(loadStoreIntent(student)?.returnTo).toBe("/tahta");
+  saveStoreIntent(student, null);
+});
+
+it("telefonda sipariş kalıcı kaydedilemiyorsa ödeme penceresini açmaz", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "ios" });
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+  try {
+    await start("topup");
+    expect(h.buy).not.toHaveBeenCalled();
+    expect(h.toast.error).toHaveBeenCalledWith(expect.stringContaining("Ödeme başlatılmadı"));
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it("mağaza çağrısında kesinti olursa önceden yazılan işlemi geri yükler", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  h.buy.mockRejectedValueOnce(new Error("interrupted"));
+  const view = await start("topup");
+  expect(loadStoreIntent(student)?.productId).toBe("ek_kredi_200");
+  h.recover.mockResolvedValueOnce(transactionId);
+  h.status.mockResolvedValueOnce(Response.json({ state: "credits" }));
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Tekrar kontrol et" })); });
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.credit).toHaveBeenCalledOnce();
+  expect(loadStoreIntent(student)).toBeNull();
+});
+
+it.each(["ios", "android"] as const)("onaydan sonra kapanışta ders seçimi korunur, işlem ve özel soru geri gelmez · %s", async platform => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => platform });
+  const path = "/tahta?hazirlik=22222222-2222-4222-8222-222222222222&dugum=33333333-3333-4333-8333-333333333333";
+  const view = render(<NativeSubscriptionScreen platform={platform} offers={offers} consumables={consumables}
+    billing={{ live: true, apiKey: "test" }} userId={student} currentPlan="Sigma" returnTo={path + "&soru=gizli-soru&kaynak=cozum"} />);
+  h.status.mockResolvedValueOnce(Response.json({ state: "pending" }))
+    .mockResolvedValueOnce(Response.json({ state: "credits" }));
+  await act(async () => { fireEvent.click(view.container.querySelector("[data-product]")!); });
+  expect(loadStoreReturn(student)).toBeNull();
+  await advance();
+  expect(view.getByText("Ödemen onaylandı")).toBeTruthy();
+  expect(view.getByRole("link", { name: "Derse devam et" }).getAttribute("href")).toBe(path);
+  expect(loadStoreIntent(student)).toBeNull();
+  expect(loadStoreReturn(student)).toBe(path);
+  expect(JSON.stringify(localStorage)).not.toContain("gizli-soru");
+  expect(JSON.stringify(localStorage)).not.toContain(transactionId);
+  view.unmount();
+  const other = mount(null, "other-" + student);
+  expect(other.queryByText("Derse devam et")).toBeNull();
+  other.unmount();
+  const opened = mount();
+  expect(opened.queryByText("Ödemen onaylandı")).toBeNull();
+  expect(opened.queryByText("Tekrar kontrol et")).toBeNull();
+  expect(opened.queryByText("Kaldığın ders")).toBeTruthy();
+  const resume = opened.getByRole("link", { name: "Derse devam et" });
+  expect(resume.getAttribute("href")).toBe(path);
+  resume.addEventListener("click", event => event.preventDefault());
+  fireEvent.click(resume);
+  expect(loadStoreReturn(student)).toBeNull();
+  opened.unmount();
+  expect(mount().queryByText("Derse devam et")).toBeNull();
+  expect(h.buy).toHaveBeenCalledOnce();
+  expect(h.credit).toHaveBeenCalledOnce();
+  expect(h.status).toHaveBeenCalledTimes(2);
+  expect(h.recover).not.toHaveBeenCalled();
+});
+
+it.each(["refunded", "cancelled", "expired"])("iade, iptal ve süresi dolmuş dönüş yeni bir derse bağlanmaz · %s", async outcome => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  const view = render(<NativeSubscriptionScreen platform="android" offers={offers} consumables={consumables}
+    billing={{ live: true, apiKey: "test" }} userId={student} currentPlan="Sigma" returnTo="/deneme-sinavlari/p/dugum/n" />);
+  if (outcome === "cancelled") h.buy.mockResolvedValueOnce("cancelled");
+  h.status.mockResolvedValueOnce(Response.json({ state: outcome === "expired" ? "credits" : "refunded" }));
+  await act(async () => { fireEvent.click(view.container.querySelector("[data-product]")!); });
+  view.unmount();
+  if (outcome === "expired") {
+    expect(loadStoreReturn(student)).toBe("/deneme-sinavlari/p/dugum/n");
+    vi.advanceTimersByTime(7_200_001);
+  }
+  expect(loadStoreReturn(student)).toBeNull();
+  expect(loadStoreIntent(student)).toBeNull();
+  expect(mount().queryByText("Derse devam et")).toBeNull();
+  expect(h.credit).toHaveBeenCalledTimes(outcome === "expired" ? 1 : 0);
+});
+
+it("satın alma öncesi kalıcı kaydı bekler, kapanışta bellekteki kopya olmasa da aynı ürünü denetler", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  const { claimAttempt } = await import("@/lib/billing/pending-store");
+  const item = { productId: "ek_kredi_200", kind: "consumable" as const, startedAt: Date.now(),
+    returnTo: "/deneme-sinavlari/ilk/dugum/konu?private=gizli" };
+  const first = await claimAttempt(student, item);
+  expect(first.created).toBe(true);
+  expect(JSON.stringify(journal.get(student))).not.toContain("gizli");
+  expect(loadStoreIntent(student)).toBeNull();
+  const view = await start("buy");
+  expect(h.buy).not.toHaveBeenCalled();
+  expect(h.recover).not.toHaveBeenCalled();
+  expect(loadStoreIntent(student)?.productId).toBe(item.productId);
+  h.recover.mockResolvedValueOnce(transactionId);
+  h.status.mockResolvedValueOnce(Response.json({ state: "credits" }));
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Tekrar kontrol et" })); });
+  expect(h.buy).not.toHaveBeenCalled();
+  expect(h.recover).toHaveBeenCalledWith(student, item.productId, item.kind, item.startedAt);
+  expect(h.credit).toHaveBeenCalledOnce();
+  expect(loadStoreReturn(student)).toBe("/deneme-sinavlari/ilk/dugum/konu");
+});
+
+it("aynı ürün için eski kapatma yeni girişimi silmez, başka hesap ve iki saat sınırı kilidi aşmaz", async () => {
+  const { claimAttempt, closeAttempt, pendingAttempt } = await import("@/lib/billing/pending-store");
+  const item = { productId: "ek_kredi_200", kind: "consumable" as const, startedAt: Date.now(), returnTo: null };
+  const first = await claimAttempt(student, item);
+  expect(first.created).toBe(true);
+  expect(await pendingAttempt("other")).toBeNull();
+  vi.advanceTimersByTime(7_200_001);
+  expect(await claimAttempt(student, item)).toEqual({ created: false, intent: first.intent });
+  expect(await closeAttempt(student, first.intent.attemptId)).toBe(true);
+  const second = await claimAttempt(student, { ...item, startedAt: Date.now() });
+  expect(second.created).toBe(true);
+  expect(second.intent.attemptId).not.toEqual(first.intent.attemptId);
+  expect(await closeAttempt(student, first.intent.attemptId)).toBe(false);
+  expect(await pendingAttempt(student)).toEqual(second.intent);
+});
+
+it("okunamayan mevcut girişimi ezmez veya ödeme başlatmaz", async () => {
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+  journal.set(student, { incomplete: true });
+  await start("topup");
+  expect(h.buy).not.toHaveBeenCalled();
+  expect(journal.get(student)).toEqual({ incomplete: true });
+  expect(h.toast.error).toHaveBeenCalledWith(expect.stringContaining("Ödeme başlatılmadı"));
 });

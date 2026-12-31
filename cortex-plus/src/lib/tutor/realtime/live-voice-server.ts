@@ -1,19 +1,21 @@
 import "server-only";
 import type { WebSocket as Peer, RawData } from "ws";
 import { z } from "zod";
-import { asksForPdfDeck, readDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
+import { asksForPdfDeck, explanationDeckMessage, readDeckCommand, readPodcastCommand, unclearDeckRequest, unclearPodcastRequest } from "@/lib/tutor/deck-intent";
 import { turnWindowOpen, voiceActivity, voiceWallExpired } from "./billing";
-import { LIVE_STT, PCM_BYTES_PER_SECOND, transcribeLive } from "./live-transcription";
+import { LIVE_STT, PCM_BYTES_PER_SECOND, transcribeLive, type LiveSttUsage } from "./live-transcription";
 import type { RealtimeSessionState } from "./store";
 import { voiceDelivery } from "./voice-delivery";
 import { normalizeTurnSpeed } from "./voice-prefs";
 import { runVoiceTurn, type VoiceTurnDeps } from "./voice-turn";
 import { liveSpeechSchema } from "./voice-turn-request";
-import { VOICE_HISTORY_TURN_CHARS } from "./config";
+import { VOICE_HISTORY_TURN_CHARS, type RealtimeActivityResponse } from "./config";
 
 type Context = {
+  authorizeReply?: (sessionId: string, signal: AbortSignal, phase: "check" | "deliver") => Promise<RealtimeActivityResponse>;
   session: (id: string, purpose: "listen" | "reply") => Promise<RealtimeSessionState | null>;
-  engine: () => Promise<{ deps: VoiceTurnDeps; flushUsage: () => Promise<void> }>;
+  engine: (state: RealtimeSessionState) => Promise<{ deps: VoiceTurnDeps; flushUsage: () => Promise<void>;
+    meterLive?: (usage: LiveSttUsage) => void }>;
   transcribe?: typeof transcribeLive;
 };
 
@@ -42,7 +44,10 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
     abort.abort();
     buffered.length = 0;
     if (peer.readyState === 1) peer.close();
-    if (!processing) resolve();
+    if (!processing) {
+      if (engine && transcriber) void engine.flushUsage().then(resolve, resolve);
+      else resolve();
+    }
   };
   const deadline = (ms: number) => {
     clearTimeout(timer);
@@ -72,11 +77,14 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
       // Overlap the output socket handshake with recognition and access
       // revalidation. No text or audio generation until after screening.
       deps.prepareVoice?.(signal);
-      const [speech, current] = await Promise.all([transcriber.result, ctx.session(request.sessionId, "reply")]);
-      if (signal.aborted || !speech || !current || !allowed(current, true)) return;
+      const { metered, sessionId } = request;
+      const authorize = ctx.authorizeReply;
+      if (metered && !authorize) return;
+      const [speech, current] = await Promise.all([transcriber.result, ctx.session(sessionId, metered ? "listen" : "reply")]);
+      if (signal.aborted || !speech || !current || !allowed(current, !metered)) return;
       // Commands with a credit impact still need the file recognizer's
       // word-level confidence checks. Let the client replay the original WAV.
-      if (readDeckCommand(speech.text) || asksForPdfDeck(speech.text) || unclearDeckRequest(speech.text)) {
+      if (readPodcastCommand(speech.text) || explanationDeckMessage(speech.text) || readDeckCommand(speech.text) || asksForPdfDeck(speech.text) || unclearDeckRequest(speech.text) || unclearPodcastRequest(speech.text)) {
         deps.usage({ kind: "stt", model: LIVE_STT, tokensIn: Math.max(1, Math.round(speech.seconds * 3)), tokensOut: 0 });
         return;
       }
@@ -88,8 +96,14 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
         source: current.source,
         pointedStep: request.pointedStep,
         speed: normalizeTurnSpeed(request.speed), voice: current.voice ?? "",
+        knownLevel: current.knownLevel,
         instructions: current.instructions ?? "", seedHistory: current.seedHistory ?? [], greeting: "", stream: true,
-      }, { ...deps, filler: async () => null }, delivery.send, signal);
+      }, {
+        ...deps, filler: async () => null,
+        ...(metered && authorize ? {
+          authorizeReply: (signal: AbortSignal, phase: "check" | "deliver") => authorize(sessionId, signal, phase),
+        } : {}),
+      }, delivery.send, signal);
     } finally {
       delivery.close();
       close();
@@ -99,9 +113,9 @@ export function serveLiveVoice(peer: Peer, ctx: Context): Promise<void> {
   const open = async (id: string) => {
     state = await ctx.session(id, "listen");
     if (signal.aborted || !state || !allowed(state, false)) return close();
-    engine = await ctx.engine();
+    engine = await ctx.engine(state);
     if (signal.aborted) return;
-    transcriber = (ctx.transcribe ?? transcribeLive)(text => write({ t: "draft", text }), signal);
+    transcriber = (ctx.transcribe ?? transcribeLive)(text => write({ t: "draft", text }), signal, undefined, engine.meterLive);
     void transcriber.result.then(result => { if (!result) close(); });
     for (const part of buffered.splice(0)) transcriber.push(part);
     if (sealed) await answer();

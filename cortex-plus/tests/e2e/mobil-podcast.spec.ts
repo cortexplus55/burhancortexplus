@@ -58,9 +58,25 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844], [430, 932], [
     await expect(player.locator(".cp-pod-line-meter")).toHaveText("9 / 44");
     await expect.poll(measure).toEqual({ pageX: 0, pageY: 0, playerY: 0, clipped: [] });
     await player.getByRole("button", { name: "Tam transkript" }).click();
+    await expect(player).toHaveAttribute("data-cp-screen", "91");
+    await expect(player).toHaveAttribute("data-cp-design", "C");
+    const transcriptLayout = () => player.evaluate(root => {
+      const body = root.querySelector<HTMLElement>(".cp-pod-body")!;
+      const block = body.getBoundingClientRect();
+      const dock = root.querySelector(".cp-pod-dock")!.getBoundingClientRect();
+      const header = root.querySelector(".cp-pod-top")!.getBoundingClientRect();
+      return {
+        fits: block.height > 0 && body.scrollWidth <= body.clientWidth + 1 && dock.bottom <= innerHeight + 1,
+        clear: header.bottom <= block.top + 1 &&
+          (block.bottom <= dock.top + 1 || block.right <= dock.left + 1),
+        excerpt: Boolean(root.querySelector(".cp-pod-excerpt")),
+      };
+    });
+    await expect.poll(transcriptLayout).toEqual({fits:true, clear:true, excerpt:false});
     const lines = player.locator(".cp-pod-line-jump");
     await expect(lines).toHaveCount(44);
     await lines.last().click();
+    await expect.poll(transcriptLayout).toEqual({fits:true, clear:true, excerpt:false});
     await player.getByRole("button", { name: "Oynatıcıya dön" }).click();
     await expect(player.locator(".cp-pod-line-meter")).toHaveText("44 / 44");
     await player.getByRole("button", { name: "Podcast seçenekleri" }).click();

@@ -1,3 +1,4 @@
+import { lessonConsent } from "@/lib/tutor/realtime/device-consent";
 import { readLessonMemory } from "@/lib/tutor/realtime/lesson-memory";
 import { lessonCharacter } from "@/lib/learning/local-practice/server";
 import { teacherCharacter } from "@/lib/teacher/characters";
@@ -44,5 +45,5 @@ export async function POST(request: Request) {
     );
   }
   const memory = readLessonMemory(guard.ctx.userMetadata);
-  return outcomeResponse(await createVoiceSession(service, routeDeps(), { userId, ...(memory ? { memory } : {}), body: { ...parsed.data, voice } }));
+  return outcomeResponse(await createVoiceSession(service, routeDeps(), { userId, consent: await lessonConsent(guard.ctx), ...(memory ? { memory } : {}), body: { ...parsed.data, voice } }));
 }

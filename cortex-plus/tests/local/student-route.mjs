@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { runUploads, attachUploads } from "./upload-route.mjs";
 import { runGeneral } from "./general-route.mjs";
 import { runPractice } from "./practice-route.mjs";
-import { createServer } from "node:http";
+import { createServer, request as localRequest } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -90,10 +90,14 @@ function fixture(s, index, undated = false, published) {
   return { user, profile, wallet, token, cookie, tables, prep, node, path, lessonPath: path + "/dugum/" + node.id, attempt, auth: 0, reads: 0 };
 }
 
+const preferences = process.argv.includes("--preferences");
 const visual = process.argv.includes("--lesson-control");
 const voice = process.argv.includes("--voice");
 const postgres = process.argv.includes("--practice-db");
-const upload = process.argv.includes("--upload");
+const resumePdf = process.argv.includes("--resume-pdf");
+const reviewDevices = process.argv.includes("--review-devices");
+const reviewCards = process.argv.includes("--review-cards");
+const upload = reviewCards || reviewDevices || resumePdf || process.argv.includes("--upload");
 const general = upload || process.argv.includes("--general");
 const integrated = general || postgres || process.argv.includes("--practice");
 let db;
@@ -135,14 +139,50 @@ async function preparePractice() {
 
 const mock = createServer(async (req, res) => {
   const url = new URL(req.url, api);
-  const { user, token, profile, wallet } = state;
   const table = url.pathname.split("/").at(-1);
   const send = (value, status = 200) => {
     res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": base,
       "access-control-allow-headers": "authorization,apikey,x-client-info,content-type,prefer,accept-profile" });
     res.end(JSON.stringify(value));
   };
+  // The browser can only connect to its own loopback origin under the
+  // production CSP. Keep auth, DB and object storage here. Forward the
+  // remaining application routes to the fixed local Next listener only.
+  if (upload && state?.pdfRequest && !/^\/(auth|rest|storage)\/v1\//.test(url.pathname)) {
+    const forward = localRequest({ hostname: host, port: 3178, path: url.pathname + url.search,
+      method: req.method, headers: req.headers }, response => {
+      res.writeHead(response.statusCode, response.headers);
+      response.pipe(res);
+    });
+    forward.on("error", () => res.headersSent ? res.destroy() : send({ error: "next_unavailable" }, 502));
+    return req.pipe(forward);
+  }
+  if (upload && state?.pdfRequest && url.pathname.startsWith("/storage/v1/object/upload/sign/documents/")) {
+    try {
+      assert.equal(req.method, "PUT");
+      const body = await new Request(url, { method: "PUT", headers: req.headers, body: req, duplex: "half" }).formData();
+      return send(await state.pdfRequest(url.pathname, body));
+    } catch (error) {
+      console.error("PDF fixture rejected", error.message);
+      return send({ error: "bad_pdf" }, 400);
+    }
+  }
   if (req.method === "OPTIONS") return send(null);
+  // Next açılış denetimi, test öğrencisi seçilmeden önce gelebilir.
+  if (!state) return send({ error: "fixture_not_ready" }, 503);
+  if (upload && state.photoRequest && req.method === "POST" &&
+      ["/api/ai/solve", "/api/ai/solve/detect"].includes(url.pathname)) {
+    try {
+      const body = await new Request(url, { method: "POST", headers: req.headers, body: req, duplex: "half" }).formData();
+      const result = await state.photoRequest(url.pathname, body);
+      res.writeHead(200, { "content-type": result.type, "access-control-allow-origin": base });
+      return res.end(result.body);
+    } catch (error) {
+      console.error("Photo fixture rejected", error.message);
+      return send({ error: "bad_photo" }, 400);
+    }
+  }
+  const { user, token, profile, wallet } = state;
   if (url.pathname === "/auth/v1/user" && req.headers.authorization === "Bearer " + token) {
     state.auth++;
     return send(user);
@@ -154,6 +194,29 @@ const mock = createServer(async (req, res) => {
     return res.end(state.storage.buffer);
   }
   if (!url.pathname.startsWith("/rest/v1/") || req.headers.apikey !== key) return send(null, 403);
+  if (reviewDevices && state.reviewWrite && ["exam_path_insert_after", "practice_exam_attempts"].includes(table) &&
+      ["POST", "PATCH"].includes(req.method)) {
+    let raw = "";
+    for await (const part of req) raw += part;
+    return state.reviewWrite(table, JSON.parse(raw), url.searchParams, send);
+  }
+  if (resumePdf && state.advance && req.method === "POST" && table === "complete_chat_operation") {
+    let raw = "";
+    for await (const part of req) raw += part;
+    return state.advance(table, JSON.parse(raw), send);
+  }
+  if (resumePdf && table === "chat_operations" && req.method === "POST") {
+    let raw = "";
+    for await (const part of req) raw += part;
+    const op = JSON.parse(raw);
+    const entries = state.tables.chat_operations;
+    if (!entries.some(entry => entry.id === op.id)) entries.push({ ...op, result: null });
+    return send([]);
+  }
+  if (resumePdf && req.method === "POST" && /^(messages|complete_chat|save_chat)/.test(table)) {
+    state.writes.push({ table });
+    return send(null, 403);
+  }
   if (general && !["HEAD", "GET"].includes(req.method) &&
       /^(exam_prep|create_exam|notification|send_|schedule_|mock_exam|learning_goal)/.test(table)) {
     let raw = "";
@@ -192,6 +255,9 @@ const mock = createServer(async (req, res) => {
       console.log("Synthetic schema probe rejected", table);
       return send({ message: "invalid_credit_request" }, 400);
     }
+    if (resumePdf && state.advance && ["credit_reserve_amount", "credit_claim_operation"].includes(table)) {
+      return state.advance(table, p, send);
+    }
     state.billingWrites.push(table);
     return send(null, 403);
   }
@@ -228,15 +294,32 @@ const mock = createServer(async (req, res) => {
     a.answer_meta = { cursorIndex: p.p_cursor_index };
     return send({ contentVersion: ++a.content_version, generationId: a.generation_id });
   }
+  if (state.cardWrites && table === "flashcard_reviews" && req.method === "PATCH") {
+    const review = state.tables.flashcard_reviews.find(row =>
+      ["user_id","card_source","card_key","last_reviewed_at"].every(key => url.searchParams.get(key) === "eq." + row[key]));
+    if (!review) return send(null, 409);
+    let raw = "";
+    for await (const part of req) raw += part;
+    Object.assign(review, JSON.parse(raw));
+    state.cardWrites.push(review.card_key);
+    return send([review]);
+  }
   if (!["HEAD", "GET"].includes(req.method)) return send([]);
   if (table === "feature_flags") return send([{ enabled: url.searchParams.get("key") === "eq.pdf_learning_v2" ||
     ((voice || state.chat) && url.searchParams.get("key") === "eq.teacher.v2"), metadata: {} }]);
   if (upload && state.uploads) attachUploads(dir, state, fixture);
   let rows = state.tables[table] ?? [];
   for (const [field, expr] of url.searchParams) {
+    if (state.cardWrites && table === "flashcard_sets" && field === "flashcards.id" && expr.startsWith("eq.")) {
+      rows = rows.filter(row => row.flashcards.some(card => card.id === expr.slice(3)));
+      continue;
+    }
     if (expr === "is.null") rows = rows.filter(row => row[field] == null);
     if (expr.startsWith("eq.")) rows = rows.filter((row) => String(row[field]) === expr.slice(3));
     if (expr.startsWith("neq.")) rows = rows.filter((row) => String(row[field]) !== expr.slice(4));
+  }
+  if (resumePdf && table === "messages" && url.searchParams.has("limit")) {
+    rows = rows.slice(0, Number(url.searchParams.get("limit")));
   }
   if (table === "exam_prep_node_attempts" && rows.length) state.reads++;
   const incomplete = state.incomplete && table === "exam_prep_node_attempts" && req.headers.prefer?.includes("count=exact");
@@ -359,7 +442,7 @@ async function exercise(browser, subject, index, quiz = false) {
     state.attempt.total = quizQuestions.length;
   }
   const context = await browser.newContext({ viewport: { width: subject.width, height: 800 }, serviceWorkers: "block",
-    ...(visual ? { isMobile: true, hasTouch: true, reducedMotion: "reduce", deviceScaleFactor: 1,
+    ...(visual ? { colorScheme: "dark", isMobile: true, hasTouch: true, reducedMotion: "reduce", deviceScaleFactor: 1,
       userAgent: subject.width === 360 ? "Mozilla/5.0 (Linux; Android 14) Chrome/129.0.0.0 Mobile CortexPlusApp/1 (android)" :
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 CortexPlusApp/1 (ios)" } : {}) });
   let boardDown = 0;
@@ -505,15 +588,22 @@ if (postgres) {
   assert.ok(!closed);
   db = (await import("./practice-postgres.mjs")).startPracticeDb();
 }
+// Never treat a previous Next process (or any unrelated service on 3178) as this run.
+const portCheck = createServer();
+portCheck.listen(3178, host);
+await once(portCheck, "listening");
+await new Promise(resolve => portCheck.close(resolve));
 mock.listen(3177, host);
 await once(mock, "listening");
 // Chromium fetches AudioWorklet modules outside Playwright's page routing.
 const probe = ".next/static/chunks/local-output-meter.js";
 if (voice) await writeFile(probe, (await import("./voice-levels.mjs")).meterModule, { flag: "wx" });
 const startNext = (enabled = integrated) => spawn(process.execPath, ["--import", fileURLToPath(new URL("./loopback-only.mjs", import.meta.url)),
+  ...(resumePdf ? ["--import", fileURLToPath(new URL("./pdf-chat-model.mjs", import.meta.url))] : []),
   "node_modules/next/dist/bin/next", "start", "-H", host, "-p", "3178"], {
   stdio: "inherit",
   env: { PATH: process.env.PATH, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1",
+    ...(resumePdf ? { OPENAI_API_KEY: key } : {}),
     ...(enabled ? { CORTEX_LOCAL_PRACTICE: runId } : {}),
     ...(postgres ? { CORTEX_LOCAL_PRACTICE_DB: "postgres" } : {}),
     NEXT_PUBLIC_SUPABASE_URL: api, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: key, SUPABASE_SECRET_KEY: key },
@@ -554,10 +644,31 @@ try {
         next = startNext(enabled);
         await ready();
       } };
-    if (upload) await runUploads({ ...runner, browser, api, dir, fixture });
+    if (reviewCards) {
+      const { checkReviewCards } = await import("./review-cards.mjs");
+      await checkReviewCards({ ...runner, browser, api, fixture });
+    } else if (reviewDevices) {
+      const { checkReviewDevices } = await import("./review-devices.mjs");
+      await checkReviewDevices({ ...runner, browser, api, fixture });
+    } else if (resumePdf) {
+      const { checkResume } = await import("./resume-pdf.mjs");
+      await checkResume({ ...runner, browser, api, fixture });
+    } else if (upload) await runUploads({ ...runner, browser, api, dir, fixture });
     else await runGeneral({ ...runner, record: (await preparePractice())[0] });
-  } else browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-  if (visual) {
+  } else if (!preferences) browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  if (preferences) {
+    assert.ok(!integrated && !voice && !closed && !visual);
+    const { settingsRoute } = await import("./settings-route.mjs");
+    for (const width of [360, 390, 430]) for (const large of [false, true]) {
+      state = fixture(subjects[0], 73);
+      state.billingWrites = [];
+      await settingsRoute({ base, api, row: state, width, large });
+      assert.ok(state.auth && state.reads);
+      assert.deepEqual(state.billingWrites, []);
+      assert.equal(state.wallet.balance, 100);
+      console.log("PASS preferences", width, large ? "200%" : "100%", "no credit writes");
+    }
+  } else if (visual) {
     assert.ok(!integrated && !voice && !closed && process.env.CP_CAPTURE);
     for (const width of [360, 390]) await exercise(browser, { ...subjects[2], width }, width);
   } else if (process.argv.includes("--dated-stream")) {

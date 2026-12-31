@@ -99,65 +99,7 @@
   background: rgba(239, 68, 68, 0.08);
 }
 
-.cs-app .cs-flashcard-scene {
-  perspective: 1000px;
-}
-
-.cs-app .cs-flashcard-inner {
-  position: relative;
-  min-height: 9rem;
-  transform-style: preserve-3d;
-  transition: transform 0.45s ease;
-}
-
-.cs-app .cs-flashcard-inner--revealed {
-  transform: rotateY(180deg);
-}
-
-.cs-app .cs-flashcard-face {
-  position: absolute;
-  inset: 0;
-  backface-visibility: hidden;
-  border: 1px solid var(--cs-border);
-  border-radius: 1rem;
-  background: var(--cs-surface-elevated);
-  padding: 1rem;
-  text-align: left;
-}
-
-.cs-app .cs-flashcard-face--back {
-  transform: rotateY(180deg);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .cs-app .cs-flashcard-inner {
-    transition: none;
-  }
-
-  .cs-app .cs-flashcard-inner--revealed {
-    transform: none;
-  }
-
-  .cs-app .cs-flashcard-face--front {
-    opacity: 1;
-    transition: opacity 0.2s ease;
-  }
-
-  .cs-app .cs-flashcard-inner--revealed .cs-flashcard-face--front {
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .cs-app .cs-flashcard-face--back {
-    transform: none;
-    opacity: 0;
-    transition: opacity 0.2s ease;
-  }
-
-  .cs-app .cs-flashcard-inner--revealed .cs-flashcard-face--back {
-    opacity: 1;
-  }
-
   .cs-app .cs-learning-shimmer {
     animation: none;
   }

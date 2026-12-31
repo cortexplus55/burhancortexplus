@@ -25,7 +25,8 @@ export type FirstStepPlan = {
   chips: FirstStepChip[];
 };
 
-export const FIRST_STEP_UPLOAD_HREF = "/deneme-sinavlari/olustur";
+const createExam = "/deneme-sinavlari/olustur";
+export const FIRST_STEP_UPLOAD_HREF = createExam + "?mod=secim";
 export const FIRST_STEP_SOLVE_HREF = "/soru-coz";
 
 /**
@@ -102,7 +103,7 @@ export function firstStepPlan(input: { gradeLevel?: string | null; goalText?: st
     return {
       targetLabel: "üniversite vize ve final",
       curriculumBody: "Dersinin adını yaz; üniversite müfredatından konular çıkarılır, hocanın notu varsa onu da eklersin.",
-      curriculumHref: FIRST_STEP_UPLOAD_HREF,
+      curriculumHref: createExam,
       chips: [],
     };
   }

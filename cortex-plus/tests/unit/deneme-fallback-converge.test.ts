@@ -265,6 +265,7 @@ describe("yazılı deneme: tablo yokken süre dolunca", () => {
       },
       refund: () => {
         refunds += 1;
+        return "refunded" as const;
       },
       create: (seed: FallbackRecord<DeliveryItem>) => store.create(seed),
       publish: async (record: FallbackRecord<DeliveryItem>) => ({ ok: true, examId: record.id }),
@@ -292,6 +293,25 @@ describe("yazılı deneme: tablo yokken süre dolunca", () => {
     expect(waves).toBe(1);
     expect(rows.get(created.id)?.items).toHaveLength(1);
     expect(rows.get(created.id)?.topicsAttempted).toEqual(["Alfa"]);
+  });
+
+  it("iade onaylanamazsa kimliği silmez ve açık yeniden denemede de kredi almaz", async () => {
+    const { rows, store } = memoryStore<DeliveryItem>();
+    const now = 1_000_000;
+    const seeded = emptyFallback<DeliveryItem>("user:prep:spec", now - JOB_BUDGET_MS);
+    const created = mustRecord(await store.create({ ...seeded, reservationId: "old", forced: true }));
+    const shared = {
+      prepKey: seeded.prepKey, resumeId: created.id, now, store,
+      charge: async () => { throw new Error("ikinci ücret"); },
+      refund: async () => { throw new Error("yanıt yok"); },
+      create: store.create,
+      publish: async () => ({ ok: false as const }),
+      runWave: async () => { throw new Error("üretim"); },
+    };
+    expect(await pumpFallbackChunk(shared)).toMatchObject({ status: 409, error: "refund_pending" });
+    expect(await pumpFallbackChunk({ ...shared, explicitRetry: true, refund: () => "pending" }))
+      .toMatchObject({ status: 409, error: "refund_pending" });
+    expect(rows.get(created.id)).toMatchObject({ failed: true, refunded: false, reservationId: "old" });
   });
 
   it("ücret reddi aynı kâğıdı kilitmez", async () => {

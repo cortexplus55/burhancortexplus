@@ -62,6 +62,7 @@ export async function voiceTurnStream(input: {
           kind: body.kind,
           deckOperationId: body.deckOperationId,
           priorDeckUncertain: body.priorDeckUncertain,
+          supportsSpeechCheck: body.supportsSpeechCheck,
           audioParts: body.audioParts,
           priorText: body.priorText,
           imageDataUrl: image,
@@ -72,6 +73,7 @@ export async function voiceTurnStream(input: {
           speed: normalizeTurnSpeed(body.speed),
           // A damaged session can still show text. Never pick a different speaker.
           voice: state.voice ?? "",
+          knownLevel: state.knownLevel,
           instructions: state.instructions ?? "",
           seedHistory: state.seedHistory ?? [],
           greeting: state.greeting ?? DEFAULT_VOICE_GREETING,

@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { TeacherPdfStudy } from "@/components/parity/teacher-pdf-study";
 import { GeneralPdfUpload, type PdfAttachment } from "@/components/parity/general-pdf-upload";
 
-export function AttachmentLessonDialog({ attached, request, onClose, onExam }: {
+export function AttachmentLessonDialog({ attached, request, onClose, onExam, onReady }: {
+  onReady?: (id: string) => void;
   attached: PdfAttachment; request: string; onClose: () => void; onExam: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -18,7 +20,7 @@ export function AttachmentLessonDialog({ attached, request, onClose, onExam }: {
     <dialog ref={ref} aria-label="Ders yolunu seç" className="m-auto dark [color-scheme:dark] w-[min(92vw,28rem)] max-h-[85dvh] overflow-y-auto rounded-3xl bg-[#181835] p-5 text-white backdrop:bg-black/70"
       onCancel={e => { e.preventDefault(); if (!busy) onClose(); }}>
       {request && <p className="mb-3 max-h-24 overflow-auto break-words text-sm text-indigo-100">{request}</p>}
-      {general ? <GeneralPdfUpload attached={attached} request={request} close={onClose} onBusy={setBusy} /> : (
+      {general && onReady ? <TeacherPdfStudy attached={attached} onReady={onReady} close={onClose} onBusy={setBusy} /> : general ? <GeneralPdfUpload attached={attached} request={request} close={onClose} onBusy={setBusy} /> : (
         <section className="grid gap-3">
           <h2 className="text-xl font-bold">Ders yolunu seç</h2>
           <p className="break-words">{attached.fileName}</p>

@@ -4,6 +4,7 @@ import { priceForModel, usageCostUsd, type ModelPrice } from "@/lib/billing/mode
 import { recordUsage } from "@/lib/credits/service";
 import type { PoolStore, StoredContent, StoredItem } from "@/lib/content-pool/pool";
 import type { LessonBody } from "@/lib/content-pool/schema";
+import { poolChoiceDigest } from "./verified-choice";
 import { isValidChoiceIndex, keepAnswerKeyed } from "@/lib/learning/answer-key";
 
 type ItemRow = StoredItem & { outcome_code?: string };
@@ -88,7 +89,7 @@ export function supabasePoolStore(service: SupabaseClient): PoolStore {
         answer: item.answer,
         explanation: item.explanation,
         status: "verified",
-        qa: { outcome_code: item.outcome_code, verified_by: content.qa.verify_model },
+        qa: { outcome_code: item.outcome_code, verified_by: content.qa.verify_model, verified_content_sha256: poolChoiceDigest(item) },
       }));
       if (!rows.length) throw new Error("item_bank insert: no answer-keyed items");
       const { data: inserted, error: itemError } = await service

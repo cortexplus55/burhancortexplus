@@ -26,14 +26,22 @@ describe("deneme teklifi ekranı", async () => {
     onClose: vi.fn(),
   });
 
+  it("takvim ve fiyat kartı mağazanın aynı yenileme fiyatını gösterir", () => {
+    render(<TrialOfferScreen {...props()} storePrice="€12,99" />);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector('[data-stop="end"]')?.textContent).toContain("€12,99 / ay");
+    expect(dialog.querySelector(".cx-trial-card")?.textContent).toContain("€12,99 / ay");
+    expect(dialog.textContent).not.toContain("₺599");
+  });
+
   it("başlık, üç durak gerçek tarihleriyle, fiyat kartı, iki düğme ve üç bağlantı", () => {
     const p = props();
     render(<TrialOfferScreen {...p} />);
     const dialog = screen.getByRole("dialog", { name: /3 gün ücretsiz Plus\. Sürpriz yok\./ });
     expect(dialog.querySelector("h1 em")?.textContent).toBe("Sürpriz yok.");
     expect([...dialog.querySelectorAll(".cx-trial-when")].map((node) => node.textContent)).toEqual([
-      "BUGÜN · 11 ARA",
-      "2. GÜN · 13 ARA",
+      "BAŞLANGIÇ · 11 ARA",
+      "HATIRLATMA · 12 ARA – 13 ARA",
       "3. GÜN · 14 ARA",
     ]);
     expect(screen.getByText("60 Paket Kredisi hesabına gelir; her özellik kredinle açık.")).toBeTruthy();
@@ -118,6 +126,7 @@ describe("Yetersiz Kredi penceresinden teklif", async () => {
       store.setTrialOfferInfo({ productId: "plus_monthly", priceKurus: 59900, days: 3, credits: 60, apiKey: "k", userId: "u" });
     });
     render(<InsufficientCreditsDialog shortfall={{ required: 5, available: 1, deficit: 4 }} onClose={onClose} />);
+    fireEvent.click(screen.getByText("Kredi al"));
     fireEvent.click(screen.getByTestId("credit-trial-offer"));
     expect(onClose).toHaveBeenCalled();
     expect(store.getTrialOfferState()).toMatchObject({ open: true, source: "credits" });

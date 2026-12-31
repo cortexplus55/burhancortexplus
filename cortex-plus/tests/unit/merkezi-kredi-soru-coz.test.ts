@@ -320,3 +320,11 @@ describe("sayım uçları", () => {
 
 // NextResponse kullanılmıyor uyarısı olmasın (guards modülünün gerçek errorResponse'u NextResponse döner).
 void NextResponse;
+
+it("K045 · okuma önizlemesi yalnız tek, okunabilen soruya aittir", () => {
+  const input = {readable:true, questions:[1], readback:"  AᵀA tersinir mi?  "};
+  expect(parseDetection(input)?.readback).toBe("AᵀA tersinir mi?");
+  expect(parseDetection({...input,readable:false})?.readback).toBeUndefined();
+  expect(parseDetection({...input,questions:[1,2]})?.readback).toBeUndefined();
+  expect(parseDetection({...input,readback:"a".repeat(1801)})?.readback).toBeUndefined();
+});

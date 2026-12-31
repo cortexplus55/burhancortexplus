@@ -16,12 +16,7 @@ vi.mock("@/lib/student/student-shell-context", () => ({
   useIsFounder: () => true,
 }));
 
-import {
-  parseExamWizardDraft,
-  readExamWizardDraft,
-  setExamWizardDraftOwner,
-  writeExamWizardDraft,
-} from "@/lib/learning/exam-wizard-draft";
+import { setExamWizardDraftOwner, readExamWizardDraft, writeExamWizardDraft, parseExamWizardDraft } from "@/lib/learning/exam-wizard-draft";
 import { ExamCreateWizard } from "@/components/parity/exam-create-wizard";
 
 beforeEach(() => {
@@ -42,7 +37,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  setExamWizardDraftOwner(null);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -68,7 +62,7 @@ describe("sihirbaz: sınav türü profil sınıfını yener", () => {
   });
 });
 
-it.each([400, 1700])("yerel kayıt sonrası %i ms anında çıkışta bir sunucu kaydı kalır", async (elapsed) => {
+it.each([0, 400, 1700])("yerel kayıt sonrası %i ms anında çıkışta bir sunucu kaydı kalır", async (elapsed) => {
   vi.useFakeTimers();
   const panel = render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
   fireEvent.click(within(screen.getByRole("group", { name: "Sınav türü" })).getByRole("button", { name: "TYT" }));
@@ -83,6 +77,162 @@ it.each([400, 1700])("yerel kayıt sonrası %i ms anında çıkışta bir sunucu
   expect(JSON.parse(String(writes()[0]![1]?.body)).draft.subject).toBe("Matematik");
   await vi.advanceTimersByTimeAsync(2000);
   expect(writes()).toHaveLength(1);
+});
+
+it("sınav seçimi Escape ile ve seçim sonrasında kapanır, ders araması klavyeyle devam eder", async () => {
+  render(<ExamCreateWizard profileGoal="YKS hazırlık" onUseChat={() => undefined} />);
+  const toggle = screen.getByRole("button", { name: /Sınav türünü değiştir/ });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  const tracks = screen.getByRole("group", { name: "Sınav türü" });
+  fireEvent.keyDown(within(tracks).getByRole("button", { name: "TYT" }), { key: "Escape" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(toggle);
+  fireEvent.click(toggle);
+  fireEvent.click(within(tracks).getByRole("button", { name: "TYT" }));
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.textContent).toBe("TYT");
+  const search = screen.getByRole("textbox", { name: "Ders ara" });
+  const next = screen.getByRole("button", { name: "Devam et" });
+  expect(next.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(search, { target: { value: "matematik" } });
+  expect(next.hasAttribute("disabled")).toBe(false);
+  fireEvent.submit(search.closest("form")!);
+  expect(await screen.findByRole("heading", { name: "Sınav ne zaman?" })).toBeTruthy();
+});
+
+it("sihirbaz açılışında boş PUT atmaz, geciken sunucu yanıtı öğrencinin yeni seçimini ezmez", async () => {
+  vi.useFakeTimers();
+  let resolve = (_: Response) => { void _; };
+  const response = new Promise<Response>(done => { resolve = done; });
+  const net = vi.fn((_url: RequestInfo | URL, init?: RequestInit) => init?.method === "PUT" ?
+    Promise.resolve(Response.json({ stored:true })) : response);
+  vi.stubGlobal("fetch",net);
+  render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(net.mock.calls.filter(([,i]) => i?.method === "PUT")).toHaveLength(0);
+  fireEvent.click(screen.getAllByRole("button", {name:/^Matematik$/})[0]!);
+  await act(async () => {
+    resolve(Response.json({draft:{v:1, subject:"Eski", step:"plan", updatedAt:new Date().toISOString()}}));
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  expect(screen.getByRole("heading", {name:"Sınav ne zaman?"})).toBeTruthy();
+  expect(readExamWizardDraft()?.subject).toBe("Matematik");
+});
+
+it("onaysız bir eksik sayfayla plan aşamasından dönülürse önce materyal kararı alınır", async () => {
+  const saved = parseExamWizardDraft({
+    v:1, step:"plan", updatedAt:new Date().toISOString(), subject:"Matematik", topicsDraft:{topics:["Sayılar"]},
+    materials:[{id:"doc",fileName:"Not.pdf",pageCount:4,issue:{first:1,pages:[3]}}],
+  });
+  writeExamWizardDraft(saved!);
+  render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
+  expect((await screen.findByTestId("unreadable-pages")).textContent).toContain("Okunamayan sayfalar · 3");
+  expect(screen.getByRole("button",{name:"3 sayfayla başla"})).toBeTruthy();
+  expect(screen.queryByTestId("plan-summary")).toBeNull();
+});
+
+it("hesap değişiminde eski denetimlerin gecikmiş kaydı yeni taslağı etkilemez", async () => {
+  vi.useFakeTimers();
+  const panel = render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
+  fireEvent.click(screen.getAllByRole("button", {name:/^Matematik$/})[0]!);
+  setExamWizardDraftOwner("next-account");
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  panel.unmount();
+  expect(readExamWizardDraft()).toBeNull();
+  expect(vi.mocked(fetch).mock.calls.filter(([,i]) => i?.method === "PUT")).toHaveLength(0);
+});
+
+it("sekme kapanınca son değişikliği beklemeden yalnız bir kez yazar", async () => {
+  vi.useFakeTimers();
+  const panel = render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={() => undefined} />);
+  fireEvent.click(screen.getAllByRole("button", {name:/^Matematik$/})[0]!);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(readExamWizardDraft()?.subject).toBe("Matematik");
+  panel.unmount();
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(vi.mocked(fetch).mock.calls.filter(([,i]) => i?.method === "PUT")).toHaveLength(1);
+});
+
+it("3.8 · notu olmayan 10. sınıf fizik öğrencisi öneriyi daraltınca son planda yalnız seçili konular kalır", async () => {
+  render(<ExamCreateWizard gradeLevel="10. sınıf" firstSetup={{subject:"Fizik",curriculum:true}} onUseChat={vi.fn()} />);
+  const suggestion = await screen.findByTestId("school-suggestion");
+  expect(suggestion.textContent).toContain("kapsamı farklı olabilir");
+  const proposed = [...suggestion.querySelectorAll("li")].map(item => item.textContent);
+  expect(proposed.length).toBeGreaterThan(1);
+  fireEvent.click(within(suggestion).getByText("Konuları değiştir"));
+  const remove = await screen.findAllByRole("button", {name:"Konuyu kaldır"});
+  fireEvent.click(remove[0]!);
+  fireEvent.click(screen.getByRole("button",{name:"Devam et"}));
+  const focus = screen.queryByRole("button",{name:"Devam et"});
+  if (focus) fireEvent.click(focus);
+  const start = await screen.findByRole("button",{name:"Hadi öğrenmeye başlayalım"},{timeout:2500});
+  expect(document.getElementById(start.getAttribute("aria-describedby")!)?.textContent).toContain("Belgesiz ders planı · 2 Kredi");
+  fireEvent.click(start);
+  const created = () => vi.mocked(globalThis.fetch).mock.calls.filter(([url])=>String(url).endsWith("/exam-prep/create"));
+  await waitFor(()=>expect(created()).toHaveLength(1));
+  const body = JSON.parse(String(created()[0]![1]?.body));
+  expect(body).toMatchObject({
+    topics:proposed.slice(1),documentIds:[],topicOrderManual:true,
+    learningPreferences:{curriculum:{examKey:"serbest",scenario:null}},
+  });
+  const { topicOnlyScheduleTopics } = await import("@/lib/learning/topic-only-schedule");
+  const { buildExamScheduleV2 } = await import("@/lib/learning/exam-schedule-v2");
+  const plan = buildExamScheduleV2({topics:topicOnlyScheduleTopics(body.topics,[],[]),
+    studyDays:[1,2,3,4,5,6,7], dailyMinutes:body.dailyMinutes, daysToExam:14});
+  const lessons = new Set(plan.sessions.filter(s=>s.role==="learn").map(s=>s.topicTitle));
+  expect(lessons).toEqual(new Set(proposed.slice(1)));
+});
+
+it("K010 · ilk kurulumda tarih, süre ve hedefe dokunmadan oluşturulan plan varsayılanları korur", async () => {
+  render(<ExamCreateWizard gradeLevel="10. sınıf" firstSetup={{subject:"Fizik",curriculum:true}} onUseChat={vi.fn()} />);
+  fireEvent.click(within(await screen.findByTestId("school-suggestion")).getByText("Bu konularla başla"));
+  fireEvent.click(await screen.findByRole("button", {name:"Hadi öğrenmeye başlayalım"}, {timeout:2500}));
+  const requests = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/exam-prep/create"));
+  await waitFor(() => expect(requests()).toHaveLength(1));
+  const body = JSON.parse(String(requests()[0]![1]?.body));
+  expect(body).toMatchObject({ dailyMinutes: 45, targetScore: 75 });
+  expect(Date.parse(body.examDate + "T12:00:00")).toBeGreaterThan(Date.now());
+});
+
+it("3.10 · analiz biterken süreyi 30 dakikaya indirip kalan soruları atlayınca aynı belge ve süreyle plan açılır", async () => {
+  const examDate = new Date(Date.now()+14*86400000).toISOString().slice(0,10);
+  const saved = parseExamWizardDraft({
+    v:1, step:"language", updatedAt:new Date().toISOString(), subject:"Fizik", examDate, dailyMinutes:45,
+    materials:[{id:"document",fileName:"Fizik.pdf",pageCount:12}],
+  });
+  writeExamWizardDraft(saved!);
+  let ready!: (response:Response)=>void;
+  const pending = new Promise<Response>(resolve=>{ready=resolve;});
+  const intake = "/api/learning/exam-prep/intake";
+  const net = vi.fn(async (input:RequestInfo|URL, init?:RequestInit)=>{
+    const url=String(input);
+    if (url===intake) return pending;
+    if (url==="/api/documents/process") return Response.json({ok:true,status:"completed"});
+    if (url.endsWith("/exam-prep/create") && init?.method==="POST") return Response.json({id:"plan"});
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch",net);
+  render(<ExamCreateWizard gradeLevel="10. sınıf" onUseChat={vi.fn()} />);
+  await waitFor(()=>expect(net.mock.calls.some(([url])=>url===intake)).toBe(true));
+  fireEvent.click(screen.getByRole("button",{name:/Her gün: 45 dk/}));
+  expect(screen.queryByTestId("intake-ready")).toBeNull();
+  const option = within(screen.getByRole("group",{name:"Günlük çalışma süresi"})).getByRole("button",{name:/^30 dk$/});
+  await act(async()=>{
+    fireEvent.click(option);
+    ready(Response.json({draft:{title:"Fizik",topics:["Basınç","Kaldırma kuvveti"]}}));
+  });
+  const shortcut = await screen.findByTestId("intake-ready");
+  expect(shortcut.textContent).toContain("Günde 30 dk");
+  fireEvent.click(within(shortcut).getByRole("button",{name:"Planı gör"}));
+  const plan = await screen.findByTestId("plan-summary");
+  expect(plan.textContent).toContain("2 konu");
+  expect(screen.getByRole("button",{name:/Her gün: 30 dk/})).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button",{name:"Hadi öğrenmeye başlayalım"}));
+  const creates = ()=>net.mock.calls.filter(([url])=>String(url).endsWith("/exam-prep/create"));
+  await waitFor(()=>expect(creates()).toHaveLength(1));
+  const body = JSON.parse(String(creates()[0]![1]?.body));
+  expect(body).toMatchObject({dailyMinutes:30,documentIds:["document"],examDate,topics:["Basınç","Kaldırma kuvveti"]});
 });
 
 describe("Özel sınavın günlük süresi", () => {

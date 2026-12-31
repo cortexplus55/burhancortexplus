@@ -1,6 +1,11 @@
+import { voiceHistoryTag } from "@/lib/tutor/realtime/retention";
 import { isVoiceConversationTitle } from "@/lib/tutor/realtime/voice-recap";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
-import { notFound } from "next/navigation";
+import { cramConcepts, cramPrompt } from "@/lib/learning/cram-concepts";
+import { loadCramSheet } from "@/lib/learning/cram-sheet-load";
+import { cramSheetUnlocked } from "@/lib/learning/cram-sheet-unlock";
+import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
+import { notFound, redirect } from "next/navigation";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { ParitySorShell } from "@/components/parity/sor-shell";
 import { parityShellName, parityUserInitial } from "@/components/parity/app-utils";
@@ -17,7 +22,7 @@ import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { createServiceClient } from "@/lib/supabase/server";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
-import { teacherCharacterFromMetadata } from "@/lib/teacher/characters";
+import { preferredTeacher } from "@/lib/teacher/characters";
 import { TEACHER_FACE_FLAG } from "@/lib/teacher/teacher-face";
 
 /**
@@ -38,7 +43,7 @@ export default async function ExamPrepChatPage({
   searchParams,
 }: {
   params: Promise<{ prepId: string }>;
-  searchParams: Promise<{ sohbet?: string }>;
+  searchParams: Promise<{ sohbet?: string; kavram?: string; secim?: string }>;
 }) {
   const { prepId } = await params;
   const query = await searchParams;
@@ -62,7 +67,7 @@ export default async function ExamPrepChatPage({
   ] = await Promise.all([
       supabase
         .from("profiles")
-        .select("full_name, avatar_url, tutor_style")
+        .select("full_name, avatar_url, tutor_style, grade_level")
         .eq("id", user.id)
         .maybeSingle(),
       isPremiumUser(supabase, user.id),
@@ -92,11 +97,25 @@ export default async function ExamPrepChatPage({
     role: "user" | "assistant";
     content: string;
     id?: string;
+    voiceHistory?: boolean;
     rating?: 1 | -1 | null;
   }[] = [];
   let conversationId: string | undefined;
   let initialVoiceLesson = false;
   const requested = query.sohbet && SOHBET_ID.test(query.sohbet) ? query.sohbet : undefined;
+
+  let initialStudyPrompt: string | undefined;
+  let backHref = `/deneme-sinavlari/${prepId}`;
+  if (!query.sohbet && query.kavram) {
+    const service = createServiceClient();
+    const sheetHref = examPrepCramSheetHref(prepId);
+    if (!/^[a-f0-9]{64}$/.test(query.kavram) || !await cramSheetUnlocked(service, user.id, prepId)) redirect(sheetHref);
+    const sheet = await loadCramSheet(service, { userId: user.id, prepId, targetScore: null });
+    const row = cramConcepts(sheet, user.id, prepId).find(item => item.id === query.kavram);
+    if (!row) redirect(sheetHref);
+    initialStudyPrompt = cramPrompt(row);
+    backHref = sheetHref + "?kavram=" + row.id + (query.secim === "onemli" ? "&secim=onemli" : "");
+  }
 
   if (requested) {
     const { data: conversation } = await supabase
@@ -113,19 +132,22 @@ export default async function ExamPrepChatPage({
       const { data: rows } = feedbackOn
         ? await supabase
             .from("messages")
-            .select("id, role, content, rating")
+            .select("id, role, content, rating, citations")
             .eq("conversation_id", conversation.id)
+            .eq("user_id", user.id)
             .order("created_at")
         : await supabase
             .from("messages")
-            .select("id, role, content")
+            .select("id, role, content, citations")
             .eq("conversation_id", conversation.id)
+            .eq("user_id", user.id)
             .order("created_at");
       initialMessages = (rows ?? [])
         .filter((row) => row.role === "user" || row.role === "assistant")
         .map((row) => ({
           role: row.role as "user" | "assistant",
           content: row.content as string,
+          ...voiceHistoryTag(row.citations),
           id: row.id as string,
           rating: ("rating" in row ? (row.rating as 1 | -1 | null) : null) ?? null,
         }));
@@ -137,7 +159,7 @@ export default async function ExamPrepChatPage({
       chrome="exam"
       renderId={crypto.randomUUID()}
       emailUnverified={emailUnverifiedFromMetadata(user.app_metadata)}
-      backHref={`/deneme-sinavlari/${prepId}`}
+      backHref={backHref}
       conversationBaseHref={chatPath}
       userInitial={parityUserInitial(profile?.full_name, user.email)}
       userName={parityShellName(profile?.full_name, user.email)}
@@ -151,14 +173,18 @@ export default async function ExamPrepChatPage({
       }))}
     >
       <ChatPanel
+        key={initialStudyPrompt ? query.kavram : undefined}
+        initialStudyPrompt={initialStudyPrompt}
         variant="parity"
         composerMode="parity"
         examChrome
         prepId={prepId}
+        prepTitle={context.prepTitle}
         // Bayrak kapalıyken teacher.v2 bu sayfaya hiç verilmez (bugünkü gibi); P5 açıkken v3 görünümü için.
         teacherV2={teacherFace && teacherV2On}
         teacherFace={teacherFace}
-        teacherCharacterId={teacherCharacterFromMetadata(user.user_metadata)}
+        teacherCharacterId={preferredTeacher(user.user_metadata)}
+        gradeLevel={profile?.grade_level}
         feedbackEnabled={feedbackOn}
         greetingLine={examChatGreeting(context.prepTitle, context.daysLeft)}
         showEmptyStarter={false}

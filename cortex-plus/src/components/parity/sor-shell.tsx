@@ -1,5 +1,8 @@
 "use client";
 
+import { plusContext } from "@/lib/mobile/plus-context";
+import { ContextHelp } from "@/components/support/context-help";
+
 import { studioScreen } from "@/lib/studio-screen";
 import { syncLearningPrefsOnce } from "@/lib/client/learning-prefs-store";
 import Link from "next/link";
@@ -7,11 +10,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, FileText, Flame, History, Library, NotebookPen, Radio, ShieldCheck, Sparkles, Users, X } from "lucide-react";
 import { HOME_SEND_EVENT, HOME_START_EVENT, HOME_VOICE_EVENT, HOME_VOICE_PARAM, isHomeSendKind, openTeacherInput, type HomeSendKind } from "@/lib/ui/home-events";
+import { useDismiss } from "@/lib/ui/use-dismiss";
 import { PlusSheet } from "@/components/mobile/plus-sheet";
 import { AskBar } from "@/components/mobile/ask-bar";
 import { askBarOnPath } from "@/lib/mobile/ask-bar-routes";
 import { teacherCharacter } from "@/lib/teacher/characters";
 import { SectionLinks } from "@/components/parity/section-links";
+import { LibrarySearch } from "@/components/parity/library-search";
+import { PodcastMini } from "@/components/parity/podcast-continuity";
 import { StudentBottomNav } from "@/components/parity/student-bottom-nav";
 import { cn } from "@/lib/utils";
 import { readStreakFromStorage } from "@/components/parity/gamification";
@@ -55,6 +61,7 @@ import type { ExamCountdown } from "@/lib/learning/exam-countdown";
 import type { RecentConversation } from "@/lib/student/conversation-time";
 import "@/styles/parity-shell.css";
 import "@/styles/ui-v2-sakin.css";
+import { useReducedEffects } from "@/components/settings/motion-preference";
 import { MAIN_CONTENT_ID } from "@/lib/ui/main-content";
 import { triggerHaptic } from "@/lib/platform/native";
 import "@/styles/cx-shell.css";
@@ -110,6 +117,7 @@ export function ParitySorShell({
   backHref,
   countdown = null,
   home = false,
+  homePreps = [],
   offerGeneralStudy = false,
   generalUpload = false,
   homeGreeting,
@@ -120,7 +128,7 @@ export function ParitySorShell({
   askBar,
   planV2 = false,
   usage = null,
-  calm = false,
+  calm: forceCalm = false,
   titanyum = false,
 }: {
   /** P12 (17 Aralık 2026, bayrak `ui.v2.sakin`): sonsuz süs animasyonu ve bulanıklık yok; logo bir kez akar. */
@@ -162,6 +170,7 @@ export function ParitySorShell({
    * bütün öğrenci sayfalarında aynı (kabuk fazı, 13 Kasım 2026, ürün sahibinin kararı).
    */
   home?: boolean;
+  homePreps?: string[];
   offerGeneralStudy?: boolean;
   generalUpload?: boolean;
   children: React.ReactNode;
@@ -200,6 +209,7 @@ export function ParitySorShell({
    */
   minimalTop?: boolean;
 }) {
+  const calm = useReducedEffects() || forceCalm;
   const pathname = usePathname();
   // Kütüphane'nin sayfaları: üst çubukta ve telefonun alt çubuğunda Kütüphane etkin, sekmelerden hiçbiri değil.
   const libraryActive = isLibraryPath(pathname ?? "");
@@ -235,6 +245,8 @@ export function ParitySorShell({
   const [profileOpen, setProfileOpen] = useState(false);
   // "+" eylem sayfası (10 Aralık 2026, PR-4B): telefonda "+", masaüstünde "Başla" açar; odak açan düğmeye döner.
   const [plusOpen, setPlusOpen] = useState(false);
+  const [plusPrep, setPlusPrep] = useState<string | null>(null);
+  const context = plusContext(pathname ?? "", homePreps.includes(plusPrep ?? "") ? plusPrep : null);
   const [plusOpener, setPlusOpener] = useState<"plus" | "start">("plus");
   const plusButtonRef = useRef<HTMLButtonElement | null>(null);
   const startButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -243,6 +255,9 @@ export function ParitySorShell({
       setPlusOpen(false);
       return;
     }
+    // The active card is the current selection, even if a stale focus cookie points elsewhere.
+    const active = home ? document.querySelector<HTMLElement>("[data-cp-active-prep]")?.dataset.cpActivePrep : null;
+    setPlusPrep(active && homePreps.includes(active) ? active : null);
     setPlusOpener(opener);
     setPlusOpen(true);
     void triggerHaptic("light");
@@ -296,6 +311,7 @@ export function ParitySorShell({
    * gezinme sekmelerden, yıldızlar "Daha fazla"dan.
    */
   const showTopBar = chrome !== "session";
+  const mainRef = useRef<HTMLElement>(null);
   const showAskBar = showTopBar && !closeHref && (askBar ?? askBarOnPath(pathname));
   /** Hazırlık sayfasının kendisinde (sade üst) Geri yok; gezinme sekmelerden. */
   const showBack = showTopBar && Boolean(backHref) && !minimalTop;
@@ -434,14 +450,23 @@ export function ParitySorShell({
     return () => window.removeEventListener(OPEN_STREAK_EVENT, open);
   }, []);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [menuOpen]);
+  // Sınav menüsü kendi useDismiss katmanına sahip.
+  const libraryClose = useRef<HTMLButtonElement>(null);
+  useDismiss(menuOpen && chrome !== "exam", closeMenu, { initialFocus: libraryClose });
+
+  function cycleLibraryFocus(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Tab" || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, summary, [tabindex]',
+    )].filter(item => item.tabIndex >= 0 && !item.matches(":disabled") && item.getClientRects().length);
+    const first = items[0];
+    const last = items.at(-1);
+    if (!first || !last) return;
+    if (event.target === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  }
 
   function closeMenu() {
     setMenuOpen(false);
@@ -472,7 +497,6 @@ export function ParitySorShell({
       {/* Telefona kurulum olayı (20 Kasım 2026, Faz 8): sayfa geçişlerinde de saklanır; "Ana Ekrana Ekle" kartı okur. */}
       <InstallPromptCapture />
       {/* Devam eden uzun işler (3 Aralık 2026): podcast, video, yazılı deneme sunucuda sürerken köşede küçük gösterge. */}
-      {chrome === "session" ? null : <RunningJobsIndicator />}
       {showTopBar ? (
         <header className="cx-home-top">
           {/* Logo (13 Kasım 2026, tasarım tahtası): depodaki dosya düz <img>; üstünde iki maskeli katman (parıltı, renk
@@ -526,6 +550,7 @@ export function ParitySorShell({
             </button>
           </div>
           <div className="cx-home-actions">
+            <RunningJobsIndicator />
             {/* Masaüstü "Başla" (10 Aralık 2026, PR-4B): telefonun "+"sıyla aynı eylem listesini açar; öğretmenle konuşma
                 listenin "Soru yaz" satırında. "+" bölgesinde (Çalışma Stüdyosu ve araçlar) etkin görünür. */}
             <button
@@ -614,14 +639,15 @@ export function ParitySorShell({
       {promo && showBuy && !examChrome ? <PromoBanner campaign={promo} /> : null}
 
       {/* cx-app-main: girişli sayfa kuralları (cx-pages.css, 13 Kasım 2026); odak görünümleri (ders, test, fiyat) almaz. */}
-      <main id={MAIN_CONTENT_ID} className={cn("cp-sor-main", chrome === "app" && !closeHref && "cx-app-main")}>{children}</main>
+      <main id={MAIN_CONTENT_ID} className={cn("cp-sor-main", chrome === "app" && !closeHref && "cx-app-main")} ref={mainRef}>{children}</main>
 
       {/* Soru çubuğu sekmelerde (11 Aralık 2026): alt çubuğun üstünde; boşluk sayfanın sonunu çubuğun üstünde bitirir.
           Yalnız uygulamada ve telefon genişliğinde görünür (CSS); ana ekranda ana ekranın kendisi çizer. */}
+      {showTopBar && libraryActive ? <PodcastMini /> : null}
       {showAskBar ? (
         <>
           <div className="cxm-askbar-spacer" aria-hidden="true" />
-          <AskBar characterName={teacherCharacterName ?? teacherCharacter(undefined).name} placement="shell" />
+          <AskBar characterName={teacherCharacterName ?? teacherCharacter(undefined).name} placement="shell" scrollTarget={mainRef} />
         </>
       ) : null}
 
@@ -646,7 +672,8 @@ export function ParitySorShell({
         general={generalUpload}
         open={plusOpen}
         onOpenChange={setPlusOpen}
-        lastPrepId={null}
+        lastPrepId={context.prepId}
+        context={context}
         returnFocusRef={plusOpener === "start" ? startButtonRef : plusButtonRef}
         onSend={sendToTeacher}
       />
@@ -665,17 +692,20 @@ export function ParitySorShell({
           role="dialog"
           aria-modal="true"
           aria-labelledby="cx-lib-title"
+          onKeyDown={cycleLibraryFocus}
           onClick={closeMenu}
         >
           {/* Kütüphane (13 Kasım 2026, Faz 2): ortalanmış 480 px diyalog, satırlar 60 px (skill §6 liste satırı). */}
           <div {...studioScreen(144)} className="cx-lib-panel cx-surface-1" onClick={(e) => e.stopPropagation()}>
             <div className="cx-lib-head">
               <h2 id="cx-lib-title" className="cx-lib-title">Kütüphane</h2>
-              <button type="button" className="cx-lib-close cx-glass" aria-label="Kapat" onClick={closeMenu}>
+              <button ref={libraryClose} type="button" className="cx-lib-close cx-glass" aria-label="Kapat" onClick={closeMenu}>
                 <X aria-hidden />
               </button>
             </div>
+            <LibrarySearch />
             <SectionLinks pathname={pathname ?? ""} onNavigate={closeMenu} />
+            <ContextHelp path={pathname ?? ""} key={pathname} />
             <nav className="cx-lib-list" aria-label="Kütüphane">
               {LIBRARY_LINKS.map((item) => {
                 const Icon = item.icon;

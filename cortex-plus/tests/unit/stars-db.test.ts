@@ -108,6 +108,13 @@ describe("yıldızlar: göç canlı gibi çalışıyor", () => {
     await as(ayse);
     const self = (await db.query<{ label: string; is_me: boolean }>("SELECT label, is_me FROM public.star_leaderboard('school', 'week', 20)")).rows;
     expect(self.find((row) => row.is_me)?.label).toBe("Ayşe K.");
+    const before = (await db.query<{ n: number }>("SELECT (public.my_stars()->>'all')::int AS n")).rows[0]!.n;
+    expect(await award(ayse, "prep", "private-lesson", 3)).toBe(3);
+    expect(await award(ayse, "prep", "private-lesson", 3)).toBe(0);
+    expect((await db.query("SELECT (public.my_stars()->>'all')::int AS n")).rows).toEqual([{ n: before + 3 }]);
+    await as(can);
+    const after = await db.query<{ label: string }>("SELECT label FROM public.star_leaderboard('school', 'week', 20)");
+    expect(after.rows.some(row => row.label === "Ayşe K.")).toBe(false);
     await db.exec(`UPDATE public.profiles SET stars_hidden = false WHERE id = '${ayse}'`);
   });
 

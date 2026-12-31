@@ -167,3 +167,13 @@ describe("anahtarlı bildirim yazımı (gerçek Postgres)", () => {
     expect(rows.rows.map((row) => row.user_id)).toEqual([U1, U2]);
   });
 });
+
+it("K010 · iki işçi ilk bitişi aynı anda yazsa da çanda yalnız bir satır kalır", async () => {
+  const { recordFirstMaterialsReady } = await import("@/lib/notifications/in-app");
+  const stale = pgService({staleRead:true});
+  await Promise.all([1,2].map(() => recordFirstMaterialsReady(stale as never, U1, U2)));
+  await recordFirstMaterialsReady(stale as never, U1, U2);
+  expect(await count()).toBe(1);
+  const {rows} = await pg.query("SELECT user_id, action_url, dedupe_key FROM public.in_app_notifications");
+  expect(rows).toEqual([{user_id:U1, action_url:"/deneme-sinavlari/" + U2, dedupe_key:"first_materials_ready:" + U2}]);
+});

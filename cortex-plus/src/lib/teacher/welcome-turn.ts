@@ -1,5 +1,5 @@
 import { detectChatIntent } from "@/lib/ai/chat-material-link";
-import { lessonPathRequested } from "@/lib/teacher/lesson-path";
+import { lessonPathRequested, noExamRequested } from "@/lib/teacher/lesson-path";
 import { mistakeRunRequested } from "@/lib/teacher/mistake-run";
 import { moreCommandFromMessage } from "@/lib/teacher/more-commands";
 import { sequentialSolveRequested } from "@/lib/solve/multi-question";
@@ -16,6 +16,6 @@ export function welcomeAnswerApplies(message: string): boolean {
   if (!text || text.includes("?")) return false;
   const intent = detectChatIntent(text);
   if (intent.tool || intent.summary) return false;
-  if (lessonPathRequested(text) || mistakeRunRequested(text) || sequentialSolveRequested(text)) return false;
+  if (noExamRequested(text) || lessonPathRequested(text) || mistakeRunRequested(text) || sequentialSolveRequested(text)) return false;
   return !moreCommandFromMessage(text);
 }

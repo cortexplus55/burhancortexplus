@@ -127,6 +127,7 @@ function OrderStatus({ signedIn, orderId, homeHref = APP_HOME_PATH, returnPath }
     notifyCreditsChanged();
     // Hareket azaltma açıksa `celebrate` hiçbir şey çizmez; yönlendirme yine olur.
     celebrate({ colors: CELEBRATION_COLORS, count: 110 });
+    if (homeHref !== APP_HOME_PATH) return;
     const go = setTimeout(() => router.replace(homeHref), ACTIVATION_REDIRECT_MS);
     return () => clearTimeout(go);
   }, [phase, homeHref, router]);
@@ -187,7 +188,7 @@ function OrderStatus({ signedIn, orderId, homeHref = APP_HOME_PATH, returnPath }
                     : `${product} paketin hazır! 🎉`}
             </h1>
             <p className="cp-payact__detail">
-              {topup ? "Ek Kredi süresizdir. Seni kaldığın yere götürüyoruz…" : "Seni hemen uygulamaya götürüyoruz…"}
+              {homeHref !== APP_HOME_PATH ? "Dersine dönmeye hazır olduğunda devam edebilirsin." : topup ? "Ek Kredi süresizdir. Seni kaldığın yere götürüyoruz…" : "Seni hemen uygulamaya götürüyoruz…"}
             </p>
           </>
         ) : phase === "slow" ? (
@@ -246,8 +247,8 @@ function OrderStatus({ signedIn, orderId, homeHref = APP_HOME_PATH, returnPath }
 
       <div className="cp-payact__actions">
         {phase === "active" ? (
-          <Link href={homeHref} replace className="cp-payact__btn cp-payact__btn--primary">
-            Hemen başla
+          <Link href={homeHref} prefetch={false} replace className="cp-payact__btn cp-payact__btn--primary">
+            {homeHref === APP_HOME_PATH ? "Hemen başla" : "Derse devam et"}
             <ArrowRight aria-hidden />
           </Link>
         ) : null}

@@ -1,3 +1,4 @@
+import type { LessonSourceMatch } from "./source-preview";
 import type { LessonBlock, LessonV3 } from "@/lib/learning/lesson-v3";
 import { hasFalseArithmetic } from "@/lib/learning/answer-key-consistency";
 import { readSourceCorrectionWarning, repeatsSourceError, type SourceCorrectionWarning } from "@/lib/learning/source-correction";
@@ -89,7 +90,7 @@ export const CRAM_LIMITS = {
   title: 70,
 } as const;
 
-export type CramItem = { kind: CramKind; title: string | null; text: string };
+export type CramItem = { kind: CramKind; title: string | null; text: string; source?: LessonSourceMatch };
 /**
  * Bölüm rozeti: `low` = ölçülmüş ve %75'in altında ("Zayıf · %X"), `wrongs` = başarısı yeterli ama açık
  * yanlışı / yanılgısı var ("Dikkat · N açık yanlış"). Yüzde yalnız `low`da yazılır (6 Kasım 2026: %100 ölçülen
@@ -98,6 +99,8 @@ export type CramItem = { kind: CramKind; title: string | null; text: string };
 export type CramWeakReason = "low" | "wrongs";
 export type CramSection = {
   topic: string;
+  /** Öğrencinin eklediği tahta notları baskıya yalnız açık seçimle girer. */
+  source?: "board";
   percent: number | null;
   weak: boolean;
   reason: CramWeakReason | null;
@@ -132,7 +135,7 @@ export function cramSectionBadge(section: Pick<CramSection, "reason" | "percent"
 }
 
 /** Formül özetinin satırı: hangi konudan geldiği yazılır. */
-export type CramFormula = { topic: string; title: string | null; text: string };
+export type CramFormula = { topic: string; title: string | null; text: string; source?: LessonSourceMatch };
 
 /** Kâğıdın kapsamı (29 Kasım 2026): planlı konulardan kaçının dersi ya da sınav maddesi kâğıda girdi. */
 export type CramCoverage = { covered: number; total: number };
@@ -161,12 +164,16 @@ export type CramSheet = {
   empty: boolean;
 };
 
+export type CramConcept = CramItem & { id: string; topic: string };
+export type CramSourceResolver = (source: { file: string; page?: number }, item: CramItem, analysisDocumentId?: string) => LessonSourceMatch | undefined;
+
 export type CramSheetInput = {
+  resolveSource?: CramSourceResolver;
   /** Yolun sırasıyla konular; `key` derslerin ve maddelerin bağlandığı anahtar. */
   topics: readonly { key: string; label: string }[];
   /** Kayıtlı dersler (eskiden yeniye). `topicKey` yoksa ya da hiçbir konuya uymuyorsa dersin adıyla ayrı bölüm. */
   lessons: readonly { topicKey: string | null; lesson: LessonV3 }[];
-  examPoints?: readonly { topicKey: string; points: readonly string[] }[];
+  examPoints?: readonly { topicKey: string; points: readonly string[]; documentId?: string; pages?: number[] }[];
   /** Öncelik sırasıyla (en çok yanılınan önce). Metin kavramsal derstir (`missLesson`), soru kökü değil. */
   weakSpots?: readonly CramWeakSpot[];
   /** En zayıf konular (tek seçici `rankFinalStepTopics`). */
@@ -179,6 +186,11 @@ export type CramSheetInput = {
 
 /** Tahta notunun bölüm başlığının öneki. */
 export const CRAM_BOARD_PREFIX = "Tahta notu · ";
+
+export function isBoardNote(section: CramSection): boolean {
+  // Önceden derlenen kâğıtlarda kaynak alanı yerine yalnız başlık öneki vardı.
+  return section.source === "board" || section.topic.startsWith(CRAM_BOARD_PREFIX);
+}
 
 /** Öğretmen analizinin "Sınavda sorulur" maddesi kayıtta bu uzunlukta kesilir (`teacher-brain.ts` textList). */
 export const EXAM_POINT_STORED_MAX = 220;
@@ -446,11 +458,16 @@ function blockItems(block: LessonBlock, fallbackTitle: string): CramItem[] {
 }
 
 /** Bir dersin kâğıda girebilecek satırları (ekran sırasıyla) ve dersin "sık yapılan hata"sı. */
-export function collectLessonCram(lesson: LessonV3): CramItem[] {
+export function collectLessonCram(lesson: LessonV3, resolveSource?: CramSourceResolver): CramItem[] {
   const rows: CramItem[] = [];
   for (const screen of lesson.screens) {
     const fallback = clean(screen.concept) || clean(screen.heading);
-    for (const block of screen.blocks) rows.push(...blockItems(block, fallback));
+    for (const block of screen.blocks) {
+      for (const row of blockItems(block, fallback)) {
+        const source = screen.source && resolveSource?.(screen.source, row);
+        rows.push(source ? { ...row, source } : row);
+      }
+    }
   }
   if (lesson.commonMistake) {
     // Tek ön ek (29 Kasım 2026): satırın etiketi zaten "Sınav tuzağı"; "Sık yapılan hata: Sakın: Öğrenci …" çift ön
@@ -519,7 +536,7 @@ function rankOf(kind: CramKind): number {
   return index < 0 ? KIND_ORDER.length : index;
 }
 
-type Bucket = { topic: string; key: string | null; candidates: CramItem[] };
+type Bucket = { topic: string; key: string | null; candidates: CramItem[]; source?: "board" };
 
 /**
  * Aynı satır iki kez yazılmaz: birebir anahtar ya da ilk 60 karakteri aynı. Formülde anahtar matematiksel
@@ -830,30 +847,35 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
         bucket.candidates.push(row);
       }
     }
-    for (const row of collectLessonCram(lesson)) {
+    for (const row of collectLessonCram(lesson, input.resolveSource)) {
       const fitted = fitItem(row);
       if (fitted && !wrong(`${fitted.title ?? ""} ${fitted.text}`)) bucket.candidates.push(fitted);
     }
   }
-  for (const { topicKey, points } of input.examPoints ?? []) {
+  for (const { topicKey, points, documentId, pages } of input.examPoints ?? []) {
     const bucket = byKey.get(topicKey);
     if (!bucket) continue;
     for (const point of points) {
       // Madde kayıtta 220 karakterde kesilmiş olabilir: son tam cümlesine çekilir, yoksa basılmaz.
       const row = item(classifyPoint(point), null, point);
       const fitted = row ? fitItem(row, EXAM_POINT_STORED_MAX) : null;
-      if (fitted && !wrong(fitted.text)) bucket.candidates.push(fitted);
+      if (!fitted || wrong(fitted.text)) continue;
+      const refs = documentId && input.resolveSource
+        ? [...new Set(pages)].map(page => input.resolveSource?.({ file: "", page }, fitted, documentId)).filter(Boolean)
+        : [];
+      bucket.candidates.push(refs.length === 1 ? { ...fitted, source: refs[0] } : fitted);
     }
   }
 
   // Tahta notları (11 Aralık 2026): her tahta kendi bölümünde, maddeleri "Akılda tut" satırı; aynı bilgi kâğıtta bir kez.
+  const boards = new Map<string, Bucket>();
   for (const note of input.boardNotes ?? []) {
     const name = `${CRAM_BOARD_PREFIX}${clean(note.title) || "Tahta"}`;
-    const key = `board:${name.toLocaleLowerCase("tr")}`;
-    let bucket = extra.get(key);
+    const key = name.toLocaleLowerCase("tr");
+    let bucket = boards.get(key);
     if (!bucket) {
-      bucket = { topic: name, key: null, candidates: [] };
-      extra.set(key, bucket);
+      bucket = { topic: name, key: null, candidates: [], source: "board" };
+      boards.set(key, bucket);
     }
     for (const line of note.lines) {
       const row = item("remember", null, line);
@@ -862,7 +884,7 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
     }
   }
 
-  const ordered = [...buckets, ...extra.values()];
+  const ordered = [...buckets, ...extra.values(), ...boards.values()];
   for (const bucket of ordered) {
     bucket.candidates = bucket.candidates
       .map((row, index) => ({ row, index }))
@@ -897,7 +919,8 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
   const formulaDedup = dedupeFormulaCards(formulaPool);
   const summary = formulaDedup.kept.slice(0, CRAM_LIMITS.formulas);
   for (const card of summary) ledger.record(card.row);
-  const formulas: CramFormula[] = summary.map(({ topic, title, text }) => ({ topic, title, text }));
+  const formulas: CramFormula[] = summary.map(({ topic, title, text, row }) =>
+    ({ topic, title, text, ...(row.source ? { source: row.source } : {}) }));
   const summaryBuckets = new Set(summary.map((card) => card.bucket));
 
   // 3. Konu bölümleri: özette duran formül ve aynı bağıntıyı başka cümleyle yazan satır konu kartında ikinci kez çıkmaz;
@@ -947,6 +970,7 @@ export function buildCramSheet(input: CramSheetInput): CramSheet {
       const focus = focusByKey.get(bucket.topic.toLocaleLowerCase("tr"));
       return {
         topic: bucket.topic,
+        ...(bucket.source ? { source: bucket.source } : {}),
         percent: focus?.reason === "low" ? (focus.percent ?? null) : null,
         weak: Boolean(focus),
         reason: focus?.reason ?? null,

@@ -237,10 +237,15 @@ describe("#3 Hızlı Tarama yanıtları yeni hazırlığa bağlanır", () => {
     expect(calls.map((call) => call[0])).toEqual(expect.arrayContaining(["gte", "lte"]));
   });
 
-  it("kurulum belirteçleri gönderir, uç hazırlığı kurduktan sonra bağlar", () => {
+  it("eski belirteçlerle uyum korunur, yeni tarama doğrudan öğrenciye ait hazırlıkta başlar", () => {
     const flow = read("src/components/parity/official-setup-flow.tsx");
-    expect(flow).toContain("onStarted={(res) =>");
-    expect(flow).toContain("levelScanTokens: scanTokens.current");
+    expect(flow).not.toContain("LevelCheckRunner");
+    const afterLesson = read("src/components/level-check/first-lesson-level.tsx");
+    expect(afterLesson).toContain('mode: "quick_scan", units, prepId');
+    const start = read("src/app/api/level-check/start/route.ts");
+    expect(start).toContain('if (body.prepId)');
+    expect(start).toContain('if (body.units.some(id => !allowed.has(id)))');
+    expect(start).toContain('"quick_scan", userId, body.prepId ?? null);');
     const route = read("src/app/api/learning/exam-prep/create/route.ts");
     expect(route).toContain("levelScanTokens: z.array(");
     expect(route).toMatch(/await linkScanResponsesToPrep\(service, \{ userId, prepId: result\.prepId, tokens: parsed\.data\.levelScanTokens \}\)/);

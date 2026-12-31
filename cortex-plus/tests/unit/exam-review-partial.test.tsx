@@ -69,6 +69,23 @@ describe("deneme inceleme: kısmi doğru ve açık uçlu geri bildirim", () => {
     expect(screen.getByText("1 Kısmen")).toBeTruthy();
   });
 
+  it("5.6 · 6/10 bir kez görünür, eksik adım ve düzeltme açık, tam yanıt ile ayrıntılar kapalıdır", () => {
+    const { container } = render(<ExamQuestionReviewClient prepId="p1" examId="e1" examTitle="Matematik" score={60}
+      questions={[{ ...questions[0], question_text: "Üç paketin toplam ücretini hesapla.", model_answer: "3 × 4 = 12 TL" }]}
+      reviews={[{ ...reviews[0], user_answer: "3 × 4 = 12", points_earned: 6, feedback: { met: ["Çarpma"], missed: ["Birim"] } }]} />);
+    expect(container.textContent?.match(/6\/10/g)).toHaveLength(1);
+    expect(screen.getByText("4 puan nereden gitti?")).toBeTruthy();
+    expect(screen.getByText("Eksik adım · Birim")).toBeTruthy();
+    expect(screen.getByText("Düzeltme örneği")).toBeTruthy();
+    expect(screen.getByText("3 × 4 = 12 TL")).toBeTruthy();
+    for (const label of ["Senin yanıtın", "Puanlama ayrıntıları"]) {
+      const summary = screen.getByText(label);
+      expect(summary.closest("details")?.open).toBe(false);
+      fireEvent.click(summary);
+      expect(summary.closest("details")?.open).toBe(true);
+    }
+  });
+
   it("sonuç sayfası kısmen alan cevabı yanlış saymaz; inceleme sayfası karar ve puanı okur", () => {
     const result = readFileSync("src/app/deneme-sinavlari/[prepId]/sonuc/page.tsx", "utf8");
     // 30 Ekim 2026 (Paket I #7): sayım tek işlevden; kısmen ayrı sayılır (`paket-i-sayim.test.ts`).

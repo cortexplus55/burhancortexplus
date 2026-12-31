@@ -40,7 +40,11 @@ function keyboardOpen(): boolean {
 }
 
 function readScroll(container: HTMLElement | null): { y: number; max: number } {
-  if (container) return { y: container.scrollTop, max: container.scrollHeight - container.clientHeight };
+  // Uzun mobil listelerde yalnız ana alan, kısa/yatay pencerelerde belge kayar.
+  // Yön değişince bile ölçüm ve dinlenen hedef aynı kalsın.
+  if (container && container.scrollHeight > container.clientHeight + 1) {
+    return { y: container.scrollTop, max: container.scrollHeight - container.clientHeight };
+  }
   const root = document.scrollingElement ?? document.documentElement;
   return { y: window.scrollY, max: root.scrollHeight - window.innerHeight };
 }
@@ -135,11 +139,14 @@ export function useScrollCollapse({
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    const source: EventTarget = container ?? window;
-    source.addEventListener("scroll", schedule, { passive: true });
+    container?.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
     schedule();
     return () => {
-      source.removeEventListener("scroll", schedule);
+      container?.removeEventListener("scroll", schedule);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
       if (frame) cancelAnimationFrame(frame);
     };
   }, [active, target, holdRef, topOffset, hysteresis]);

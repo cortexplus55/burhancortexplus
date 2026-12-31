@@ -79,7 +79,16 @@ test.describe("Paket J akışları", { tag: ["@public"] }, () => {
     await page.getByRole("button", { name: "2. konuyu aç" }).click();
     const wall = page.getByRole("dialog", { name: "Yetersiz Kredi" });
     await expect(wall).toBeVisible();
-    await expect(wall.getByRole("link", { name: /200 Ek Kredi Al/ })).toBeVisible();
+    const saved = wall.getByRole("link", { name: "Yanlış defterim", exact: true });
+    const topup = wall.getByRole("link", { name: /200 Ek Kredi Al/ });
+    await wall.locator("summary", { hasText: "Ücretsiz çalışmaya devam et" }).click();
+    await expect(saved).toBeVisible();
+    await expect(saved).toHaveAttribute("href", "/yanlislarim");
+    await expect(topup).toBeHidden();
+    await wall.locator("summary", { hasText: "Kredi al" }).click();
+    await expect(saved).toBeHidden();
+    await expect(topup).toBeVisible();
+    await expect(wall.getByRole("link", { name: /600 Ek Kredi Al/ })).toBeVisible();
     await expect(wall.getByRole("link", { name: "Paketleri İncele" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Plus'a yükselt" })).toHaveCount(0);
   });

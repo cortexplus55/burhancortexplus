@@ -16,6 +16,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  confirmDisabled = false,
   pendingLabel,
   cancelLabel = "Vazgeç",
   pending = false,
@@ -27,6 +28,7 @@ export function ConfirmDialog({
   title: string;
   description: ReactNode;
   confirmLabel: string;
+  confirmDisabled?: boolean;
   /** İşlem sürerken onay düğmesinin yazısı. */
   pendingLabel?: string;
   cancelLabel?: string;
@@ -64,11 +66,12 @@ export function ConfirmDialog({
               type="button"
               className="cx-confirm-btn"
               data-tone="danger"
+              disabled={confirmDisabled}
               // Düğmeler süreç boyunca odakta kalır (disabled odağı pencereden düşürürdü); ikinci basış yok sayılır.
               aria-disabled={pending || undefined}
               aria-busy={pending || undefined}
               onClick={() => {
-                if (!pending) onConfirm();
+                if (!pending && !confirmDisabled) onConfirm();
               }}
             >
               {pending ? (pendingLabel ?? confirmLabel) : confirmLabel}

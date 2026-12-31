@@ -66,6 +66,7 @@ export function PhotoPageTray({
   tray,
   onAddPage,
   onUpload,
+  repairPages,
   busy = false,
 }: {
   tray: PhotoTray;
@@ -74,6 +75,8 @@ export function PhotoPageTray({
   /** Tepsideki fotoğraflar sırasıyla; tepsi bu çağrıdan önce boşalır. */
   onUpload: (files: File[]) => void;
   busy?: boolean;
+  /** Eksik sayfaları yüklerken sıra yerine özgün PDF sayfa numarası. */
+  repairPages?: number[];
 }) {
   const headingId = useId();
   const listRef = useRef<HTMLOListElement>(null);
@@ -92,6 +95,9 @@ export function PhotoPageTray({
   }, [count]);
 
   if (!count) return null;
+  const missing = repairPages ? repairPages.length - count : 0;
+  const unreadable = repairPages && tray.pages.some(page => page.broken);
+  const reviewPending = repairPages && (missing !== 0 || tray.pages.some(page => !page.thumb || page.broken));
 
   /** Sıra değişince ya da sayfa silinince odak aynı yerde kalsın (klavye ve ekran okuyucu kaybolmasın). */
   function focusAfter(selector: string, fallback?: string) {
@@ -107,7 +113,9 @@ export function PhotoPageTray({
 
   function move(id: string, delta: -1 | 1, from: number) {
     tray.move(id, delta);
-    setAnnounce(`${from + 1}. sayfa ${from + 1 + delta}. sıraya taşındı`);
+    setAnnounce(repairPages
+      ? `Fotoğraf PDF’deki ${repairPages[from + delta]}. sayfayla eşleşti.`
+      : `${from + 1}. sayfa ${from + 1 + delta}. sıraya taşındı`);
     const own = delta < 0 ? "earlier" : "later";
     const opposite = delta < 0 ? "later" : "earlier";
     focusAfter(`[data-page-id="${id}"] [data-tool="${own}"]`, `[data-page-id="${id}"] [data-tool="${opposite}"]`);
@@ -116,7 +124,7 @@ export function PhotoPageTray({
   function remove(id: string, index: number) {
     const after = tray.pages[index + 1] ?? tray.pages[index - 1];
     tray.remove(id);
-    setAnnounce(`${index + 1}. sayfa kaldırıldı. ${trayCountLabel(count - 1)}`);
+    setAnnounce(`${repairPages?.[index] ?? index + 1}. sayfa kaldırıldı. ${trayCountLabel(count - 1)}`);
     if (after) focusAfter(`[data-page-id="${after.id}"] [data-tool="remove"]`);
   }
 
@@ -124,14 +132,18 @@ export function PhotoPageTray({
     <section className="cx-ptray" aria-labelledby={headingId} data-photo-tray>
       <div className="cx-ptray-head">
         <h2 id={headingId} className="cx-ptray-title">
-          {TRAY_COPY.title}
+          {repairPages ? "Sayfaları eşleştir" : TRAY_COPY.title}
         </h2>
         <span className="cx-ptray-count">{trayCountLabel(count)}</span>
       </div>
-      <p className="cx-ptray-hint">{trayHint(count)}</p>
+      <p className="cx-ptray-hint">{repairPages
+        ? "Her fotoğrafın üzerindeki PDF sayfa numarasını kontrol et. Oklarla sırayı değiştirebilirsin."
+        : trayHint(count)}</p>
+      {unreadable ? <p role="alert" className="cx-ptray-hint">Açılamayan fotoğrafı kaldırıp yenisini seç.</p> : null}
       <ol className="cx-ptray-list" ref={listRef}>
         {tray.pages.map((page, index) => {
-          const labels = trayPageLabels(index + 1);
+          const number = repairPages?.[index] ?? index + 1;
+          const labels = trayPageLabels(number);
           return (
             <li key={page.id} className="cx-ptray-page" data-page-id={page.id}>
               <div className="cx-ptray-thumb" data-ready={page.thumb ? "" : undefined}>
@@ -144,7 +156,7 @@ export function PhotoPageTray({
                   </span>
                 )}
                 <span className="cx-ptray-num" aria-hidden>
-                  {index + 1}
+                  {number}
                 </span>
               </div>
               <div className="cx-ptray-tools">
@@ -153,7 +165,7 @@ export function PhotoPageTray({
                   className="cx-ptray-tool"
                   data-tool="earlier"
                   aria-label={labels.earlier}
-                  disabled={index === 0}
+                  disabled={index === 0 || busy}
                   onClick={() => move(page.id, -1, index)}
                 >
                   <ChevronLeft aria-hidden />
@@ -163,7 +175,7 @@ export function PhotoPageTray({
                   className="cx-ptray-tool"
                   data-tool="later"
                   aria-label={labels.later}
-                  disabled={index === count - 1}
+                  disabled={index === count - 1 || busy}
                   onClick={() => move(page.id, 1, index)}
                 >
                   <ChevronRight aria-hidden />
@@ -173,6 +185,7 @@ export function PhotoPageTray({
                   className="cx-ptray-tool cx-ptray-tool--remove"
                   data-tool="remove"
                   aria-label={labels.remove}
+                  disabled={busy}
                   onClick={() => remove(page.id, index)}
                 >
                   <Trash2 aria-hidden />
@@ -183,20 +196,22 @@ export function PhotoPageTray({
         })}
       </ol>
       <div className="cx-ptray-actions">
-        <button type="button" className="cx-ptray-add" data-tray-add onClick={onAddPage}>
-          {TRAY_COPY.addPage}
-        </button>
+        {!repairPages || missing > 0 ? (
+          <button type="button" className="cx-ptray-add" data-tray-add onClick={onAddPage} disabled={busy}>
+            {repairPages ? `${missing} fotoğraf ekle` : TRAY_COPY.addPage}
+          </button>
+        ) : null}
         <button
           type="button"
           className="cx-ptray-upload"
           data-tray-upload
-          disabled={busy}
+          disabled={busy || reviewPending}
           onClick={() => onUpload(tray.take())}
         >
-          {busy ? TRAY_COPY.uploading : trayUploadLabel(count)}
+          {busy ? TRAY_COPY.uploading : repairPages ? "Sırayı onayla ve yükle" : trayUploadLabel(count)}
         </button>
       </div>
-      <button type="button" className="cx-ptray-cancel" onClick={tray.clear}>
+      <button type="button" className="cx-ptray-cancel" disabled={busy} onClick={tray.clear}>
         {TRAY_COPY.cancel}
       </button>
       <p className="sr-only" aria-live="polite">

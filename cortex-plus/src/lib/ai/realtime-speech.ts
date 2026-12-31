@@ -35,6 +35,7 @@ export type RealtimeSpeechInput = {
    * Akışlı seslendirme (11 Aralık 2026, T-3): her ses parçası gelir gelmez (ham PCM, 16 bit, 24 kHz, tek kanal).
    * Sonuç yine bütün olarak döner.
    */
+  onResponse?: (usage: RealtimeSpeechUsage, id: string | undefined, status: string | undefined) => void;
   onAudioDelta?: (pcm: Buffer) => void;
   /** Test ve yerel ölçüm için WebSocket kurucusu (varsayılan: Node 22'nin yerleşik WebSocket'i). */
   socketFactory?: (url: string, init: { headers: Record<string, string> }) => RealtimeSocketLike;
@@ -43,6 +44,7 @@ export type RealtimeSpeechInput = {
 
 export type RealtimeSpeechUsage = {
   textIn: number;
+  cachedTextIn?: number;
   audioOut: number;
   textOut: number;
 };
@@ -136,7 +138,7 @@ function textOf(data: unknown): string | null {
 }
 
 type UsageShape = {
-  input_token_details?: { text_tokens?: number };
+  input_token_details?: { text_tokens?: number; cached_tokens?: number; cached_tokens_details?: { text_tokens?: number } };
   output_token_details?: { audio_tokens?: number; text_tokens?: number };
   input_tokens?: number;
   output_tokens?: number;
@@ -144,9 +146,11 @@ type UsageShape = {
 
 function usageOf(raw: unknown): RealtimeSpeechUsage {
   const usage = (raw ?? {}) as UsageShape;
+  const cached = usage.input_token_details?.cached_tokens_details?.text_tokens ?? usage.input_token_details?.cached_tokens;
   return {
+    ...(cached == null ? {} : { cachedTextIn: cached }),
     textIn: Number(usage.input_token_details?.text_tokens ?? usage.input_tokens ?? 0) || 0,
-    audioOut: Number(usage.output_token_details?.audio_tokens ?? usage.output_tokens ?? 0) || 0,
+    audioOut: Number(usage.output_token_details?.audio_tokens ?? Math.max(0, (usage.output_tokens ?? 0) - (usage.output_token_details?.text_tokens ?? 0))) || 0,
     textOut: Number(usage.output_token_details?.text_tokens ?? 0) || 0,
   };
 }
@@ -236,10 +240,17 @@ export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeS
     const chunks: Buffer[] = [];
     let transcript = "";
     let settled = false;
+    let responseId: string | undefined;
+    let metered = false;
 
     const finish = (outcome: { ok: true; value: RealtimeSpeechResult } | { ok: false; error: RealtimeSpeechError }) => {
       if (settled) return;
       settled = true;
+      // response.created sonrasında bağlantı koparsa kimlik korunur. Kısmi
+      // ses baytlarından jeton veya ücret türetilmez.
+      if (!outcome.ok && responseId && !metered) {
+        input.onResponse?.(usageOf(null), responseId, input.signal?.aborted ? "cancelled" : "failed");
+      }
       clearTimeout(timer);
       input.signal?.removeEventListener("abort", onAbort);
       try {
@@ -268,6 +279,7 @@ export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeS
 
     socket.onopen = sendSpeech;
     socket.onmessage = (message) => {
+      if (settled) return;
       const raw = textOf(message.data);
       if (!raw) return;
       let event: Record<string, unknown>;
@@ -277,6 +289,12 @@ export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeS
         return;
       }
       const type = String(event.type ?? "");
+      if (type === "response.created") {
+        const id = (event.response as { id?: unknown })?.id;
+        if (typeof id === "string") responseId = id;
+        return;
+      }
+      if (typeof event.response_id === "string") responseId ||= event.response_id;
       if (type === "response.output_audio.delta" || type === "response.audio.delta") {
         const delta = typeof event.delta === "string" ? event.delta : "";
         if (delta) {
@@ -303,7 +321,15 @@ export function speakWithRealtime(input: RealtimeSpeechInput): Promise<RealtimeS
         return;
       }
       if (type === "response.done") {
-        const response = (event.response ?? {}) as { status?: string; status_details?: { error?: { code?: string; message?: string } }; usage?: unknown };
+        const response = (event.response ?? {}) as { id?: string; status?: string; status_details?: { error?: { code?: string; message?: string } }; usage?: unknown };
+        const units = usageOf(response.usage);
+        const detail = (response.usage as UsageShape | undefined)?.output_token_details;
+        // Yalnız toplam çıktı döndüyse tamamını ses diye fiyatlamak yanıltır.
+        // Teslim edilen ses ve eski SDK sonucu değişmeden giderde eksik bileşen açık kalır.
+        if (detail?.audio_tokens == null && detail?.text_tokens == null) units.audioOut = 0;
+        metered = true;
+        input.onResponse?.(units, response.id || responseId,
+          response.status === "completed" && !chunks.some(chunk => chunk.length) ? "failed" : response.status);
         if (response.status === "failed") {
           finish({ ok: false, error: providerError({ error: response.status_details?.error }) });
           return;

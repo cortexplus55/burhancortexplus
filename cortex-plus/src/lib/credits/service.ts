@@ -1,4 +1,5 @@
 import "server-only";
+import { usageIdentity, type UsageTrace } from "@/lib/billing/usage-meter";
 import { invalidateSessionUserContext } from "@/lib/auth/session-context";
 import { priceForModel, usageCostUsd, type ModelPrice } from "@/lib/billing/model-price";
 import { randomUUID } from "crypto";
@@ -6,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ActionCode } from "@/lib/env";
 import type { FreeMeter } from "@/lib/billing/free-meters";
 import { actionCreditCost, featureForAction } from "@/lib/credits/config";
+import { creditRefundState } from "@/lib/credits/refund-state";
 import { parseDocumentReservationKey } from "@/lib/documents/document-reservation-key";
 import { SPEND_CAP_CODE, spendBreakerBlocks } from "@/lib/billing/spend-breaker";
 import { failClosedBlocks } from "@/lib/abuse/fail-closed";
@@ -325,7 +327,7 @@ export async function deductCredits(
 export async function refundCreditsByKey(
   service: SupabaseClient,
   input: { userId: string; originalIdempotencyKey: string; reason: string },
-): Promise<{ ok: boolean; refunded: number }> {
+): Promise<{ ok: boolean; refunded: number; originalMissing?: true }> {
   const { data, error } = await service.rpc("refund_user_credits", {
     p_user_id: input.userId,
     p_original_idempotency_key: input.originalIdempotencyKey,
@@ -337,6 +339,7 @@ export async function refundCreditsByKey(
   }
   await invalidateSessionUserContext(input.userId);
   const row = data as Record<string, unknown>;
+  if (row.error === "ORIGINAL_NOT_FOUND") return { ok: false, refunded: 0, originalMissing: true };
   return { ok: row.ok === true, refunded: Number(row.refunded ?? 0) };
 }
 
@@ -439,6 +442,9 @@ export const STALE_REFUND_ACTION_CODES: readonly ActionCode[] = [
   "STUDY_PLAN_GENERATE",
   "EXPORT_PDF",
   "AUDIO_SYNTHESIZE",
+  // A podcast reservation covers one generation request (at most 300 seconds).
+  "PODCAST_GENERATE",
+  "BOARD_LESSON_GENERATE",
   /**
    * Canlı sesli öğretmenin dakikası (21 Kasım 2026): her dakika en geç bir sonraki dakikada, bitişte ya da bekçide
    * kesinleşir. 10 dakikadan eski "bekliyor" satırı yalnız işlev çökünce kalır; öğrenci lehine iade edilir.
@@ -476,7 +482,7 @@ export async function refundStalePendingReservations(
   try {
     let query = service
       .from("credit_reservations")
-      .select("id, action_code, status")
+      .select("id, user_id, action_code, status")
       .eq("status", "pending")
       .in("action_code", [...STALE_REFUND_ACTION_CODES])
       .lt("created_at", cutoff)
@@ -489,13 +495,23 @@ export async function refundStalePendingReservations(
     for (const row of data) {
       const code = String(row.action_code ?? "");
       if (!(STALE_REFUND_ACTION_CODES as readonly string[]).includes(code)) continue;
-      if (code === "DOCUMENT_PAGE_PROCESS") continue;
-      try {
-        await refundCredits(service, row.id as string);
-        refunded += 1;
-      } catch {
-        // tek satır düşmesin diye devam
+      if (code === "DOCUMENT_PAGE_PROCESS" || !row.user_id || row.status !== "pending") continue;
+      if (options.userId && options.userId !== row.user_id) continue;
+      if (code === "BOARD_LESSON_GENERATE") {
+        // Kayıt, sahiplik, özgün kesinti ve süre aynı kilit içinde denetlenir.
+        // Göç eksikse ya da kanıt yoksa genel iade yoluna düşme.
+        try {
+          const settled = await service.rpc("refund_stale_board_reservation", {
+            p_user_id: row.user_id, p_reservation_id: row.id,
+          });
+          if (settled.data === true && !settled.error) refunded += 1;
+        } catch { /* Kesinleşen iade sonraki taramada zaten listelenmez. */ }
+        continue;
       }
+      // RPC yanıtı kaybolabilir veya bu sırada iş kesinleşmiş olabilir.
+      // Yalnız aynı kullanıcıya aynı tutar döndüyse say.
+      await refundCredits(service, row.id).catch(() => undefined);
+      if (await creditRefundState(service, row.user_id, row.id) === "refunded") refunded += 1;
     }
     if (refunded) {
       console.error("stale_credit_reservations_refunded", {
@@ -641,6 +657,8 @@ export type UsageCode =
   /** Ücretsiz hesabın tek seferlik 1 dakikalık denemesinin kalıcı kanıtı (0 jeton, 0 $); ilk satır kazanır. */
   | "REALTIME_VOICE_TRIAL";
 
+let legacyMeterWarning = false;
+
 export async function recordUsage(
   service: SupabaseClient,
   params: {
@@ -652,24 +670,41 @@ export async function recordUsage(
     reservationId?: string | null;
     /** Biliniyorsa tahmini maliyet (ai_model_prices × birim). Verilmezse NULL kalır (gider okuma anında hesaplanır). */
     costUsdEstimate?: number | null;
+    trace?: UsageTrace;
   },
 ) {
   // tokensIn/Out = FATURALANAN BIRIM. Metin modellerinde jeton; seslendirmede
   // gonderilen karakter, cozumlemede yuklenen kilobayt. Fiyat satirlari
   // (ai_model_prices) her model icin ayni birimle yaziliyor.
-  const costUsdEstimate =
-    params.costUsdEstimate !== undefined && params.costUsdEstimate !== null
-      ? params.costUsdEstimate
-      : await estimateUsageCost(service, params.model, params.tokensIn, params.tokensOut);
-  await service.from("ai_usage_events").insert({
+  const measured = params.trace?.measurement !== "unknown" &&
+    [params.tokensIn, params.tokensOut].every(n => Number.isSafeInteger(n) && n >= 0) &&
+    (params.tokensIn > 0 || params.tokensOut > 0);
+  const estimate = params.costUsdEstimate ?? (measured
+    ? await estimateUsageCost(service, params.model, params.tokensIn, params.tokensOut) : null);
+  const cost = measured && estimate !== null && Number.isFinite(estimate) && estimate >= 0 ? estimate : null;
+  const { id, metering } = usageIdentity(params, measured, cost !== null);
+  const event = {
+    id,
     user_id: params.userId,
     action_code: params.actionCode,
     model: params.model,
-    tokens_in: params.tokensIn,
-    tokens_out: params.tokensOut,
+    tokens_in: measured ? params.tokensIn : 0,
+    tokens_out: measured ? params.tokensOut : 0,
     reservation_id: params.reservationId ?? null,
-    cost_usd_estimate: costUsdEstimate,
-  });
+    cost_usd_estimate: cost,
+  };
+  // Telemetri hatası başarılı üretimi tekrarlatmamalı veya krediyi değiştirmemeli.
+  try {
+    let result = await service.from("ai_usage_events").insert({ ...event, metering });
+    if (result?.error && ["PGRST204", "42703"].includes(result.error.code) && /\bmetering\b/i.test(result.error.message)) {
+      if (!legacyMeterWarning) console.warn("usage_metering_column_unavailable");
+      legacyMeterWarning = true;
+      result = await service.from("ai_usage_events").insert(event);
+    }
+    if (result?.error && result.error.code !== "23505") console.warn("usage_write_failed", result.error.code);
+  } catch {
+    console.warn("usage_write_failed");
+  }
 }
 
 /*
@@ -694,7 +729,7 @@ async function estimateUsageCost(service: SupabaseClient, model: string, tokensI
         prices: new Map(
           (data as { model: string; input_per_1k: number | string; output_per_1k: number | string }[]).map((p) => [
             p.model,
-            { input: Number(p.input_per_1k), output: Number(p.output_per_1k) },
+            { input: Number(p.input_per_1k ?? NaN), output: Number(p.output_per_1k ?? NaN) },
           ]),
         ),
       };

@@ -161,7 +161,7 @@ describe("writeBackMockToPrep", () => {
 
   it("notlandırma yola, takvim yeniden kurulmadan önce yazar", () => {
     const grade = readFileSync("src/lib/learning/mock-exam/grade-exam.ts", "utf8");
-    expect(grade).toContain('.select("id, title, user_id, started_at, deadline_at, blueprint, exam_prep_id, scope, created_at")');
+    expect(grade).toContain('.select("id, title, user_id, started_at, deadline_at, duration_minutes, blueprint, exam_prep_id, scope, created_at")');
     expect(grade.indexOf("await writeBackMockToPrep(service, {")).toBeGreaterThan(0);
     expect(grade.indexOf("await writeBackMockToPrep(service, {")).toBeLessThan(grade.indexOf("await maybeRescheduleMissedDays(service"));
   });
@@ -185,7 +185,8 @@ describe("22 Ekim 2026 inceleme: aynı deneme ikinci kez notlanmaz", () => {
     const grade = readFileSync("src/lib/learning/mock-exam/grade-exam.ts", "utf8");
     const guard = grade.indexOf('.not("completed_at", "is", null)');
     expect(guard).toBeGreaterThan(0);
-    expect(guard).toBeLessThan(grade.search(/\.from\("practice_exam_attempts"\)\s*\.insert\(/));
+    expect(grade).not.toMatch(/\.from\("practice_exam_attempts"\)\s*\.insert\(/);
+    expect(guard).toBeLessThan(grade.indexOf('service.rpc("commit_exam_submission"'));
     expect(grade.indexOf("if (graded?.id) {")).toBeLessThan(grade.indexOf("await writeBackMockToPrep(service, {"));
   });
 });

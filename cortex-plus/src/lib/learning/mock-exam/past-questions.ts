@@ -42,7 +42,22 @@ export function detectPastQuestions(text: string): PastQuestion[] {
     }
     current = null;
   };
-  for (const line of lines) {
+  // Bazı sunumlarda soru numarası yoktur ve şıklar tek satırdır.
+  // Sıradan listeleri soru saymamak için üç işaretin de bulunması gerekir.
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (i > 0 && /^(?:geçmiş sınav|çıkmış) soruları$/u.test(lines[i-1].trim().toLocaleLowerCase("tr")) &&
+        line.length <= 400 && /(?:\?|\b(?:bulun|bulunuz|hesaplayın|hesaplayınız)\.?)$/u.test(line.trim())) {
+      const options = lines[i+1]?.trim() ?? "";
+      const keys = [...options.matchAll(/(?:^|\s)([A-E])\)\s*\S/gu)].map(m => m[1]).join("");
+      if (/^A\)/.test(options) && ["ABC", "ABCD", "ABCDE"].includes(keys)) {
+        flush();
+        current = { stem: line, options: keys.length };
+        flush();
+        i++;
+        continue;
+      }
+    }
     const start = QUESTION_START.exec(line);
     if (start && !OPTION_LINE.test(line)) {
       flush();

@@ -6,7 +6,7 @@ import { extractText } from "@/lib/documents/extract-text";
 import { renderPdfPages, BLANK_INK_RATIO, FIGURE_VECTOR_MIN } from "@/lib/documents/render-pdf-pages";
 
 type RenderedPage = Awaited<ReturnType<typeof renderPdfPages>>["pages"][number];
-import { appendFigureTranscript, extractImageText, mergeUsage, type ModelUsage } from "@/lib/documents/extract-image-text";
+import { appendFigureTranscript, extractImageText, mergeUsage, type ModelUsage, type ReadAttempt } from "@/lib/documents/extract-image-text";
 import { fastAllowedFor } from "@/lib/learning/fast-access";
 import { photoPageLimit, planTier } from "@/lib/documents/photo-quota";
 import { AdminCheckError } from "@/lib/auth/roles";
@@ -205,6 +205,7 @@ export function buildDocumentPageRows(
 }
 
 async function ocrOneBlankPage(input: {
+  onAttempt?: (entry: ReadAttempt) => void;
   service: SupabaseClient;
   documentId: string;
   userId: string;
@@ -307,7 +308,7 @@ async function ocrOneBlankPage(input: {
   };
 
   // Şekil okumasına metin katmanı gider (29 Ekim 2026): sayfada zaten yazan satır eke girmez.
-  const readOptions = { deadlineMs, scanOrdinal: pageNumber, purpose, textLayer: keepText ?? null, fast: input.fast === true };
+  const readOptions = { onAttempt: input.onAttempt, deadlineMs, scanOrdinal: pageNumber, purpose, textLayer: keepText ?? null, fast: input.fast === true };
   let read = await extractImageText(image, mime, readOptions);
   let usage = read.usage;
   if (!read.ok && read.reason === "unreadable" && Date.now() + 20_000 < deadlineMs) {
@@ -401,6 +402,7 @@ export async function readPdfBatch(
   deadlineMs: number,
   maxOcrPages?: number | null,
   ocrConcurrency = OCR_PAGE_CONCURRENCY,
+  reservationId?: string | null,
 ): Promise<{
   pages: PagePersist[];
   total: number;
@@ -530,7 +532,9 @@ export async function readPdfBatch(
       const number = firstPage + index;
       const work = (async () => {
         const mode = visionMode.get(index);
+        const attempts: ReadAttempt[] = [];
         const result = await ocrOneBlankPage({
+          onAttempt: entry => attempts.push(entry),
           service, documentId, userId, pageNumber: number,
           image: meta.image, mime: meta.mime, inkRatio: meta.inkRatio,
           founder, fast, limit, deadlineMs, maxOcrPages,
@@ -550,10 +554,15 @@ export async function readPdfBatch(
         if (result.ocrSuccess) ocrPageNumbers.push(number);
         if (result.failed) failedPages.push(number);
         if (result.quotaSkipped) scanSkipped.push(number);
-        for (const entry of result.usage) {
-          if (!entry.tokensIn && !entry.tokensOut) continue;
+        // Eski okuyucunun toplamı ile ayrı yanıtlar birlikte yazılmaz.
+        const entries: ReadAttempt[] = attempts.length ? attempts : result.usage.map(row => ({
+          ...row, outcome: result.ocrSuccess ? "completed" : "failed",
+        }));
+        for (const [index, entry] of entries.entries()) {
           await recordUsage(service, {
-            userId, actionCode: "DOCUMENT_PAGE_PROCESS",
+            userId, actionCode: "DOCUMENT_PAGE_PROCESS", reservationId,
+            trace: { operation: reservationId || documentId, turn: documentId + ":" + number, stage: "ocr",
+              response: entry.response, attempt: index + 1, outcome: entry.outcome },
             model: entry.model,
             tokensIn: entry.tokensIn, tokensOut: entry.tokensOut,
           });
@@ -830,7 +839,7 @@ export async function processPdfDocumentStep(
       ? stepBudget
       : Math.max(1, Math.min(stepBudget, pageCap - firstPage + 1));
     const read = await readPdfBatch(
-      service, buffer, documentId, userId, firstPage, pageBudget, deadlineMs, maxOcrPages,
+      service, buffer, documentId, userId, firstPage, pageBudget, deadlineMs, maxOcrPages, OCR_PAGE_CONCURRENCY, reservationId,
     );
     ocrPageNumbers = read.ocrPageNumbers;
     const total = pageCap == null ? read.total : Math.min(read.total, pageCap);
@@ -866,7 +875,7 @@ export async function processPdfDocumentStep(
     }
 
     await assertLease(service, documentId, lease.token);
-    await saveBatch(service, documentId, firstPage, read.pages, { service, userId, actionCode: "DOCUMENT_UPLOAD" });
+    await saveBatch(service, documentId, firstPage, read.pages, { service, userId, actionCode: "DOCUMENT_UPLOAD", reservationId, context: { operation: reservationId || documentId } });
     const nextPage = firstPage + read.pages.length;
     const complete = nextPage > total;
 

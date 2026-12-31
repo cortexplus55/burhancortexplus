@@ -15,18 +15,17 @@ import {
   type OpenGradeItem,
   type OpenJudgement,
 } from "@/lib/learning/mock-exam/open-grade";
-import { analyzeWorkSteps, mergeStepVerdicts, workStepFeedback } from "@/lib/learning/mock-exam/work-steps";
+import { leadingValue, modelResult, normalizeNumberText } from "@/lib/learning/result-values";
+import { analyzeWorkSteps, isUnansweredStep, mergeStepVerdicts, workStepFeedback } from "@/lib/learning/mock-exam/work-steps";
 import { deriveRedPen } from "@/lib/learning/mock-exam/red-pen";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
 import { maybeRescheduleMissedDays } from "@/lib/learning/missed-day-reschedule";
 import { writeBackMockToPrep } from "@/lib/learning/mock-exam/prep-writeback";
 import { recordUserActivity } from "@/lib/streak/record-activity";
-import { recordedElapsedSeconds } from "@/lib/learning/mock-exam/time-limit";
+import { isUntimed, recordedElapsedSeconds } from "@/lib/learning/mock-exam/time-limit";
 import { rowVerdictCounts } from "@/lib/learning/mock-exam/verdict-counts";
 import {
   buildTopicReport,
-  DEADLINE_GRACE_SEC,
-  deadlinePassed,
   adjustScoredAnswer,
   SHORT_SOLUTION_FULL_CREDIT,
   gradeDeterministicItem,
@@ -55,8 +54,12 @@ export type GradeMockExamInput = {
   examId: string;
   answers: Record<string, unknown>;
   flaggedIds?: string[];
+  uncertainIds?: string[];
+  choiceHistory?: Record<string, number[]>;
   /** İstemcinin ölçtüğü çözüm süresi; yalnız sunucuda başlangıç kaydı yoksa kullanılır. */
   elapsedSeconds?: number | null;
+  /** Tek kullanımlık sunucu kilidi. Yoksa yalnız mevcut sonuç okunabilir. */
+  submission?: { token: string; submittedAt: number };
 };
 
 export type GradeMockExamResult =
@@ -81,11 +84,11 @@ export type GradeMockExamResult =
 export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMockExamResult> {
   const { service, userId, examId } = input;
   // Gönderim anı: açık uçlu notlandırma uzun sürebilir, süre ona eklenmez.
-  const submittedAt = Date.now();
+  const submittedAt = input.submission?.submittedAt ?? Date.now();
 
   const { data: exam } = await service
     .from("practice_exams")
-    .select("id, title, user_id, started_at, deadline_at, blueprint, exam_prep_id, scope, created_at")
+    .select("id, title, user_id, started_at, deadline_at, duration_minutes, blueprint, exam_prep_id, scope, created_at")
     .eq("id", examId)
     .maybeSingle();
 
@@ -95,7 +98,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   // Aynı deneme ikinci kez notlanmaz (22 Ekim 2026 inceleme): sonuç sayfasından "geri" ile dönüp "Bitir"e
   // basmak ya da zaman aşımından sonraki ikinci gönderim yeni kayıt açıyor, yol düğümü iki kez bitiyor, kanıt ve
   // hâkimiyet iki kez yazılıyordu. Notlanmış kayıt varsa onun sonucu döner; hiçbir şey yeniden yazılmaz.
-  const { data: graded } = await service
+  const { data: graded, error: gradedError } = await service
     .from("practice_exam_attempts")
     .select("id, score, topic_report")
     .eq("exam_id", examId)
@@ -135,8 +138,8 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     };
   }
 
-  if (deadlinePassed(exam.deadline_at as string | null, Date.now(), DEADLINE_GRACE_SEC)) {
-    // Geç gönderim: kayıtlı son cevaplarla notlandır (answers body yok sayılmaz — zaten geldiyse kullan)
+  if (gradedError || !input.submission?.token || !Number.isFinite(submittedAt)) {
+    return { ok: false, status: 503, error: "Deneme oturumu doğrulanamadı." };
   }
 
   const { data: rows, error: loadError } = await service
@@ -150,15 +153,25 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   if (loadError) return { ok: false, status: 503, error: "Sorular doğrulanamadı. Yeniden dene." };
   // Etkin denemede gösterilmeyen bir soru puana, konu raporuna, yanlışlar
   // defterine ya da öğrenme kanıtına giremez. Arşivdeki puana dokunulmaz.
-  const list: Array<Record<string, unknown>> = (rows ?? [])
+  let list: Array<Record<string, unknown>> = (rows ?? [])
     .filter((row) => isUsableExamQuestion({ ...row, question_type: row.question_type ?? "mcq" }))
     .map((row) => {
       const key = singleExamKey(row);
       // "|" metni bir matematik şıkkının parçası olabilir. Anahtarı tekrar bölme.
       return key ? { ...row, correct_answer: key, correct_answers: [key] } : row;
     });
-  if (!list.length) return { ok: false, status: 422, error: "Bu denemede puanlanabilecek soru kalmadı." };
-  const validIds = new Set(list.map((row) => String(row.id)));
+  // Bozuk eski kaydı yanıtı iptal edilmiş bir denemeyle karıştırma.
+  async function confirmedVoids() {
+    const { data, error } = await service.from("question_void_settlements").select("question_ref")
+      .eq("target_id", examId).eq("user_id", userId);
+    return new Set<string>(error || !Array.isArray(data) ? [] : data.map(r => String(r.question_ref)));
+  }
+  const cancelled = { ok: false, status: 409, error: "exam_voided" } as const;
+  if (!list.length) {
+    const voids = await confirmedVoids();
+    if (rows?.some(row => voids.has(row.id))) return cancelled;
+    return { ok: false, status: 422, error: "Bu denemede puanlanabilecek soru kalmadı." };
+  }
   const gradeables: GradeableQuestion[] = list.map((row) => {
     const type = (row.question_type as MockQuestionType) || "mcq";
     const correctAnswers = Array.isArray(row.correct_answers)
@@ -177,14 +190,17 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
       rubric: type === "short_answer" || type === "open"
         ? scopedRubric(String(row.question_text ?? ""), rubric) : rubric,
       modelAnswer: (row.model_answer as string) ?? null,
-      numericExpected: extractNum(row.model_answer ?? row.correct_answer),
+      // Açık çözümde ilk sayı genellikle veridir. 18/12 = 3/2 = 1,5 için beklenen sonuç 18 olamaz.
+      numericExpected: type === "short_answer" || type === "open"
+        ? openExpected(row.model_answer ?? row.correct_answer)
+        : extractNum(row.model_answer ?? row.correct_answer),
       numericUnit: extractUnit(String(row.model_answer ?? row.correct_answer ?? "")),
       numericTolerance: null,
     };
   });
 
   // Store exactly the answers being graded, including blank for an invalid multi-selection.
-  const answers = Object.fromEntries(
+  let answers = Object.fromEntries(
     gradeables
       .filter((q) => Object.hasOwn(input.answers, q.id))
       .map((q) => [q.id, normalizeSubmittedAnswer(input.answers[q.id], q.type)] as const),
@@ -194,9 +210,16 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     return Array.isArray(raw) ? raw.join(" ") : String(raw ?? "");
   };
   const rubricOf = (q: GradeableQuestion) => (q.rubric?.length ? q.rubric : [{ criterion: "Ana nokta", points: q.points }]);
-  const openQuestions = gradeables.filter(
-    (q) => (q.type === "short_answer" || q.type === "open") && answerTextOf(q).trim(),
-  );
+  const openQuestions = gradeables.filter((q) => {
+    if (q.type !== "short_answer" && q.type !== "open") return false;
+    const answer = answerTextOf(q).trim();
+    if (!answer) return false;
+    // Yanıt vermemek puan kazandırmaz. Tam ifade bir dil sorusunun doğru karşılığı olabilir.
+    if (!isUnansweredStep(answer)) return true;
+    const phrase = answer.toLocaleLowerCase("tr").replace(/[\s.,!?…:;]+/gu, " ").trim();
+    return [q.modelAnswer, q.correctAnswer, ...q.correctAnswers, ...rubricOf(q).map(r => r.criterion)]
+      .some(text => typeof text === "string" && text.toLocaleLowerCase("tr").includes(phrase));
+  });
   const judged = await judgeOpenAnswers(
     service,
     userId,
@@ -207,9 +230,14 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
       answer: answerTextOf(q),
     })),
   );
+  // Tek sözcük veya sayının eşleşmesi bütün ölçütleri kanıtlayamaz.
+  // claim ile dondurulan yanıtları sakla, hatalı bir puanı kesinleştirme.
+  if (openQuestions.some((_, index) => !judged.has(index))) {
+    return { ok: false, status: 503, error: "Yanıtların kayıtlı. Yazılı değerlendirme tamamlanamadı. Yeniden dene." };
+  }
   const judgementFor = new Map(openQuestions.map((q, index) => [q.id, judged.get(index)]));
 
-  const items: MockGradeItem[] = gradeables.map((q) => {
+  let items: MockGradeItem[] = gradeables.map((q) => {
     const raw = answers[q.id] ?? "";
     if (q.type === "short_answer" || q.type === "open") {
       const answerText = Array.isArray(raw) ? raw.join(" ") : String(raw ?? "");
@@ -272,70 +300,27 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
           topicLabel: q.topicLabel?.trim() || "Konu",
         };
       }
-      // Alıntı: model_answer / rubrik maddelerinden cevapta geçen parçalar
-      const quotes = rubric
-        .map((r) => {
-          const seed = (q.modelAnswer || r.criterion).slice(0, 80);
-          const quote = findQuote(answerText, seed) || findQuote(answerText, r.criterion);
-          return quote ? { criterion: r.criterion, quote } : null;
-        })
-        .filter((x): x is { criterion: string; quote: string } => Boolean(x));
-      // Rubrik maddesi için öğrencinin cevabından kısa alıntı yoksa kelime örtüşmesi
-      const expanded = rubric.map((r) => {
-        const existing = quotes.find((qte) => qte.criterion === r.criterion);
-        if (existing) return existing;
-        const hit = answerText
-          .split(/[.!?\n]/)
-          .map((s) => s.trim())
-          .find((s) => s.length >= 8 && fold(s).includes(fold(r.criterion).slice(0, 12)));
-        return hit ? { criterion: r.criterion, quote: hit.slice(0, 120) } : null;
-      }).filter((x): x is { criterion: string; quote: string } => Boolean(x));
-
-      const graded = gradeRubricAnswer(answerText, rubric, expanded);
-      const tuned = answerText.trim()
-        ? adjustScoredAnswer({
-            answer: answerText,
-            expected: q.numericExpected ?? null,
-            tolerance: q.numericTolerance,
-            maxPoints: graded.max,
-            modelAnswer: q.modelAnswer,
-            criteria: rubric.map((row) => row.criterion),
-            earned: graded.invalid ? 0 : graded.earned,
-            steps: codeSteps,
-          })
-        : { earned: 0 as number, step: undefined as string | undefined };
-      const verdict: MockGradeItem["verdict"] = !answerText.trim()
-        ? "bos"
-        : tuned.earned <= 0
-          ? "yanlis"
-          : tuned.earned >= graded.max
-            ? "dogru"
-            : "kismen";
+      // Boş sorunun cevabı yok. Dolu cevaplar yukarıda hakem kontrolünden geçti.
+      const graded = gradeRubricAnswer(answerText, rubric, []);
       return {
         questionId: q.id,
         userAnswer: answerText,
-        isCorrect: verdict === "dogru",
-        pointsEarned: tuned.earned,
+        isCorrect: false,
+        pointsEarned: 0,
         pointsMax: graded.max,
-        verdict,
+        verdict: "bos",
         explanation: q.explanation ?? "",
         feedback: {
-          met: graded.met,
+          met: [],
           missed: graded.missed,
           invalid: graded.invalid,
-          quotes: expanded,
-          ...workStepFeedback(codeSteps, tuned.step),
+          quotes: [],
           ...deriveRedPen({
             maxPoints: graded.max,
-            awarded: tuned.earned,
-            criteria: rubric.map((row) => ({
-              criterion: row.criterion,
-              points: Number(row.points) || 0,
-              met: graded.met.includes(row.criterion),
-            })),
-            steps: codeSteps,
-            scoreNote: tuned.step,
-            blank: !answerText.trim(),
+            awarded: 0,
+            criteria: rubric.map((row) => ({ criterion: row.criterion, points: Number(row.points) || 0, met: false })),
+            steps: [],
+            blank: true,
           }),
         },
         topicId: q.topicId ?? null,
@@ -345,79 +330,110 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     return gradeDeterministicItem(q, raw);
   });
 
-  const scored = scoreFromItems(items);
   const heavy = new Set<string>();
   const bp = exam.blueprint as { allocation?: Array<{ topicLabel: string; examHeavy?: boolean }> } | null;
   for (const row of bp?.allocation ?? []) {
     if (row.examHeavy) heavy.add(row.topicLabel);
   }
-  const topicReport = buildTopicReport(items, heavy);
 
-  const analysis = JSON.stringify({
-    summary: polishSummary(scored.scorePct),
-    weakTopics: topicReport.filter((r) => r.percent < 70).map((r) => r.topicLabel).slice(0, 8),
-    nextSteps: [],
-    topicReport,
-  });
+  // Öğretici çalışma kendi notunu ve inceleme kaydını alır. Yalnız sunucunun
+  // sakladığı süre belirleyicidir, istemcinin gönderdiği bir kip kullanılmaz.
+  const practiceOnly = isUntimed(exam.duration_minutes);
+  const token = input.submission.token;
+  const commit = async () => {
+    const validIds = new Set(list.map((row) => String(row.id)));
+    const scored = scoreFromItems(items);
+    const topicReport = buildTopicReport(items, heavy);
+    // Yalnız gerçek şıklardan oluşan ve teslimdeki seçime ulaşan yollar tutulur.
+    // Puanlama ve tereddüt işareti bu bilgiden bağımsızdır.
+    const choiceHistory = Object.fromEntries(list.flatMap(q => {
+      if (typeof q.id !== "string") return [];
+      const path = input.choiceHistory?.[q.id];
+      const options = Array.isArray(q.options) ? q.options : q.question_type === "true_false" ? ["Doğru", "Yanlış"] : [];
+      return path?.length && path.every(n => Number.isInteger(n) && n >= 0 && n < options.length) &&
+        options[path[path.length - 1]] === answers[q.id] ? [[q.id, path]] : [];
+    }));
+    const analysis = JSON.stringify({
+      ...(Object.keys(choiceHistory).length ? { choiceHistory } : {}),
+      ...(practiceOnly ? { practiceOnly: true } : {}),
+      summary: polishSummary(scored.scorePct),
+      uncertainIds: input.uncertainIds?.filter(id => validIds.has(id) && input.flaggedIds?.includes(id)),
+      weakTopics: topicReport.filter((r) => r.percent < 70).map((r) => r.topicLabel).slice(0, 8),
+      nextSteps: [],
+      topicReport,
+    });
 
-  const { data: attempt, error: attemptError } = await service
-    .from("practice_exam_attempts")
-    .insert({
-      exam_id: examId,
-      user_id: userId,
-      score: scored.scorePct,
-      analysis,
-      completed_at: new Date().toISOString(),
-      // Gerçek çözüm süresi (28 Ekim 2026): sonuç ekranı dakikaya yuvarlanmış farkı gösteriyordu.
-      duration_seconds: recordedElapsedSeconds({
-        startedAt: exam.started_at as string | null,
-        submittedAt,
-        clientSeconds: input.elapsedSeconds ?? null,
-      }),
-      answers,
-      topic_report: topicReport,
-      flagged_ids: input.flaggedIds?.filter((id) => validIds.has(id)) ?? null,
-    })
-    .select("id")
-    .single();
-
-  if (attemptError || !attempt) {
-    return { ok: false, status: 500, error: "grade_failed" };
+    const { data: attemptId, error: attemptError } = await service.rpc("commit_exam_submission", {
+      p_user: userId, p_exam: examId, p_token: token,
+      p_attempt: {
+        exam_id: examId,
+        user_id: userId,
+        score: scored.scorePct,
+        analysis,
+        completed_at: new Date(submittedAt).toISOString(),
+        // Gerçek çözüm süresi (28 Ekim 2026): sonuç ekranı dakikaya yuvarlanmış farkı gösteriyordu.
+        duration_seconds: recordedElapsedSeconds({
+          startedAt: exam.started_at as string | null,
+          submittedAt,
+          clientSeconds: input.elapsedSeconds ?? null,
+        }),
+        answers,
+        topic_report: topicReport,
+        flagged_ids: input.flaggedIds?.filter((id) => validIds.has(id)) ?? null,
+      },
+      p_reviews: items.map((item) => ({
+        question_id: item.questionId,
+        user_answer: Array.isArray(item.userAnswer)
+          ? item.userAnswer.join("|")
+          : String(item.userAnswer ?? ""),
+        is_correct: item.isCorrect,
+        explanation: item.explanation,
+        points_earned: item.pointsEarned,
+        points_max: item.pointsMax,
+        verdict: item.verdict,
+        feedback: item.feedback,
+      })),
+    });
+    return { attemptId, attemptError, scored, topicReport };
+  };
+  let receipt = await commit();
+  // P0440 tüm yazımı geri alır. Yalnız kesin iptalleri çıkar. Her turda
+  // en az bir soru eksilir, yanıtlar tekrar değerlendirilmez, aynı kilit kullanılır.
+  while (receipt.attemptError?.code === "P0440") {
+    const voids = await confirmedVoids();
+    const current = list.filter(row => !voids.has(String(row.id)));
+    if (current.length === list.length) break;
+    if (!current.length) return cancelled;
+    list = current;
+    items = items.filter(item => !voids.has(item.questionId));
+    answers = Object.fromEntries(Object.entries(answers).filter(([id]) => !voids.has(id)));
+    receipt = await commit();
   }
+  const { attemptId, attemptError, scored, topicReport } = receipt;
+  if (attemptError || !attemptId) {
+    return { ok: false, status: 503, error: "grade_failed" };
+  }
+  const attempt = { id: String(attemptId) };
 
-  await service.from("practice_exam_item_reviews").insert(
-    items.map((item) => ({
-      attempt_id: attempt.id,
-      question_id: item.questionId,
-      user_answer: Array.isArray(item.userAnswer)
-        ? item.userAnswer.join("|")
-        : String(item.userAnswer ?? ""),
-      is_correct: item.isCorrect,
-      explanation: item.explanation,
-      points_earned: item.pointsEarned,
-      points_max: item.pointsMax,
-      verdict: item.verdict,
-      feedback: item.feedback,
-    })),
-  );
+  if (!practiceOnly) {
+    // Havuz sorusu (3 Kasım 2026): cevap kazanım üzerinden Hakimiyet Haritası'na. Düşerse not yine döner.
+    await recordExamPoolAnswers(service, {
+      userId,
+      prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
+      since: String(exam.created_at ?? new Date(submittedAt).toISOString()),
+      list,
+      items,
+    });
 
-  // Havuz sorusu (3 Kasım 2026): cevap kazanım üzerinden Hakimiyet Haritası'na. Düşerse not yine döner.
-  await recordExamPoolAnswers(service, {
-    userId,
-    prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
-    since: String(exam.created_at ?? new Date(submittedAt).toISOString()),
-    list,
-    items,
-  });
-
-  // Havuz dışı sorular (3 Kasım 2026): konu → resmî ünite → kazanım; outcome_mastery'ye (item_responses'a değil).
-  // Yanlışlar hazırlığın "Bilgi eksikleri" listesine de düşer.
-  await recordExamNonPoolEvidence(service, {
-    userId,
-    prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
-    list,
-    items,
-  });
+    // Havuz dışı sorular (3 Kasım 2026): konu → resmî ünite → kazanım; outcome_mastery'ye (item_responses'a değil).
+    // Yanlışlar hazırlığın "Bilgi eksikleri" listesine de düşer.
+    await recordExamNonPoolEvidence(service, {
+      userId,
+      prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
+      list,
+      items,
+    });
+  }
 
   const mistakesSaved = await recordMistakes(
     service,
@@ -447,34 +463,36 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
     console.error("grade_exam_mistakes_failed", { examId, savedCount: mistakesSaved.savedCount, error: mistakesSaved.error });
   }
 
-  const weakOnly = topicReport.filter((r) => r.percent < 70);
-  if (weakOnly.length) {
-    await service.from("weak_topics").insert(
-      weakOnly.slice(0, 10).map((row) => ({
-        user_id: userId,
-        topic_label: row.topicLabel,
-        severity: (100 - row.percent) / 100,
-        source: "practice_exam",
-      })),
-    );
-  }
+  if (!practiceOnly) {
+    const weakOnly = topicReport.filter((r) => r.percent < 70);
+    if (weakOnly.length) {
+      await service.from("weak_topics").insert(
+        weakOnly.slice(0, 10).map((row) => ({
+          user_id: userId,
+          topic_label: row.topicLabel,
+          severity: (100 - row.percent) / 100,
+          source: "practice_exam",
+        })),
+      );
+    }
 
-  // Hazırlığın yolu (20 Ekim 2026): düğüm biter, sıradaki açılır, puan hazırlık tahminine girer.
-  // Takvim yeniden kurulmadan ÖNCE: bitmiş düğüm kurulumda korunur. Düşerse not yine döner.
-  try {
-    await writeBackMockToPrep(service, {
-      userId,
-      prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
-      scope: typeof exam.scope === "string" ? exam.scope : null,
-      practiceExamId: examId,
-      practiceAttemptId: attempt.id as string,
-      scorePct: scored.scorePct,
-      items,
-    });
-  } catch (error) {
-    console.error("mock_prep_writeback_failed", {
-      cause: error instanceof Error ? error.message.slice(0, 160) : "unknown",
-    });
+    // Hazırlığın yolu (20 Ekim 2026): düğüm biter, sıradaki açılır, puan hazırlık tahminine girer.
+    // Takvim yeniden kurulmadan ÖNCE: bitmiş düğüm kurulumda korunur. Düşerse not yine döner.
+    try {
+      await writeBackMockToPrep(service, {
+        userId,
+        prepId: typeof exam.exam_prep_id === "string" ? exam.exam_prep_id : null,
+        scope: typeof exam.scope === "string" ? exam.scope : null,
+        practiceExamId: examId,
+        practiceAttemptId: attempt.id as string,
+        scorePct: scored.scorePct,
+        items,
+      });
+    } catch (error) {
+      console.error("mock_prep_writeback_failed", {
+        cause: error instanceof Error ? error.message.slice(0, 160) : "unknown",
+      });
+    }
   }
 
   try {
@@ -491,7 +509,7 @@ export async function gradeMockExam(input: GradeMockExamInput): Promise<GradeMoc
   // Öğrenme hafızası (5 Kasım 2026): deneme de defter ve yanılgı kaydı üretir; özet yanıttan sonra yenilenir.
   afterResponse(() => refreshStudentMemory(service, userId));
   // Tek hazırlık puanı (Aşama 6, gölge mod): deneme konu kanıtı ve yanılgı yazar; bayrak açıkken puanlar yenilenir.
-  if (typeof exam.exam_prep_id === "string") {
+  if (!practiceOnly && typeof exam.exam_prep_id === "string") {
     const gradedPrepId = exam.exam_prep_id;
     afterResponse(async () => {
       if (await isFeatureEnabled(service, PREP_ENGINE_STATE_FLAG, userId)) {
@@ -525,6 +543,11 @@ function polishSummary(score: number): string {
   return "Önce düşük yüzdeli konuların dersini tekrarla, sonra yeni deneme çöz.";
 }
 
+function openExpected(raw: unknown): number | null {
+  const reference = String(raw ?? "");
+  return modelResult(reference) ?? leadingValue(normalizeNumberText(reference)) ?? extractNum(reference);
+}
+
 function extractNum(raw: unknown): number | null {
   if (raw == null) return null;
   const m = String(raw).replace(/,/g, ".").match(/-?\d+(?:\.\d+)?/);
@@ -538,35 +561,7 @@ function extractUnit(text: string): string | null {
   return m?.[1] ?? null;
 }
 
-function findQuote(answer: string, seed: string): string | null {
-  const foldedAnswer = fold(answer);
-  const foldedSeed = fold(seed);
-  if (!foldedSeed || foldedSeed.length < 3) return null;
-  if (!foldedAnswer.includes(foldedSeed.slice(0, Math.min(20, foldedSeed.length)))) {
-    // Sayısal alıntı
-    const nums = seed.match(/\d+(?:[.,]\d+)?/g) ?? [];
-    for (const n of nums) {
-      if (answer.includes(n)) return n;
-    }
-    return null;
-  }
-  const idx = foldedAnswer.indexOf(foldedSeed.slice(0, Math.min(16, foldedSeed.length)));
-  if (idx < 0) return null;
-  return answer.slice(Math.max(0, idx), Math.min(answer.length, idx + 80)).trim() || null;
-}
-
-function fold(s: string) {
-  return s
-    .toLocaleLowerCase("tr")
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "");
-}
-
-/**
- * Açık uçlu cevapları tek çağrıda notlatır (bkz. open-grade.ts). Değerlendirme denemenin
- * ücretine dahil: kullanım yazılır, kredi düşmez. Çağrı düşerse boş döner; o cevaplar
- * eski yerel yöntemle (alıntı / kelime örtüşmesi) notlanır, not kaybolmaz.
- */
+/** Eksik değerlendirmede teslim korunur. Yeniden denemede aynı yanıtlar kullanılır. */
 async function judgeOpenAnswers(
   service: SupabaseClient,
   userId: string,
@@ -591,7 +586,7 @@ async function judgeOpenAnswers(
       tokensIn: response.usage?.prompt_tokens ?? 0,
       tokensOut: response.usage?.completion_tokens ?? 0,
     }).catch(onNodeFailure("mock_exam_usage_record_failed", { site: "open_grade" }));
-    return parseOpenGrade(parseModelJson(response.choices[0]?.message?.content ?? ""), items);
+    return parseOpenGrade(parseModelJson(response.choices[0]?.message?.content ?? ""), items, true);
   } catch (error) {
     console.error("exam_open_grade_failed", {
       count: items.length,

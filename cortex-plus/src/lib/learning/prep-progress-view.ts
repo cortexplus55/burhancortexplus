@@ -541,10 +541,11 @@ export function buildPrepProgressView(input: {
   const scoredTests = scoredAttempts.filter((attempt) => !LESSON_KINDS.has(nodeById.get(attempt.nodeId)?.kind as PlanNodeKind));
   const scoredTotal = scoredTests.reduce((sum, attempt) => sum + Math.max(0, attempt.total ?? 0), 0);
   const testCorrect = scoredTests.reduce((sum, attempt) => sum + Math.max(0, attempt.score ?? 0), 0);
-  const latestMock = (input.mockResults ?? [])[0] ?? null;
-  const mockQuestions = (input.mockResults ?? []).reduce((sum, mock) => sum + Math.max(0, mock.questions ?? 0), 0);
+  const measuredMocks = (input.mockResults ?? []).filter(mock => !mock.practiceOnly);
+  const latestMock = measuredMocks[0] ?? null;
+  const mockQuestions = measuredMocks.reduce((sum, mock) => sum + Math.max(0, mock.questions ?? 0), 0);
   const mockDays = new Set(
-    (input.mockResults ?? []).map((mock) => Date.parse(mock.date)).filter(Number.isFinite).map((time) => istanbulDay(new Date(time))),
+    measuredMocks.map((mock) => Date.parse(mock.date)).filter(Number.isFinite).map((time) => istanbulDay(new Date(time))),
   );
   const measuredDays = new Set([
     ...completed.map((attempt) => Date.parse(attempt.createdAt)).filter(Number.isFinite).map((time) => istanbulDay(new Date(time))),

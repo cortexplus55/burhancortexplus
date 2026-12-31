@@ -3,6 +3,8 @@
  * (boşluk) ve kilitli tekrar. Hazırsa kayıt açılır ve yanıt döner; değilse seçilen konular üretime gider.
  */
 import "server-only";
+import { deferredReviewRef } from "@/lib/learning/mock-exam/deferred-review";
+
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api/guards";
 import { weakPracticeTitle } from "@/lib/learning/exam-prep-plan";
@@ -28,6 +30,15 @@ export async function openLocalSession(context: NodeContext, state: Pick<StartLo
   const lockable = (kind === "gaps" || kind === "spaced") && node.status !== "done";
   if (kind === "focused" || kind === "final_check" || kind === "readiness" || lockable) {
     let local: Awaited<ReturnType<typeof buildLocalSessionPayload>>;
+    const mockReview = deferredReviewRef(kind, node.session_meta);
+    if (mockReview) {
+      // Soru kontrolü inceleme hizmetindedir. Salt görüntüleme için puanlı oturum
+      // açılmaz. Öğrenci yolu ilerletmek isterse etkin adımın Atla işlemini kullanır.
+      return NextResponse.json({ ok: true, kind, title, topicLabel, voiceMode: false,
+        payload: { type: "practice_empty", practice: "focused", mockReview, masteryClaim: false,
+          message: "Deneme tekrarı · 0 Kredi" },
+      });
+    }
     try {
       local =
         kind === "spaced"

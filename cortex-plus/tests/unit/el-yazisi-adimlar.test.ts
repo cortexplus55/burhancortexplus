@@ -323,8 +323,12 @@ describe("kâğıt okuma satırları", () => {
     expect(route.match(/chat\.completions\.create\(/g)).toHaveLength(1);
     const gradeExam = read("src/lib/learning/mock-exam/grade-exam.ts");
     expect(gradeExam.match(/chat\.completions\.create\(/g)).toHaveLength(1);
-    // İki notlandırma yolu da (model + yerel yedek) satırları kayda yazar.
+    // Yalnız eksiksiz değerlendirme adımları yayımlanır. Eksik yanıtta yerel
+    // puan tahmini yayımlanmaz, teslim aynı yanıtlarla yeniden denenebilir.
+    expect(gradeExam).toContain("openQuestions.some((_, index) => !judged.has(index))");
+    expect(gradeExam).toContain("status: 503");
+    expect(gradeExam).not.toContain("gradeOpenAnswer(");
     expect(gradeExam).toContain("mergeStepVerdicts(codeSteps, judgement.steps ?? [])");
-    expect(gradeExam.match(/workStepFeedback\(/g)).toHaveLength(2);
+    expect(gradeExam.match(/workStepFeedback\(/g)).toHaveLength(1);
   });
 });

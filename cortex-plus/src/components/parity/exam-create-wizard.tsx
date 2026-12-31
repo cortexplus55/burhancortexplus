@@ -1,8 +1,9 @@
 "use client";
 
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioScreen } from "@/lib/studio-screen";
 import { uploadPreviewLine, type UploadPageKinds } from "@/lib/billing/upload-preview";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { isFreePageLimitError, isPhotoQuotaError } from "@/lib/documents/process-errors";
@@ -13,7 +14,8 @@ import {
   requestDocumentProcessing,
 } from "@/lib/documents/process-session";
 import { clampText } from "@/lib/text/clamp-text";
-import { cutAtWord } from "@/lib/curriculum/topic-map";
+import { gapKey, unconfirmedGaps, needsRepair, pageIssue, offerPlan, type PageIssue } from "@/lib/learning/exam-intake-decisions";
+import { cutAtWord, levelForExamLabel } from "@/lib/curriculum/topic-map";
 import {
   BookOpen,
   Check,
@@ -56,8 +58,9 @@ import {
   unitSubtopicsToShow,
 } from "@/lib/learning/exam-wizard-copy";
 import {
+  currentDraftOwner,
+  DRAFT_OWNER_HEADER,
   dropExamWizardDraft,
-  examWizardDraftKey,
   fetchExamWizardDraft,
   pickNewerDraft,
   pushExamWizardDraft,
@@ -81,7 +84,7 @@ import {
   readPendingDocProcesses,
   writePendingDocProcess,
 } from "@/lib/documents/pending-doc-process";
-import { PARALLEL_UPLOADS, createLimiter, inSelectionOrder, runPool, type PoolOutcome } from "@/lib/documents/upload-batch";
+import { PARALLEL_UPLOADS, createLimiter, inSelectionOrder, runPool, uniqueSelection, type PoolOutcome } from "@/lib/documents/upload-batch";
 import {
   useDocumentLimits,
   useStudentShellAccount,
@@ -113,6 +116,7 @@ import type { CurriculumRef } from "@/lib/curriculum/types";
 import { PhotoQualityPrompt } from "@/components/parity/photo-quality-prompt";
 import { CameraCaptureInput, PhotoPageTray } from "@/components/parity/photo-page-tray";
 import { TRAY_COPY, photoOnlySelection } from "@/lib/upload/photo-tray";
+import { RepairPhotoPicker } from "./repair-photo-picker";
 import { usePhotoTray } from "@/lib/upload/use-photo-tray";
 import { GuestDocumentOffer } from "@/components/parity/guest-document-offer";
 import { readTourProgress } from "@/lib/marketing/guest-tour-progress";
@@ -175,6 +179,7 @@ function modalityStyle(modalities: ChosenModality[]): "theory" | "examples" | "m
 }
 
 type WizardMaterial = {
+  issue?: PageIssue;
   id: string;
   fileName: string;
   sizeBytes: number | null;
@@ -319,16 +324,8 @@ export function draftHasProgress(draft: Pick<ExamWizardDraft, "step" | "subject"
   return draft.step !== "subject" || Boolean(draft.subject?.trim()) || (draft.materials?.length ?? 0) > 0;
 }
 
-const DEFAULT_DAILY_MINUTES = 45;
-
-// Başka bir cihazdan gelen geçerli bir süre de ekranda seçili görünmeli.
-function dailyMinuteChoices(current: number) {
-  return DAILY_MINUTE_CHOICES.some(minutes => minutes === current)
-    ? DAILY_MINUTE_CHOICES
-    : [...DAILY_MINUTE_CHOICES, current].sort((a, b) => a - b);
-}
-
 export function ExamCreateWizard({
+  firstSetup = null,
   initialDocumentId = null,
   recentSubjects = [],
   onUseChat,
@@ -337,6 +334,7 @@ export function ExamCreateWizard({
   profileGoal = null,
 }: {
   initialDocumentId?: string | null;
+  firstSetup?: { subject: string; curriculum: boolean } | null;
   /** Kayıtta seçilen hedef ("YKS hazırlık"); sınav türü önceden seçili gelir. */
   profileGoal?: string | null;
   /** Profilde sınıf yoksa tarih adımında bant ve sınav türü sorulur. */
@@ -369,15 +367,22 @@ export function ExamCreateWizard({
   // Her hazırlık bir derse ve kendi materyaline bağlı; başka derslerin
   // belgeleri bu yola karışmaz. Materyali olmayan öğrenci sohbete geçer
   // (materyal adımının altındaki düğme).
-  const [step, setStep] = useState<Step>("subject");
+  const [step, setStep] = useState<Step>(firstSetup ? "material" : "subject");
 
-  const [subject, setSubject] = useState("");
+  const [subject, setSubject] = useState(firstSetup?.subject ?? "");
   const [subjectQuery, setSubjectQuery] = useState("");
+  const [tracksOpen, setTracksOpen] = useState(false);
+  const trackToggle = useRef<HTMLButtonElement>(null);
+  const tracksId = useId();
   const [examTrack, setExamTrack] = useState<(typeof EXAM_TRACKS)[number]["id"] | null>(() =>
     examTrackForGoal(profileGoal),
   );
   const [examDate, setExamDate] = useState(() => isoOf(addDays(DEFAULT_EXAM_LEAD_DAYS)));
-  const [dailyMinutes, setDailyMinutes] = useState(DEFAULT_DAILY_MINUTES);
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  const [acceptedGaps, setAcceptedGaps] = useState<string[]>([]);
+  const scannedDocs = useRef(new Set<string>());
+  const pendingPdfs = useRef(new Set<File | string>());
+  const [dailyMinutes, setDailyMinutes] = useState(45);
   /** İsteğe bağlı sınav saati ve yeri (30 Ekim 2026): planda ve Takvimim'de "31 Eki 10:00 · Sınav". */
   const [examTime, setExamTime] = useState("");
   const [examPlace, setExamPlace] = useState("");
@@ -449,7 +454,7 @@ export function ExamCreateWizard({
    * Ekleme panelleri (29 Ekim 2026: metin, bağlantı, müfredat; telefon). 29 Kasım 2026: aynı anda yalnız biri açık —
    * telefon paneli ayrı bir anahtardı, QR açıkken metin ya da bağlantı paneli de açılabiliyordu.
    */
-  const [importPanel, setImportPanel] = useState<"none" | "phone" | "paste" | "url" | "curriculum">("none");
+  const [importPanel, setImportPanel] = useState<"none" | "phone" | "paste" | "url" | "curriculum">(firstSetup?.curriculum ? "curriculum" : "none");
   const togglePanel = (panel: "phone" | "paste" | "url" | "curriculum") =>
     setImportPanel((current) => (current === panel ? "none" : panel));
   /**
@@ -540,13 +545,15 @@ export function ExamCreateWizard({
   const [mapRetry, setMapRetry] = useState(false);
   const [draftResumeBanner, setDraftResumeBanner] = useState(false);
   const draftResetAt = useRef(0);
-  const [draftKey] = useState(() => examWizardDraftKey());
-  // Sadece taslağa bakan sekme, başka bir sekmedeki yeni süreyi çıkışta geri yazmasın.
-  const draftTouched = useRef(false);
-  const touchDraft = () => { draftTouched.current = true; };
   // "Baştan başla" sayfa içinde onaylanır (19 Ekim 2026): tarayıcının onay penceresi tasarıma uymuyor,
   // canlıda sekmeyi de kilitledi.
   const [confirmReset, setConfirmReset] = useState(false);
+  // Bağlantı yavaşken öğrencinin yeni seçimi, eski sunucu kopyasından önceliklidir.
+  const [draftOwner] = useState(currentDraftOwner);
+  const draftTouched = useRef(false);
+  const touchDraft = () => { draftTouched.current = true; };
+  const pendingFiles = useCallback(() => readPendingDocProcesses("exam-wizard")
+    .filter(item => draftOwner && item.owner === draftOwner), [draftOwner]);
   const draftHydrated = useRef(false);
   const draftWriteTimer = useRef<number | null>(null);
   const draftPushTimer = useRef<number | null>(null);
@@ -574,6 +581,7 @@ export function ExamCreateWizard({
     setPaywall(true);
   };
   const pickSubject = (value: string) => {
+    setTracksOpen(false);
     setSubject(value);
     if (prepLimitReached) {
       openPaywall(FREE_PREP_LIMIT_MESSAGE);
@@ -590,17 +598,26 @@ export function ExamCreateWizard({
     // geç dönen sunucu taslağı da "Kaldığın yerden devam ediyorsun" bandını geri açıyordu.
     draftResetAt.current = Date.now();
     cancelDraftTimers();
-    void dropExamWizardDraft();
-    clearPendingDocProcess({ surface: "exam-wizard" });
+    void dropExamWizardDraft(globalThis.fetch, draftOwner);
+    draftTouched.current = false;
+    intakeRef.current = null;
+    mappedIdsRef.current = null;
+    if (draftOwner) clearPendingDocProcess({ surface: "exam-wizard", owner: draftOwner });
+    setExamTrack(examTrackForGoal(profileGoal));
+    setStudyBand(null);
+    setExamOccasion("okul");
+    setFamiliarity(DEFAULT_FAMILIARITY);
     setStep("subject");
     setSubject("");
     setSubjectQuery("");
+    setTracksOpen(false);
     setExamDate("");
-    draftTouched.current = false;
-    setDailyMinutes(DEFAULT_DAILY_MINUTES);
     setExamTime("");
     setExamPlace("");
     setTarget(75);
+    setDailyMinutes(45);
+    setReadyFor(null);
+    setAcceptedGaps([]);
     setLanguage("tr");
     setModalities([]);
     setEqualFocus(true);
@@ -627,16 +644,28 @@ export function ExamCreateWizard({
     setTitle("");
     setIntakeAlert(null);
     setDraftResumeBanner(false);
-  }, [initialDocumentId, cancelDraftTimers]);
+  }, [initialDocumentId, cancelDraftTimers, draftOwner, profileGoal]);
 
   const applyDraft = useCallback((draft: ExamWizardDraft) => {
     // 2 Kasım 2026: boş taslakta (ilk adım, ders yok) "Kaldığın yerden devam ediyorsun" yalan söylüyordu.
     setDraftResumeBanner(draftHasProgress(draft));
-    setStep(draft.step as Step);
+    intakeRef.current = null;
+    mappedIdsRef.current = null;
+    setReadyFor(null);
+    const accepted = draft.acceptedGaps ?? [];
+    const incomplete = unconfirmedGaps(draft.materials, accepted).length > 0;
+    setStep(incomplete && !["subject", "date", "target"].includes(draft.step) ? "material" : draft.step as Step);
+    setAcceptedGaps(accepted);
+    setExamTime(draft.examTime ?? "");
+    setExamPlace(draft.examPlace ?? "");
+    if (draft.examTrack !== undefined) setExamTrack(draft.examTrack);
+    setStudyBand(draft.studyBand ?? null);
+    setExamOccasion(draft.examOccasion ?? "okul");
+    setCurriculumRef(draft.curriculumRef ?? null);
     setSubject(draft.subject);
     setExamDate(draft.examDate);
-    setDailyMinutes(draft.dailyMinutes ?? DEFAULT_DAILY_MINUTES);
     setTarget(draft.target);
+    setDailyMinutes(draft.dailyMinutes ?? 45);
     setLanguage(draft.language);
     setModalities(draftModalities(draft));
     setFamiliarity(parseFamiliarity(draft.familiarity));
@@ -646,7 +675,14 @@ export function ExamCreateWizard({
     setFailedMaterials(draft.failedMaterials);
     setTitle(draft.title);
     setOrderEdited(draft.orderEdited);
-    if (draft.topicsDraft) {
+    if (!draft.topicsDraft) {
+      setTopics([]);
+      setTopicPages([]);
+      setTopicFiles([]);
+      setTopicWarnings([]);
+      setTopicUnits([]);
+      setTopicMeta([]);
+    } else {
       setTopics(draft.topicsDraft.topics);
       setTopicPages(draft.topicsDraft.topicPages ?? []);
       setTopicFiles(draft.topicsDraft.topicFiles ?? []);
@@ -660,22 +696,30 @@ export function ExamCreateWizard({
           })),
       );
     }
-    if (draft.processing) {
-      setProcessDetail(`Belge işleniyor: ${draft.processing.fileName}`);
-    }
-  }, []);
+    const processing = draft.processing;
+    const resuming = processing && pendingFiles().some(f => f.documentId === processing.documentId);
+    setProcessDetail(processing && resuming ? `Belge işleniyor: ${processing.fileName}` : null);
+  }, [pendingFiles]);
 
   useEffect(() => {
-    if (draftHydrated.current) return;
     draftHydrated.current = true;
-    const pending = readPendingDocProcesses("exam-wizard")[0];
+    const pending = pendingFiles()[0];
+    // Açıkça başlatılan örnek dersi eski bir kurulumla değiştirme. Devam eden yüklemeyi
+    // yeni derse eklemek yerine, önce o yüklemenin asıl kurulumunu sürdür.
+    if (firstSetup && !pending) return;
+    if (firstSetup && pending) {
+      setSubject("");
+      setImportPanel("none");
+      setIntakeAlert("Önce devam eden belge işlemini tamamla. İlk planın Hazırlıklarım’da saklı.");
+    }
     // Dosyayla açılış (30 Kasım 2026, canlı test: sohbetteki "Bu Dosyadan Ders Yolu Oluştur" kartı, Belgelerim): yalnız
     // bu dosyayı içeren taslak sürdürülür. Önceden yarım kalmış başka bir kurulum açılıyor, yeni dosya hiç görünmüyordu.
     const forThisFile = (draft: ExamWizardDraft | null | undefined) =>
       !initialDocumentId || Boolean(draft?.materials.some((item) => item.id === initialDocumentId));
-    const stored = readExamWizardDraft();
-    const local = forThisFile(stored) ? stored : null;
+    const stored = readExamWizardDraft(Date.now(), draftOwner);
+    const local = forThisFile(stored) ? startedDraft(stored) : null;
 
+    if (draftTouched.current) return;
     if (local) {
       applyDraft(local);
     } else {
@@ -691,30 +735,37 @@ export function ExamCreateWizard({
     // Başka cihazda bırakılan kurulum (18 Ekim 2026): sunucudaki kopya yeniyse onu aç.
     // Buradaki boş tarayıcı kopyası kıyasa girmez; girerse dolu sunucu kopyasını yener.
     let cancelled = false;
-    void fetchExamWizardDraft().then((remote) => {
-      // Geç gelen taslak, öğrencinin bu ekranda seçtiği süreyi ve dersi geri almasın.
-      if (cancelled || draftTouched.current || draftResetAt.current || draftKey !== examWizardDraftKey()) return;
-      if (!startedDraft(remote) || !forThisFile(remote)) return;
+    void fetchExamWizardDraft(globalThis.fetch, Date.now(), draftOwner).then((remote) => {
+      if (cancelled || draftTouched.current || draftResetAt.current || draftOwner !== currentDraftOwner() ||
+          !startedDraft(remote) || !forThisFile(remote)) return;
+      if (pickNewerDraft(startedDraft(readExamWizardDraft()), remote) !== remote) return;
       if (pickNewerDraft(startedDraft(local), remote) !== remote) return;
       applyDraft(remote!);
-      writeExamWizardDraft(remote!);
+      writeExamWizardDraft(remote!, draftOwner);
     });
     return () => {
       cancelled = true;
     };
-  }, [applyDraft, initialDocumentId, draftKey]);
+  }, [applyDraft, initialDocumentId, draftOwner, pendingFiles, firstSetup]);
 
   useEffect(() => {
-    if (!draftHydrated.current || (!draftTouched.current && !initialDocumentId) || draftKey !== examWizardDraftKey()) return;
+    if (!draftHydrated.current || !draftTouched.current || !draftOwner || draftOwner !== currentDraftOwner()) return;
     cancelDraftTimers();
     // Taslak yalnız ekrandaki "işleniyor" satırı için ilk dosyayı taşır; sürdürme bu cihazın kaydından.
-    const pending = readPendingDocProcesses("exam-wizard")[0];
+    const pending = pendingFiles()[0];
     const payload: ExamWizardDraft = {
       v: 1,
       step: step as WizardDraftStep,
       subject,
       examDate,
       dailyMinutes,
+      examTrack,
+      examTime,
+      examPlace,
+      studyBand,
+      examOccasion,
+      curriculumRef: curriculumRef ?? undefined,
+      acceptedGaps,
       target,
       language,
       modality: modalities[0] ?? "auto",
@@ -750,14 +801,12 @@ export function ExamCreateWizard({
     if (!startedDraft(payload)) return;
     pendingPush.current = payload;
     draftWriteTimer.current = window.setTimeout(() => {
-      draftWriteTimer.current = null;
-      if (draftKey !== examWizardDraftKey()) return;
-      writeExamWizardDraft(payload);
+      writeExamWizardDraft(payload, draftOwner);
       // Sunucu kopyası daha seyrek, çıkışta ise bekleyen son seçim hemen yazılır.
       draftPushTimer.current = window.setTimeout(() => {
         draftPushTimer.current = null;
         pendingPush.current = null;
-        if (draftKey === examWizardDraftKey()) void pushExamWizardDraft(payload);
+        void pushExamWizardDraft(payload, globalThis.fetch, draftOwner);
       }, 1200);
     }, 300);
     return () => {
@@ -768,9 +817,16 @@ export function ExamCreateWizard({
     subject,
     examDate,
     dailyMinutes,
-    initialDocumentId,
-    draftKey,
+    draftOwner,
     cancelDraftTimers,
+    pendingFiles,
+    examTrack,
+    examTime,
+    examPlace,
+    studyBand,
+    examOccasion,
+    curriculumRef,
+    acceptedGaps,
     target,
     language,
     modalities,
@@ -815,11 +871,11 @@ export function ExamCreateWizard({
   useEffect(() => {
     alive.current = true;
     const flush = () => {
-      const last = pendingPush.current;
+      const last = startedDraft(pendingPush.current);
       cancelDraftTimers();
-      if (last && draftKey === examWizardDraftKey()) {
-        writeExamWizardDraft(last);
-        void pushExamWizardDraft(last);
+      if (last) {
+        writeExamWizardDraft(last, draftOwner);
+        void pushExamWizardDraft(last, globalThis.fetch, draftOwner);
       }
     };
     window.addEventListener("pagehide", flush);
@@ -832,7 +888,7 @@ export function ExamCreateWizard({
       if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
       if (readyTimer.current) window.clearTimeout(readyTimer.current);
     };
-  }, [cancelDraftTimers, draftKey]);
+  }, [cancelDraftTimers, draftOwner]);
 
   // Taslaktan odak adımına dönülürse ve tek konu varsa doğrudan plan (29 Kasım 2026).
   useEffect(() => {
@@ -893,14 +949,19 @@ export function ExamCreateWizard({
     }, 700);
   }
 
+  // Yeniden denemede güncel dosya ve oturum bilgisi kullanılmalı.
+  const retryProcess = useRef(processAndRemember);
+  useEffect(() => { retryProcess.current = processAndRemember; });
   const runIntake = useCallback(
     async (options?: { background?: boolean }) => {
       const ids = materials.map((item) => item.id);
       const primary = ids[0];
       if (!primary) return;
       mappedIdsRef.current = ids;
+      setCurriculumRef(null);
       const run = { key: ids.join(","), state: "running" as "running" | "done" | "failed" };
       intakeRef.current = run;
+      setReadyFor(null);
       setIntakeAlert(null);
       setMapRetry(false);
       // Arkada başlayınca öğrenci dil / çalışma tarzı / aşinalık adımlarında kalır; bekleme ekranı yalnız beklerken.
@@ -986,7 +1047,7 @@ export function ExamCreateWizard({
           );
           setStep("material");
           for (const material of materialsRef.current) {
-            void processAndRemember({
+            void retryProcess.current({
               documentId: material.id,
               fileName: material.fileName,
               sizeBytes: material.sizeBytes,
@@ -1120,6 +1181,7 @@ export function ExamCreateWizard({
         setTitle(payload?.draft?.title || `${subject} sınav hazırlığı`);
       } catch {
         intakeFailed = true;
+        if (run !== intakeRef.current || !alive.current) return;
         setIntakeAlert("Konular alınamadı. Tekrar dene.");
         setTopics([]);
         setStep("topics");
@@ -1128,6 +1190,7 @@ export function ExamCreateWizard({
         run.state = intakeFailed ? "failed" : "done";
         if (!alive.current) return;
         if (intakeFailed) return;
+        if (run === intakeRef.current) setReadyFor(run.key);
         setBuildStage(BUILD_STAGES.length);
         // Öğrenci henüz soruları cevaplıyorsa konular aşinalıktan sonra açılır (`openTopics`).
         if (stepRef.current !== "building") return;
@@ -1142,6 +1205,40 @@ export function ExamCreateWizard({
   );
 
   const documentKey = documentIds.join(",");
+
+  useEffect(() => {
+    if (step !== "subject") return;
+    const input = wizardRef.current?.querySelector<HTMLInputElement>(".apw-search");
+    if (!input) return;
+    const viewport = window.visualViewport;
+    let frame = 0;
+    // The keyboard may move only the visual viewport, without a window resize.
+    function reveal() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!input || document.activeElement !== input || window.innerWidth > 900) return;
+        const form = input.form ?? input;
+        const rect = form.getBoundingClientRect();
+        const top = viewport?.offsetTop ?? 0;
+        const bottom = top + (viewport?.height ?? window.innerHeight);
+        const nav = document.querySelector(".cp-sor-bottomnav")?.getBoundingClientRect();
+        const limit = nav?.height ? Math.min(bottom, nav.top) : bottom;
+        if (rect.top < top + 12 || rect.bottom > limit - 12) {
+          const target = rect.height + 24 <= limit - top ? form : input;
+          target.scrollIntoView?.({ block: "center", behavior: "instant" });
+        }
+      });
+    }
+    input.addEventListener("focus", reveal);
+    window.addEventListener("resize", reveal);
+    viewport?.addEventListener("resize", reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      input.removeEventListener("focus", reveal);
+      window.removeEventListener("resize", reveal);
+      viewport?.removeEventListener("resize", reveal);
+    };
+  }, [step]);
 
   useEffect(() => {
     // Listenin sonundaki bir dersten geçince yeni adım takvimin ortasında açılmasın.
@@ -1188,7 +1285,9 @@ export function ExamCreateWizard({
     options: { quiet?: boolean; onPages?: (done: number, total: number) => void; fastStart?: boolean } = {},
   ): Promise<PoolOutcome> {
     const quiet = options.quiet === true;
-    writePendingDocProcess({
+    if (draftOwner !== currentDraftOwner()) return false;
+    if (draftOwner) writePendingDocProcess({
+      owner: draftOwner,
       documentId: input.documentId,
       fileName: input.fileName,
       sizeBytes: input.sizeBytes,
@@ -1203,7 +1302,9 @@ export function ExamCreateWizard({
     const processExamDate = examDate.trim() || undefined;
     // Faz 2 (madde 5): seçilen sayfa aralığı. Aralık 1'den başlamıyorsa hızlı başlatma (baş kopyası) kapalı.
     const pageRange = pageRangeByDocRef.current.get(input.documentId) ?? null;
-    const fastStart = options.fastStart === true && (!pageRange || pageRange.start === 1);
+    // Taranan belgelerde baş kopyası eksik sayfaları gizler. Bütün seçili sayfaların sonucunu bekle.
+    const fastStart = options.fastStart === true && !scannedDocs.current.has(input.documentId) && (!pageRange || pageRange.start === 1);
+    const failedPages = new Set<number>();
     const result = await requestDocumentProcessing({
       documentId: input.documentId,
       post: (body) =>
@@ -1219,6 +1320,7 @@ export function ExamCreateWizard({
       // Baş kopyası çıktı ve okuma pencere işçisine devredildi: yoklama burada biter.
       stopWhen: (progress) => progress.windowed === true,
       onProgress: (progress) => {
+        if (Array.isArray(progress.failedPages)) for (const page of progress.failedPages) failedPages.add(page);
         takeHead(progress.head, input.documentId, Number(progress.pageCount) || null);
         if (options.onPages) {
           const total = Number(progress.pageCount);
@@ -1232,6 +1334,7 @@ export function ExamCreateWizard({
         if (ratio != null) setProcessPercent(Math.round(ratio * 100));
       },
     });
+    if (draftOwner !== currentDraftOwner()) return false;
     const processed = result.body;
     // Silent mid-flight retries — toast/retry UI only after exhaustion below.
     if (result.status === 402) {
@@ -1300,11 +1403,17 @@ export function ExamCreateWizard({
     setFailedMaterials((current) =>
       current.filter((item) => item.documentId !== input.documentId),
     );
+    const reported = typeof processed.pageCount === "number" ? processed.pageCount : null;
+    const pageCount = pageRange && reported != null ? Math.min(reported, pageRange.end - pageRange.start + 1) : reported;
+    const lastPage = pageCount == null ? null : (pageRange?.start ?? 1) - 1 + pageCount;
+    if (Array.isArray(processed.failedPages)) for (const page of processed.failedPages) failedPages.add(page);
+    const issue = pageIssue([...failedPages], Math.min(lastPage ?? 0, pageRange?.end ?? Infinity), pageRange?.start);
     rememberMaterial({
       id: input.documentId,
       fileName: input.fileName,
       sizeBytes: input.sizeBytes,
-      pageCount: typeof processed.pageCount === "number" ? processed.pageCount : null,
+      pageCount,
+      issue,
     });
     // Toplu yüklemede dosya başına "hazır" bildirimi yok ("3/7 dosya hazır" satırı söylüyor); belgenin
     // kendi notu (ör. "ilk 5 sayfa işlendi") yine gösterilir.
@@ -1322,7 +1431,7 @@ export function ExamCreateWizard({
   }
 
   useEffect(() => {
-    const pending = readPendingDocProcesses("exam-wizard");
+    const pending = pendingFiles();
     if (!pending.length || resumePendingRef.current) return;
     resumePendingRef.current = true;
     setUploading(true);
@@ -1397,6 +1506,7 @@ export function ExamCreateWizard({
         openPaywall(preflight.error);
         return "stop";
       }
+      if (preflight.scannedPages) scannedDocs.current.add(documentId);
       if (typeof preflight.textPages === "number" || typeof preflight.scannedPages === "number") {
         setPageKinds((current) => ({
           ...current,
@@ -1513,26 +1623,57 @@ export function ExamCreateWizard({
     if (upload.photoQuality || step !== "material") endScan();
   }, [upload.photoQuality, step, endScan]);
 
-  async function takeFiles(list: FileList | File[] | undefined) {
+  async function takeFiles(list: FileList | File[] | undefined, repair?: WizardMaterial) {
     // Belge sayısında ürün sınırı yok (31 Ekim 2026): seçilen her dosya alınır; hak dolunca durulur.
-    const batch = list ? [...list] : [];
-    if (!batch.length) return;
-    const existing = new Set(materialsRef.current.map((material) => material.id));
-    quietUploadRef.current = batch.length > 1;
-    // Tarama anı yalnız görsel: yükleme hemen aşağıda, anı beklemeden başlar.
-    setScanBatch({ files: fileFindings(batch), before: [...existing] });
-    scan.play();
+    const picked = list ? [...list] : [];
+    if (!picked.length) return;
+    if (repair?.issue && (picked.length !== repair.issue.pages.length || picked.some(file => !file.type.startsWith("image/")))) {
+      toast.error(`Lütfen sırayla ${repair.issue.pages.length} sayfa fotoğrafı seç.`);
+      return;
+    }
     setUploading(true);
+    const pdfs = picked.filter(isPdfFile);
+    for (const pdf of pdfs) pendingPdfs.current.add(pdf);
     try {
-      const result = await upload.run(batch);
+      // Onarımda her fotoğraf seçilen sayfa sırasına karşılık gelir.
+      const batch = repair?.issue || picked.length === 1 ? picked : await uniqueSelection(picked);
+      if (picked.length > batch.length) toast.info("Aynı dosyanın kopyaları bir kez yüklenir.");
+      const existing = new Set(materialsRef.current.map((material) => material.id));
+      quietUploadRef.current = batch.length > 1;
+      setScanBatch({ files: fileFindings(batch), before: [...existing] });
+      scan.play();
+      // Aynı adlı bir başka yükleme, eksik sayfaların yerini alamaz.
+      const repairIds = new Set<string>();
+      const result = await upload.run(batch, repair?.issue ? { onDocument: id => repairIds.add(id) } : undefined);
       // Seçim sırası: fotoğraf seti seçimdeki ilk fotoğrafın yerinde (kursun ilk belgesi sırayla belirlenir).
       setMaterials((current) => inSelectionOrder(current, existing, result.order));
+      if (repair?.issue) {
+        const current = materialsRef.current;
+        const source = current.find(m => m.id === repair.id);
+        const replacements = current.filter(m => !existing.has(m.id) && repairIds.has(m.id)).map(m => m.id);
+        const updated = { ...repair, issue: { ...repair.issue, replacements } };
+        if (source && gapKey(source) === gapKey(repair) && !result.stopped && !result.failed.length &&
+            replacements.length === result.succeeded && !needsRepair(updated, current)) {
+          // Asıl PDF saklanır. Okunamayan satırlar içerik oluşturmaz, ek fotoğraflar ayrı kaynak olur.
+          setMaterials(current.flatMap(m => m.id !== repair.id ? [m] : updated.issue.readable ? [updated] : []));
+          toast.success("Eksik sayfalar eklendi.");
+        } else {
+          // Başarısız ekler, sonradan "76 sayfayla başla" seçilirse plana karışmasın.
+          // Yalnız bu denemenin seçimini kaldır. Kütüphaneden belge silme.
+          setMaterials(current.filter(m => !replacements.includes(m.id)));
+          scan.end();
+          if (!result.stopped && !result.failed.length) {
+            toast.error("Yeni sayfaların tamamı okunamadı. Fotoğrafları kontrol edip yeniden seç.");
+          }
+        }
+      }
       // Tek bildirim: yüklenemeyen dosyalar (okunamayanlar "Tekrar dene" listesinde ayrıca durur).
       if (batch.length === 1 && result.failed.length) toast.error(result.firstError ?? "Bağlantı hatası.");
       else if (result.failed.length) toast.error(batchUploadFailedLine(result.failed));
       // Yüklenemeyen dosya varsa an hemen biter: bildirim ve bugünkü satırlar seçilen dosyaları "taranıyor" gösteremez.
       if (result.failed.length) scan.end();
     } finally {
+      for (const pdf of pdfs) pendingPdfs.current.delete(pdf);
       setUploading(false);
     }
   }
@@ -1552,6 +1693,7 @@ export function ExamCreateWizard({
     setUploading(true);
     setFileProgress({ done: batch.done, total: batch.total, current: null });
     const flightKey = `phone:${remote.documentId}`;
+    if (/\.pdf$/i.test(remote.fileName)) pendingPdfs.current.add(flightKey);
     inFlightRef.current.set(flightKey, { documentId: remote.documentId, uploaded: Promise.resolve(remote.documentId) });
     void run(() =>
       processAndRemember({ documentId: remote.documentId, fileName: remote.fileName, sizeBytes: null }, { quiet: true }),
@@ -1563,6 +1705,7 @@ export function ExamCreateWizard({
       .catch(() => batch.failed.push(remote.fileName))
       .finally(() => {
         inFlightRef.current.delete(flightKey);
+        pendingPdfs.current.delete(flightKey);
         batch.finished += 1;
         setFileProgress({ done: batch.done, total: batch.total, current: null });
         if (batch.finished < batch.total) return;
@@ -1602,6 +1745,7 @@ export function ExamCreateWizard({
   function takeOfficialCurriculum(pick: OfficialCurriculumPick) {
     const { map, program, ref } = pick;
     setImportPanel("none");
+    intakeRef.current = null;
     setCurriculumRef(ref);
     setTopics(map.topics);
     setTopicUnits(map.units);
@@ -1631,8 +1775,12 @@ export function ExamCreateWizard({
     setMissingTopics([]);
     setOrderEdited(true);
     setIntakeAlert(null);
+    setFocusTopics([]);
+    setEqualFocus(true);
+    mappedIdsRef.current = null;
+    setReadyFor(null);
     setTitle(cutAtWord(pick.title || `${program.label} sınav hazırlığı`, 120));
-    setStep("topics");
+    setStep(pick.previewPlan ? "plan" : "topics");
   }
 
   async function startPlan() {
@@ -1643,9 +1791,25 @@ export function ExamCreateWizard({
     try {
       const mappedIds = mappedIdsRef.current?.length ? mappedIdsRef.current : documentIds;
       const pendingDocumentIds = await pendingUploadIds(mappedIds);
+      // Önizlemeyle ilerlenebilir. Tarama sonucu gelmeden eksik bir kaynağı plana bağlama.
+      if (!alive.current || draftOwner !== currentDraftOwner()) return;
+      if (rangeAsk || upload.photoQuality || unconfirmedGaps(materialsRef.current, acceptedGaps).length) {
+        setMaterialNotes(null);
+        setImportPanel("none");
+        setStep("material");
+        return;
+      }
+      if (pendingPdfs.current.size || resumePendingRef.current || pendingFiles().some(file => /\.pdf$/i.test(file.fileName))) {
+        if (pendingFiles().some(file => stalledRef.current.has(file.documentId))) {
+          setStep("material");
+          return;
+        }
+        toast.message("Kalan belgeler okunuyor. Sayfaları kontrol edince planı başlatabilirsin.");
+        return;
+      }
       const res = await fetch("/api/learning/exam-prep/create", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(draftOwner ? { [DRAFT_OWNER_HEADER]: draftOwner } : {}) },
         body: JSON.stringify({
           title: cutAtWord(title.trim() || `${subject} sınav hazırlığı`, 120) || clampText(title.trim(), 120),
           examType: clampExamLabel(subject) ?? "Serbest",
@@ -1687,7 +1851,7 @@ export function ExamCreateWizard({
       draftResetAt.current = Date.now();
       draftHydrated.current = false;
       cancelDraftTimers();
-      void dropExamWizardDraft();
+      void dropExamWizardDraft(globalThis.fetch, draftOwner);
       // Bekleyen belgeler artık hazırlığın (hazırlık sayfası okutup ekler): sihirbazın yarım kalan kaydı silinir,
       // yoksa bir sonraki kurulum onları kendi materyali sanar.
       for (const id of pendingDocumentIds) clearPendingDocProcess({ documentId: id });
@@ -1770,6 +1934,13 @@ export function ExamCreateWizard({
     Boolean(processAlert) ||
     failedMaterials.length > 0;
 
+  const gaps = unconfirmedGaps(materials, acceptedGaps);
+  const repair = gaps[0];
+  const showPlanPrice = curriculumRef && !documentIds.length && !repair && !rangeAsk && !upload.photoQuality;
+  const planShortcut = !repair && !planning && !!examDate && offerPlan(step, readyFor, documentKey, topics.length, mapRetry);
+  const schoolLevel = levelForExamLabel(subject);
+  const schoolSuggestion = !examTrack && !materials.length &&
+    (schoolLevel?.startsWith("sinif-") || (!schoolLevel && /^([1-9]|1[0-2])(?:\D|$)/.test(gradeLevel ?? "")));
   const busy = planning || step === "building" || step === "shaping";
   const answered = (at: Step) => stepIndex > STEP_ORDER.indexOf(at);
   const trackLabel = EXAM_TRACKS.find((t) => t.id === examTrack)?.label ?? null;
@@ -1825,6 +1996,14 @@ export function ExamCreateWizard({
       />
       <div className="apw-main">
 
+      {planShortcut ? (
+        <div className="apw-card" data-testid="intake-ready">
+          <p role="status" className="apw-card-title">Planın hazır</p>
+          <p className="apw-card-hint">Günde {dailyMinutes} dk · Diğer tercihlerini sonra tamamlayabilirsin.</p>
+          <button className="apw-cta" type="button" onClick={() => setStep("plan")}>Planı gör</button>
+        </div>
+      ) : null}
+
       {draftResumeBanner ? (
         <div className="apw-draft-resume" role="status">
           <span>{confirmReset ? "Seçimlerin silinsin mi?" : "Kaldığın yerden devam ediyorsun."}</span>
@@ -1878,24 +2057,43 @@ export function ExamCreateWizard({
 
       {step === "subject" ? (
         <section className="apw-step">
-          {/* 8 Kasım 2026: başlık "Hangi ders?" diyordu ama ilk sorulan sınav türüydü; 11 tür tek sütunda ders kutusunu
-              telefonda ilk ekranın dışına itiyordu. Sınav türü küçük haplar, ders aynı ekranda. */}
+          {/* Telefonda sınav seçimi açılır. Ders araması ve öneri kutuları aynı adımda kalır. */}
           <span aria-hidden="true" className="v2-gem v2-gem-5 exam-orbit" />
           <h1>Hangi sınava, hangi derse?</h1>
           <TeacherSay>Birlikte hazırlanalım. Önce sınavını ve dersini söyle; planı adım adım birlikte kuracağız.</TeacherSay>
-          <p className="apw-sublabel">Sınav türü</p>
-          <div className="apw-quick apw-tracks" role="group" aria-label="Sınav türü">
-            {EXAM_TRACKS.map((track) => (
-              <button
-                key={track.id}
-                type="button"
-                className={examTrack === track.id ? "apw-quick-btn apw-quick-btn--on" : "apw-quick-btn"}
-                aria-pressed={examTrack === track.id}
-                onClick={() => setExamTrack(track.id)}
-              >
-                {track.label}
-              </button>
-            ))}
+          <div className="apw-track-picker" onKeyDown={e => {
+            if (e.key === "Escape" && tracksOpen) {
+              e.preventDefault();
+              setTracksOpen(false);
+              trackToggle.current?.focus();
+            }
+          }}>
+            <p className="apw-sublabel">Sınav türü</p>
+            <button type="button" className="apw-track-toggle apw-quick-btn" ref={trackToggle}
+              aria-label={trackLabel ? "Sınav türünü değiştir, " + trackLabel : "Sınav türünü seç"}
+              aria-controls={tracksId} aria-expanded={tracksOpen} onClick={() => setTracksOpen(open => !open)}>
+              {trackLabel ?? "Sınav seç"}
+              <ChevronRight size={18} aria-hidden />
+            </button>
+            <div className="apw-quick apw-tracks" id={tracksId} role="group" aria-label="Sınav türü">
+              {EXAM_TRACKS.map((track) => (
+                <button
+                  key={track.id}
+                  type="button"
+                  className={examTrack === track.id ? "apw-quick-btn apw-quick-btn--on" : "apw-quick-btn"}
+                  aria-pressed={examTrack === track.id}
+                  onClick={() => {
+                    setExamTrack(track.id);
+                    if (tracksOpen) {
+                      setTracksOpen(false);
+                      trackToggle.current?.focus();
+                    }
+                  }}
+                >
+                  {track.label}
+                </button>
+              ))}
+            </div>
           </div>
           {setupHref ? (
             <a
@@ -1915,14 +2113,26 @@ export function ExamCreateWizard({
               <ChevronRight className="apw-official-entry-go h-5 w-5" aria-hidden />
             </a>
           ) : null}
-          <p className="apw-sublabel">Ders</p>
-          <input
-            className="apw-search"
-            value={subjectQuery}
-            onChange={(e) => setSubjectQuery(e.target.value)}
-            placeholder="Ders ara ya da kendi dersini yaz"
-            aria-label="Ders ara"
-          />
+          <form className="apw-subject-form" onSubmit={e => {
+            e.preventDefault();
+            const query = subjectQuery.trim();
+            if (query) pickSubject(subjectMatches.find(item => item.toLocaleLowerCase("tr") === query.toLocaleLowerCase("tr")) ?? query);
+          }}>
+            <label className="apw-sublabel" htmlFor={tracksId + "-subject"}>Ders</label>
+            <input
+              className="apw-search"
+              id={tracksId + "-subject"}
+              value={subjectQuery}
+              onFocus={() => setTracksOpen(false)}
+              onChange={(e) => setSubjectQuery(e.target.value)}
+              placeholder="Ders ara ya da kendi dersini yaz"
+              aria-label="Ders ara"
+              enterKeyHint="next"
+            />
+            <button type="submit" className="apw-cta apw-subject-next" disabled={!subjectQuery.trim()}>
+              Devam et <CtaArrow />
+            </button>
+          </form>
           {subjectQuery.trim() && !subjectMatches.includes(subjectQuery.trim()) ? (
             <button
               type="button"
@@ -2015,7 +2225,10 @@ export function ExamCreateWizard({
           <button
             type="button"
             className="apw-cta"
-            onClick={() => setStep("material")}
+            onClick={() => {
+              if (schoolSuggestion) setImportPanel("curriculum");
+              setStep("material");
+            }}
           >
             {WIZARD_COPY.continue}
           </button>
@@ -2027,6 +2240,19 @@ export function ExamCreateWizard({
         // üstüne biniyordu; düğme panellerin altında akışta durur.
         <section className="apw-step" data-panel-open={importPanel !== "none" ? "true" : undefined}>
           <h1>Çalışma materyalini ekle</h1>
+          {importPanel === "curriculum" ? (
+            <OfficialCurriculumPanel
+              suggestScope={!!schoolSuggestion}
+              gradeLevel={gradeLevel}
+              // 1 Kasım 2026: sınav türü çipi `examTrack`'e yazar, `subject` ders adıdır ("Matematik").
+              // Önceden ders adı sınav türü sanılıyordu; profil sınıfı (10. sınıf) kazanıyordu.
+              examLabel={EXAM_TRACKS.find((t) => t.id === examTrack)?.label ?? subject}
+              subject={subject}
+              onClose={() => setImportPanel("none")}
+              onPick={takeOfficialCurriculum}
+              onChatFallback={(pick) => onUseChat({ subject: pick.subject, examDate, target, prompt: pick.prompt })}
+            />
+          ) : null}
           <TeacherSay>
             Ders notunu, slaytını ya da defterinin fotoğrafını ver; konuları senin materyalinden çıkarayım.
             {subject ? <> Yalnızca <strong>{subject}</strong> materyali ekle.</> : null}
@@ -2264,19 +2490,6 @@ export function ExamCreateWizard({
               }
             />
           ) : null}
-          {importPanel === "curriculum" ? (
-            <OfficialCurriculumPanel
-              gradeLevel={gradeLevel}
-              // 1 Kasım 2026: sınav türü çipi `examTrack`'e yazar, `subject` ders adıdır ("Matematik").
-              // Önceden ders adı sınav türü sanılıyordu; profil sınıfı (10. sınıf) kazanıyordu.
-              examLabel={EXAM_TRACKS.find((t) => t.id === examTrack)?.label ?? subject}
-              subject={subject}
-              onClose={() => setImportPanel("none")}
-              onPick={takeOfficialCurriculum}
-              onChatFallback={(pick) => onUseChat({ subject: pick.subject, examDate, target, prompt: pick.prompt })}
-            />
-          ) : null}
-
           {materialNotes && [...materialNotes.versions.flatMap((note) => [note.currentId, note.olderId]), ...materialNotes.unrelated.map((note) => note.documentId)].every((id) => documentIds.includes(id)) ? (
             <MaterialNotesCard
               notes={materialNotes}
@@ -2304,7 +2517,29 @@ export function ExamCreateWizard({
               {/* Tek devam düğmesi (2 Kasım 2026): müfredat paneli açıkken kendi "Bu konularla devam et"i var;
                   belge yokken altta ikinci, devre dışı bir "Devam et" gösterilmez. Tepside yüklenmemiş sayfa varken
                   ekranın tek ana düğmesi tepsinin "Sayfaları yükle"si (20 Kasım 2026). */}
-              {(importPanel === "curriculum" && !documentIds.length) || trayPending ? null : (
+              {(importPanel === "curriculum" && !documentIds.length) || trayPending ? null : repair?.issue ? (
+                <div className="apw-card" data-testid="unreadable-pages">
+                  <h2 className="apw-card-title">{repair.fileName}</h2>
+                  <p className="apw-card-hint" role="status">
+                    Okunamayan sayfalar · {repair.issue.pages.join(", ")}
+                  </p>
+                  <p className="apw-card-hint">Bu sayfalar plana katılmaz. İstersen sırayla yalnız bu sayfaların fotoğraflarını ekle.</p>
+                  {repair.issue.readable > 0 ? (
+                    <button type="button" className="apw-cta" disabled={checkingMaterials || uploading} onClick={() => {
+                      setAcceptedGaps(current => [...current, gapKey(repair)]);
+                      if (gaps.length === 1) void continueFromMaterial();
+                    }}>
+                      {repair.issue.readable} sayfayla {gaps.length > 1 ? "devam et" : "başla"}
+                    </button>
+                  ) : null}
+                  <RepairPhotoPicker
+                    key={gapKey(repair)}
+                    pages={repair.issue.pages}
+                    busy={checkingMaterials || uploading}
+                    onUpload={files => void takeFiles(files, repair)}
+                  />
+                </div>
+              ) : (
               <button
                 type="button"
                 className="apw-cta"
@@ -2372,7 +2607,7 @@ export function ExamCreateWizard({
           ) : null}
           <button
             type="button"
-            className="apw-cta"
+            className={planShortcut ? "apw-ghost" : "apw-cta"}
             onClick={() => (mapRetry ? void runIntake() : setStep("modality"))}
             disabled={!documentIds.length}
           >
@@ -2423,7 +2658,9 @@ export function ExamCreateWizard({
           <h1>
             {topics.length ? "Konuları düzenle" : "Konuları birlikte yazalım"}
           </h1>
-          <TeacherSay>Materyalinden bu konuları çıkardım. Yanlış olanı değiştir, eksik olanı ekle; yol bu sırayla kurulur.</TeacherSay>
+          <TeacherSay>{curriculumRef
+            ? "Bu konular resmî müfredattan geliyor. Öğretmeninin belirlediği kapsama göre listeyi düzenleyebilirsin."
+            : "Materyalinden bu konuları çıkardım. Yanlış olanı değiştir, eksik olanı ekle; yol bu sırayla kurulur."}</TeacherSay>
           {intakeAlert ? (
             <div
               className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-50"
@@ -2492,9 +2729,9 @@ export function ExamCreateWizard({
           <h1>{WIZARD_COPY.modalityTitle}</h1>
           <TeacherSay>{WIZARD_COPY.modalityLead}</TeacherSay>
           <label className="apw-card-hint apw-daily-minutes">
-            Günlük süre
-            <select value={dailyMinutes} onChange={(event) => setDailyMinutes(Number(event.target.value))}>
-              {dailyMinuteChoices(dailyMinutes).map((minutes) => <option key={minutes} value={minutes}>{minutes} dk</option>)}
+            Günlük süre{" "}
+            <select value={dailyMinutes} onChange={event => setDailyMinutes(Number(event.target.value))}>
+              {dailyMinuteChoices(dailyMinutes).map(value => <option key={value} value={value}>{value} dk</option>)}
             </select>
           </label>
           <div className="apw-choices" role="group" aria-label="Çalışma biçimi">
@@ -2517,7 +2754,7 @@ export function ExamCreateWizard({
           </div>
           <button
             type="button"
-            className="apw-cta"
+            className={planShortcut ? "apw-ghost" : "apw-cta"}
             onClick={() => setStep("familiarity")}
           >
             {WIZARD_COPY.continue}
@@ -2635,13 +2872,19 @@ export function ExamCreateWizard({
           <button type="button" className="apw-link" onClick={() => setStep("topics")}>
             {WIZARD_COPY.editTopics}
           </button>
+          {showPlanPrice && (
+            <p className="apw-drop-hint" id={tracksId + "-plan-price"}>
+              Belgesiz ders planı · {creditLabel(CREDIT_COSTS.roadmap_without_document)}
+            </p>
+          )}
           <button
             type="button"
             className="apw-cta"
+            aria-describedby={showPlanPrice ? tracksId + "-plan-price" : undefined}
             disabled={starting || !topics.length}
             onClick={() => void startPlan()}
           >
-            {starting ? WIZARD_COPY.creating : PREP_HOME_COPY.startLearning}
+            {starting ? WIZARD_COPY.creating : repair || rangeAsk || upload.photoQuality ? "Sayfaları kontrol et" : PREP_HOME_COPY.startLearning}
           </button>
           {startNote ? (
             <p className="apw-drop-hint" role="status" aria-live="polite">
@@ -3430,4 +3673,10 @@ function CheckRow({
       </span>
     </button>
   );
+}
+
+function dailyMinuteChoices(current: number) {
+  return DAILY_MINUTE_CHOICES.some(minutes => minutes === current)
+    ? DAILY_MINUTE_CHOICES
+    : [...DAILY_MINUTE_CHOICES, current].sort((a, b) => a - b);
 }

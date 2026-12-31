@@ -4,12 +4,14 @@ import { screenConcept } from "./lesson-v3";
 import { stripInlineSourceLine } from "./lesson-source";
 import { READY_SCORE } from "./topic-state";
 import { splitTargetTime } from "./option-text";
+import { activePathNode } from "./path-step-access";
 
 // Yalnız bu denemedeki ölçülmüş adımlar. Öğrencinin metni, şıkkı, tekrar sorusu ve
 // cevap anahtarı burada tutulmaz. Bu kayıt puana ve bitirme isteğine girmez.
-export type RevisitMark = { prompt: string; reason: string; status: "review" | "partial" | "recovered" | "correct" };
+export type RevisitMark = { uncertain?: boolean; prompt: string; reason: string; status: "review" | "partial" | "recovered" | "correct" };
 export type RevisitMarks = Record<string, RevisitMark>;
 export type RevisitItem = RevisitMark & {
+  sectionIndex?: number;
   title: string;
   text: string;
   example?: Extract<PublicLessonBlock, { type: "example" }>["example"];
@@ -58,7 +60,11 @@ export function lessonRevisit(lesson: PublicLessonV3, marks: RevisitMarks): Revi
       }
     }
     if (text || example || mark.reason) {
-      items.push({ title, status: mark.status, prompt: splitTargetTime(mark.prompt).prompt, reason: mark.reason, text, example });
+      items.push({
+        title, sectionIndex: index, status: mark.status, prompt: splitTargetTime(mark.prompt).prompt,
+        ...(mark.uncertain === true && mark.status === "correct" ? { uncertain: true } : {}),
+        reason: mark.reason, text, example,
+      });
     }
   });
   return items.sort((a, b) => order[a.status] - order[b.status]);
@@ -68,6 +74,16 @@ type PathItem = {
   id: string; kind: string; status: string; sortOrder: number; planLocked?: boolean;
   sessionMeta?: { topicId?: string } | null;
 };
+
+/** Bitişten sonra yenilenen yolun yalnız açık ve etkin dersini tanı.
+ * Aradaki testi veya kilidi atlatacak bir adres üretme. */
+export function readyLessonAfter(nodes: readonly PathItem[], currentId: string): string | null {
+  const current = nodes.find(node => node.id === currentId);
+  if (current?.kind !== "lesson" || current.status !== "done") return null;
+  const next = activePathNode(nodes);
+  return next?.kind === "lesson" && next.status === "ready" && !next.planLocked &&
+    next.sortOrder > current.sortOrder ? next.id : null;
+}
 
 /**
  * Sıradaki açık adım bir ölçümse ve aynı konuda ölçülmüş son etkinlik

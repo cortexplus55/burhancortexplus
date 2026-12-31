@@ -254,6 +254,45 @@
   .cpfr .fr-preview .ib { background: #27223d; color: white; }
   .cpfr .fr-preview[data-cp-design="C"] .opt.on::before { content: none; }
 
+  /* K073. Keep the notebook paper and its handwriting together in both modes. */
+  html.dark .cpfr[data-cp-design="C"] :is(.fr2-sample, .fs, .st .opt:not(.on), .st .chip.pk:not(.on)) {
+    background: var(--v2-surface);
+  }
+  html.dark .cpfr[data-cp-design="C"] .st .opt.on .tx i { color: var(--v2-ink); }
+  html.light .cpfr .sheet[data-sheet="save"][data-cp-design] :is(.cr,.cp-age-choice,.chip.pk) {
+    background: var(--v2-surface); color: var(--v2-ink);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
+  html.light .cpfr .sheet[data-sheet="save"] :is(.cp-age-choice:has(input:checked),.chip.pk.on,[data-slot="checkbox"][data-checked]) {
+    color: var(--v2-on-primary); background: var(--v2-primary);
+  }
+  html.light .cpfr .sheet[data-sheet="save"] .cp-age-choice input { accent-color: var(--v2-accent); }
+  html.light .cpfr .sheet[data-sheet="save"] :is(.cp-legal-row,.cp-legal-link,.fr2-docs,.lk,.lk b) {
+    color: var(--v2-ink);
+  }
+  html.light .cpfr .sheet[data-sheet="save"] :is(.cp-legal-hint,.cp-age-legend,.cr .mono,.cr .fh2) {
+    color: var(--v2-muted) !important;
+  }
+  html.light .cpfr .sheet[data-sheet="save"] .cp-legal-hint[data-read="true"] { color: var(--v2-accent) !important; }
+  html.light .cpfr .sheet[data-sheet="save"] :is(.fe,[data-missing]) { color: #982844; outline-color: #982844; }
+  html.light .cpfr .sheet[data-sheet="save"] .cp-age-choice:has(input:focus-visible) { outline: 2px solid var(--v2-accent); }
+  html.light .cpfr .sheet[data-sheet="save"] :is(.h1 .g,.fr2-docs strong) { color: var(--v2-ink); }
+  html.light .cpfr .sheet[data-sheet="save"] .fr2-docs .v2-gem { mix-blend-mode: multiply; }
+  html.light .cpfr .sheet[data-sheet="save"] > :has(> .fr2-plan) { color: #fbfaff; }
+  html.light .cpfr .sheet[data-sheet="save"][data-cp-design],
+  html.dark .cpfr .sheet:has(.fr-preview[data-cp-design="C"]),
+  html.light .cpfr .sheet:has(.fr-preview[data-cp-design="A"]) {
+    color: var(--v2-ink); background: var(--v2-wash) var(--v2-bg);
+  }
+  html.light .cpfr .fr-preview[data-cp-design="A"] :is(.mono,.lk,.mk) { color: var(--v2-accent); }
+  html.light .cpfr .fr-preview[data-cp-design="A"] :is(p,.fr-preview-tools) { color: var(--v2-ink); }
+  html.light .cpfr .fr-preview[data-cp-design="A"] .opt:not(.on) {
+    color: var(--v2-ink); background: var(--v2-surface); box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
+  html.light .cpfr .fr-preview[data-cp-design="A"] .fr-preview-boxes span[data-removed] {
+    color: var(--v2-ink);
+  }
+
   /* Web login and password recovery share brand and keyboard handling. */
   .cortex-premium-auth[data-cp-design] {
     --cpx-surface: var(--v2-surface);
@@ -309,6 +348,10 @@
     background: var(--v2-accent); border-color: var(--v2-accent); color: white;
   }
   .signup-account-panel[data-cp-design] { background: var(--v2-surface); border-radius: 18px; padding: 14px; }
+  .signup-account-panel[data-cp-screen="105"] {
+    --c-text-subtle: var(--v2-muted);
+    --mk-muted: var(--v2-muted);
+  }
   .signup-account-panel[data-cp-screen="105"] .cp-age-choices {
     grid-template-columns: repeat(auto-fit,minmax(min(100%,7.5rem),1fr));
   }
@@ -504,6 +547,7 @@
     font-size: 14px; font-weight: 600; color: var(--v2-ink);
   }
   .v2-settings-tabs a:is(:focus-visible,:hover) { text-decoration: underline; text-underline-offset: 4px; }
+  [data-cp-screen="122"] #bildirimler .text-muted-foreground { color: var(--v2-muted); }
   .v2-conversation { border: 1px solid var(--v2-line); grid-template-columns: auto minmax(0,1fr); }
   .v2-conversation > .v2-gem { --v2-size: clamp(44px,14vw,62px); }
   .v2-conversation > .v2-gem + div { grid-column: 2; }
@@ -518,6 +562,13 @@
   }
   [data-cp-screen="122"] .cp-set-group-desc { color: var(--v2-muted); font-size: 14px; line-height: 1.5; }
   [data-cp-screen="122"] .cp-set-row { width: 100%; min-height: 56px; text-align: left; }
+  [data-cp-screen="122"] .cx-del-foot .cx-del-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    max-width: 100%;
+    vertical-align: middle;
+  }
   [data-cp-screen="122"] .cp-pp-appearance { border-radius: 18px; }
   [data-cp-screen="122"] .cp-pp-appearance-options button { min-height: 44px; }
   [data-cp-screen="122"] .cp-set-row-text strong { color: var(--v2-ink); }
@@ -1558,4 +1609,80 @@
     padding-top: 0;
   }
   .cpfr .fr-preview .cta.mo { grid-area: 5 / 2; }
+}
+
+.cpfr .sheet[data-sheet="preview"] .fr-guest {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: clamp(10px, 2dvh, 20px);
+}
+.cpfr .fr-guest :is(h2,p,.cta,.lk) { margin-block: 0; }
+.cpfr .fr-guest :is(.cta,.gh,.opt,.lk) { flex: none; min-height: 46px; justify-content: center; }
+.cpfr .fr-guest-choices, .cpfr .fr-guest-steps { display: grid; gap: 10px; }
+.cpfr .sheet[data-sheet="preview"]:has(.fr-guest) { height: auto; }
+.cpfr .sheet[data-sheet="preview"] .fr-guest > h2 { margin: 4px 0 0; line-height: 1.15; }
+.cpfr .sheet[data-sheet="preview"] .fr-guest > p { min-height: 0; margin: 0; }
+.cpfr .sheet[data-sheet="preview"] .fr-guest > .mono { padding-inline-end: 44px; }
+.cpfr .fr-guest-steps { margin: 0; padding: 0; gap: 0; font: 500 16px/1.4 var(--font-ui,sans-serif); }
+.cpfr .fr-guest-steps li { display: flex; gap: 12px; align-items: center; padding: 10px 0; }
+.cpfr .fr-guest-steps li + li { border-top: 1px solid #5e49a629; }
+.cpfr .fr-guest-steps li > span {
+  display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 50%;
+  background: #6454bd12; color: #554399; font-size: 14px; font-weight: 650;
+}
+.cpfr .fr-guest-steps li:first-child > span { background: #554399; color: white; }
+.cpfr .fr-guest-steps small { display: block; font-size: 14px; color: #615c78; }
+
+/* Etiketli form alanlarında tüm satır etkindir. Bağımsız bağlantı ve düğmeler kendi dokunma alanlarını taşır. */
+@media (max-width: 900px), (pointer: coarse) {
+  .signup-account-panel[data-cp-screen="105"] .cp-legal-row .cp-legal-link {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    min-height: 44px;
+    max-width: 100%;
+  }
+  .signup-account-panel[data-cp-screen="105"] .cp-legal-row[data-doc] > [data-slot="checkbox"] {
+    margin-top: 13px;
+  }
+  .signup-account-panel[data-cp-screen="105"] .cp-legal-row > [data-slot="checkbox"]::after {
+    inset: -13px;
+  }
+  [data-cp-screen="120"] .cp-jr-unlock-dismiss { min-height: 46px; }
+  .cx-lib-panel[data-cp-screen="144"] .cx-lib-close { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 340px) {
+  .signup-account-panel[data-cp-screen="105"] { padding-inline: 10px; }
+}
+
+/* 115, 129. Kullanım sayısı ile tutar alt sırada, özellik adı tam genişlikte. */
+@media screen and (max-width: 430px) {
+  [data-cp-screen="129"] .cx-usage-row:not(.cx-usage-row--earned) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 10px;
+  }
+  [data-cp-screen="129"] .cx-usage-row:not(.cx-usage-row--earned) .cx-usage-label { grid-column: 1 / -1; }
+  [data-cp-screen="129"] .cx-usage-credits { text-align: end; }
+  [data-cp-screen="115"] .cp-first-step-chip { min-height: 44px; }
+}
+
+/* Metin büyütülünce simge ve ana sayfa etiketi korunur. */
+@media screen and (max-width: 640px) {
+  header.mkh .mkh-bar { container: mkbar / inline-size; }
+}
+@container mkbar (max-width: 17em) {
+  header.mkh .mkh-brand .mkh-word { display: none; }
+  header.mkh .mkh-bar .mkh-brand { min-width: 44px; justify-content: center; }
+  header.mkh .mkh-bar > div:last-child { min-width: 0; gap: 4px; }
+  header.mkh .mkh-bar .mkh-cta { min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: center; line-height: 1.15; padding: 4px 8px; }
+  header.mkh .mkh-bar > div:last-child > button { width: 44px; height: 44px; flex-shrink: 0; }
+}
+
+/* 138. Büyük yazıda başlık ve sonuç bağlantıları ekranı genişletmesin. */
+@media screen and (max-width: 640px) {
+  main:has(.v2-payment-check) { overflow-wrap: anywhere; }
+  main:has(.v2-payment-check) h1 { overflow-wrap: anywhere; hyphens: auto; }
+  main .v2-payment-check + .mk-card { padding-inline: clamp(12px, 5vw, 32px); }
+  main .v2-payment-check + .mk-card a { white-space: normal; overflow-wrap: anywhere; padding-inline: 10px; }
 }

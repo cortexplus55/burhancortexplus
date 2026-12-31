@@ -1,9 +1,13 @@
 "use client";
 
+import { LessonDictation } from "./lesson-dictation";
 import { studioScreen } from "@/lib/studio-screen";
 import { OWN_DOCUMENT_NOTE } from "@/lib/billing/own-document-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { StudyAvailabilityFields } from "./study-availability-fields";
+import { studyAvailabilitySchema, type StudyAvailability } from "@/lib/learning/study-availability";
+import { examGoalValue, EXAM_GOALS, YKS_PROGRAMS } from "@/lib/learning/target-plan";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronDown, ChevronLeft, Landmark } from "lucide-react";
@@ -29,11 +33,8 @@ import {
   type YksAlan,
 } from "@/lib/curriculum/yks-alan";
 import { setFocusPrepCookieClient } from "@/lib/learning/focus-prep";
-import { LevelCheckRunner, type LevelResult } from "@/components/level-check/level-check-runner";
-import { foldResponses, masteryLabel, mergeRatings, scanRating } from "@/lib/level-check/mastery";
-import { httpLevelApi, type LevelApi } from "@/lib/level-check/types";
 import { OfficialLinks } from "@/components/curriculum/official-links";
-import { isTreeExam, TREE_EXAMS, type TreeGroup } from "@/lib/curriculum/exam-trees";
+import { isTreeExam, TREE_EXAMS, type TreeExam, type TreeGroup } from "@/lib/curriculum/exam-trees";
 import { ExternalAnchor } from "@/components/ui/external-anchor";
 import "@/styles/official-setup.css";
 
@@ -43,43 +44,19 @@ export type OfficialSetupBody = {
   topics: string[];
   examDate: string;
   dailyMinutes: number;
+  studyDays?: number[];
+  availability?: StudyAvailability;
   hardTopics: string[];
-  topicOrderManual: true;
+  topicOrderManual: boolean;
   learningPreferences: Record<string, unknown>;
-  /** Bu kurulumda başlatılan Hızlı Tarama oturumlarının imzalı belirteçleri: yanıtlar yeni hazırlığa bağlanır. */
-  levelScanTokens?: string[];
 };
 
 /** Ağaç biçimi değişince artar; tarayıcıdaki eski (numaralı başlıklı) yanıt kullanılmaz. */
 const SETUP_TREE_VERSION = 2;
 
-type Step = "exam" | "subjects" | "topics" | "scan" | "date";
-const STEPS: Step[] = ["exam", "subjects", "topics", "scan", "date"];
+type Step = "exam" | "subjects" | "topics" | "date";
+const STEPS: Step[] = ["exam", "subjects", "topics", "date"];
 
-/** Havuz kimliği (1 tabanlı) → kurulum ağacı kimliği (0 tabanlı). */
-function setupIdFromPool(poolId: string): string {
-  const m = /^(.+)#(\d+)$/.exec(poolId);
-  return m ? `${m[1]}#${Number(m[2]) - 1}` : poolId;
-}
-
-type ScanUnitResult = { setupId: string; title: string; right: number; total: number; rating: UnitRating | null; label: string };
-
-/** Tarama yanıtlarından ünite başına tahmin (eşikler: mastery.ts `scanRating`). */
-function scanSummary(results: LevelResult[]): ScanUnitResult[] {
-  const byUnit = new Map<string, LevelResult[]>();
-  for (const r of results) byUnit.set(r.item.unitId, [...(byUnit.get(r.item.unitId) ?? []), r]);
-  return [...byUnit.entries()].map(([poolId, list]) => {
-    const state = foldResponses(list.map((r) => ({ correct: r.correct, difficulty: r.item.difficulty })));
-    return {
-      setupId: setupIdFromPool(poolId),
-      title: list[0]!.item.unitTitle,
-      right: list.filter((r) => r.correct).length,
-      total: list.length,
-      rating: scanRating(state),
-      label: masteryLabel(state).text,
-    };
-  });
-}
 const MINUTES = [30, 45, 60, 90, 120];
 const RATING_LABEL: Record<UnitRating, string> = { iyi: "Biliyorum", orta: "Orta", zayif: "Zayıf" };
 const EXAM_LABEL: Record<SetupExam, string> = {
@@ -102,8 +79,25 @@ const EXAM_CARD: Record<SetupExam, [string, string]> = {
   tus: ["TUS", TREE_EXAMS.tus.card],
   dus: ["DUS", TREE_EXAMS.dus.card],
 };
-const EXAM_TRACK: Partial<Record<SetupExam, "kpss" | "tus" | "ales">> = { kpss: "kpss", tus: "tus", ales: "ales" };
+const EXAM_TRACK: Record<TreeExam, TreeExam> = {
+  kpss: "kpss", ales: "ales", dgs: "dgs", yds: "yds", tus: "tus", dus: "dus",
+};
 const ALAN_TITLE: Record<YksAlan, string> = { tyt: "TYT", say: "Sayısal", ea: "Eşit Ağırlık", soz: "Sözel", dil: "Dil" };
+
+// Klavye ve cihazdaki dikte aynı yerel dizini kullanır. Harf harf söylenen
+// "L G S" ile "LGS" aynı kayda gider. Resmî listeyi hiçbir zaman değiştirme.
+function searchKey(value: string) {
+  return value.toLocaleLowerCase("tr").normalize("NFD").replace(/ı/g, "i").replace(/[^a-z0-9]/g, "");
+}
+
+function matchingExams(query: string, gradeLevel?: string | null) {
+  const grade = Number.parseInt(gradeLevel ?? "", 10);
+  const middle = (grade >= 5 && grade <= 8) || searchKey(gradeLevel ?? "") === "ortaokul";
+  const needle = searchKey(query);
+  const matches = SETUP_EXAMS.filter(id => !query.trim() || Boolean(needle && EXAM_CARD[id].some(text => searchKey(text).includes(needle))));
+  // Mevcut dizinin ilk sırası YKS. Ortaokulda LGS önde, diğer sınavlara erişim aynı.
+  return middle ? matches.sort((a, b) => Number(b === "lgs") - Number(a === "lgs")) : matches;
+}
 
 function istanbulToday(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
@@ -132,9 +126,9 @@ export function OfficialSetupFlow({
   initialExam,
   initialAlan,
   initialTopic = null,
+  gradeLevel,
   submit = defaultSubmit,
   onCreated,
-  levelApi = httpLevelApi,
 }: {
   initialExam: SetupExam | null;
   initialAlan?: YksAlan | null;
@@ -143,12 +137,13 @@ export function OfficialSetupFlow({
    * üniteler seçili, adım "Konular"; eşleşme yoksa yok sayılır ve kurulum bugünkü hâliyle sürer.
    */
   initialTopic?: string | null;
+  gradeLevel?: string | null;
   submit?: (body: OfficialSetupBody) => Promise<{ prepId?: string; error?: string }>;
   onCreated?: (prepId: string) => void;
-  /** Hızlı Tarama istemcisi (e2e fikstürü sahte havuz verir). */
-  levelApi?: LevelApi;
 }) {
   const router = useRouter();
+  const [query, setQuery] = useState("");
+  const matching = matchingExams(query, gradeLevel);
   const [exam, setExam] = useState<SetupExam | null>(initialExam);
   const [step, setStep] = useState<Step>(initialExam ? "subjects" : "exam");
   const [tree, setTree] = useState<SetupTree | null>(null);
@@ -156,19 +151,32 @@ export function OfficialSetupFlow({
   const [alan, setAlan] = useState<YksAlan | null>(initialAlan ?? null);
   const [group, setGroup] = useState<string | null>(null);
   const [single, setSingle] = useState(false);
+  const [programGoal, setProgramGoal] = useState<{ id: string; rank: string } | null>(null);
+  const [programSearch, setProgramSearch] = useState("");
+  const [programLimit, setProgramLimit] = useState(5);
+  const [examTarget, setExamTarget] = useState("");
+  const showGoal = process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" && !single;
+  const showProgramGoal = showGoal && exam === "yks";
+  const examSpec = showGoal && exam && exam !== "yks" ? EXAM_GOALS[exam] : null;
+  const target = examSpec ? examGoalValue(examSpec, examTarget) : null;
+  const invalidTarget = Boolean(examSpec && examTarget && target === null);
+  const programs = showProgramGoal && alan ? YKS_PROGRAMS.filter((program) => program.area === alan) : [];
+  const selectedProgram = programs.find((program) => program.id === programGoal?.id);
+  const terms = programSearch.trim().split(/\s+/u).map(searchKey);
+  const matches = programs.filter(program => terms.every(term => searchKey(program.label).includes(term)));
+  const visiblePrograms = matches.slice(0, programLimit);
+  if (selectedProgram && !visiblePrograms.includes(selectedProgram)) visiblePrograms.unshift(selectedProgram);
+  const rank = programGoal?.rank ?? "";
+  const invalidRank = Boolean(selectedProgram && !/^[1-9]\d{0,6}$/u.test(rank));
   const [selection, setSelection] = useState<SetupSelection>({ subjectKeys: [], removedOutcomes: [], removedUnits: [] });
-  const [selfRatings, setRatings] = useState<Record<string, UnitRating>>({});
-  const [scanRatings, setScanRatings] = useState<Record<string, UnitRating>>({});
-  const [scanPhase, setScanPhase] = useState<"intro" | "run" | "result">("intro");
-  const [scanResult, setScanResult] = useState<ScanUnitResult[]>([]);
-  // Taramayı yarıda bırakıp yeniden başlatan öğrencinin her oturumu (en yeni 6): yanıtlar yeni hazırlığın netine sayılır.
-  const scanTokens = useRef<string[]>([]);
-  // Öğrencinin kendi işareti her zaman taramadan üstündür.
-  const ratings = useMemo(() => mergeRatings(selfRatings, scanRatings), [selfRatings, scanRatings]);
+  const [ratings, setRatings] = useState<Record<string, UnitRating>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [examDate, setExamDate] = useState("");
   const [datePick, setDatePick] = useState<string | null>(null);
   const [minutes, setMinutes] = useState(60);
+  const [availability, setAvailability] = useState<StudyAvailability | null>(null);
+  const [studyDays, setStudyDays] = useState([1, 2, 3, 4, 5, 6, 7]);
+  const invalidHours = availability && !studyAvailabilitySchema.safeParse(availability).success;
   const [busy, setBusy] = useState(false);
   const [withDocument, setWithDocument] = useState(false);
   const today = useMemo(istanbulToday, []);
@@ -216,7 +224,6 @@ export function OfficialSetupFlow({
   const counts = selectionCounts(topics);
   const weakCount = topics.filter((t) => ratings[t.unitId] === "zayif").length;
   const knownCount = topics.filter((t) => ratings[t.unitId] === "iyi").length;
-  const scanUsed = topics.filter((t) => !selfRatings[t.unitId] && scanRatings[t.unitId] && scanRatings[t.unitId] !== "orta").length;
   const treeDef = isTreeExam(exam) ? TREE_EXAMS[exam] : null;
 
   const examDates = useMemo(() => {
@@ -224,19 +231,29 @@ export function OfficialSetupFlow({
     return upcomingOfficialExams(today, 40).filter((e) => wanted.includes(e.exam));
   }, [exam, today]);
 
+  function resetGoals() {
+    setProgramGoal(null);
+    setProgramSearch("");
+    setProgramLimit(5);
+    setExamTarget("");
+  }
+
   function pickAlan(next: YksAlan) {
+    if (next !== alan) resetGoals();
     setAlan(next);
     setSingle(false);
     setSelection({ subjectKeys: subjectKeysForAlan(next), removedOutcomes: [], removedUnits: [] });
   }
 
   function pickGroup(next: TreeGroup) {
+    if (next.id !== group) resetGoals();
     setGroup(next.id);
     setSingle(false);
     setSelection({ subjectKeys: [...next.keys], removedOutcomes: [], removedUnits: [] });
   }
 
   function toggleSubject(key: string) {
+    resetGoals();
     setAlan(null);
     setGroup(null);
     setSelection((s) =>
@@ -260,7 +277,7 @@ export function OfficialSetupFlow({
   }
 
   async function create() {
-    if (!exam || !topics.length || !examDate || examDate <= today) return;
+    if (!exam || !topics.length || !examDate || examDate <= today || invalidRank || invalidTarget) return;
     setBusy(true);
     const onlySubject = counts.subjects === 1 ? tree?.subjects.find((s) => s.key === topics[0]!.subjectKey)?.label : null;
     const title = treeDef
@@ -282,11 +299,14 @@ export function OfficialSetupFlow({
       topics: topics.map((t) => t.topic),
       examDate,
       dailyMinutes: minutes,
+      ...(availability ? { availability, studyDays } : {}),
       hardTopics: topics.filter((t) => ratings[t.unitId] === "zayif").map((t) => t.topic),
-      topicOrderManual: true,
-      ...(scanTokens.current.length ? { levelScanTokens: scanTokens.current.slice(-6) } : {}),
+      // Bu ekranda ünite seçilir, sırası elle değiştirilmez.
+      topicOrderManual: false,
       learningPreferences: {
-        examTrack: treeDef ? EXAM_TRACK[exam] : exam === "lgs" ? "lgs" : alan === "tyt" ? "tyt" : "yks",
+        ...(target !== null ? { examGoal: { exam, value: target } } : {}),
+        ...(selectedProgram ? { programGoal: { programId: selectedProgram.id, targetRank: Number(rank) } } : {}),
+        examTrack: treeDef ? EXAM_TRACK[treeDef.id] : exam === "lgs" ? "lgs" : alan === "tyt" ? "tyt" : "yks",
         studyBand: exam === "lgs" ? "ortaokul" : exam === "tus" || exam === "dus" || exam === "ales" ? "universite" : "sinav",
         officialPlan: {
           exam,
@@ -299,7 +319,7 @@ export function OfficialSetupFlow({
             unitId: t.unitId,
             codes: t.codes,
             rating: ratings[t.unitId] ?? null,
-            ratingSource: selfRatings[t.unitId] ? "self" : scanRatings[t.unitId] ? "scan" : null,
+            ratingSource: ratings[t.unitId] ? "self" : null,
           })),
         },
       },
@@ -344,16 +364,36 @@ export function OfficialSetupFlow({
 
       {step === "exam" ? (
         <div className="osf-step">
-          <p className="osf-kicker">1 / 5 · Sınav</p>
+          <p className="osf-kicker">1 / 4 · Sınav</p>
           <h1 className="osf-title">Hangi sınava hazırlanıyorsun?</h1>
           <span aria-hidden="true" className="v2-gem v2-gem-2 exam-orbit" />
+          <div className="osf-field osf-search">
+            <input type="search" aria-label="Sınav ara" placeholder="Sınav adı veya kısaltması" value={query}
+              maxLength={80} onChange={event => setQuery(event.target.value)} />
+            <LessonDictation draft={query} edit={value => setQuery(value.slice(0, 80))} search />
+          </div>
+          {!matching.length && (
+            <div className="osf-note">
+              <p role="status">Bu sınavı listede bulamadım.</p>
+              <Link href="/deneme-sinavlari/olustur?mod=sinav" className="inline-flex min-h-11 items-center underline">
+                Kendi dersimle başla
+              </Link>
+            </div>
+          )}
           <div className="osf-cards">
-            {SETUP_EXAMS.map((id) => (
+            {matching.map((id) => (
               <button
                 key={id}
                 type="button"
                 className="osf-card"
                 onClick={() => {
+                  if (id !== exam) {
+                    resetGoals();
+                    setSingle(false);
+                    setAlan(null);
+                    setExamDate("");
+                    setDatePick(null);
+                  }
                   setExam(id);
                   setStep("subjects");
                 }}
@@ -375,7 +415,7 @@ export function OfficialSetupFlow({
 
       {tree && step === "subjects" ? (
         <div className="osf-step">
-          <p className="osf-kicker">2 / 5 · Dersler</p>
+          <p className="osf-kicker">2 / 4 · Dersler</p>
           <h1 className="osf-title">
             {exam === "lgs" ? "LGS dersleri hazır" : treeDef ? `${treeDef.name} dersleri hazır` : "Alanını seç, derslerin gelsin"}
           </h1>
@@ -414,6 +454,102 @@ export function OfficialSetupFlow({
               ))}
             </div>
           ) : null}
+          {showProgramGoal ? (
+            <details className="osf-group">
+              <summary>
+                <strong>Bölüm ve sıralama hedefi</strong>
+                <span>{invalidRank ? "Sıralamanı kontrol et" : selectedProgram?.label ?? "İsteğe bağlı"}</span>
+                <ChevronDown className="h-4 w-4 osf-caret" aria-hidden />
+              </summary>
+              <div className="osf-units">
+                {!alan ? (
+                  <p className="osf-lead">Örnek programları görmek için yukarıdan alanını seç.</p>
+                ) : !programs.length ? (
+                  <p className="osf-lead">Bu alan için örnek program yok. Hedef seçmeden devam edebilirsin.</p>
+                ) : (
+                  <>
+                    <p className="osf-group-label">{ALAN_TITLE[alan]} alanından örnek programlar</p>
+                    <label className="osf-field">
+                      <span>Üniversite veya bölüm ara</span>
+                      <input type="search" value={programSearch} maxLength={100}
+                        onChange={(event) => {
+                          setProgramSearch(event.target.value);
+                          setProgramLimit(5);
+                        }} />
+                    </label>
+                    {!matches.length && <p className="osf-lead" role="status">Bu seçkide eşleşme yok. Başka bir ad deneyebilirsin.</p>}
+                    <div className="osf-chips osf-source" role="radiogroup" aria-label="Örnek programlar">
+                      <button type="button" role="radio" className="osf-chip" aria-checked={!selectedProgram}
+                        data-on={!selectedProgram || undefined} onClick={() => setProgramGoal(null)}>
+                        Kararsızım
+                      </button>
+                      {visiblePrograms.map((program) => (
+                        <button key={program.id} type="button" role="radio" className="osf-chip"
+                          aria-checked={program === selectedProgram} data-on={program === selectedProgram || undefined}
+                          onClick={() => {
+                            if (program !== selectedProgram) setProgramGoal({ id: program.id, rank: String(program.rank) });
+                          }}>
+                          {program.label}
+                        </button>
+                      ))}
+                    </div>
+                    {matches.length > programLimit && (
+                      <button type="button" className="osf-chip" onClick={() => setProgramLimit(limit => limit + 5)}>
+                        Daha fazla bölüm göster ({matches.length - programLimit})
+                      </button>
+                    )}
+                    {selectedProgram ? (
+                      <>
+                        <p className="osf-source">
+                          {selectedProgram.year} taban sıralaması {selectedProgram.rank.toLocaleString("tr-TR")}.
+                          {" "}Geçmiş sıralama yerleşme garantisi vermez.{" "}
+                          <ExternalAnchor href={selectedProgram.url}>Resmî kaynağı aç</ExternalAnchor>
+                        </p>
+                        <label className="osf-field">
+                          <span>Hedef sıralaman</span>
+                          <input inputMode="numeric" value={rank} aria-invalid={invalidRank}
+                            aria-describedby={invalidRank ? "osf-rank-error" : undefined}
+                            onChange={(event) => setProgramGoal({ id: selectedProgram.id, rank: event.target.value })} />
+                        </label>
+                        {invalidRank ? (
+                          <p className="osf-note" id="osf-rank-error" role="alert">
+                            1 ile 9.999.999 arasında bir tam sayı yaz veya “Kararsızım”ı seç.
+                          </p>
+                        ) : null}
+                        <p className="osf-lead">Alanı veya ders seçimini değiştirirsen bölüm hedefin kaldırılır.</p>
+                      </>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </details>
+          ) : null}
+          {exam && examSpec ? (
+            <details className="osf-group">
+              <summary>
+                <strong>{EXAM_LABEL[exam]} {examSpec.kind} hedefi</strong>
+                <span>{invalidTarget ? "Hedefini kontrol et" : target?.toLocaleString("tr-TR") ?? "İsteğe bağlı"}</span>
+                <ChevronDown className="h-4 w-4 osf-caret" aria-hidden />
+              </summary>
+              <div className="osf-units">
+                <label className="osf-field">
+                  <span>{examSpec.kind === "puan" ? "Hedef puanın" : "Hedef sıralaman"}</span>
+                  <input inputMode={examSpec.kind === "puan" ? "decimal" : "numeric"} value={examTarget}
+                    aria-invalid={invalidTarget} aria-describedby={invalidTarget ? "osf-goal-error" : "osf-goal-note"}
+                    onChange={(event) => setExamTarget(event.target.value)} />
+                </label>
+                {invalidTarget && (
+                  <p className="osf-note" id="osf-goal-error" role="alert">
+                    {examSpec.min} ile {examSpec.max.toLocaleString("tr-TR")} arasında{" "}
+                    {examSpec.kind === "puan" ? "en fazla iki ondalık basamakla puan" : "bir tam sayı"} yaz veya boş bırak.
+                  </p>
+                )}
+                <p className="osf-lead" id="osf-goal-note">
+                  Kararsızsan boş bırakabilirsin. Bu hedefi planında görürsün. Ders seçimini değiştirirsen hedef kaldırılır.
+                </p>
+              </div>
+            </details>
+          ) : null}
           {treeDef && treeDef.groups.length ? (
             <div className="osf-chips" role="radiogroup" aria-label="Test">
               {treeDef.groups.map((g) => (
@@ -437,6 +573,7 @@ export function OfficialSetupFlow({
               role="switch"
               checked={single}
               onChange={(e) => {
+                resetGoals();
                 setSingle(e.target.checked);
                 setAlan(null);
                 setGroup(null);
@@ -486,7 +623,7 @@ export function OfficialSetupFlow({
           {exam ? <OfficialLinks exam={exam} /> : null}
           <div className="osf-bar">
             {summary}
-            <button type="button" className="osf-cta" disabled={!counts.units} onClick={() => setStep("topics")}>
+            <button type="button" className="osf-cta" disabled={!counts.units || invalidRank || invalidTarget} onClick={() => setStep("topics")}>
               Konuları gör
             </button>
           </div>
@@ -495,7 +632,7 @@ export function OfficialSetupFlow({
 
       {tree && step === "topics" ? (
         <div className="osf-step">
-          <p className="osf-kicker">3 / 5 · Konular</p>
+          <p className="osf-kicker">3 / 4 · Konular</p>
           <h1 className="osf-title">Ünite ünite resmî konuların</h1>
           <p className="osf-lead">
             Her ünite yolunda bir konu olur. Çalışmayacağın üniteyi ya da kazanımı kaldır; her ünite için kendini bir dokunuşla değerlendir.
@@ -619,10 +756,7 @@ export function OfficialSetupFlow({
               type="button"
               className="osf-cta"
               disabled={!counts.units}
-              onClick={() => {
-                setScanPhase("intro");
-                setStep("scan");
-              }}
+              onClick={goDate}
             >
               Bu konularla devam et
             </button>
@@ -630,77 +764,9 @@ export function OfficialSetupFlow({
         </div>
       ) : null}
 
-      {tree && step === "scan" ? (
-        <div className="osf-step" data-testid="quick-scan">
-          <p className="osf-kicker">4 / 5 · Seviye</p>
-          <h1 className="osf-title">⚡ Akıllı Hızlı Tarama</h1>
-          {/* 2 Kasım 2026: konu ağacı sınavlarında sabit "henüz hazır soru yok" notu vardı; derin havuz dolarken de
-              görünüyordu. Artık tarama sunucudaki doğrulanmış soru sayısına bakar: soru yoksa "level-empty" dürüstçe söyler. */}
-          {scanPhase === "intro" ? (
-            <>
-              <p className="osf-lead">
-                10–12 soru, yaklaşık 3–5 dakika. Sorular seçtiğin derslerin en çok kazanım içeren ünitelerinden, doğrulanmış soru
-                havuzundan gelir. Sonuç, işaretlemediğin ünitelerin yol sırasını belirler; senin “Biliyorum / Orta / Zayıf”
-                işaretin her zaman önce gelir.
-              </p>
-              <div className="osf-bar">
-                <button type="button" className="osf-skip" onClick={goDate}>
-                  Taramayı atla
-                </button>
-                <button type="button" className="osf-cta" onClick={() => setScanPhase("run")}>
-                  Taramayı başlat
-                </button>
-              </div>
-            </>
-          ) : null}
-          {scanPhase === "run" ? (
-            <LevelCheckRunner
-              api={levelApi}
-              request={{ mode: "quick_scan", units: topics.map((t) => t.unitId) }}
-              title="Hızlı Tarama"
-              onStarted={(res) => {
-                if (res.status === "ok" && !res.guest && !scanTokens.current.includes(res.token)) {
-                  scanTokens.current = [...scanTokens.current, res.token];
-                }
-              }}
-              onSkip={goDate}
-              onFinish={(results) => {
-                const summary = scanSummary(results);
-                setScanResult(summary);
-                setScanRatings(Object.fromEntries(summary.filter((u) => u.rating).map((u) => [u.setupId, u.rating!])));
-                setScanPhase("result");
-              }}
-            />
-          ) : null}
-          {scanPhase === "result" ? (
-            <>
-              <p className="osf-lead">
-                Ünite başına 1–2 soru çözdüğün için sonuçlar <b>tahmini</b>; yolda ünite başlarken kısa bir Ünite Seviye Kontrolü
-                bunu netleştirir.
-              </p>
-              <ul className="lc-results" data-testid="scan-result">
-                {scanResult.map((u) => (
-                  <li key={u.setupId}>
-                    <b>{u.title}</b>: {u.total} sorudan {u.right} doğru
-                    {u.rating ? ` → ${RATING_LABEL[u.rating]} (${u.label})` : ""}
-                    {selfRatings[u.setupId] ? ` · senin işaretin: ${RATING_LABEL[selfRatings[u.setupId]!]}` : ""}
-                  </li>
-                ))}
-              </ul>
-              <div className="osf-bar">
-                {summary}
-                <button type="button" className="osf-cta" onClick={goDate}>
-                  Devam et
-                </button>
-              </div>
-            </>
-          ) : null}
-        </div>
-      ) : null}
-
       {tree && step === "date" ? (
         <div className="osf-step">
-          <p className="osf-kicker">5 / 5 · Tarih ve süre</p>
+          <p className="osf-kicker">4 / 4 · Tarih ve süre</p>
           <h1 className="osf-title">Sınav günün ve günlük süren</h1>
           <div className="osf-chips" role="radiogroup" aria-label="Resmî sınav tarihi">
             {examDates.map((e) => (
@@ -743,6 +809,8 @@ export function OfficialSetupFlow({
               </button>
             ))}
           </div>
+          <StudyAvailabilityFields dailyMinutes={minutes} value={availability}
+            onChange={setAvailability} studyDays={studyDays} onStudyDays={setStudyDays} />
           <p className="osf-group-label">Nasıl çalışmak istersin?</p>
           <div className="osf-chips osf-source" role="radiogroup" aria-label="İçerik kaynağı" data-testid="setup-source">
             <button type="button" role="radio" aria-checked={!withDocument} className="osf-chip" data-on={!withDocument || undefined} onClick={() => setWithDocument(false)}>
@@ -761,11 +829,10 @@ export function OfficialSetupFlow({
               ? ` “Zayıf” dediğin ${weakCount} ünite, aynı dersteki önceki ünitelerle birlikte yolun başına alınır.`
               : " Ünite sırası resmî programdaki gibidir."}
             {knownCount ? ` “Biliyorum” dediğin ${knownCount} ünite yolun sonuna alınır ve daha kısa sürer.` : ""}
-            {scanUsed ? ` Bunların ${scanUsed} tanesi Hızlı Tarama tahmini (işaretlemediğin üniteler).` : ""}
           </p>
           <div className="osf-bar">
             {summary}
-            <button type="button" className="osf-cta" disabled={busy || !examDate || examDate <= today} onClick={create}>
+            <button type="button" className="osf-cta" disabled={busy || !examDate || examDate <= today || Boolean(invalidHours)} onClick={create}>
               {busy ? "Yolun kuruluyor…" : "Planımı Oluştur"}
             </button>
           </div>

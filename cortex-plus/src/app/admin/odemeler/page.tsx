@@ -5,7 +5,7 @@ import { requireAdminPage } from "@/lib/auth/admin-guard";
 import { createServiceClient } from "@/lib/supabase/server";
 import { PAYMENT_STATUS, webhookStatusLabel } from "@/lib/admin/labels";
 import { formatDate, formatTry } from "@/lib/format";
-import { parseRefundReason } from "@/lib/payments/refund";
+import { parseRefundReason, refundCreditSummary } from "@/lib/payments/refund";
 import { HeldPaymentActions } from "@/components/admin/held-payment-actions";
 import { HOLD_REASON_LABEL, type PaytrHoldReason } from "@/lib/payments/payment-guard";
 
@@ -145,10 +145,10 @@ export default async function AdminOdemelerPage({
         </AdminCard>
       ) : null}
       <AdminNote tone="warn">
-        <strong>İade hem PayTR&apos;ye para gönderir hem hesabı düzeltir.</strong>{" "}
-        Kredi paketinde kalan kredi bakiyeden düşülür; harcanmış kısım
-        &quot;geri alınamayan&quot; olarak görünür (bakiye eksiye inmez). Plus /
-        Sigma tam iadesinde etkin abonelik, plan kaydı eşleşmese de geri alınır.
+        <strong>İadeden önce siparişi ve geri alınacak krediyi kontrol edin.</strong>{" "}
+        Yalnız ilgili paketin kalan kredisi düşülür. Bakiye eksiye inmez.
+        Ödeme etkin dönemle eşleştirilemezse üyelik süresi ve paket kredisi korunur.
+        Geri alınamayan kredi, tek başına harcama kanıtı sayılmaz.
         Kısmi iade planı kapatmaz. Anında teslim edilen dijital hizmette cayma
         hakkı yoktur (Mesafeli Sözleşmeler m.15/1-ğ); yönetici iadesi hatalı
         tahsilat içindir.
@@ -222,12 +222,7 @@ export default async function AdminOdemelerPage({
                         {refundInfo.rows.map((r) => (
                           <li key={r.id}>
                             {formatDate(r.created_at)} · {formatTry(r.amount_try)}
-                            {r.reason?.reversed != null
-                              ? ` · −${r.reason.reversed} kredi geri alındı`
-                              : ""}
-                            {r.reason?.unrecovered
-                              ? ` · harcanmış ${r.reason.unrecovered} kredi alınamadı`
-                              : ""}
+                            <span className="block empty:hidden">{refundCreditSummary(r.reason)}</span>
                             {r.reason?.source
                               ? ` · ${r.reason.source === "reconcile" ? "PayTR mutabakatı" : "yönetici"}`
                               : ""}

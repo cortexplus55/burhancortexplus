@@ -5,7 +5,8 @@ import { studentOutputText } from "@/lib/learning/student-output-firewall";
 import { isReasoningModel, samplingParams } from "@/lib/ai/model-params";
 import { z } from "zod";
 import OpenAI from "openai";
-import { isQuotaExhaustedError, openaiClient, providerQuotaLive } from "@/lib/ai/openai-client";
+import { meteredChatClient } from "@/lib/billing/chat-usage";
+import { isQuotaExhaustedError, providerQuotaLive } from "@/lib/ai/openai-client";
 import { PROVIDER_UNAVAILABLE_CODE, PROVIDER_UNAVAILABLE_LINE } from "@/lib/learning/provider-unavailable";
 import { loadActivePrompt, PROMPT_KEYS } from "@/lib/ai/prompts";
 import { EducationalVerificationError, verifyEducationalContent } from "@/lib/ai/quality-gate";
@@ -45,6 +46,7 @@ import {
   type ChatAction,
   type ChatMaterialIndex,
 } from "@/lib/ai/chat-material-link";
+import { englishOpening, lessonRecommendation, tutorGrade, tutorGradeLine } from "@/lib/teacher/lesson-recommendation";
 import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
 import { extractFollowUps, followUpMarker } from "@/lib/teacher/follow-ups";
 import { LIVE_TUTOR_MARKUP, liveTutorTurn, settleFollowUps, tutorFirstName, type TutorGaps } from "@/lib/teacher/live-tutor";
@@ -98,7 +100,8 @@ import { verifyAndFixTurkishMathExpressions } from "@/lib/learning/turkish-math-
 import { loadStudentMemory, studentMemoryLines } from "@/lib/learning/student-memory";
 import { needsClarification } from "@/lib/learning/response-evidence";
 import { parseCheckExpected, gradeAgainstExpected } from "@/lib/learning/check-question";
-import { citationHref, type ChatCitation, type ChatEvidence } from "@/lib/ai/chat-citations";
+import { compareSourceFacts, SLOPE_REFERENCE } from "@/lib/ai/source-disagreement";
+import { citationHref, citationsForReferences, type ChatCitation, type ChatEvidence } from "@/lib/ai/chat-citations";
 import {
   isAcceptableOutsideAnswer,
   chatAnswerNeedsReview,
@@ -142,9 +145,11 @@ import {
   quickCheckAnswerText,
 } from "@/lib/teacher/mistake-run";
 import { loadNotebookForTutor } from "@/lib/teacher/mistake-run-load";
-import { lessonPathAction, lessonPathRequested, lessonPathTurnLine } from "@/lib/teacher/lesson-path";
+import { lessonPathAction, lessonPathRequested, lessonPathTurnLine, noExamRequested } from "@/lib/teacher/lesson-path";
+import { pdfCheckpoint, pdfIntroPages, pdfPosition, resumePdfExample, type SourceRow } from "@/lib/teacher/pdf-intro";
 import { welcomeAnswerApplies } from "@/lib/teacher/welcome-turn";
 import { reviewMistake } from "@/lib/learning/mistake-notebook";
+import { notePermission } from "@/lib/tutor/note-permission";
 import { maybeWriteTutorNotes } from "@/lib/tutor/memory-notes";
 import { classifyIntent, directorTurnLine } from "@/lib/teacher/director";
 import { ensureDocumentMap } from "@/lib/documents/document-map-load";
@@ -175,6 +180,8 @@ const bodySchema = z.object({
   documentsOnly: z.boolean().default(true),
   audience: z.enum(["student"]).default("student"),
   imageDocumentId: z.string().uuid().optional(),
+  pdfIntro: z.literal(true).optional(),
+  resetPdfSource: z.literal(true).optional(),
   prepId: z.string().uuid().optional(),
   /**
    * Ana ekranda seçili hazırlık (15 Kasım 2026): sohbeti hazırlık yoluna (öğretmen JSON yolu) geçirmez; ana sohbet o
@@ -215,8 +222,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "invalid_input");
   const { message, useDocuments, documentsOnly, operationId: providedId, ...rest } = parsed.data;
-  const characterId = await lessonCharacter(service, userId, rest.prepId, guard.ctx.userMetadata).catch(() => null)
-    ?? teacherCharacterFromMetadata(guard.ctx.userMetadata);
+  const preferred = await lessonCharacter(service, userId, rest.prepId, guard.ctx.userMetadata).catch(() => null);
   const operationId = providedId ?? crypto.randomUUID();
   // Denetim en erken anda başlar (3 Kasım 2026): yalnız metinli mesajda kimlik ve işlem kaydı beklenmez.
   // Görselli mesajın denetimi görsel adresiyle aşağıda ayrıca yapılır. Karar ve kapı değişmez.
@@ -245,12 +251,22 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
   );
   const historyEarly = quiet(
     rest.conversationId
-      ? Promise.resolve(service.from("messages").select("role,content")
+      ? Promise.resolve(service.from("messages").select("id,role,content,citations,model")
           .eq("conversation_id", rest.conversationId).eq("user_id", userId).order("created_at", { ascending: false }).limit(16))
       : Promise.resolve(null),
   );
+  // Uzun sesli görüşmede 16 satırı geçebiliriz. Model geçmişini büyütme,
+  // yalnız bu öğrenci ve sohbetin belge seçimlerini öğretmen ekranı gibi oku.
+  async function pdfHistory(recent: (SourceRow & { id: string })[], documentId?: string) {
+    if (!rest.conversationId || recent.length < 16 || pdfCheckpoint(recent, documentId)) return recent;
+    const older = await service.from("messages").select("id,role,citations")
+      .eq("conversation_id", rest.conversationId).eq("user_id", userId)
+      .order("created_at", { ascending: false }).order("role").limit(1000);
+    if (older.error) throw new Error("history_unavailable");
+    return older.data ?? [];
+  }
   // Ad (öğretmen v3): yalnız teacher.v2 ana sohbetinde ilk temasta kullanılır; bayrak kapalıyken okunur ama isteme girmez.
-  const profileEarly = quiet(Promise.resolve(service.from("profiles").select("tutor_style, full_name").eq("id", userId).maybeSingle()));
+  const profileEarly = quiet(Promise.resolve(service.from("profiles").select("tutor_style, full_name, grade_level").eq("id", userId).maybeSingle()));
   const instructionEarly = quiet(loadActivePrompt(service, PROMPT_KEYS.studentChat));
   // Öğrencinin kendi materyaline bağlanma (15 Kasım 2026): ana sohbette mesaj hazırlık / konu / belge adı, "N gün
   // sonraki sınav" ya da seçili hazırlıkla eşlenir. Yalnız okuma; düşerse bağlantı yok, sohbet bugünkü gibi sürer.
@@ -308,6 +324,10 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     let evidence: ChatEvidence[] = [];
     let documentPages = 0;
     let documentAttached = false;
+    let pdfStudy = false;
+    let introNote = "";
+    let position = { current: 0, selected: 0 };
+    let resume: { id: string; content: string; model: string; references: number[] } | null = null;
     if (rest.imageDocumentId) {
       const { data: doc, error } = await service.from("documents")
         .select("storage_path,mime_type,file_name,status").eq("id", rest.imageDocumentId)
@@ -360,10 +380,44 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             sourcePages = extracted.pages.map((text, i) => ({ page: i + 1, text }));
           }
         }
-        documentPages = sourcePages.length;
-        if (sourcePages.reduce((n, p) => n + p.text.length, 0) > 80000) {
+        const tooLong = sourcePages.reduce((n, p) => n + p.text.length, 0) > 80000;
+        if (rest.pdfIntro && processed && doc.mime_type === "application/pdf" &&
+            !rest.prepId && !rest.contextPrepId && useDocuments && !documentsOnly) {
+          const prior = await historyEarly;
+          if (rest.conversationId && (!prior || prior.error)) throw new Error("history_unavailable");
+          const recent = await pdfHistory(prior?.data ?? [], rest.imageDocumentId);
+          // Kısa PDF de kapatıp açıldığında aynı örneğe ücretsiz dönebilmeli.
+          // Tamamı zaten sığan dosyada sayfa bölme ve ilerletme yapma.
+          const sectioned = tooLong || sourcePages.length > 5;
+          if (sectioned) position = pdfPosition(recent, rest.imageDocumentId, message);
+          if (rest.conversationId && resumePdfExample(message)) {
+            const checkpoint = pdfCheckpoint(recent, rest.imageDocumentId)?.row;
+            if (checkpoint?.id && checkpoint.role === "assistant") {
+              const previous = prior?.data?.find(row => row.id === checkpoint.id) ??
+                (await service.from("messages").select("id,content,model")
+                  .eq("conversation_id", rest.conversationId).eq("user_id", userId)
+                  .eq("role", "assistant").eq("id", checkpoint.id).maybeSingle()).data;
+              if (!previous?.content) throw new Error("history_unavailable");
+              resume = { id: previous.id, content: previous.content, model: previous.model || "saved",
+                references: Array.isArray(checkpoint.citations) ? checkpoint.citations
+                  .filter(c => c?.documentId === rest.imageDocumentId && Number.isSafeInteger(c.reference))
+                  .map(c => c.reference) : [] };
+            }
+          }
+          const intro = sectioned ? pdfIntroPages(sourcePages, position.selected) : null;
+          if (!intro && position.selected) {
+            return errorResponse(422, "PDF’nin sonuna geldik. Bu bölümde anlamadığın bir yeri sorabilirsin.");
+          }
+          pdfStudy = Boolean(intro) || (!sectioned && sourcePages.some(p => p.text.trim()));
+          if (intro) {
+            sourcePages = intro.pages;
+            introNote = intro.note + (intro.hasNext ? " Sonraki bölüm için “devam et” yazabilirsin." : " Bu son bölüm.");
+          }
+        }
+        if (tooLong && !introNote) {
           return errorResponse(413, "Bu sohbet için belge çok uzun. Daha kısa bir bölüm seçebilirsin.");
         }
+        documentPages = sourcePages.length;
         evidence = sourcePages.filter((p) => p.text.trim()).map((p, i) => ({
           reference: i + 1, documentId: rest.imageDocumentId!, documentName: doc.file_name,
           pageNumber: p.page, chunkId: null, content: p.text,
@@ -411,8 +465,12 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     const dossierEarly = teacherV2 && !rest.prepId ? loadStudentDossier(service, userId).catch(() => null) : null;
     // Faz 11: öğrenci bağlamı (dosya + açık yanlışlar + konu durumu + öğretmen notları). Dosyanın aynı okumasını paylaşır
     // (ikinci sorgu yok); düşerse dosya bloğu kalır.
+    const permission = notePermission(userId, guard.ctx.userMetadata, async () => {
+      const { data, error } = await guard.ctx.supabase.auth.getUser();
+      return error ? null : data.user;
+    });
     const tutorContextEarly = dossierEarly
-      ? buildTutorStudentContext(service, userId, { dossier: dossierEarly }).catch(() => null)
+      ? buildTutorStudentContext(service, userId, { dossier: dossierEarly, noteSubject: permission ? message : undefined }).catch(() => null)
       : null;
     const parallelModeration = (Boolean(rest.prepId) || teacherV2) && !imageUrl;
     const modelAbort = new AbortController();
@@ -460,6 +518,12 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       const counted = await priorTurnsEarly;
       if (!counted || counted.error) throw new Error("history_unavailable");
       priorUserTurns = counted.count ?? 0;
+    }
+    if (resume && rest.conversationId) {
+      // Önceki ders adımını gösterirken yeni model isteği, mesaj ve kredi ayırma yok.
+      const refs = citationsForReferences(evidence, resume.references.length ? resume.references : [1]);
+      return chatResultResponse({ conversationId: rest.conversationId, messageId: resume.id,
+        content: resume.content, model: resume.model, creditsUsed: 0, citations: refs }, false);
     }
     const difficulty = assessQuestionDifficulty({ message, turn: priorUserTurns + 1, hasImage: Boolean(imageUrl) });
     // Gelişmiş sohbet Sigma. Plus ve ücretsiz istese de standart modele düşer.
@@ -514,7 +578,23 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       }
     }
     const previous = [...history].reverse().find((item) => item.role === "user");
-    const client = openaiClient({ apiKey: env.OPENAI_API_KEY });
+    const client = meteredChatClient(service, { apiKey: env.OPENAI_API_KEY, userId, actionCode, reservationId, operation: operationId });
+    const grade = tutorGrade((await profileEarly).data?.grade_level);
+    const title = documentAttached ? evidence[0]?.documentName
+      : rest.prepId ? (await examContextEarly)?.prepTitle
+      : rest.contextPrepId ? (await materialIndexEarly?.catch(() => null))?.preps.find(p => p.id === rest.contextPrepId)?.title : null;
+    let recommended = lessonRecommendation(title, grade);
+    if (!preferred && !documentAttached && !rest.prepId && !rest.contextPrepId && !imageUrl) {
+      // İlk amaç sabit kalır. Modelin 16 satırlık penceresi kayınca yalnız bu
+      // sohbetteki ilk öğrenci metnini oku, geçmişi modele tekrar ekleme.
+      const rows = (await historyEarly)?.data ?? [];
+      const first = rest.conversationId && rows.length >= 16
+        ? (await service.from("messages").select("content").eq("conversation_id", rest.conversationId)
+            .eq("user_id", userId).eq("role", "user").order("created_at").limit(1)).data?.[0]?.content
+        : rows.findLast(row => row.role === "user")?.content ?? message;
+      recommended = englishOpening(first, grade);
+    }
+    const characterId = preferred ?? recommended?.teacher ?? teacherCharacterFromMetadata(guard.ctx.userMetadata);
     const direct = imageUrl || explicitCrisisSignal(message) ? null : tutorReply({
       text: message, character: characterId,
       previous: typeof previous?.content === "string" ? previous.content : undefined,
@@ -556,8 +636,27 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
      */
     let auditCandidate: { answer: string; localCitations: number } | null = null;
     let prepGrounding: Awaited<ReturnType<typeof loadPrepChatGrounding>> | null = null;
+    const comparison = (strict || (documentAttached && useDocuments)) && !teacherPrepChat && !imageUrl &&
+      !direct && !explicitCrisisSignal(message)
+      ? compareSourceFacts(message, evidence, !documentsOnly) : null;
+    const difference = strict || comparison?.kind === "supplement" ? comparison : null;
     if (direct && !direct.remaining) {
       content = direct.reply;
+    } else if (difference) {
+      v2MainChat = teacherV2 && !rest.prepId;
+      if (difference.kind === "clarify") {
+        content = difference.notice;
+      } else {
+        const { first } = difference;
+        const other = difference.kind === "supplement" ? null : difference.second;
+        const refs = [first.page.reference, ...(other ? [other.page.reference] : [])];
+        citations = citationsForReferences(evidence, refs);
+        const quote = (item: typeof first) => item.value + " · s. " + item.page.pageNumber + " [" + item.page.reference + "]";
+        content = other ? difference.notice + "\n\n" + [first, other].map(quote).join("\n\n")
+          : "Notun · " + quote(first) + "  ↔  Ek kaynak · " + SLOPE_REFERENCE.value +
+            " · [" + SLOPE_REFERENCE.title + "](" + SLOPE_REFERENCE.url + ")\n\n" + difference.notice;
+      }
+      charge = false;
     } else if (strict && !evidence.length && !imageUrl && !teacherPrepChat) {
       content = NO_SOURCE_MESSAGE + NO_SOURCE_CREDIT_NOTE;
       charge = false;
@@ -591,7 +690,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       // An interruption or a correction must not count as a new attempt on a previous check.
       // Respect a caption asking for a hint even when the question is a photo.
       // A new photo is not a text answer to a previous check.
-      const dialogue = welcomeTurn ? null : readTeacherDialogue(question, history, "text", Boolean(imageUrl));
+      const dialogue = welcomeTurn ? null : readTeacherDialogue(question, history, "text", Boolean(imageUrl), Boolean(grade));
       const pendingExpected = !dialogue && !imageUrl && typeof lastAssistant?.content === "string"
         ? parseCheckExpected(lastAssistant.content)
         : null;
@@ -621,7 +720,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
       }
       // Full page context is used for an attachment; RAG supplies selected chunks.
       const contextBlock = grounded ? chatSourceBlock(evidence, { documentsOnly: strict, maxCharsPerChunk: documentAttached ? 80000 : 3000 }) : "";
-      const attachedRaw = !rest.prepId && rest.imageDocumentId
+      const attachedRaw = !introNote && !rest.prepId && rest.imageDocumentId
         ? await loadTeacherBrief(service, rest.imageDocumentId, message.slice(0, 120))
         : "";
       const attachedBrief = teacherNoteGroundedInSource(attachedRaw, contextBlock);
@@ -658,6 +757,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         turn.plan = { ...turn.plan, active: { source: "conversation" } };
       }
       const turnLines = chatTurnLines(turn, tutorStyle, { priorSupport });
+      if (grade) turnLines.push(tutorGradeLine(grade));
       // Ana sohbetin materyal, özet, araç, usta hoca ve şık satırları (15 Kasım 2026). Kriz ve yalnız duygu turunda yok.
       if (!rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly) {
         const intent = material?.intent ?? detectChatIntent(message);
@@ -761,6 +861,13 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         }
       }
       if (dialogue && !turn.crisis && !turn.feelingOnly) turnLines.push(dialogue.instruction);
+      if (!rest.prepId && !imageUrl && !turn.crisis && !turn.feelingOnly && (pdfStudy || noExamRequested(message))) {
+        chatActions = chatActions.filter(action => action.kind !== "path");
+        turnLines.push("Sınavsız öğrenme. Sınav, tarih veya puan isteme. Tek soruyu doğrudan yanıtla. Ders isteğinde kaynağa bağlı kal, ilk fikri açıkla, bir örnek göster ve öğrencinin seçimini bekle. Test başlatma.");
+      }
+      if (introNote && !turn.crisis && !turn.feelingOnly) {
+        turnLines.push(introNote + " Yalnız bu alıntılara dayan. Diğer sayfalar hakkında çıkarım yapma. Kapsam bilgisini uygulama gösterir.");
+      }
       const moodLine = turn.mood === "neutral" ? "" : ` ${moodPrompt(turn.mood)}`;
       // Dosya bloğu tur satırlarından önce (son söz turun kuralı); kriz ve yalnız duygu turunda yok. Faz 11: öğrenci
       // bağlamı dosya bloğunun YERİNE geçer (dosyanın satırlarını içerir; çift blok yok); kurulamazsa dosya bloğu.
@@ -833,14 +940,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
               }, { signal: request.signal, timeout: 20_000, maxRetries: 0 });
               tokensIn += review.usage?.prompt_tokens ?? 0;
               tokensOut += review.usage?.completion_tokens ?? 0;
-              await recordUsage(service, {
-                userId,
-                actionCode,
-                model: env.OPENAI_STANDARD_MODEL,
-                tokensIn: review.usage?.prompt_tokens ?? 0,
-                tokensOut: review.usage?.completion_tokens ?? 0,
-                reservationId,
-              });
               const verdict = parseQuantSelfCheck(review.choices[0]?.message?.content ?? "");
               if (verdict && !verdict.ok) next = dropUnverifiedExample(next);
             } catch {
@@ -905,14 +1004,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
               }, { signal: request.signal, timeout: 25_000, maxRetries: 0 });
               tokensIn += check.usage?.prompt_tokens ?? 0;
               tokensOut += check.usage?.completion_tokens ?? 0;
-              await recordUsage(service, {
-                userId,
-                actionCode,
-                model: checkModel,
-                tokensIn: check.usage?.prompt_tokens ?? 0,
-                tokensOut: check.usage?.completion_tokens ?? 0,
-                reservationId,
-              });
               return parseIndependentSolve(check.choices[0]?.message?.content ?? "");
             } catch {
               // Bağımsız çağrı düşerse aritmetiği tutmayan satır zaten çıkarılmış cevap durur.
@@ -976,7 +1067,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
           onUsage: async (usedIn, usedOut) => {
             tokensIn += usedIn;
             tokensOut += usedOut;
-            await recordUsage(service, { userId, actionCode, model, tokensIn: usedIn, tokensOut: usedOut, reservationId });
           },
         });
         if (outcome.ok) {
@@ -1044,7 +1134,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         });
         tokensIn += drafted.tokensIn;
         tokensOut += drafted.tokensOut;
-        await recordUsage(service, { userId, actionCode, model: generationModel, tokensIn: drafted.tokensIn, tokensOut: drafted.tokensOut, reservationId });
         // Öğretmen v3: takip soruları işareti denetimden ÖNCE metinden ayrılır (denetçi ve kod katmanları onu görmez);
         // soruları kayıttan önce tek işaret olarak sona geri konur. Bayrak kapalıyken taslak olduğu gibi.
         const followSplit = v2MainChat ? extractFollowUps(drafted.text) : null;
@@ -1086,7 +1175,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             reasoningEffort: "low",
             imageUrls: imageUrl ? [imageUrl] : [], failClosedOnUnavailable: true, signal: request.signal,
           });
-          await recordUsage(service, { userId, actionCode, model: reviewModel, tokensIn: verified.tokensIn, tokensOut: verified.tokensOut, reservationId });
           checkedContent = verified.content;
         } catch (error) {
           if (!(error instanceof EducationalVerificationError)) throw error;
@@ -1111,7 +1199,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             // çağrı her cevapta 16-27 sn sürüyordu.
             const runModelCheck = async (strictCheck: boolean) => {
               const verdict = await verifyDocumentAnswer({ client, question: message, answer: content, evidence, strict: strictCheck, signal: request.signal, model: reviewModel, reasoningEffort: "low" });
-              await recordUsage(service, { userId, actionCode, model: reviewModel, tokensIn: verdict.tokensIn, tokensOut: verdict.tokensOut, reservationId });
               return verdict;
             };
             let checked: { ok: boolean; citations: ChatCitation[]; reasons: string[] };
@@ -1166,7 +1253,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
         // "Bu notta neler var?" denetimden geçmezse öğrenci "emin olamadım" görmesin: belgenin
         // doğrulanmış konu haritasından cevap kurulur (19 Ekim 2026; konu başlıkları belgeyle
         // temellendirilmiş veri, yeni bilgi yazılmaz).
-        const outline = documentAttached && rest.imageDocumentId && isOverviewQuestion(message)
+        const outline = !introNote && documentAttached && rest.imageDocumentId && isOverviewQuestion(message)
           ? await documentOutlineAnswer(service, rest.imageDocumentId)
           : null;
         content = outline ?? (strict
@@ -1235,6 +1322,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     // Sahipsiz atıf (15 Kasım 2026, canlı): metindeki `[n]` ancak n numaralı kaynak aşağıda listelenirse kalır. Kaynak
     // denetimi bir kaynağı düşürünce öğrenci karşılığı olmayan `[2]` görüyordu. Kod bloğuna dokunulmaz.
     content = stripOrphanCitations(content, citations.map((item) => item.reference));
+    if (introNote && charge && !direct) content = introNote + "\n\n" + content;
     // Only server-verified metadata becomes a navigable source, never model URLs.
     if (rest.prepId && prepGrounding && charge) {
       const markers = citations.length
@@ -1276,8 +1364,12 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     content = safeTutorText(content, characterId);
     if (direct?.remaining) content = direct.reply + "\n\n" + content;
     if (request.signal.aborted) throw new Error("request_cancelled");
+    const reset = rest.resetPdfSource && !useDocuments && !rest.imageDocumentId && !rest.prepId
+      ? pdfCheckpoint(await pdfHistory((await historyEarly)?.data ?? []))?.documentId : undefined;
     const storedCitations = withTypedSource(citations, {
-      documentAttached, documentId: rest.imageDocumentId, prepId: rest.prepId, strict,
+      reset,
+      documentAttached, documentId: rest.imageDocumentId, prepId: rest.prepId, strict, pdfIntro: pdfStudy,
+      pdfSection: charge && !direct ? position.selected : position.current,
     });
     const { data: stored, error: saveError } = await service.rpc("complete_chat_operation", {
       p_user_id: userId, p_operation_id: operationId, p_reservation_id: reservationId,
@@ -1306,7 +1398,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     if (teacherV2 && !rest.prepId && rest.conversationId && charge && !welcomeTurn) {
       const notedConversationId = rest.conversationId;
       after(() =>
-        maybeWriteTutorNotes(service, { userId, conversationId: notedConversationId }).then((result) => {
+        maybeWriteTutorNotes(service, { userId, permission, conversationId: notedConversationId }).then((result) => {
           if (result.written) forgetTutorContext(userId);
         }),
       );
@@ -1325,7 +1417,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
     const welcomeConversationId = rest.conversationId ?? savedConversationId ?? null;
     if (welcomeTurn && charge && welcomeConversationId) {
       after(() =>
-        maybeWriteTutorNotes(service, { userId, conversationId: welcomeConversationId, force: "welcome" }).then((result) => {
+        maybeWriteTutorNotes(service, { userId, permission, conversationId: welcomeConversationId, force: "welcome" }).then((result) => {
           if (result.written) forgetTutorContext(userId);
         }),
       );
@@ -1354,7 +1446,7 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             console.info("chat_audit_sample_capped");
             return;
           }
-          const client = openaiClient({ apiKey: env.OPENAI_API_KEY });
+          const client = meteredChatClient(service, { apiKey: env.OPENAI_API_KEY, userId, actionCode, reservationId, operation: operationId, technical: true });
           const verdict = await verifyDocumentAnswer({
             client,
             question: message,
@@ -1365,7 +1457,6 @@ async function handleChat(request: Request, live: LiveChannel): Promise<Response
             model: auditModel,
             reasoningEffort: "low",
           });
-          await recordUsage(service, { userId, actionCode, model: auditModel, tokensIn: verdict.tokensIn, tokensOut: verdict.tokensOut });
           console.info("chat_audit_sample", {
             agree: verdict.ok,
             reasons: verdict.reasons.slice(0, 4),

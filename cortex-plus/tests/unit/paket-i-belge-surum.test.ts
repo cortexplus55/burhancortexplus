@@ -106,6 +106,24 @@ describe("Paket I-10.1 — aynı belgenin iki sürümü", () => {
     expect(versionNotice(pair!)).toContain("aynı belge");
   });
 
+  it("sekiz fotoğraf içindeki tek ortak sayfa ayrı PDF’yi tüm paketin sürümü yapmaz", () => {
+    const pages = [...accounting("2025-2026", "20"), ...DS_NOTES.slice(0, 4)];
+    const firstPage = [pages[0], pages[1], BIOLOGY[0]].join(" ");
+    const single = doc("pdf", "Tek sayfa.pdf", [firstPage]);
+    const bundle = doc("photos", "Fotoğraflar.pdf", [firstPage, ...pages.slice(1)]);
+    expect(detectVersionPairs([single, bundle])).toEqual([]);
+    expect(detectVersionPairs([bundle, single])).toEqual([]);
+  });
+
+  it("güncellenen metin aynı sayfalara yayıldığında öğrenciye yüzde yüz eşleşme söylenmez", () => {
+    const [pair] = detectVersionPairs([
+      doc("eski", "eski.pdf", accounting("2022-2023", "18")),
+      doc("yeni", "yeni.pdf", accounting("2025-2026", "20")),
+    ]);
+    expect(pair!.identical).toBe(false);
+    expect(versionNotice(pair!)).not.toContain("%100");
+  });
+
   it("aynı dersin farklı belgeleri (not ve slayt) sürüm sayılmaz; tek belgede bakılmaz", () => {
     const notes = doc("n", "belge.pdf", DS_NOTES);
     const slides = doc("s", "slaytlar.pptx", DS_SLIDES);

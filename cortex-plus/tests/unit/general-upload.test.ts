@@ -305,6 +305,8 @@ it("aynı biyoloji sayfasında hedef ve düzey birlikte etkili, açık öğretme
     const prepId = await saveUpload(user, key, filename, bytes, input, {teacher_character: explicit});
     const saved = (await uploadsFor(user)).find(p => p.prepId === prepId);
     expect(saved?.general).toMatchObject({ teacher, level, goal });
+    if (explicit) expect(saved?.general?.alternative).toMatchObject({ teacher: "aras", reason: expect.stringContaining("örnekle") });
+    else expect(saved?.general?.alternative).toBeUndefined();
     // Retrying one upload must not replace an existing recommendation or preference.
     expect(await saveUpload(user, key, filename, bytes, input, {teacher_character: "aras"})).toBe(prepId);
     const replay = (await uploadsFor(user)).find(p => p.prepId === prepId);

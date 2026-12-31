@@ -234,7 +234,7 @@ export function screenHasExamPoint(screen: Pick<LessonScreen, "blocks">): boolea
   });
 }
 
-function screenSource(screen: Pick<LessonScreen, "blocks">): string {
+export function screenSource(screen: Pick<LessonScreen, "blocks">): string {
   return screen.blocks
     .flatMap((block) => {
       if (block.type === "text") return [block.text];
@@ -284,7 +284,7 @@ function variantFor(
   return { prompt: accepted.prompt, options: accepted.options, correct: [right], ...(accepted.explanation ? { explanation: accepted.explanation } : {}) };
 }
 
-function lessonCheckItem(check: SectionCheck, source: string): StoredReviewItem | null {
+export function lessonCheckItem(check: SectionCheck, source: string): StoredReviewItem | null {
   if (check.type !== "mcq" && check.type !== "trueFalse") return null;
   const options = check.options ?? [];
   const answerIndex = check.answerIndex;
@@ -356,7 +356,7 @@ export function reviewDraftsFromAttempt(input: {
       } catch {
         question = null;
       }
-      if (!question) return;
+      if (!question || question.voided) return;
       const selected = selectedOptions(answers[String(index)]);
       if (!selected.length || sameOptionSet(selected, question.correct)) return;
       const optionWhy = whyMap(question.options, question.optionWhy) ?? reasonsMap(question.options, question.optionReasons);
@@ -621,7 +621,7 @@ export function sealReviewItem(row: ReviewItemRow): ServedReviewItem | null {
     id: row.id,
     topicLabel: row.topic_label?.trim() || null,
     sourceLabel: row.source_ref?.startsWith("photo:") ? "Çözdüğün soru" : (REVIEW_SOURCE_LABEL[sourceKind] ?? "Tekrar"),
-    reasonLabel: row.reason === "exam_point" ? "Sınav noktası" : null,
+    reasonLabel: row.source_ref?.startsWith("uncertain:") ? "Doğru, tekrar gerekli" : row.reason === "exam_point" ? "Sınav noktası" : null,
   };
   const sm2Preview = previewReviewIntervals(readSm2State(item, row.interval_step));
   if (item.mode === "recall") return { ...base, mode: "recall", front: item.front, back: item.back, sm2Preview };

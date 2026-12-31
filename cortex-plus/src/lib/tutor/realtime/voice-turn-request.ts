@@ -42,6 +42,7 @@ const historySchema = z
   .max(VOICE_HISTORY_TURNS * 2);
 const priorSchema = z.array(z.string().max(2000)).max(VOICE_AUDIO_PARTS_MAX);
 export const liveSpeechSchema = z.object({
+  metered: z.literal(true).optional(),
   pointedStep: stepSchema,
   sessionId: z.string().uuid(),
   history: historySchema,
@@ -52,10 +53,12 @@ export const TEACHER_RECENT_MAX_CHARS = 2400;
 const timingSchema = z.record(z.string(), z.union([z.number(), z.string(), z.null()])).optional();
 
 export type VoiceTurnRequest = {
+  metered?: true;
   pointedStep?: string;
   sessionId: string;
   deckOperationId?: string;
   priorDeckUncertain?: boolean;
+  supportsSpeechCheck?: boolean;
   kind: VoiceTurnKind;
   speed: number;
   audioParts: File[];
@@ -119,6 +122,8 @@ export function parseVoiceTurnForm(form: FormData): { ok: true; value: VoiceTurn
     ok: true,
     value: {
       sessionId: fields.data.sessionId,
+      ...(kind !== "greeting" && form.get("metered") === "1" ? { metered: true } : {}),
+      ...(kind === "speech" && !image && form.get("supportsSpeechCheck") === "1" ? { supportsSpeechCheck: true } : {}),
       ...(kind === "speech" && fields.data.pointedStep ? { pointedStep: fields.data.pointedStep } : {}),
       kind,
       ...(kind === "speech" && !image && fields.data.deckOperationId

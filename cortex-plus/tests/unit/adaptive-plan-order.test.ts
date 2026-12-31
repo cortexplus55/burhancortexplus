@@ -487,3 +487,17 @@ describe("hasUndelimitedLatex", () => {
     expect(hasUndelimitedLatex("\\frac{1}{2}")).toBe(true);
   });
 });
+
+it("beş dakikaya uzun dersi zorlamaz, kısa eksiği öne alır", () => {
+  const input = {
+    userId: "u", examPrepId: "p", planDate: "2099-01-01", masterPlanVersion: 1,
+    schedule: { sessions: [{ calendarDate: "2099-01-01", topicTitle: "Türev", topicId: "t", role: "learn", durationMinutes: 15 }] } as never,
+    reviewItems: [{ topicKey: "a", title: "Uzun tekrar", minutes: 8 }],
+    weakTopics: [{topicKey: "b", title: "Oran"}],
+    dailyMinutesCap: 5,
+  };
+  expect(buildDailyPlanItems(input)).toMatchObject({estimatedMinutes: 3, items:[{topicKey:"b", minutes:3}]});
+  expect(buildDailyPlanItems({...input, dailyMinutesCap: 0}).items).toHaveLength(0);
+  expect(buildDailyPlanItems({...input, weakTopics: []}).estimatedMinutes).toBe(0);
+  expect(buildDailyPlanItems({...input, reviewItems:[...input.reviewItems, {topicKey:"c",title:"Kısa",minutes:4}]}).items[0].topicKey).toBe("c");
+});

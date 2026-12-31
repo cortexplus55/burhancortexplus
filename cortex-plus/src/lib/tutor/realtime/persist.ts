@@ -12,7 +12,8 @@ import { bindConversationPrep } from "@/lib/tutor/conversation-groups";
 import { loadTodayMood } from "@/lib/companion/today-mood";
 import { dailyMoodFromStored } from "@/lib/companion/daily-mood";
 import { buildVoiceInstructions, voiceGreeting, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
-import { conversationTitleFrom, type SavedTurn } from "@/lib/tutor/realtime/transcript";
+import { VOICE_CONVERSATION_LABEL, type SavedTurn } from "@/lib/tutor/realtime/transcript";
+import { tutorGrade, tutorGradeLine } from "@/lib/teacher/lesson-recommendation";
 import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { moderationV2Enabled } from "@/lib/ai/student-input-guard";
 
@@ -33,6 +34,7 @@ type Row = Record<string, unknown>;
 export type VoiceContext = {
   /** Yazı tabanlı ses motorunun yönergesi (`buildVoiceInstructions`). */
   instructions: string;
+  knownLevel?: boolean;
   /** Öğrencinin kendi, silinmemiş sohbeti; değilse null. */
   conversationId: string | null;
   /** Öğrencinin kendi hazırlığı; değilse null. */
@@ -70,7 +72,7 @@ export async function loadVoiceContext(
   const now = input.now ?? new Date();
   const [profile, conversation, prep, todayMood, moderationV2] = await Promise.all([
     settle(
-      Promise.resolve(service.from("profiles").select("full_name").eq("id", userId).maybeSingle()).then(({ data }) => data as Row | null),
+      Promise.resolve(service.from("profiles").select("full_name, grade_level").eq("id", userId).maybeSingle()).then(({ data }) => data as Row | null),
       null,
       "profile",
     ),
@@ -134,7 +136,7 @@ export async function loadVoiceContext(
   const greeting = parityGreetingName(typeof profile?.full_name === "string" ? profile.full_name : null);
   // Sohbetin son bağı aynı kalsa bile daha önceki satırlar başka bir PDF’den gelebilir.
   const lastOtherNote = history.findLastIndex(row => Array.isArray(row.citations) &&
-    row.citations.some(cite => !source.documentIds.includes(cite?.documentId)));
+    row.citations.some(cite => cite?.kind !== "voice_history_v1" && !source.documentIds.includes(cite?.documentId)));
   const turns: VoiceHistoryTurn[] = history.slice(lastOtherNote + 1)
     .filter((row) => row.role === "user" || row.role === "assistant")
     .map((row) => ({ role: row.role as "user" | "assistant", text: String(row.content ?? "") }));
@@ -146,9 +148,11 @@ export async function loadVoiceContext(
   const hints = lessonHints(input.memory, past);
   const intro = voiceGreeting(greeting === "Merhaba" || !/^\p{L}\p{Ll}{1,23}$/u.test(greeting) || !/[aeıioöuü]/iu.test(greeting) ? null : greeting);
   const prepMeta = prepId && prep?.exam_type !== "local_general" ? { title: prepTitle || "Sınav hazırlığı", daysLeft: daysLeft(prep?.exam_date, now) } : null;
+  const grade = tutorGrade(profile?.grade_level);
   return {
+    knownLevel: Boolean(grade),
     instructions: buildVoiceInstructions({
-      authorizedContext: ["Öğretmen adın " + teacherCharacter(input.character).name + ".", checkpoint, hints.style].filter(Boolean).join("\n"),
+      authorizedContext: ["Öğretmen adın " + teacherCharacter(input.character).name + ".", tutorGradeLine(grade), checkpoint, hints.style].filter(Boolean).join("\n"),
       prep: prepMeta,
       mood: todayMood ? dailyMoodFromStored(todayMood) : null,
       character: input.character ?? null,
@@ -167,39 +171,16 @@ export async function loadVoiceContext(
 }
 
 /**
- * Konuşmayı sohbete yazar: sohbet öğrencinin değilse ya da yoksa yeni sohbet açılır (başlık öğrencinin ilk cümlesi).
+ * İzin ve sahiplik kayıt anında yeniden doğrulanır. Yeni sohbetler kişisel içeriği açıklamayan tarihli başlık alır.
  * Mesajlar sırayla, artan zamanla tek seferde. Hazırlık bağlamındaysa konuşma hazırlığa bağlanır (geçmişte gruplanır).
  * Asla fırlatmaz; yazılamazsa null.
  */
 export async function saveVoiceConversation(
   service: SupabaseClient,
-  input: { userId: string; conversationId: string | null; prepId: string | null; source?: VoiceSource; messages: SavedTurn[]; now?: number },
+  input: { userId: string; sessionId: string; revision?: string; conversationId: string | null; prepId: string | null; source?: VoiceSource; retention?: import("./retention").Retention; messages: SavedTurn[]; now?: number },
 ): Promise<string | null> {
-  if (!input.messages.length) return null;
+  if (!input.revision || !input.messages.length || (!input.retention?.transcript && !input.retention?.board)) return null;
   try {
-    let conversationId: string | null = null;
-    if (input.conversationId) {
-      const { data } = await service
-        .from("conversations")
-        .select("id")
-        .eq("id", input.conversationId)
-        .eq("user_id", input.userId)
-        .is("deleted_at", null)
-        .maybeSingle();
-      conversationId = typeof (data as Row | null)?.id === "string" ? String((data as Row).id) : null;
-    }
-    if (!conversationId) {
-      const { data, error } = await service
-        .from("conversations")
-        .insert({ user_id: input.userId, title: conversationTitleFrom(input.messages) })
-        .select("id")
-        .single();
-      if (error || !data) {
-        console.warn("realtime_conversation_create_failed", { code: error?.code ?? null });
-        return null;
-      }
-      conversationId = String((data as Row).id);
-    }
     const base = (input.now ?? Date.now()) - input.messages.length * 10;
     // Hazırlıksız PDF görüşmesinin de sınırını sakla. Bu bir seçim kaydıdır, bir
     // sayfanın gerçekten alıntılandığı iddiası değildir. Kaynak kimlikleri oturumdan gelir.
@@ -207,24 +188,22 @@ export async function saveVoiceConversation(
       kind: "voice_source", documentId, prepId: input.prepId, sourceMode: input.source?.mode,
     }));
     const rows = input.messages.map((message, index) => ({
-      ...(citations?.length ? { citations } : {}),
-      conversation_id: conversationId,
-      user_id: input.userId,
+      citations: citations ?? [],
       role: message.role,
       content: message.content,
       model: message.role === "assistant" ? contentModel() : null,
       created_at: new Date(base + index * 10).toISOString(),
     }));
-    const { error } = await service.from("messages").insert(rows);
-    if (error) {
-      console.warn("realtime_messages_save_failed", { code: error.code ?? null });
+    const { data: conversationId, error } = await service.rpc("store_voice_history", {
+      p_user: input.userId, p_session: input.sessionId, p_conversation: input.conversationId,
+      p_consent: { ...input.retention, revision: input.revision },
+      p_title: VOICE_CONVERSATION_LABEL + " · " + istanbulDay(new Date(input.now ?? Date.now())),
+      p_rows: rows,
+    });
+    if (error || typeof conversationId !== "string") {
+      if (error) console.warn("realtime_messages_save_failed", { code: error.code ?? null });
       return null;
     }
-    await service
-      .from("conversations")
-      .update({ updated_at: new Date(input.now ?? Date.now()).toISOString() })
-      .eq("id", conversationId)
-      .eq("user_id", input.userId);
     if (input.prepId) await bindConversationPrep(service, { userId: input.userId, conversationId, prepId: input.prepId });
     return conversationId;
   } catch (error) {

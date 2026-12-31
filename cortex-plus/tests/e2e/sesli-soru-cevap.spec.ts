@@ -29,7 +29,7 @@ test.describe("Sesli soru-cevap", { tag: ["@public"] }, () => {
         const last = body.messages.at(-1)?.content;
         if (last === "Örnek verir misin?") return route.fulfill({ json: { reply: explanation, source } });
         return route.fulfill({ json: last === "Tamam, devam et."
-          ? { reply: question, repeated: true }
+          ? { reply: "Bu etkiyi bir örnekle açıklayabilir misin?", skipped: true }
           : { reply: last ? "Fiyat düşer. **Net ihracat** bundan nasıl etkilenir?" : question, source },
         });
       });
@@ -53,7 +53,7 @@ test.describe("Sesli soru-cevap", { tag: ["@public"] }, () => {
         await expect(page.getByRole("button", { name: "Konuş", exact: true })).toBeVisible();
         await expect(log).toContainText(text);
         if (turns === 2) {
-          await expect(page.getByText("Aynı sorudayız. Henüz yanıt vermedin.")).toBeVisible();
+          await expect(log.getByText("Atlandı · Yeni soru")).toBeVisible();
           await expect(log).not.toContainText(/doğru/i);
         }
       }
@@ -85,6 +85,11 @@ test.describe("Sesli soru-cevap", { tag: ["@public"] }, () => {
         expect(bounds.start).toBeLessThanOrEqual(16);
         expect(bounds.outerScroll).toBeLessThanOrEqual(1);
       }
+      await finish.click();
+      await expect(page.getByText("1 soru atlandı. Puanın değişmedi.")).toBeVisible();
+      await page.getByRole("button", { name: "Tekrar dene", exact: true }).click();
+      await expect(log.locator(".cp-voice-body").last()).toContainText(question);
+      expect(turns).toBe(width === 320 ? 4 : 3);
       await finish.click();
       await expect(page.getByText("Sesli alıştırma doğruluk puanını değiştirmez.")).toBeVisible();
       await expect(page.getByText("%100")).toHaveCount(0);

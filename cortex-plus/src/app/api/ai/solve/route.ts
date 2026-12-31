@@ -2,6 +2,7 @@ import { NextResponse, after } from "next/server";
 import { errorResponse, withUser } from "@/lib/api/guards";
 import { moderate } from "@/lib/ai/moderation";
 import { recordAbuse } from "@/lib/abuse/record";
+import { draftScope } from "@/lib/student/draft-scope";
 import { titleConversation } from "@/lib/ai/conversation-title";
 import { runSolve, type SolveEvent } from "@/lib/solve/solve-run";
 import { saveSolveToChat } from "@/lib/solve/solve-chat-save";
@@ -40,15 +41,18 @@ export async function POST(request: Request) {
   const text = String(form.get("text") ?? "").trim().slice(0, 4000);
   const operationId = String(form.get("operationId") ?? "").slice(0, 80) || crypto.randomUUID();
   // Sohbetten gelen soru: çözüm sohbete yazılır, sonraki mesajlar onu bağlam olarak okur.
-  const toChat = form.get("chat") === "1";
-  const rawConversation = String(form.get("conversationId") ?? "");
-  const conversationId = /^[0-9a-f-]{36}$/i.test(rawConversation) ? rawConversation : undefined;
   // Hazırlıktan açılan çözücü: şıklı soru tekrar listesine eklenebilir.
   const reviewable = form.get("review") === "1";
   // Fotoğraf: bilgisayardan dosya ya da telefondan (QR) gelen belge (30 Kasım 2026); sahibini denetleyip sunucu okur.
   const picked = pickSolveImage(form);
   if (!picked.ok) return NextResponse.json({ error: picked.refusal.error, code: picked.refusal.code }, { status: picked.refusal.status });
   const { uploaded, documentId } = picked;
+  const savePhoto = form.get("savePhoto") === "1" && Boolean(uploaded);
+  if ((savePhoto || form.has("account")) && form.get("account") !== draftScope(userId)) return errorResponse(409, "account_changed");
+  const toChat = form.get("chat") === "1" || savePhoto;
+  const rawConversation = savePhoto ? "" : String(form.get("conversationId") ?? "");
+  const conversationId = /^[0-9a-f-]{36}$/i.test(rawConversation) ? rawConversation : undefined;
+
   // Çok sorulu sayfanın onaylı sorusu (3 Aralık 2026, Merkezi Kredi): kredisi onayda düştü, çözücü yeniden kesmez.
   const batchId = String(form.get("batchId") ?? "");
   const question = String(form.get("question") ?? "");
@@ -98,14 +102,16 @@ export async function POST(request: Request) {
       const pending: Promise<unknown>[] = [];
       let saving: Promise<{ messageId: string } | null> | null = null;
       const saveFirst = (solution: Solution, note: string | undefined) => {
-        const userMessage = solveUserLine(solution, text || undefined, hasFile) || text;
+        const userMessage = savePhoto && text.includes(solution.question.trim()) && !solution.studentCheck
+          ? "📷 Fotoğraftaki soru · " + text
+          : solveUserLine(solution, text || undefined, hasFile) || text;
         const content = solutionMarkdown(solution, note);
         saving = saveSolveToChat(service, { userId, conversationId, userMessage, content })
           .catch(() => null)
           .then((saved) => {
             if (!saved) return null;
             emit({ type: "saved", conversationId: saved.conversationId, messageId: saved.messageId });
-            if (saved.created) {
+            if (saved.created && !savePhoto) {
               after(() => titleConversation(service, { userId, conversationId: saved.conversationId, message: userMessage, answer: content }));
             }
             return { messageId: saved.messageId };

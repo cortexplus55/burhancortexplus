@@ -179,3 +179,157 @@ it("hesap ve tahta komutları güvenlik denetiminin önüne geçemez", async () 
     expect(result.cards).toEqual([]);
   }
 });
+
+it("stüdyodan yeni konuya geçince önceki seçimi modele taşımaz", async () => {
+  const step = "Sarkaç açısı 18 derece";
+  const result = await turn("Hücreyi açıkla.", "Hücre canlıların temel yapı birimidir.", {
+    history: [{ role: "user", text: "Sarkaç nasıl çalışır?" }], pointedStep: step,
+  });
+  expect(result.messages.at(-1)?.content).toContain("Hücre");
+  expect(JSON.stringify(result.messages)).not.toContain(step);
+});
+
+it.each(["Fotosentezden beş kart hazırla", "Bu konudan kısa bir podcast hazırla",
+  "Daha basit anlat ve beş kart hazırla"])("yalnız notlarım, geçmişi dosya yerine kullanmaz · %s", async text => {
+  for (const documentIds of [["law"], [], ["law", "other"]]) {
+    const result = await turn(text, "Model cevabı", {
+      deckOperationId: "task", history: [{ role: "user", text: "Üslü sayılar" }],
+      source: { ...source, mode: "only", documentIds },
+    });
+    expect(result.events.some(e => e.t === "deck_request")).toBe(false);
+    expect(result.messages).toEqual([]);
+    expect(result.speech.join(" ")).toContain("Bu PDF’den");
+  }
+});
+
+const density = "Yoğunluk birim hacimdeki kütledir. Örneğin aynı şişede daha çok kütle varsa yoğunluk artar.";
+const probe = "Kütle sabitken hacim iki katına çıkarsa yoğunluk nasıl değişir?";
+const densityBoard = "[[tahta|formula|Yoğunluk|d = m / V]]";
+const generalVoice = { mode: "general" as const, documentIds: [] };
+
+it.each([
+  ["Yoğunluk artar çünkü aynı hacimde daha fazla kütle var.", ""],
+  ["Sanırım artar çünkü aynı hacimde daha fazla kütle var.", probe],
+  ["Anladım.", probe],
+])("4.7 • tek bir sözlü kavrama kontrolü, aynı adımı yeniden sınamaz • %s", async (reason, expected) => {
+  const result = await turn("Yoğunluğu anlat.", [density, "Anladın mı?", probe, "Peki neden?", densityBoard].join(" "), {
+    source: generalVoice,
+    history: [
+      { role: "assistant", text: "Sabit hacimde kütle artarsa yoğunluk ne olur?" },
+      { role: "user", text: reason },
+      { role: "assistant", text: "Doğru, hacim sabitken kütleyle birlikte artar." },
+    ],
+  });
+  const spoken = [density, expected].filter(Boolean).join(" ");
+  expect(result.speech.join(" ")).toBe(spoken);
+  expect(result.events.filter(e => e.t === "sentence").map(e => e.text).join(" ")).toBe(spoken);
+  expect(result.events.at(-1)).toMatchObject({ t: "done", text: spoken });
+  expect(result.cards).toHaveLength(1);
+  expect(result.cards[0]?.title).toBe("Yoğunluk");
+});
+
+it("4.7 • sorusuz anlatımda yoklamayı tahta veya ses üzerinden geri getirmez", async () => {
+  const result = await turn("Yoğunluğu anlat ama soru sorma.", [density, probe, "[[tahta|concept|Soru|Sence ne olur?]]"].join(" "), {
+    source: generalVoice,
+  });
+  expect(result.speech.join(" ")).toBe(density);
+  expect(result.cards).toEqual([]);
+});
+
+it("4.7 • belirsizlik sorusu ve öğrencinin açık alıştırma isteği korunur", async () => {
+  const source = { mode: "general" as const, documentIds: [] };
+  const clarify = "İki ayrı anlamı var. Fizikteki yoğunluğu mu nüfus yoğunluğunu mu kastediyorsun?";
+  expect((await turn("Yoğunluğu anlat.", clarify, { source })).speech.join(" ")).toBe(clarify);
+  const exercise = "İlk örneğe bakalım. Kütle artarsa ne olur? Hacim sabit mi?";
+  expect((await turn("Bana iki soru sor.", exercise, { source })).speech.join(" ")).toBe(exercise);
+});
+
+it("4.7 • ilk açıklamayı bölmez, daha örnek vermeden soru eklemez", async () => {
+  const core = "Yoğunluk birim hacimdeki kütledir.";
+  const response = await turn("Yoğunluğu anlat.", core + " " + probe, { source: generalVoice });
+  expect(response.speech.join(" ")).toBe(core);
+  const explanation = core + " Neden? Çünkü aynı hacimde daha çok kütle yoğunluğu artırır.";
+  const result = await turn("Yoğunluğu anlat ama soru sorma.", explanation, { source: generalVoice });
+  expect(result.speech.join(" ")).toBe(explanation);
+});
+
+it("4.7 • açık tercih sonraki anlatıma taşınır, belirsizliği netleştiren soru korunur", async () => {
+  const input = { source: generalVoice, history: [{ role: "user" as const, text: "Bana soru sorma." }] };
+  const result = await turn("Yoğunluğu anlat.", density + " " + probe, input);
+  expect(result.speech.join(" ")).toBe(density);
+  const clarify = "İki ayrı anlamı var. Fizikteki yoğunluğu mu nüfus yoğunluğunu mu kastediyorsun?";
+  expect((await turn("Yoğunluğu anlat.", clarify, input)).speech.join(" ")).toBe(clarify);
+});
+
+it("4.7 • ilk cümledeki virgül ayrı bir örnek sayılmaz", async () => {
+  const core = "Eşit hacimlerde karşılaştırma yaparken, kütleyi hacme bölerek yoğunluğu buluruz.";
+  const result = await turn("Yoğunluğu anlat.", core + " " + probe, { source: generalVoice });
+  expect(result.speech.join(" ")).toBe(core);
+});
+
+it("K054 · yeni deney isteği eski ölçümü sesli turda taşımıyor, burayı anlat ifadesi ölçümü koruyor", async () => {
+  const input = { pointedStep:"Kare fonksiyonu x = 6, sonuç 36", history:[{role:"user" as const,text:"Fonksiyonu anlat"}] };
+  const follow = await turn("Burayı anlat", "Altının karesi otuz altıdır.", input);
+  expect(JSON.stringify(follow.messages)).toContain(input.pointedStep);
+  const change = await turn("Kuvveti anlat", "Kuvvet bir cismin hızını değiştirebilir.", input);
+  expect(JSON.stringify(change.messages)).not.toContain(input.pointedStep);
+});
+
+it("K054 · kısa faiz sorusunda son TCMB turu öğretmene ulaşır, önceki hesap seçimi kalmaz", async () => {
+  const text = "Faiz artarsa ne olur?";
+  const input = {
+    source: generalVoice,
+    history: [{role:"user" as const,text:"TCMB’nin politika faizini anlat"},
+      {role:"assistant" as const,text:"Merkez bankasının faiz kararını konuşalım."}],
+    pointedStep:"Örnek borç 1.000 TL, faiz 90 TL",
+  };
+  const result = await turn(text,"Politika faizini düşünelim.",input);
+  expect(result.messages.at(-1)).toEqual({role:"user",content:text});
+  expect(JSON.stringify(result.messages)).toContain(input.history[0].text);
+  expect(JSON.stringify(result.messages)).not.toContain(input.pointedStep);
+});
+
+it.each([
+  ["Kalp kapaklarından mitral kapağı göster", "İp 50 cm"],
+  ["Berlin Duvarı 10 Kasım 1989 Potsdam geçişini göster", "9 Kasım 1989 · Potsdam · Serbest geçiş yok"],
+  ["Panama Kanalı 2016 genişlemesini göster", "1 Ekim 1979 · Colón · Geçiş dönemi başladı"],
+])("stüdyo · açık konu veya gün isteğinde önceki işareti bırakır · %s",async(text,pointedStep)=>{
+  const result = await turn(text, "Örneğe bakalım.", {pointedStep,source:{mode:"general",documentIds:[]}});
+  expect(result.messages.at(-1)?.content).toContain(text);
+  expect(JSON.stringify(result.messages)).not.toContain(pointedStep);
+});
+
+it.each(["İp 125 cm, yer çekimi 3,71 m/s², periyot 3,65 sn.", "Sol kulakçık · Kan mitral kapaktan sol karıncığa geçer.",
+  "10 Kasım 1989 · Potsdam · Berlin iklimi · Glienicke Köprüsü · Geçiş açık",
+  "Panama Kanalı · 26 Haziran 2016 · Panama şehri · Pasifik · Kanal genişletildi · İklim · Ortalama yağış"])(
+  "stüdyo · aynı seçimi sorduğunda konuşma isteği bağlamını korur · %s",async(pointedStep)=>{
+    const result=await turn("Burayı anlat", "Örneğe bakalım.", {pointedStep,source:{mode:"general",documentIds:[]}});
+    expect(result.messages.at(-1)?.content).toContain(pointedStep);
+  });
+
+it("açık bir harita günü sorulduğunda önceki kesitin cümlesini yeni günün kanıtı yapmaz",async()=>{
+  const old="9 Kasım 1989 · Potsdam · Glienicke Köprüsü · Serbest geçiş yok";
+  const result=await turn("Berlin Duvarı 10 Kasım 1989 Potsdam geçişini göster", "Örneğe bakalım.", {
+    source:{mode:"general",documentIds:[]},pointedStep:old,
+    history:[{role:"user",text:"Berlin Duvarı 9 Kasım 1989 Potsdam geçişini göster"},{role:"assistant",text:old}],
+  });
+  expect(result.messages.at(-1)?.content).toContain("10 Kasım 1989");
+  expect(JSON.stringify(result.messages)).not.toContain("9 Kasım 1989");
+});
+
+it("iki tarihi karşılaştırırken öğrencinin seçtiği ilk günü saklar", async()=>{
+  const pointedStep="9 Kasım 1989 · Potsdam · Glienicke Köprüsü · Serbest geçiş yok";
+  const text="Berlin Duvarı 10 Kasım 1989 geçişini öncekiyle karşılaştır";
+  const result=await turn(text,"Örneğe bakalım.",{source:{mode:"general",documentIds:[]},pointedStep});
+  expect(result.messages.at(-1)?.content).toContain(pointedStep);
+});
+
+it("sürgüyü değiştirdikten sonra Burayı anlat sadece yeni geçiş durumuyla yanıt ister",async()=>{
+  const selected="10 Kasım 1989 · Potsdam · Berlin iklimi · Glienicke Köprüsü · Geçiş açık";
+  const result=await turn("Bu adımı anlamadım.", "Örneğe bakalım.", {
+    source:{mode:"general",documentIds:[]},pointedStep:selected,
+    history:[{role:"user",text:"Berlin Duvarı 9 Kasım 1989 Potsdam geçişini göster"},{role:"assistant",text:"Köprü kapalı."}],
+  });
+  expect(result.messages.at(-1)?.content).toContain(selected);
+  expect(JSON.stringify(result.messages)).not.toContain("Köprü kapalı");
+});

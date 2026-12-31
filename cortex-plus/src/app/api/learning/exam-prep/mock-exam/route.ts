@@ -1,3 +1,4 @@
+import { shortExamScope } from "@/lib/learning/mock-exam/short-scope";
 import { TWIN_EXAM_QUESTION_COUNT } from "@/lib/learning/mock-exam/past-questions";
 import { after, NextResponse } from "next/server";
 import { createTimer } from "@/lib/learning/mock-exam/timing";
@@ -8,6 +9,7 @@ import { isAdminUser } from "@/lib/auth/roles";
 import { tryPoolMockExam } from "@/lib/learning/mock-exam/pool-exam";
 import { pumpMockExamJob, startDurableMockExam } from "@/lib/learning/mock-exam-durable";
 import {
+  MockBuildReadError,
   hasInFlightMockBuild,
   mockExamSpecKey,
   recoverStaleMockBuilds,
@@ -103,11 +105,25 @@ export async function POST(request: Request) {
   if (!parsed.success) return errorResponse(400, "invalid_input");
   // Faz 5 §3.2: "Hocanın İkiz Sınavı" her zaman tam 20 soru; istemcinin uzunluk seçimi yok sayılır.
   const body = parsed.data.twin === true ? { ...parsed.data, preset: undefined, questionCount: TWIN_EXAM_QUESTION_COUNT } : parsed.data;
+  if (body.scope === "topics" && !body.topicIds?.length) return errorResponse(400, "invalid_input");
+  if (body.preset === "short" && body.questionCount == null && !body.twin) {
+    let allowed: string[] | null;
+    try {
+      allowed = await shortExamScope(service, userId, body);
+    } catch {
+      return errorResponse(503, "generation_failed");
+    }
+    if (allowed !== null) {
+      if (!allowed.length) return errorResponse(400, "no_topics");
+      body.scope = "topics";
+      body.topicIds = allowed;
+    }
+  }
   timer.mark("guard");
 
   // Plus, yönetici rolü, eski kâğıt kurtarma ve süren kurulum denetimi tek round-trip'te (paralel). Kurtarma yalnız
   // bayat kurulumlara dokunur; süren kurulum denetimi yalnız taze olanlara bakar: sıra bağımlılığı yok.
-  const [premium, admin, recovery, inFlightBuild] = await Promise.all([
+  const checks = await Promise.all([
     isPremiumUser(service, userId),
     isAdminUser(service, userId),
     recoverStaleMockBuilds({
@@ -125,7 +141,12 @@ export async function POST(request: Request) {
       }),
     }),
     hasInFlightMockBuild(service, userId, body.prepId),
-  ]);
+  ]).catch((error: unknown) => {
+    if (error instanceof MockBuildReadError) return null;
+    throw error;
+  });
+  if (!checks) return errorResponse(503, "generation_failed");
+  const [premium, admin, recovery, inFlightBuild] = checks;
   timer.mark("checks");
   const fields: FallbackExamInput = {
     service,
@@ -143,6 +164,7 @@ export async function POST(request: Request) {
     signal: request.signal,
   };
   const stream = request.headers.get("accept")?.includes("application/x-ndjson") === true;
+  if (recovery.kind === "refund_pending") return errorResponse(409, "refund_pending");
   if (recovery.kind === "published") {
     const body = publishedData(recovery);
     timer.log("recovered");

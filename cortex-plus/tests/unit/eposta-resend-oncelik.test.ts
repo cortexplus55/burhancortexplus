@@ -61,6 +61,18 @@ describe("sendEmail", () => {
     expect(body.reply_to).toBe("cortexplus@cortexplus.app");
   });
 
+  it("K093 · özetin günlük anahtarını iletir ve yanıt kaybında SMTP üzerinden ikinci posta çıkarmaz", async () => {
+    fetchMock.mockRejectedValueOnce(Object.assign(new Error("timeout"), { name: "TimeoutError" }));
+    const { sendEmail } = await import("@/lib/email/mailer");
+    const input = { ...mail, idempotencyKey: "ops-daily-digest-2026-12-28", singleProvider: true };
+    expect(await sendEmail(input)).toMatchObject({ ok: false, tried: ["resend"] });
+    expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBe(input.idempotencyKey);
+    expect(smtp.sendMail).not.toHaveBeenCalled();
+    delete process.env.RESEND_API_KEY;
+    expect(await sendEmail(input)).toEqual({ ok: true, via: "smtp" });
+    expect(smtp.sendMail).toHaveBeenCalledTimes(1);
+  });
+
   it("Resend düşerse (5xx ya da ağ) Workspace SMTP devralır", async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 503, text: async () => "upstream" });
     const { sendEmail } = await import("@/lib/email/mailer");

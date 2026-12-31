@@ -3,6 +3,7 @@ vi.mock("server-only", () => ({}));
 import { poolUnit } from "@/lib/content-pool/keys";
 import { generateReinforceItems, REINFORCE_PAIRS, type LlmCall } from "@/lib/content-pool/generate";
 import { istanbulDayStart, reinforceRows } from "@/lib/content-pool/reinforce-new";
+import { poolChoiceDigest } from "@/lib/content-pool/verified-choice";
 import { newTestNotice, NEW_TEST_LABEL } from "@/components/level-check/reinforce-box";
 const STEMS = [
   "Hücre zarının seçici geçirgenliği hangi seçenekte doğru verilmiştir?",
@@ -74,6 +75,7 @@ describe("yeni pekiştirme testi", () => {
     const rows = reinforceRows(unit, unit.outcomes[0]!.outcomeId, [{ outcome_code: code, difficulty: "easy", stem: "s", choices: ["a", "b"], answer: 0, explanation: "e" }], "u1", "gpt-6-luna", false);
     expect(rows[0]).not.toHaveProperty("origin");
     expect(rows[0]!.qa.origin).toBe("reinforce");
+    expect(rows[0]!.qa.verified_content_sha256).toBe(poolChoiceDigest(rows[0]!));
     expect(reinforceRows(unit, "o", [], "u", "m", true)).toEqual([]);
     expect(NEW_TEST_LABEL).toBe("🔥 Bu Alt Konudan Yeni Pekiştirme Testi Aç");
     expect(newTestNotice("limit", 3)).toMatch(/günde 3/);

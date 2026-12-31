@@ -6,7 +6,8 @@
  */
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { commitCredits, creditShortfallExtras, refundCredits, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
+import { commitCredits, creditShortfallExtras, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
+import { releaseVerifiedCredits } from "@/lib/credits/settlement";
 import { MOCK_EXAM_BUDGET_MS, MOCK_EXAM_WAVE_CAP } from "@/lib/learning/exam-assembly";
 import { pumpJob, type PureJob } from "@/lib/learning/generation-job";
 import {
@@ -26,6 +27,7 @@ import {
   type CreateMockExamInput,
 } from "@/lib/learning/mock-exam/create";
 import type { MockExamBlueprint, MockExamQuestionDraft, MockLengthPreset } from "@/lib/learning/mock-exam";
+import { mockDraftHasAnswerKey } from "@/lib/learning/mock-exam/publication-key";
 import { mockExamSpecKey } from "@/lib/learning/mock-exam/fallback-exam";
 import { loadPreviousMockQuestions } from "@/lib/learning/regeneration-items";
 
@@ -56,6 +58,8 @@ type Checkpoint = {
   items: MockExamQuestionDraft[];
   startedAt?: number;
   refunded?: boolean;
+  refundPending?: boolean;
+  retryNo?: number;
   blueprint?: MockExamBlueprint;
   prepTitle?: string;
   documentId?: string | null;
@@ -84,13 +88,15 @@ function specOf(row: GenerationJobRow): MockSpec {
 
 function checkpointOf(row: GenerationJobRow): Checkpoint {
   const progress = row.progress ?? {};
-  const items = Array.isArray(progress.items) ? (progress.items as MockExamQuestionDraft[]) : [];
+  const items = Array.isArray(progress.items) ? (progress.items as MockExamQuestionDraft[]).filter(mockDraftHasAnswerKey) : [];
   return {
-    ready: typeof progress.ready === "number" ? progress.ready : items.length,
+    ready: Array.isArray(progress.items) ? items.length : typeof progress.ready === "number" ? progress.ready : 0,
     promised: typeof progress.promised === "number" ? progress.promised : 0,
     items,
     startedAt: typeof progress.startedAt === "number" ? progress.startedAt : undefined,
     refunded: progress.refunded === true,
+    refundPending: progress.refundPending === true,
+    retryNo: typeof progress.retryNo === "number" ? progress.retryNo : 0,
     blueprint: progress.blueprint as MockExamBlueprint | undefined,
     prepTitle: typeof progress.prepTitle === "string" ? progress.prepTitle : undefined,
     documentId: typeof progress.documentId === "string" ? progress.documentId : progress.documentId === null ? null : undefined,
@@ -140,13 +146,73 @@ function toPure(row: GenerationJobRow, checkpoint: Checkpoint, now: number): Pur
   };
 }
 
+const REFUND_PENDING = { ok: false, status: 409, error: "refund_pending" } as const;
+const CHARGE_LOCK_MS = 60_000;
+
+// Başarısız iş önce kendi ayırma kimliğiyle kapatılır. Yalnızca doğrulanmış
+// iade sonrasında o kimlik bırakılabilir. Eşzamanlı bir yeni denemeye dokunma.
+async function settleFailed(service: SupabaseClient, row: GenerationJobRow): Promise<boolean> {
+  if (!row.charge_reservation_id) return true;
+  if (row.kind !== "mock_exam" || row.state !== "failed" || row.result_ref) return false;
+  const settlement = await releaseVerifiedCredits(service, row.user_id, row.charge_reservation_id);
+  const pendingRefund = settlement === "pending";
+  const saved = await patchGenerationJob(service, row.id, {
+    progress: { ...row.progress, refunded: settlement === "refunded", refundPending: pendingRefund },
+    charge_reservation_id: pendingRefund ? row.charge_reservation_id : null,
+  }, { userId: row.user_id, state: "failed", reservation: row.charge_reservation_id, noResult: true });
+  return !pendingRefund && saved;
+}
+
+async function sweepFailed(service: SupabaseClient, userId?: string, prepId?: string): Promise<boolean> {
+  let query = service.from("generation_jobs").select("*").eq("kind", "mock_exam")
+    .eq("state", "failed").eq("progress->>refundPending", "true");
+  if (userId && prepId) query = query.eq("user_id", userId).eq("prep_id", prepId);
+  const { data, error } = await query.order("updated_at").limit(10);
+  if (error || !Array.isArray(data)) return false;
+  let complete = true;
+  for (const row of data) {
+    if (row.charge_reservation_id && !(await settleFailed(service, row as GenerationJobRow))) complete = false;
+  }
+  return complete && (data?.length ?? 0) < 10;
+}
+
+function chargeKeyFor(row: GenerationJobRow): string {
+  const retry = checkpointOf(row).retryNo ?? 0;
+  return `practice-exam:${specOf(row).prepId}:${row.user_id}:${row.id}` + (retry ? `:retry:${retry}` : "");
+}
+
+/** Kira varken yalnız kazanan istek kredi ayırır. Yazma yanıtı kaybolursa kimlik aynı anahtardan geri okunur. */
+async function reserveJob(service: SupabaseClient, row: GenerationJobRow, leaseUntil: string): Promise<DurableMockStart> {
+  const match = { state: "queued", leaseUntil, userId: row.user_id, reservation: null } as const;
+  const charge = await reserveCredits(service, row.user_id, "PRACTICE_EXAM_GENERATE", chargeKeyFor(row));
+  if (!charge.ok) {
+    if (charge.reason !== "error" && charge.reason !== "operation_in_progress" && charge.reason !== "operation_completed") {
+      await patchGenerationJob(service, row.id, { state: "failed", lease_until: null }, match);
+    }
+    return {
+      ok: false, status: charge.reason === "insufficient_credits" ? 402 : 409,
+      error: refusalCode(charge), credit: creditShortfallExtras(charge),
+    };
+  }
+  const attached = await patchGenerationJob(service, row.id, {
+    charge_reservation_id: charge.reservationId, lease_until: null,
+  }, match);
+  if (!attached) {
+    const stored = await loadGenerationJob(service, row.id);
+    if (stored?.charge_reservation_id !== charge.reservationId) {
+      // Kira bitiminde pompa ayırmayı anahtarından bulacak. Durumu bilinmeyen iş için ikinci kesinti yok.
+      return { ok: false, status: 503, error: "generation_failed" };
+    }
+  }
+  return pending({ ...row, charge_reservation_id: charge.reservationId });
+}
+
 /** Tablo yoksa null. Varsa bekleyen iş; ikinci ücret yok. */
 export async function startDurableMockExam(input: CreateMockExamInput): Promise<DurableMockStart | null> {
-  if (!(await generationJobsReady(input.service))) {
-    console.info("generation_job", { event: "fallback", reason: "jobs_unavailable" });
-    return null;
-  }
+  // Geçici okuma hatası önceki işin olmadığını kanıtlamaz. Farklı bir
+  // anahtarla ikinci kesinti yapabilecek yedek yolu yalnız tablo yoksa aç.
   const active = await findActivePrepJob(input.service, input.userId, input.prepId, "mock_exam");
+  if (active === "unavailable") return { ok: false, status: 503, error: "generation_failed" };
   if (active === "missing") {
     console.info("generation_job", { event: "fallback", reason: "schema_missing" });
     return null;
@@ -162,18 +228,25 @@ export async function startDurableMockExam(input: CreateMockExamInput): Promise<
     questionCount: input.questionCount,
     ...(input.twin ? { twin: true } : {}),
   };
+  if (!(await sweepFailed(input.service, input.userId, input.prepId))) return REFUND_PENDING;
   if (active) {
     // Aynı ayarla süren iş sürdürülür. Başka uzunluk/kapsamla süren iş öğrencinin seçtiği kâğıt değil
     // (Paket A: "Kısa" seçen öğrenciye süren "Standart" işin 22 sorusu gidiyordu): iade edilip kapanır.
     if (mockExamSpecKey(specOf(active)) === mockExamSpecKey(spec)) return pending(active);
-    if (active.charge_reservation_id) await refundCredits(input.service, active.charge_reservation_id).catch(() => undefined);
-    await patchGenerationJob(input.service, active.id, {
-      state: "failed",
-      lease_until: null,
-      charge_reservation_id: null,
+    if (!active.charge_reservation_id || active.result_ref) return { ok: false, status: 409, error: "generation_in_progress" };
+    const failed = { ...active, state: "failed" as const, lease_until: null,
+      progress: { ...active.progress, refunded: false, refundPending: true } };
+    const closed = await patchGenerationJob(input.service, active.id, {
+      state: failed.state, lease_until: null, progress: failed.progress,
+    }, {
+      userId: input.userId, state: active.state, updatedAt: active.updated_at, noResult: true,
+      reservation: active.charge_reservation_id,
     });
+    if (!closed || !(await settleFailed(input.service, failed))) return REFUND_PENDING;
   }
+  const leaseUntil = new Date(Date.now() + CHARGE_LOCK_MS).toISOString();
   const inserted = await insertGenerationJob(input.service, {
+    leaseUntil,
     userId: input.userId,
     prepId: input.prepId,
     kind: "mock_exam",
@@ -185,28 +258,16 @@ export async function startDurableMockExam(input: CreateMockExamInput): Promise<
   }
   if ("duplicate" in inserted) {
     const again = await findActivePrepJob(input.service, input.userId, input.prepId, "mock_exam");
-    if (again && again !== "missing") return pending(again);
+    if (again && typeof again !== "string") {
+      return mockExamSpecKey(specOf(again)) === mockExamSpecKey(spec)
+        ? pending(again) : { ok: false, status: 409, error: "generation_in_progress" };
+    }
     return { ok: false, status: 503, error: "generation_failed" };
   }
-  if ("error" in inserted) {
-    console.info("generation_job", { event: "fallback", reason: "insert_failed" });
-    return null;
-  }
+  // INSERT sunucuda başarılı olup yalnız yanıt kaybolmuş olabilir.
+  if ("error" in inserted) return { ok: false, status: 503, error: "generation_failed" };
 
-  const job = inserted.row;
-  const chargeKey = `practice-exam:${input.prepId}:${input.userId}:${job.id}`;
-  const charge = await reserveCredits(input.service, input.userId, "PRACTICE_EXAM_GENERATE", chargeKey);
-  if (!charge.ok) {
-    await patchGenerationJob(input.service, job.id, { state: "failed", lease_until: null });
-    return {
-      ok: false,
-      status: charge.reason === "insufficient_credits" ? 402 : 409,
-      error: refusalCode(charge),
-      credit: creditShortfallExtras(charge),
-    };
-  }
-  await patchGenerationJob(input.service, job.id, { charge_reservation_id: charge.reservationId });
-  return pending({ ...job, charge_reservation_id: charge.reservationId });
+  return reserveJob(input.service, inserted.row, leaseUntil);
 }
 
 function appOrigin(): string | null {
@@ -230,11 +291,28 @@ function kickTick(): void {
 export async function pumpMockExamJob(service: SupabaseClient, jobId: string, signal?: AbortSignal): Promise<void> {
   const existing = await loadGenerationJob(service, jobId);
   if (!existing || existing.kind !== "mock_exam") return;
-  if (existing.state === "done" || existing.state === "failed") return;
+  if (existing.state === "done") return;
+  if (existing.state === "failed") {
+    if (existing.progress?.refundPending === true) await settleFailed(service, existing);
+    return;
+  }
   const now = Date.now();
   const claimed = await claimGenerationJob(service, jobId, now);
   if (!claimed) return;
 
+  if (!claimed.row.charge_reservation_id) {
+    const previous = await service.from("credit_reservations").select("id,status")
+      .eq("user_id", claimed.row.user_id).eq("idempotency_key", chargeKeyFor(claimed.row)).maybeSingle();
+    if (previous.error) return;
+    if (!previous.data || previous.data.status !== "pending") {
+      await patchGenerationJob(service, jobId, { state: "failed", lease_until: null }, { leaseUntil: claimed.leaseUntil });
+      return;
+    }
+    const restored = await patchGenerationJob(service, jobId, { charge_reservation_id: previous.data.id },
+      { leaseUntil: claimed.leaseUntil, reservation: null });
+    if (!restored) return;
+    claimed.row.charge_reservation_id = previous.data.id;
+  }
   const checkpoint = checkpointOf(claimed.row);
   const spec = specOf(claimed.row);
   const stash: Checkpoint = { ...checkpoint };
@@ -302,7 +380,7 @@ export async function pumpMockExamJob(service: SupabaseClient, jobId: string, si
           topics,
           blueprint,
           reservationId,
-          chargeKey: `practice-exam:${spec.prepId}:${claimed.row.user_id}:${jobId}`,
+          chargeKey: chargeKeyFor(claimed.row),
           prior: items,
           maxWaves: 1,
           examId: jobId,
@@ -353,7 +431,7 @@ export async function pumpMockExamJob(service: SupabaseClient, jobId: string, si
         return { items: assembled.questions, done: false, promised: blueprint.questionCount };
       }
       const saved = await persistMockExam({
-        service,
+        service, reservationId,
         userId: claimed.row.user_id,
         prepId: spec.prepId,
         prepTitle,
@@ -370,18 +448,11 @@ export async function pumpMockExamJob(service: SupabaseClient, jobId: string, si
       await commitCredits(service, reservationId).catch(() => undefined);
       return { items: assembled.questions, done: true, resultRef: saved.examId, promised: blueprint.questionCount };
     },
-    refund: (id) => {
-      void refundCredits(service, id).catch(() => undefined);
-    },
+    // Kira eşleşmeden iadeyi başlatma. Üretim sırasında kira el değiştirebilir.
+    refund: () => undefined,
   });
 
-  if (stopJob && next.state !== "done") {
-    if (!next.refunded && next.chargeReservationId) {
-      void refundCredits(service, next.chargeReservationId).catch(() => undefined);
-      next = { ...next, refunded: true };
-    }
-    next = { ...next, state: "failed", leaseUntil: null };
-  }
+  if (stopJob && next.state !== "done") next = { ...next, state: "failed", leaseUntil: null };
 
   const keptItems = stash.items.length >= next.items.length ? stash.items : next.items;
   const savedProgress: Checkpoint = {
@@ -390,7 +461,8 @@ export async function pumpMockExamJob(service: SupabaseClient, jobId: string, si
     promised: next.promised,
     items: keptItems,
     startedAt: next.startedAt,
-    refunded: next.refunded,
+    refunded: false,
+    refundPending: next.state === "failed" && Boolean(next.chargeReservationId),
   };
   const wrote = await patchGenerationJob(
     service,
@@ -406,12 +478,16 @@ export async function pumpMockExamJob(service: SupabaseClient, jobId: string, si
     },
     { leaseUntil: claimed.leaseUntil },
   );
+  if (wrote && savedProgress.refundPending) {
+    await settleFailed(service, { ...claimed.row, state: "failed", result_ref: next.resultRef, progress: savedProgress });
+  }
   if (wrote && next.state === "running") kickTick();
 }
 
 /** Günlük cron ve /api/jobs/tick. Tablo yoksa 0; cron düşmez. */
 export async function pumpDueGenerationJobs(service: SupabaseClient, limit = 8): Promise<number> {
   if (!(await generationJobsReady(service))) return 0;
+  await sweepFailed(service);
   const due = await listDueGenerationJobs(service, limit);
   let pumped = 0;
   for (const row of due) {
@@ -429,24 +505,23 @@ export async function retryGenerationJob(
   jobId: string,
 ): Promise<DurableMockStart | { ok: false; status: number; error: string }> {
   const row = await loadGenerationJob(service, jobId);
-  if (!row || row.user_id !== userId) return { ok: false, status: 404, error: "not_found" };
+  if (!row || row.user_id !== userId || row.kind !== "mock_exam") return { ok: false, status: 404, error: "not_found" };
   if (row.state !== "failed") return pending(row);
-  const spec = specOf(row);
+  if (row.result_ref) return { ok: false, status: 409, error: "generation_in_progress" };
+  if (row.charge_reservation_id && !(await settleFailed(service, row))) return REFUND_PENDING;
+  const fresh = row.charge_reservation_id ? await loadGenerationJob(service, jobId) : row;
+  if (!fresh || fresh.user_id !== userId || fresh.charge_reservation_id || fresh.state !== "failed") return REFUND_PENDING;
+  const checkpoint = checkpointOf(fresh);
+  const progress = { ...checkpoint, refunded: false, refundPending: false,
+    startedAt: Date.now(), retryNo: (checkpoint.retryNo ?? 0) + 1 };
+  const leaseUntil = new Date(Date.now() + CHARGE_LOCK_MS).toISOString();
   const cleared = await patchGenerationJob(service, jobId, {
-    state: "queued",
-    lease_until: null,
-    charge_reservation_id: null,
-    result_ref: null,
-    progress: { ...checkpointOf(row), refunded: false, startedAt: Date.now() },
-  });
-  if (!cleared) return { ok: false, status: 503, error: "generation_failed" };
-  const chargeKey = `practice-exam:${spec.prepId}:${userId}:${jobId}:retry:${Date.now()}`;
-  const charge = await reserveCredits(service, userId, "PRACTICE_EXAM_GENERATE", chargeKey);
-  if (!charge.ok) {
-    await patchGenerationJob(service, jobId, { state: "failed" });
-    return { ok: false, status: charge.reason === "insufficient_credits" ? 402 : 409, error: refusalCode(charge) };
+    state: "queued", lease_until: leaseUntil, result_ref: null, progress,
+  }, { state: "failed", updatedAt: fresh.updated_at, userId, reservation: null, noResult: true });
+  if (!cleared) {
+    const current = await loadGenerationJob(service, jobId);
+    return current && current.user_id === userId && current.state !== "failed" ? pending(current)
+      : { ok: false, status: 409, error: "generation_in_progress" };
   }
-  await patchGenerationJob(service, jobId, { charge_reservation_id: charge.reservationId, state: "queued" });
-  const reloaded = await loadGenerationJob(service, jobId);
-  return reloaded ? pending(reloaded) : { ok: false, status: 503, error: "generation_failed" };
+  return reserveJob(service, { ...fresh, state: "queued", progress, lease_until: leaseUntil }, leaseUntil);
 }

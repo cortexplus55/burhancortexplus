@@ -33,6 +33,7 @@ export function liveEntriesToMessages(entries: readonly LiveEntry[]): SavedTurn[
   const turns: { role: "user" | "assistant"; text: string }[] = [];
   const cards: { kind: BoardCard["kind"]; title: string; body: string; afterTurn: number | null }[] = [];
   for (const entry of entries) {
+    if (entry.kind === "turn" && entry.turn.uncertain) continue;
     if (entry.kind === "turn") turns.push({ role: entry.turn.role, text: entry.turn.text });
     else cards.push({ kind: entry.card.kind, title: entry.card.title, body: entry.card.body, afterTurn: turns.length ? turns.length - 1 : null });
   }

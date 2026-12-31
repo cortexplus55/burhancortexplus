@@ -221,6 +221,7 @@ export async function speakFromServer(
   onEnd: () => void,
   signal?: AbortSignal,
   onPlaybackError?: () => void,
+  cacheOnly = false,
 ): Promise<{ stop: () => void } | null> {
   if (signal?.aborted) return null;
   let parts: { url: string }[];
@@ -228,7 +229,7 @@ export async function speakFromServer(
     const res = await fetch("/api/learning/speech", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, speaker }),
+      body: JSON.stringify({ text, speaker, ...(cacheOnly ? { cacheOnly: true } : {}) }),
       signal,
     });
     if (signal?.aborted || !res.ok) return null;
@@ -301,7 +302,7 @@ export function mergeTranscript(existing: string, spoken: string): string {
   return prev ? `${prev} ${next}` : next;
 }
 
-export async function transcribe(blob: Blob, signal?: AbortSignal): Promise<string | null> {
+export async function transcribe(blob: Blob, signal?: AbortSignal, onUncertain?: (words: string[]) => void): Promise<string | null> {
   const form = new FormData();
   const ext = blob.type.includes("mp4")
     ? "m4a"
@@ -316,7 +317,8 @@ export async function transcribe(blob: Blob, signal?: AbortSignal): Promise<stri
       signal,
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as { text?: string };
+    const data = (await res.json()) as { text?: string; uncertain?: string[] };
+    if (Array.isArray(data.uncertain)) onUncertain?.(data.uncertain.filter(word => typeof word === "string"));
     return data.text?.trim() || null;
   } catch {
     return null;

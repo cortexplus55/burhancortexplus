@@ -9,7 +9,7 @@ import { FIRST_RUN_ANSWERS_KEY, detailOf, parseAnswers } from "@/lib/platform/fi
 import { GUEST_DOCUMENT_NEXT, holdGuestDocuments } from "@/lib/documents/guest-handoff";
 import { DOCUMENT_UPLOAD_ACCEPT } from "@/lib/documents/upload-accept";
 import { openTeacherInput } from "@/lib/ui/home-events";
-import { FIRST_STEP_SOLVE_HREF } from "@/lib/student/first-step";
+import { FIRST_STEP_SOLVE_HREF, FIRST_STEP_UPLOAD_HREF } from "@/lib/student/first-step";
 import { FIRST_SCREEN_COPY, curriculumBody, firstScreenCreditLine, firstScreenSubline, FIRST_SCREEN_EXTRAS, SAMPLE_BOARD_HREF, SAMPLE_LESSON_HREF, topicChips, topicSetupHref } from "@/lib/mobile/first-screen";
 
 /**
@@ -82,7 +82,9 @@ export function MobileFirstScreen({
     } catch {
       /* saklanamazsa kurulum dosyayı yeniden sorar */
     }
-    router.push(GUEST_DOCUMENT_NEXT);
+    const singlePdf = files.length === 1 && /\.pdf$/i.test(files[0].name) &&
+      (!files[0].type || files[0].type === "application/pdf");
+    router.push(singlePdf ? FIRST_STEP_UPLOAD_HREF : GUEST_DOCUMENT_NEXT);
   };
 
   return (

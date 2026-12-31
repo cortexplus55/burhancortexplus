@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { errorResponse, withUser } from "@/lib/api/guards";
-import { transcribeAudio } from "@/lib/ai/speech";
+import { uncertainWords } from "@/lib/tutor/realtime/voice-stt";
+import { transcribeAudio, type FileTranscriptionAttempt } from "@/lib/ai/speech";
 import { env } from "@/lib/env";
 import { recordUsage } from "@/lib/credits/service";
 
@@ -42,23 +43,24 @@ export async function POST(request: Request) {
   const type = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
   if (type && !ALLOWED.includes(type)) return errorResponse(400, "invalid_input");
 
-  const text = await transcribeAudio(file);
+  let uncertain: string[] = [];
+  const attempts: FileTranscriptionAttempt[] = [];
+  const text = await transcribeAudio(file, scores => { uncertain = uncertainWords(scores); }, attempts);
+  const operation = crypto.randomUUID();
+  // Birim maliyet satırı dakikada 180 birim. Süre yoksa eski KB yaklaşımı yalnız tahmin.
+  await Promise.all(attempts.map(({ request, seconds, completed }, index) => {
+    const derived = completed && text;
+    return recordUsage(guard.ctx.service, {
+      userId: guard.ctx.userId, actionCode: "STT_TRANSCRIBE", model: env.OPENAI_STT_MODEL,
+      tokensIn: seconds ? Math.max(1, Math.round(seconds * 3)) : derived ? Math.ceil(file.size / 1024) : 0,
+      tokensOut: derived && !seconds ? text.length : 0,
+      trace: { operation, request, attempt: index + 1, basis: "included", stage: "stt",
+        measurement: seconds ? "reported" : derived ? "derived" : "unknown",
+        unit: seconds ? "third_seconds" : "kb_characters",
+        outcome: completed ? (text ? "completed" : "unknown") : "failed" },
+    });
+  }));
   if (!text) return errorResponse(503, "transcribe_unavailable");
 
-  /*
-    Cozumlemenin bedeli krediden dusmuyor ama bize para ediyor; bugune kadar
-    hicbir yere yazilmiyordu. Fatura sesin suresiyle olculuyor, sunucuda
-    sureyi cozmeden bilmiyoruz: yuklenen kilobayt sabit bit hizinda sureyle
-    dogru orantili oldugu icin fatura birimi olarak o yaziliyor. Cikti da
-    gercek: donen metnin karakter sayisi.
-  */
-  void recordUsage(guard.ctx.service, {
-    userId: guard.ctx.userId,
-    actionCode: "STT_TRANSCRIBE",
-    model: env.OPENAI_STT_MODEL,
-    tokensIn: Math.ceil(file.size / 1024),
-    tokensOut: text.length,
-  });
-
-  return NextResponse.json({ text });
+  return NextResponse.json({ text, ...(uncertain.length ? { uncertain } : {}) }, { headers: { "Cache-Control": "no-store" } });
 }

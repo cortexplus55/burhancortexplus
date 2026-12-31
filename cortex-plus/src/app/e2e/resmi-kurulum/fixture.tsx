@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { FirstLessonLevel } from "@/components/level-check/first-lesson-level";
 import { fakeLevelApi } from "../level-fake";
 import { OfficialSetupFlow, type OfficialSetupBody } from "@/components/parity/official-setup-flow";
 import type { SetupExam, YksAlan } from "@/lib/curriculum/yks-alan";
@@ -17,6 +18,10 @@ export function ResmiKurulumFixture({
   topic?: string | null;
 }) {
   const [body, setBody] = useState<OfficialSetupBody | null>(null);
+  const [finished, setFinished] = useState(false);
+  if (body && finished) return <main>
+    <FirstLessonLevel prepId="e2e-prep" units={(body.learningPreferences.officialPlan as { units: { unitId: string }[] }).units.map(u => u.unitId)} api={fakeLevelApi({ guest: false })} />
+  </main>;
   return (
     <main style={{ padding: 0 }}>
       <OfficialSetupFlow
@@ -28,8 +33,8 @@ export function ResmiKurulumFixture({
           return { prepId: "e2e-prep" };
         }}
         onCreated={fixtureCallback("onCreated")}
-        levelApi={fakeLevelApi({ guest: false })}
       />
+      {body && <button onClick={() => setFinished(true)}>İlk dersi tamamla</button>}
       {body ? (
         <pre data-testid="picked" style={{ whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
           {JSON.stringify({

@@ -24,7 +24,7 @@ for (const viewport of [
       await open(page, "/e2e/deneme-teklifi");
       const dialog = page.getByRole("dialog", { name: /3 gün ücretsiz Plus/ });
       await expect(dialog).toBeVisible();
-      await expect(page.locator(".cx-trial-when")).toHaveText(["BUGÜN · 11 ARA", "2. GÜN · 13 ARA", "3. GÜN · 14 ARA"]);
+      await expect(page.locator(".cx-trial-when")).toHaveText(["BAŞLANGIÇ · 11 ARA", "HATIRLATMA · 12 ARA – 13 ARA", "3. GÜN · 14 ARA"]);
       const title = await page.locator(".cx-trial-title").evaluate((node) => {
         const style = getComputedStyle(node);
         return { size: style.fontSize, weight: style.fontWeight, em: getComputedStyle(node.querySelector("em")!).fontStyle };

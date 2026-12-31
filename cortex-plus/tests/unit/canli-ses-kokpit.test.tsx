@@ -48,7 +48,7 @@ describe("hesap (saf)", () => {
     expect(result.trialUsers).toEqual({ today: 1, week: 1, month: 2 });
   });
 
-  it("gerçek maliyet fiyat satırından; fiyatsız satır sayılır, kendi tahmini varsa o kullanılır", () => {
+  it("tahmini maliyet fiyat satırından, fiyatsız satır sayılır, kendi tahmini varsa o kullanılır", () => {
     const result = voiceCockpit({
       windows,
       reservations: [],
@@ -65,7 +65,8 @@ describe("hesap (saf)", () => {
       ]),
       payments: [],
     });
-    expect(result.costUsd).toEqual({ today: 0.05, week: 0.056, month: 0.556 });
+    expect(result.knownCostUsd).toEqual({ today: 0.05, week: 0.056, month: 0.556 });
+    expect(result.costUsd).toEqual({ today: 0.05, week: 0.056, month: null });
     expect(result.unpriced).toEqual({ today: 0, week: 0, month: 1 });
   });
 
@@ -107,13 +108,14 @@ describe("hesap (saf)", () => {
   });
 });
 
-function service(failing: string[] = []) {
+function service(failing: string[] = [], records: Record<string, unknown[]> = {}) {
   const rows: Record<string, unknown[]> = {
     credit_reservations: [{ user_id: "a", idempotency_key: "realtime_voice:s:m1", status: "committed", created_at: TODAY }],
     ai_usage_events: [],
     ai_model_prices: [],
     payments: [],
     plans: [],
+    ...records,
   };
   return {
     from(table: string) {
@@ -127,6 +129,38 @@ function service(failing: string[] = []) {
 }
 
 describe("okuma ve kart", () => {
+  it.each([
+    [[], "kayıt yok"],
+    [[{ model: "gpt-realtime-2.1", tokens_in: 5, tokens_out: 10 }], "tutar eksik"],
+    [[{ model: "gpt-realtime-2.1", tokens_in: 5, tokens_out: 10, cost_usd_estimate: 0 }], "tutar eksik"],
+    [[{ model: "gpt-realtime-2.1-audio", tokens_in: 0, tokens_out: 9, cost_usd_estimate: "bozuk" }], "tutar eksik"],
+  ] as const)("kullanım veya fiyat belirsizse sıfır gider yazmaz (%j)", async (rows, message) => {
+    const voice = await loadVoiceCockpit(service([], {
+      ai_usage_events: rows.map(row => ({ ...row, created_at: TODAY })),
+    }), NOW);
+    expect(voice.costUsd.today).toBeNull();
+    const html = renderToStaticMarkup(<VoiceTutorCard voice={voice} />);
+    expect(html).toContain(message);
+    expect(html).not.toContain("$0.00");
+    expect(html).not.toContain("dakikası $");
+  });
+
+  it("yedek modelde metin ve ses satırını birlikte hesaplar", async () => {
+    const voice = await loadVoiceCockpit(service([], {
+      ai_usage_events: [
+        { model: "gpt-realtime-2.1", tokens_in: 1000, tokens_out: 1000, created_at: TODAY },
+        { model: "gpt-realtime-2.1-audio", tokens_in: 0, tokens_out: 1000, created_at: TODAY },
+      ],
+      ai_model_prices: [
+        { model: "gpt-realtime-2.1", input_per_1k: "0.004", output_per_1k: "0.024" },
+        { model: "gpt-realtime-2.1-audio", input_per_1k: "0.032", output_per_1k: "0.064" },
+      ],
+    }), NOW);
+    expect(voice.unpriced.today).toBe(0);
+    expect(voice.costUsd.today).toBe(0.092);
+    expect(renderToStaticMarkup(<VoiceTutorCard voice={voice} />)).toContain("$0.092");
+  });
+
   it("bir kaynak düşerse sayfa düşmez; kart 'okunamadı' der ve kaynağı Türkçe adıyla söyler", async () => {
     const voice = await loadVoiceCockpit(service(["ai_usage_events"]), NOW);
     expect(voice.failed).toEqual(["sesli ders gider satırları", "deneme kayıtları"]);
@@ -135,7 +169,7 @@ describe("okuma ve kart", () => {
     expect(html).toContain("Canlı sesli öğretmen");
     expect(html).toContain("okunamadı");
     expect(html).toContain("sesli ders gider satırları");
-    for (const label of ["Bugün", "Son 7 gün", "Son 30 gün", "Sesli dakika", "Oturum", "Gerçek maliyet", "Hediyeyi kullanan öğrenci", "Hediyeden sonra kredi harcayan", "Hediyeden sonra paket alan"]) {
+    for (const label of ["Bugün", "Son 7 gün", "Son 30 gün", "Sesli dakika", "Oturum", "Tahmini maliyet", "Hediyeyi kullanan öğrenci", "Hediyeden sonra kredi harcayan", "Hediyeden sonra paket alan"]) {
       expect(html).toContain(label.replace("'", "&#x27;"));
     }
     // Ham kod yok.

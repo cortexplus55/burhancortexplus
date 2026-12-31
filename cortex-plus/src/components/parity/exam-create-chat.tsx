@@ -1,8 +1,12 @@
 "use client";
 
+import { ProgrammeNote } from "./programme-note";
+import type { ProgrammeSource } from "@/lib/curriculum/university-courses";
+
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { dropExamWizardDraft } from "@/lib/learning/exam-wizard-draft";
+import { currentDraftOwner, DRAFT_OWNER_HEADER, dropExamWizardDraft } from "@/lib/learning/exam-wizard-draft";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { PLAN_NODE_META, type PlanNodeDraft } from "@/lib/learning/exam-prep-plan";
@@ -12,7 +16,7 @@ import { FREE_PREP_LIMIT_CODE, FREE_PREP_LIMIT_MESSAGE } from "@/lib/billing/fre
 import { subjectSuggestions } from "@/lib/learning/subjects";
 import { DEFAULT_FAMILIARITY, FAMILIARITY_OPTIONS, type Familiarity } from "@/lib/learning/session-signals";
 
-type Draft = { title: string; examType: string; topics: string[] };
+type Draft = { university?: ProgrammeSource; title: string; examType: string; topics: string[] };
 type ChatMsg = { role: "user" | "assistant"; content: string };
 
 const WEEKDAYS: { id: number; label: string }[] = [
@@ -62,6 +66,7 @@ export function ExamCreateChat({
   topicOnly?: boolean;
 }) {
   const router = useRouter();
+  const [draftOwner] = useState(currentDraftOwner);
   const [messages, setMessages] = useState<ChatMsg[]>([
     {
       role: "assistant",
@@ -239,7 +244,7 @@ export function ExamCreateChat({
     try {
       const res = await fetch("/api/learning/exam-prep/create", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(draftOwner ? { [DRAFT_OWNER_HEADER]: draftOwner } : {}) },
         body: JSON.stringify({
           title: draft.title,
           examType: draft.examType,
@@ -253,9 +258,12 @@ export function ExamCreateChat({
                 dailyMinutes,
                 studyDays,
                 hardTopics,
-                learningPreferences: { style: prefStyle, pace: prefPace },
               }
             : {}),
+          learningPreferences: intakeMode === "v2" || draft.university?.englishTerms ? {
+            ...(intakeMode === "v2" && { style: prefStyle, pace: prefPace }),
+            ...(draft.university?.englishTerms && { language: "tr", examTermLanguage: "en" }),
+          } : undefined,
         }),
       });
       const payload = await res.json().catch(() => ({}));
@@ -280,7 +288,7 @@ export function ExamCreateChat({
       }
       // Sihirbazdan "Belgem yok" ile gelindiyse o taslak bu hazırlıktı: silinir. Yoksa Sınavlar'da
       // "Taslaklar" ve sihirbaz "Kaldığın yerden devam ediyorsun" diye kurulmuş hazırlığı geri getiriyordu.
-      if (topicOnly) void dropExamWizardDraft();
+      if (topicOnly && draftOwner === currentDraftOwner()) void dropExamWizardDraft();
       router.push(`/deneme-sinavlari/${payload.prepId}`);
       router.refresh();
     } catch {
@@ -311,6 +319,12 @@ export function ExamCreateChat({
         ))}
       </div>
 
+      {draft.topics.length > 0 && !documentId && (
+        draft.university ? <>
+          <ProgrammeNote source={draft.university} />
+          <p className="cp-exam-source-note">Ders anlatımı genel bilgiye dayanır. Konuları değiştirmek için aşağıya yazabilirsin.</p>
+        </> : <p className="cp-exam-source-note">Genel içerik önerisi. Okulunun programı doğrulanmadı. Konuları değiştirmek için aşağıya yazabilirsin.</p>
+      )}
       {draft.topics.length ? (
         <ol className="cp-topic-numbered-list">
           {draft.topics.map((topic, index) => (
@@ -487,6 +501,7 @@ export function ExamCreateChat({
             onClick={() => void startPlan()}
           >
             {starting ? "Kuruluyor…" : `${days} günlük planını başlat`}
+            {!starting && !documentId && ` · ${creditLabel(CREDIT_COSTS.roadmap_without_document)}`}
           </button>
         </div>
       ) : null}

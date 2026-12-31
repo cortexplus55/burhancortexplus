@@ -1,8 +1,11 @@
 "use client";
 
+import { PlanFit, planDisplayName } from "@/components/credits/plan-fit";
+import { activityEstimates, recommendPlan, type CreditForecast } from "@/lib/credits/forecast";
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { storeReturnPath } from "@/lib/billing/pending-store";
 import { useStoreCheckout } from "./use-store-checkout";
 import { formatTryWhole } from "@/lib/format";
 import {
@@ -54,6 +57,8 @@ function offerKind(offer: StorePlanOffer) {
 }
 
 export function NativeSubscriptionScreen({
+  returnTo = null,
+  forecast = null,
   platform,
   offers,
   currentPlan,
@@ -63,6 +68,8 @@ export function NativeSubscriptionScreen({
   userId = null,
   trialDaysPreview = null,
 }: {
+  returnTo?: string | null;
+  forecast?: CreditForecast | null;
   platform: NativePlatform;
   offers: StorePlanOffer[];
   /** Süresiz Ek Kredi (tüketilebilir ürün; 3 Aralık 2026). Mağaza satışı açılana kadar düğme kapalı. */
@@ -77,9 +84,18 @@ export function NativeSubscriptionScreen({
   /** Yalnız örnek ekran: mağazanın sunduğu deneme günü (gerçekte cihaz mağazaya sorar). */
   trialDaysPreview?: number | null;
 }) {
-  const [selected, setSelected] = useState(offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
+  const [horizon, setHorizon] = useState<7 | 30>((forecast?.activeDays ?? 0) > 7 ? 30 : 7);
+  const personal = founder || currentPlan ? null : forecast;
+  const fit = recommendPlan(personal, offers, horizon);
+  const [selected, setSelected] = useState(fit?.slug ?? offers.find((offer) => offer.slug === "plus-aylik")?.slug ?? offers[0]?.slug ?? "");
   const live = billing.live && Boolean(billing.apiKey) && Boolean(userId);
-  const { buy, restore, buying, restoring, pending } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId);
+  const [verified, setVerified] = useState<{ userId: string; path: string } | null>(null);
+  const { buy: purchase, restore, buying, restoring, pending, savedReturn, clearReturn } = useStoreCheckout(live && !founder ? billing.apiKey : null, userId, returnTo);
+  const buy = async (...args: Parameters<typeof purchase>) => {
+    // Bekleyen işlemi başka bir dersten kontrol etsek de ilk dersin bağlantısını koru.
+    const path = storeReturnPath(pending ? pending.returnTo : returnTo);
+    if (await purchase(...args) && userId && path) setVerified({ userId, path });
+  };
   const pendingLabel = pending && (pending.kind === "pass" ? PLAN_DISPLAY_NAMES.week :
     [...offers, ...consumables].find(item => item.productId === pending.productId)?.label);
   const store = storeName(platform);
@@ -128,6 +144,19 @@ export function NativeSubscriptionScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ürün listesi anahtarla izlenir (her çizimde yeni dizi gelse de bir kez)
   }, [live, billing.apiKey, userId, productKey]);
 
+  const confirmedPath = verified?.userId === userId ? verified.path : null;
+  const resume = confirmedPath ?? (!pending && !buying ? savedReturn : null);
+  if (resume) return (
+    <section {...studioScreen(134)} className="cx-store" aria-labelledby="cx-store-title">
+      <header className="cx-store-head">
+        <h1 id="cx-store-title">{confirmedPath ? "Ödemen onaylandı" : "Kaldığın ders"}</h1>
+        <p role="status">Hazır olduğunda çalışmana devam edebilirsin.</p>
+      </header>
+      <Link href={resume} prefetch={false} replace className="cx-store-buy" onClick={clearReturn}>Derse devam et</Link>
+      {!confirmedPath && <button type="button" className="cx-store-restore" onClick={clearReturn}>Paketlere dön</button>}
+    </section>
+  );
+
   return (
     <section {...studioScreen(134)} className="cx-store" aria-labelledby="cx-store-title">
       <header className="cx-store-head">
@@ -141,10 +170,12 @@ export function NativeSubscriptionScreen({
         </p>
       </header>
 
+      <PlanFit forecast={personal} horizon={horizon} onHorizon={setHorizon} fit={fit} />
       {offers.length ? (
         <div className="cx-store-plans" role="radiogroup" aria-label="Paketler ve abonelikler">
           {offers.map((offer) => {
             const active = offer.slug === selected;
+            const grant = PLAN_CREDIT_GRANTS.find(item => item.slug === offer.slug);
             const pass = offerKind(offer) === "pass";
             return (
               <button
@@ -157,11 +188,12 @@ export function NativeSubscriptionScreen({
                 onClick={() => setSelected(offer.slug)}
               >
                 <span className="cx-store-plan-main">
-                  <span className="cx-store-plan-name">{pass ? PLAN_DISPLAY_NAMES.week : offer.label}</span>
+                  <span className="cx-store-plan-name">{forecast ? planDisplayName(offer.slug) : pass ? PLAN_DISPLAY_NAMES.week : offer.label}{fit?.slug === offer.slug ? " · Önerilen" : ""}</span>
                   <span className="cx-store-plan-period">
                     {planCreditsLine(offer.slug)}
                     {offer.periodDays} gün · {pass ? "tek seferlik, yenilenmez" : `${storePeriodWord(offer.period)} otomatik yenilenir`}
                   </span>
+                  {grant && forecast ? <span className="cx-store-plan-period">{activityEstimates(grant.credits, forecast.tariff)}</span> : null}
                   {trial && trial.slug === offer.slug ? (
                     <>
                       <span className="cx-store-plan-trial" data-testid="store-trial">
@@ -212,10 +244,10 @@ export function NativeSubscriptionScreen({
         {pending ? (
           <div className="cx-store-note" role="status">
             {pendingLabel ? <strong>{pendingLabel} · </strong> : null}
-            {pending.transactionId
+            {pending.transactionId || pending.startedAt
               ? "Ödemeyi tekrarlamadan aynı işlemi kontrol edebilirsin."
               : "İşlem numarası alınamadı. Yeniden ödeme yapmadan önce mağazadaki satın alma geçmişini kontrol et."}
-            {pending.transactionId ? (
+            {pending.transactionId || pending.startedAt ? (
               <button type="button" className="cx-store-restore" disabled={!!buying || restoring}
                 onClick={() => void buy(pending.productId, pending.kind)}>
                 {buying ? "Kontrol ediliyor…" : "Tekrar kontrol et"}

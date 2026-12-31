@@ -81,11 +81,26 @@ for (const size of [
         expect(await bubble.evaluate((el) => getComputedStyle(el).position)).toBe("static");
         await expect(bubble.getByRole("heading", { name: "Merhaba Öğrenci, bugün nasıl hissediyorsun?" })).toBeVisible();
         await expect(bubble.getByRole("button")).toHaveCount(5);
+        // Girişteki translateY sırasında Chromium 44px kutuyu 43.9999847
+        // ölçebiliyor. Önce gerçek CSS boyutunu, animasyon bittiğinde de
+        // dönüştürülmüş kutuyu ve her düğmenin dokunma merkezini denetle.
+        const targets = bubble.getByRole("button");
+        const minimum = await targets.evaluateAll(buttons => Math.min(...buttons.flatMap(button => {
+          const style = getComputedStyle(button);
+          return [parseFloat(style.width), parseFloat(style.height)];
+        })));
+        expect(minimum).toBeGreaterThanOrEqual(phone ? 44 : 40);
+        await settled(page, ".cx-mood-bubble");
         const bubbleBox = await box(page, ".cx-mood-bubble");
         expect(bubbleBox.x).toBeGreaterThanOrEqual(0);
         expect(bubbleBox.right).toBeLessThanOrEqual(size.width);
         expect(await smallestTarget(page, ".cx-mood-bubble")).toBeGreaterThanOrEqual(phone ? 44 : 40);
-        await settled(page, ".cx-mood-bubble");
+        const reachable = await targets.evaluateAll(buttons => buttons.filter(button => {
+          const rect = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          return hit && button.contains(hit);
+        }).length);
+        expect(reachable).toBe(5);
         await page.screenshot({ path: `test-results/sor-ruh-hali-${size.width}-${theme}.png` });
 
         // Kapsül: "+", yazı alanı ve tek eylem; eski araç satırı ve ruh hali simgesi yok.

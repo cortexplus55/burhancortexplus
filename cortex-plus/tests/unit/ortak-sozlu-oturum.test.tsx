@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ReactNode } from "react";
+import type { Recorder } from "@/lib/learning/voice-recorder";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 
@@ -35,11 +36,12 @@ vi.mock("@/lib/learning/studio-speech", () => ({
   pickVoiceFor: () => null,
   pickTurkishVoice: () => null,
 }));
-const startRecording = vi.hoisted(() => vi.fn(async () => null));
+const startRecording = vi.hoisted(() => vi.fn(async (): Promise<Recorder | null> => null));
+const transcribe = vi.hoisted(() => vi.fn<(blob: Blob, signal?: AbortSignal) => Promise<string | null>>());
 vi.mock("@/lib/learning/voice-recorder", () => ({
   isRecordingSupported: () => true,
   startRecording: (...args: unknown[]) => startRecording(...(args as [])),
-  transcribe: vi.fn(async () => ""),
+  transcribe,
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), message: vi.fn() } }));
 vi.mock("@/components/paywall/credit-gate", () => ({ CreditGate: () => null }));
@@ -62,7 +64,9 @@ afterEach(() => {
   vi.useRealTimers();
   postStudio.mockReset();
   recognizerStart.mockReset();
-  startRecording.mockClear();
+  startRecording.mockReset();
+  transcribe.mockReset();
+  vi.restoreAllMocks();
 });
 
 function tick(ms: number) {
@@ -73,7 +77,9 @@ function tick(ms: number) {
 
 const PROMPTS = ["Birinci soru metni nedir?", "İkinci soru metni nedir?"];
 
-function Desk({ index = 0, value = "", minutes = 3 }: { index?: number; value?: string; minutes?: number }) {
+function Desk({ index = 0, value = "", minutes = 3, onChange = () => undefined }: {
+  index?: number; value?: string; minutes?: number; onChange?: (value: string) => void;
+}) {
   return (
     <OralAnswerDesk
       index={index}
@@ -83,7 +89,7 @@ function Desk({ index = 0, value = "", minutes = 3 }: { index?: number; value?: 
       persona="helpful"
       minutes={minutes}
       value={value}
-      onChange={() => undefined}
+      onChange={onChange}
       onAdvance={() => undefined}
       onFinish={() => undefined}
     />
@@ -166,6 +172,138 @@ describe("hazırlık içi sözlü deneme: stüdyoyla aynı okuma payı", () => {
     render(<Desk />);
     expect(screen.getByText(oralReadPauseNote("session", 180))).toBeTruthy();
     expect(oralReadPauseNote("question", 45)).toBe("45 saniyelik cevap süren okuma payından sonra başlar.");
+  });
+});
+
+describe("Sözlü denemede mikrofonun açılması ve kapanması", () => {
+  const button = (name: string) => screen.getByRole("button", { name });
+  const mockMic = () => ({ cancel: vi.fn(), stop: vi.fn(async () => new Blob(["ses"])) });
+  const space = { code: "Space", key: " " };
+
+  it("odaktaki denetimin boşluk tuşunu tüketmez ve okuma süresini başlatmaz", () => {
+    render(<Desk value="Taslak" />);
+    for (const target of [...screen.getAllByRole("button"), screen.getByRole("textbox")]) {
+      target.focus();
+      expect(fireEvent.keyDown(target, space)).toBe(true);
+      expect(fireEvent.keyDown(window, space)).toBe(true);
+    }
+    expect(startRecording).not.toHaveBeenCalled();
+    expect(screen.getByTestId("oral-prep")).toBeTruthy();
+  });
+
+  it("sayfadaki yalın boşluk tek izin ister, tuş tekrarı ve hızlı ikinci dokunuş çift kayıt başlatmaz", async () => {
+    const permission = Promise.withResolvers<Recorder>();
+    startRecording.mockReturnValueOnce(permission.promise);
+    render(<Desk />);
+    for (const modifier of ["shiftKey", "altKey", "metaKey", "ctrlKey", "repeat", "isComposing"]) {
+      expect(fireEvent.keyDown(document.body, { ...space, [modifier]: true })).toBe(true);
+    }
+    expect(startRecording).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(document.body, space)).toBe(false);
+    fireEvent.click(button("Konuşarak cevapla"));
+    fireEvent.keyDown(window, space);
+    expect(startRecording).toHaveBeenCalledOnce();
+    await act(async () => permission.resolve(mockMic()));
+    expect(button("Kaydı bitir")).toBeTruthy();
+  });
+
+  it.each(["çıkış", "bitiş", "süre sonu", "soru", "takip", "dinle", "atla", "yazma", "pagehide", "arka plan"])(
+    "%s sonrasında gelen izni iptal eder", async reason => {
+      if (reason === "süre sonu") vi.useFakeTimers();
+      const permission = Promise.withResolvers<Recorder>();
+      const mic = mockMic();
+      startRecording.mockReturnValueOnce(permission.promise);
+      const view = render(<Desk value="Kısa" />);
+      fireEvent.click(button("Konuşarak cevapla"));
+      if (reason === "çıkış") view.unmount();
+      if (reason === "bitiş") fireEvent.click(button("Sınavı bitir"));
+      if (reason === "süre sonu") tick(180_000);
+      if (reason === "soru") view.rerender(<Desk index={1} />);
+      if (reason === "takip") {
+        fireEvent.click(button("Cevabı gönder"));
+        expect(screen.getByLabelText("Takip cevabın")).toBeTruthy();
+      }
+      if (reason === "dinle") fireEvent.click(button("Soruyu dinle"));
+      if (reason === "atla") fireEvent.click(button("Bilmiyorum"));
+      if (reason === "yazma") fireEvent.change(screen.getByLabelText("Cevabın"), { target: { value: "Yazdım" } });
+      if (reason === "pagehide") fireEvent(window, new Event("pagehide"));
+      if (reason === "arka plan") {
+        const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+        fireEvent(document, new Event("visibilitychange"));
+        fireEvent.click(button("Konuşarak cevapla"));
+        hidden.mockReturnValue(false);
+        fireEvent(document, new Event("visibilitychange"));
+      }
+      await act(async () => permission.resolve(mic));
+      expect(startRecording).toHaveBeenCalledOnce();
+      expect(mic.cancel).toHaveBeenCalledOnce();
+      expect(screen.queryByLabelText("Kaydı bitir")).toBeNull();
+      expect(transcribe).not.toHaveBeenCalled();
+    },
+  );
+
+  it("iptal edilen ilk iznin geç gelmesi yeni kaydı kapatmaz veya değiştirmez", async () => {
+    const pending = Promise.withResolvers<Recorder>();
+    const first = mockMic();
+    const second = mockMic();
+    startRecording.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(second);
+    transcribe.mockResolvedValueOnce("Yeni yanıt");
+    const onChange = vi.fn();
+    const view = render(<Desk />);
+    fireEvent.click(button("Konuşarak cevapla"));
+    view.rerender(<Desk index={1} onChange={onChange} />);
+    await act(async () => { fireEvent.click(button("Konuşarak cevapla")); });
+    await act(async () => pending.resolve(first));
+    expect(first.cancel).toHaveBeenCalledOnce();
+    expect(second.cancel).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(button("Kaydı bitir")); });
+    expect(second.stop).toHaveBeenCalledOnce();
+    expect(first.stop).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenCalledWith("Yeni yanıt");
+  });
+
+  it("arka planda etkin kaydı keser, dönüşte kullanıcı açana kadar dinlemez", async () => {
+    const mic = mockMic();
+    startRecording.mockResolvedValueOnce(mic);
+    render(<Desk />);
+    await act(async () => { fireEvent.click(button("Konuşarak cevapla")); });
+    expect(button("Kaydı bitir")).toBeTruthy();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    fireEvent(document, new Event("visibilitychange"));
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event("visibilitychange"));
+    expect(mic.cancel).toHaveBeenCalledOnce();
+    expect(button("Konuşarak cevapla")).toBeTruthy();
+    expect(startRecording).toHaveBeenCalledOnce();
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it("soru değişince önceki sesin geç gelen dökümünü yeni cevaba yazmaz", async () => {
+    const late = Promise.withResolvers<string>();
+    const onChange = vi.fn();
+    transcribe.mockReturnValueOnce(late.promise);
+    startRecording.mockResolvedValueOnce(mockMic());
+    const view = render(<Desk onChange={onChange} />);
+    await act(async () => { fireEvent.click(button("Konuşarak cevapla")); });
+    await act(async () => { fireEvent.click(button("Kaydı bitir")); });
+    expect(transcribe).toHaveBeenCalledOnce();
+    view.rerender(<Desk index={1} onChange={onChange} />);
+    expect(transcribe.mock.calls[0][1]?.aborted).toBe(true);
+    await act(async () => late.resolve("Önceki soru"));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("aynı soruda dökümü beklerken yazılan taslağın sonuna ekler", async () => {
+    const late = Promise.withResolvers<string>();
+    const onChange = vi.fn();
+    transcribe.mockReturnValueOnce(late.promise);
+    startRecording.mockResolvedValueOnce(mockMic());
+    const view = render(<Desk value="İlk" onChange={onChange} />);
+    await act(async () => { fireEvent.click(button("Konuşarak cevapla")); });
+    await act(async () => { fireEvent.click(button("Kaydı bitir")); });
+    view.rerender(<Desk value="İlk cümle" onChange={onChange} />);
+    await act(async () => late.resolve("ve devamı"));
+    expect(onChange).toHaveBeenCalledWith("İlk cümle ve devamı");
   });
 });
 

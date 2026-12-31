@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { openaiClient } from "@/lib/ai/openai-client";
+import { meteredChatClient } from "@/lib/billing/chat-usage";
 import { z } from "zod";
 import { creditRefusalResponse, errorResponse, withUser } from "@/lib/api/guards";
 import { blockedInputResponse, screenStudentInput } from "@/lib/ai/student-input-guard";
@@ -7,14 +7,15 @@ import { readTeacherDialogue } from "@/lib/teacher/dialogue-turn";
 import { characterShortLine, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { contentModel } from "@/lib/ai/model-router";
 import { runTeacherTutor } from "@/lib/ai/teacher-tutor-run";
-import { commitCredits, recordUsage, refundCredits, reserveCredits } from "@/lib/credits/service";
+import { releaseVerifiedCredits } from "@/lib/credits/settlement";
+import { commitCredits, reserveCredits } from "@/lib/credits/service";
 import { documentRunningHeaders, ensureCleanPages } from "@/lib/documents/clean-pages";
 import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import { env } from "@/lib/env";
 import { corePageRun } from "@/lib/learning/core-pages";
 import { oralTeacherStyleLine } from "@/lib/learning/oral-exam-chrome";
 import { studioTeacherSource } from "@/lib/learning/studio-teacher-source";
-import { pendingQuestion, qaAction, qaDirections, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
+import { formDirections, questionForm, nextRecallQuestion, oralAssessment, pendingQuestion, qaAction, qaContinue, qaDirections, qaReply, spokenReply } from "@/lib/learning/exam-voice-qa";
 import { prepLanguage } from "@/lib/learning/teacher-brain";
 import { loadStudentMemory, studentMemoryLines } from "@/lib/learning/student-memory";
 import { parseSessionMeta } from "@/lib/learning/teaching-standards";
@@ -23,6 +24,8 @@ import { citationMarker } from "@/lib/learning/tutor-reply";
 import { citationHref } from "@/lib/ai/chat-citations";
 
 const bodySchema = z.object({
+  operationId: z.string().uuid().optional(),
+  afterPause: z.boolean().optional(),
   prepId: z.string().uuid(),
   nodeId: z.string().uuid(),
   kind: z.enum(["qa", "oral"]),
@@ -43,8 +46,8 @@ const bodySchema = z.object({
 
 /** Konuşma dilinde kısa tur; ekran okuyucu ve ses için düz metin. */
 const VOICE_REPLY_MAX = 700;
-/** Sözlü sınav bu kadar öğretmen turundan sonra kapanır. */
-const ORAL_TURNS = 5;
+/** Açılıştan sonraki dört gerçek yanıt sınavı tamamlar. */
+const ORAL_ANSWERS = 4;
 
 /**
  * Sesli çalışma (3 Ekim 2026): hazırlık sohbetinin öğretmen motoru —
@@ -88,13 +91,36 @@ export async function POST(request: Request) {
   const dialogue = last ? readTeacherDialogue(last.content, history, "voice", !oral) : null;
   const action = qaAction(last?.content, dialogue);
   const previous = history.at(-1)?.role === "assistant" ? history.at(-1)?.content : undefined;
-  // "Tamam, devam et" bir cevap değil. Bekleyen soruyu değerlendirmeden ve
-  // yeni bir model turu satın almadan geri ver. Beklemede övgü veya puan yok.
-  if (!oral && action === "repeat") {
+  // Do not grade a pause, spend an oral turn on it, or buy an acknowledgement.
+  if (action === "pause") {
+    return NextResponse.json({
+      ok: true, done: false, pause: true, creditsUsed: 0,
+      reply: language === "en" ? "Take your time." : "Hazır olduğunda devam edebilirsin.",
+    });
+  }
+  if (parsed.data.afterPause && last && (dialogue?.cue === "resume" || qaContinue(last.content))) {
+    return NextResponse.json({
+      ok: true, done: false, resumed: true, creditsUsed: 0,
+      reply: language === "en" ? "Your turn." : "Sıra sende.",
+    });
+  }
+  // Skip only a pending question. A navigation command after an explanation
+  // resumes the exercise without marking the explanation as skipped.
+  if (action === "next") {
+    const meta = parseSessionMeta(node.session_meta);
+    const skipped = previous?.trim().endsWith("?") === true;
+    return NextResponse.json({
+      ok: true, done: false, skipped, creditsUsed: 0,
+      reply: nextRecallQuestion(history, meta?.topicTitle || parsed.data.topicLabel,
+        meta?.lessonSubtopics ?? [], language === "en"),
+    });
+  }
+  if (action === "repeat") {
     const prompt = history.slice().reverse().find(m => m.role === "assistant" && m.content.endsWith("?"));
     return NextResponse.json({
       ok: true, done: false, repeated: true, creditsUsed: 0,
-      reply: pendingQuestion(prompt?.content, parsed.data.topicLabel, language === "en"),
+      reply: oral && previous && !previous.endsWith("?") ? previous :
+        pendingQuestion(prompt?.content, parsed.data.topicLabel, language === "en"),
     });
   }
   if (!env.OPENAI_API_KEY) return errorResponse(503, "generation_failed");
@@ -135,8 +161,11 @@ export async function POST(request: Request) {
   const message = last?.content ?? opening;
 
   const turnLines = [
-    oral || (action !== "next" && action !== "hint") ? dialogue?.instruction : undefined,
-    oral ? undefined : qaDirections(action),
+    action !== "hint" ? dialogue?.instruction : undefined,
+    !oral || action === "hint" || action === "explain" ? qaDirections(action) : undefined,
+    !oral && (action === "ask" || action === "answer") ? formDirections(questionForm(
+      parseSessionMeta(node.session_meta)?.topicTitle || parsed.data.topicLabel, history, pages.slice(0, 3).map(p => p.text.slice(0, 1500)).join(" "),
+    )) : undefined,
     language === "en"
       ? "Reply only in spoken English. There is no visual board in this mode. Describe the relation aloud, without markup."
       : "Yalnız konuşma diliyle Türkçe yanıt ver. Bu modda görsel tahta yok. İlişkiyi sesle tarif et, kart veya işaretleme ekleme.",
@@ -149,7 +178,7 @@ export async function POST(request: Request) {
     service,
     userId,
     "VOICE_TURN",
-    `voice:${userId}:${parsed.data.nodeId}:${parsed.data.messages.length}:${crypto.randomUUID()}`,
+    `voice:${userId}:${parsed.data.nodeId}:${parsed.data.kind}:${parsed.data.operationId ?? crypto.randomUUID()}`,
   );
   if (!reservation.ok) {
     // Merkezi Kredi (3 Aralık 2026): sesli tur sohbet mesajı gibi 1 Kredi (`VOICE_TURN` → `chat_message`); paket
@@ -159,7 +188,8 @@ export async function POST(request: Request) {
 
   try {
     const outcome = await runTeacherTutor({
-      client: openaiClient({ apiKey: env.OPENAI_API_KEY }),
+      client: meteredChatClient(service, { apiKey: env.OPENAI_API_KEY, userId, actionCode: "VOICE_TURN",
+        operation: reservation.reservationId, reservationId: reservation.reservationId }),
       model,
       signal: request.signal,
       turnLines,
@@ -172,22 +202,15 @@ export async function POST(request: Request) {
       },
       history,
       message,
-      onUsage: (tokensIn, tokensOut) =>
-        recordUsage(service, {
-          userId,
-          actionCode: "VOICE_TURN",
-          model,
-          tokensIn,
-          tokensOut,
-          reservationId: reservation.reservationId,
-        }).then(() => undefined, () => undefined),
+      // Her üretim ve kontrolü istemci sınırında kaydettik. Toplamı tekrar yazma.
+      onUsage: async () => {},
     });
     if (!outcome.ok) {
-      await refundCredits(service, reservation.reservationId).catch(() => undefined);
+      const settlement = await releaseVerifiedCredits(service, userId, reservation.reservationId);
       console.error("voice_tutor_rejected", { reasons: outcome.reasons.slice(0, 4) });
-      return errorResponse(503, "generation_failed", { refunded: true });
+      return errorResponse(503, "generation_failed", { settlement, refunded: settlement === "refunded" });
     }
-    const teacherTurns = parsed.data.messages.filter((m) => m.role === "assistant").length + 1;
+    const oralDone = oral && oralAssessment(parsed.data.messages).answers >= ORAL_ANSWERS;
     const reply = (oral
       ? spokenReply(outcome.content)
       : qaReply(outcome.content, action, parsed.data.topicLabel, language === "en", previous)
@@ -209,14 +232,13 @@ export async function POST(request: Request) {
     await commitCredits(service, reservation.reservationId);
     return NextResponse.json({
       ok: true,
-      ...(dialogue?.cue === "pause" ? { pause: true } : {}),
       reply,
       ...(source ? { source } : {}),
-      done: oral && teacherTurns >= ORAL_TURNS,
+      done: oralDone,
     });
   } catch (error) {
-    await refundCredits(service, reservation.reservationId).catch(() => undefined);
+    const settlement = await releaseVerifiedCredits(service, userId, reservation.reservationId);
     console.error("voice_tutor_failed", { cause: error instanceof Error ? error.message.slice(0, 160) : "unknown" });
-    return errorResponse(502, "generation_failed", { refunded: true });
+    return errorResponse(502, "generation_failed", { settlement, refunded: settlement === "refunded" });
   }
 }

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 // language pack installation, voice session or automatic answer submission.
 type Recognition = {
   lang: string; processLocally: boolean; start(): void; abort(): void;
-  onresult?: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+  onresult?: (e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void;
   onerror?: () => void; onend?: () => void;
 };
 type LocalSpeech = {
@@ -14,7 +14,7 @@ type LocalSpeech = {
   available(options: { langs: string[]; processLocally: true }): Promise<string>;
 };
 
-export function LessonDictation({ draft, edit }: { draft: string; edit: (text: string) => void }) {
+export function LessonDictation({ draft, edit, search = false }: { draft: string; edit: (text: string) => void; search?: boolean }) {
   const turn = useRef<Recognition | null>(null);
   const deadline = useRef<number | undefined>(undefined);
   const [hint, setHint] = useState("");
@@ -48,14 +48,14 @@ export function LessonDictation({ draft, edit }: { draft: string; edit: (text: s
       setHint("");
       return;
     }
-    const unavailable = "Cihazda Türkçe dikte açılamadı. Yanıtını yazabilirsin.";
+    const unavailable = search ? "Cihazda Türkçe dikte açılamadı. Sınav adını yazabilirsin." : "Cihazda Türkçe dikte açılamadı. Yanıtını yazabilirsin.";
     const Speech = (window as Window & { SpeechRecognition?: LocalSpeech }).SpeechRecognition;
     if (!Speech?.available || !Speech.prototype || !("processLocally" in Speech.prototype)) return setHint(unavailable);
     let rec: Recognition;
     try { rec = new Speech(); } catch { return setHint(unavailable); }
     turn.current = rec;
     setActive(true);
-    setHint("Dinliyorum. Dökümü kontrol etmeden göndermeyeceğim.");
+    setHint(search ? "Sınavın adını söyle." : "Dinliyorum. Dökümü kontrol etmeden göndermeyeceğim.");
     function finish(message: string) {
       if (turn.current !== rec) return;
       window.clearTimeout(deadline.current);
@@ -71,6 +71,14 @@ export function LessonDictation({ draft, edit }: { draft: string; edit: (text: s
     }
     deadline.current = window.setTimeout(expire, 10_000);
     try {
+      // Some engines expose SpeechRecognition even without any audio input.
+      // Do not open the speech service in that case. No recording or permission prompt.
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        if (turn.current !== rec) return;
+        if (document.hidden || changed.current !== draft) return expire();
+        if (!devices.some(device => device.kind === "audioinput")) return finish(unavailable);
+      }
       if (await Speech.available({ langs: ["tr-TR"], processLocally: true }) !== "available") return finish(unavailable);
       if (turn.current !== rec) return;
       // An availability promise can settle before visibilitychange is dispatched.
@@ -84,12 +92,16 @@ export function LessonDictation({ draft, edit }: { draft: string; edit: (text: s
       rec.onresult = e => {
         if (turn.current !== rec) return;
         if (document.hidden) return expire();
-        const transcript = e.results?.[0]?.[0]?.transcript;
-        const words = typeof transcript === "string" ? transcript.trim() : "";
+        // One event can contain several segments. Losing the last one can invert
+        // the student's claim ("… değil"). Each segment's other entries are alternatives.
+        const segments = Array.from(e.results ?? []);
+        if (segments.some(segment => segment.isFinal === false)) return;
+        const parts = segments.map(segment => segment[0]?.transcript?.trim());
+        const words = parts.every(Boolean) ? parts.join(" ") : "";
         const merged = [draft, words].filter(Boolean).join(" ");
         if (!words || changed.current !== draft || merged.length > 600) return finish("Yazını korudum. Duyamadığım kısmı yazar mısın?");
         edit(merged);
-        finish("Duyduğumu yazdım. Düzeltip kendin gönderebilirsin.");
+        finish(search ? "Duyduğumu yazdım. Sınavı listeden seçebilirsin." : "Duyduğumu yazdım. Düzeltip kendin gönderebilirsin.");
       };
       rec.onerror = () => finish(unavailable);
       rec.onend = () => finish("Net duyamadım. Yazabilir veya yeniden deneyebilirsin.");
@@ -97,7 +109,7 @@ export function LessonDictation({ draft, edit }: { draft: string; edit: (text: s
     } catch { finish(unavailable); }
   }
   return <>
-    <button className="als-secondary min-h-11" type="button" onClick={dictate}>{active ? "Dikteyi iptal et" : "Sesle yaz · cihazda"}</button>
+    <button className="als-secondary min-h-11" type="button" onClick={dictate}>{active ? "Dikteyi iptal et" : search ? "Sesle ara · cihazda" : "Sesle yaz · cihazda"}</button>
     {hint && <small role="status">{hint}</small>}
   </>;
 }

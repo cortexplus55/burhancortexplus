@@ -1,3 +1,4 @@
+import { studyAvailabilitySchema } from "@/lib/learning/study-availability";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, withUser } from "@/lib/api/guards";
@@ -25,6 +26,7 @@ const prefsSchema = z.object({
 const bodySchema = z.object({
   prepId: z.string().uuid(),
   examDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  availability: studyAvailabilitySchema.nullable().optional(),
   dailyMinutes: z.number().int().min(5).max(480).optional(),
   studyDays: z.array(z.number().int().min(1).max(7)).min(1).max(7).optional(),
   hardTopics: z.array(z.string().min(1).max(120)).max(24).optional(),
@@ -69,11 +71,16 @@ export async function PATCH(request: Request) {
       : []);
   const existingPrefs = parseLearningPreferences(prep.learning_preferences);
   const nextPrefs = {
+    ...(prep.learning_preferences && typeof prep.learning_preferences === "object" ? prep.learning_preferences : {}),
     ...existingPrefs,
     ...(parsed.data.learningPreferences ?? {}),
   };
 
+  const saved = (prep.schedule_v2 as ScheduleBuildResult | null)?.availability ?? null;
+  const availabilityChanged = parsed.data.availability !== undefined &&
+    JSON.stringify(parsed.data.availability) !== JSON.stringify(saved);
   const scheduleChanged = Boolean(
+    availabilityChanged ||
     (parsed.data.examDate && parsed.data.examDate !== prep.exam_date) ||
       (parsed.data.dailyMinutes != null &&
         parsed.data.dailyMinutes !== prep.daily_minutes) ||
@@ -83,7 +90,8 @@ export async function PATCH(request: Request) {
   );
 
   let summary: string | null = null;
-  if (parsed.data.rebuildSchedule && scheduleChanged && prep.schedule_v2) {
+  if (availabilityChanged && !prep.schedule_v2) return errorResponse(409, "no_schedule_v2");
+  if ((parsed.data.rebuildSchedule || availabilityChanged) && scheduleChanged && prep.schedule_v2) {
     const previous = prep.schedule_v2 as ScheduleBuildResult;
     if (!previous?.sessions?.length) {
       return errorResponse(409, "no_schedule_v2");
@@ -103,6 +111,7 @@ export async function PATCH(request: Request) {
       userId,
       examDate: nextExamDate as string,
       dailyMinutes: nextDaily,
+      availability: parsed.data.availability,
       studyDays: nextStudyDays,
       topics,
       previous,

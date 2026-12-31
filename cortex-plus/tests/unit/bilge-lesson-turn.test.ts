@@ -55,3 +55,18 @@ describe("Sesli derste örnekten yeni adıma", () => {
     }
   });
 });
+
+it("4.7 • aynı konuyu gerekçesi onaylanan öğrenciye tekrar sormaz, tahmini kavrama saymaz", () => {
+  const history: VoiceHistoryTurn[] = [
+    { role: "assistant", text: "Sabit hacimde kütle artarsa yoğunluk ne olur?" },
+    { role: "user", text: "Yoğunluk artar çünkü aynı hacimde daha fazla kütle var." },
+    { role: "assistant", text: "Doğru, hacim sabitken kütleyle birlikte artar." },
+  ];
+  const ask = (rows: VoiceHistoryTurn[]) => messages("Yoğunluğu anlat.", rows).at(-2)?.content;
+  expect(ask(history)).toContain("yeniden soru sorma");
+  for (const text of ["Devam et.", "Anladım.", "Galiba yoğunluk artar çünkü kütle artıyor.", "Artar."]) {
+    expect(ask([history[0], { role: "user", text }, history[2]])).toContain("tek kısa davet sorusu");
+  }
+  expect(ask([history[0], history[1], {role:"assistant", text:"Doğru değil."}])).toContain("tek kısa davet sorusu");
+  expect(messages("Mitozu anlat.", history).at(-2)?.content).toContain("tek kısa davet sorusu");
+});

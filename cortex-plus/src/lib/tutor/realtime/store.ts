@@ -21,6 +21,7 @@ import {
 */
 
 export type RealtimeSessionState = {
+  consent?: import("./retention").Consent;
   id: string;
   userId: string;
   /**
@@ -37,8 +38,15 @@ export type RealtimeSessionState = {
   connectedAt: number | null;
   status: "active" | "ended";
   minutes: MinuteCharge[];
+  /** İzin dönmeden iptal edilen son dakika. İade teyidine kadar yalnız kapalı oturumda kalır. */
+  undeliveredMinute?: number;
+  /** Defteri çağırmadan önce yazılır. Yanıt alınamazsa aynı anahtar kapanışta aranır. */
+  pendingDebit?: number;
+  /** Sunucu teslim izni verdi, istemciden ilk etkinlik henüz gelmedi. */
+  awaitingActivity?: number;
   /** Yalnız yeni ücretli ve kurucu oturumlar. Yoksa eski sekme veya hediye süresi işler. */
   activity?: ActiveVoiceClock;
+  maxPaidMinutes?: number;
   /** Kurucu / yönetici: dakika 0 Kredi düşer (SQL). */
   exempt: boolean;
   /** Son kesintiden sonraki bakiye (uyarı için); bilinmiyorsa null. */
@@ -52,6 +60,7 @@ export type RealtimeSessionState = {
   engine?: "text";
   /** Sistem yönergesi (oturum açılırken bir kez kurulur; turda yeniden okunmaz). */
   instructions?: string;
+  knownLevel?: boolean;
   /** Sohbetin kayıtlı son mesajları: modele yalnız geçmiş mesaj olarak gider. */
   seedHistory?: { role: "user" | "assistant"; text: string }[];
   /** Açılış selamı (modelsiz, sabit). */

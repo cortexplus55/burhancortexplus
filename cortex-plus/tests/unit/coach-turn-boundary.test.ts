@@ -2,11 +2,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/learning/exam-prep/coach/route";
 
 const h = vi.hoisted(() => ({
-  model: vi.fn(), commit: vi.fn(), refund: vi.fn(), screen: vi.fn(),
+  turn: vi.fn(), rpc: vi.fn(), context: vi.fn(), model: vi.fn(), commit: vi.fn(), refund: vi.fn(), screen: vi.fn(),
   prepId: "11111111-1111-4111-8111-111111111111", nodeId: "22222222-2222-4222-8222-222222222222",
 }));
 vi.mock("@/lib/api/guards", () => ({
-  withUser: async () => ({ ok: true, ctx: { userId: "student", service: { from: () => ({
+  withUser: async () => ({ ok: true, ctx: { userId: "student", service: { rpc:h.rpc, from: () => ({
     select() { return this; }, eq() { return this; },
     maybeSingle: async () => ({ data: { id: h.prepId, title: "Ders", exam_type: "test" } }),
   }) } } }),
@@ -72,4 +72,38 @@ it("üretim sırasında iptal edilirse ayırmayı geri bırakır", async () => {
   expect((await post([message("Bir ipucu ver")], abort.signal)).status).toBe(499);
   expect(h.refund).toHaveBeenCalledWith(expect.anything(), "r1");
   expect(h.commit).not.toHaveBeenCalled();
+});
+
+vi.mock("@/lib/learning/mock-exam/coach", () => ({ reviewCoachContext: h.context }));
+vi.mock("@/lib/learning/mock-exam/review-thread", () => ({ beginReviewTurn: h.turn }));
+const askReview = () => POST(new Request("https://local.test/", {
+  method:"POST", body:JSON.stringify({prepId:h.prepId, review:{examId:h.nodeId, questionId:h.nodeId, reviewId:h.nodeId},
+    requestId:h.nodeId, messages:[message("Neden 10 değil? Yeni bir örnek ver.")]}),
+}));
+const current = {thread:"attempt:q3:", item:"20 sayısının asal çarpanı, seçim 10, anahtar 5", search:"20",topic:"Çarpanlar"};
+
+it("K029 · kayıt ile tahsilat tek işlem, yanıt kaybında aynı kayıt döner", async () => {
+  h.context.mockResolvedValue(current);
+  h.turn.mockResolvedValueOnce({ok:true,result:null}).mockResolvedValueOnce({ok:true,result:{content:answer.data.reply}});
+  // Lost RPC result: neither a second commit nor a blind refund is safe.
+  h.rpc.mockResolvedValueOnce({error:{code:"offline"}});
+  expect((await askReview()).status).toBe(503);
+  expect(h.model.mock.calls[0][0].userPrompt).toContain(current.item);
+  expect(h.model.mock.calls[0][0].idempotencyKey).toBe("chat:"+h.nodeId);
+  expect(h.rpc).toHaveBeenCalledWith("complete_chat_operation",expect.objectContaining({
+    p_operation_id:h.nodeId,p_user_id:"student",p_reservation_id:"r1",p_user_message:"Neden 10 değil? Yeni bir örnek ver.",
+  }));
+  expect(await (await askReview()).json()).toMatchObject({reply:answer.data.reply,creditsUsed:0});
+  expect(h.model).toHaveBeenCalledTimes(1);
+  expect(h.rpc).toHaveBeenCalledTimes(1);
+  expect(h.commit).not.toHaveBeenCalled();
+  expect(h.refund).not.toHaveBeenCalled();
+});
+
+it("K029 · öğretmen çalışırken soru değişirse eski yanıtı yazmaz", async () => {
+  h.context.mockResolvedValueOnce(current).mockResolvedValueOnce({...current,thread:"attempt:fixed:"});
+  h.turn.mockResolvedValueOnce({ok:true,result:null});
+  expect((await askReview()).status).toBe(409);
+  expect(h.rpc).not.toHaveBeenCalled();
+  expect(h.refund).toHaveBeenCalledTimes(1);
 });

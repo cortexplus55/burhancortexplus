@@ -382,7 +382,7 @@ function settledCheck(check: CheckBlockV3["check"]): CheckBlockV3["check"] {
     if (mismatch) next = { ...next, answerIndex: mismatch.expectedIndex };
     const review = next.review;
     if (review?.options && typeof review.answerIndex === "number") {
-      const reviewMismatch = explanationAnswerMismatch({ options: review.options, keyed: [review.answerIndex], explanation: review.explanation });
+      const reviewMismatch = explanationAnswerMismatch({ prompt: review.prompt, options: review.options, keyed: [review.answerIndex], explanation: review.explanation });
       if (reviewMismatch) next = { ...next, review: { ...review, answerIndex: reviewMismatch.expectedIndex } };
     }
   }

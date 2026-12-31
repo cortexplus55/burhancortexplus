@@ -343,3 +343,134 @@ html:not(.cx-native) .cp-sor-root > .cp-sor-bottomnav[data-cp-design] { font-fam
     text-align: center;
   }
 }
+
+/* Liste sayfalarında yalnız içerik alanı kayar. Alt menü ayrı bir satırda kalır. */
+@media screen and (max-width:767px) and (min-height:520px) {
+  .cp-sor-root:has(> .cp-sor-bottomnav):has(> .cp-sor-main :is(
+    [data-cp-screen="12"], [data-cp-screen="24"], [data-cp-screen="40"], [data-cp-screen="55"],
+    [data-cp-screen="58"], [data-cp-screen="60"], [data-cp-screen="63"], [data-cp-screen="64"],
+    [data-cp-screen="68"], [data-cp-screen="122"], [data-cp-screen="124"], [data-cp-screen="129"], [data-cp-screen="132"]
+  )) {
+    height:100dvh;
+    min-height:0;
+    > .cp-sor-main {
+      min-height:0;
+      flex:1 1 auto;
+      overflow-y:auto;
+      scroll-padding-block:10px;
+    }
+    > .cp-sor-bottomnav { flex-shrink:0; }
+  }
+}
+
+/* Büyük yazıda sabit yazma alanı ilk ders seçeneklerini kapatmasın.
+   Yalnız eski başlangıç ekranı. Mesajlı konuşma ve LessonV3 kendi düzeninde. */
+@media screen and (max-width: 767px) {
+  .cp-sor-view[data-cp-screen="5"]:has(> .cp-sor-hero--rich) {
+    container: first-question / inline-size;
+    overflow-y: auto;
+  }
+  [data-cp-screen="5"] .cp-sor-controls .cp-tutor-mode {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  @container first-question (width < 16rem) {
+    [data-cp-screen="5"] .cp-first-step-core {
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    [data-cp-screen="5"] .cp-first-step-card .cp-first-step-core-title { text-align: center; }
+    [data-cp-screen="5"] .cp-sor-controls .cp-tutor-mode {
+      padding-inline: 4px;
+      scroll-padding-inline: 4px;
+    }
+    html .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-view[data-cp-screen="5"] .cp-sor-hero--rich {
+      flex: none;
+      overflow: visible;
+      padding-bottom: 16px;
+      scroll-padding-bottom: 0;
+    }
+    html .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-view[data-cp-screen="5"] .cp-sor-composer-zone {
+      position: relative;
+      inset: auto;
+      width: calc(100% - 32px);
+      translate: none;
+      margin: 0 auto 16px;
+      transition: none;
+      transform: none;
+      box-shadow: none;
+    }
+    html .cp-sor-root:not(.cp-sor-root--exam) .cp-sor-view[data-cp-screen="5"] .cp-sor-composer-zone::before { content: none; }
+  }
+
+  [data-cp-screen="12"] .cx-thist-group-toggle { flex-wrap: wrap; }
+  [data-cp-screen="12"] .cx-thist-group-title { flex-basis: min(6rem, 70%); }
+  [data-cp-screen="12"] .cx-hgroup-date { margin-inline-start: auto; }
+  [data-cp-screen="12"] :is(.cx-thist-group-title, .cx-thist-link) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: max(1.4em, 24px);
+  }
+  .cx-call[data-cp-screen="18"] .cx-lesson-point { flex-wrap: wrap; gap: 6px; }
+  .cx-call[data-cp-screen="18"] .cx-lesson-point > span { flex: 1 1 8rem; }
+  .cx-call[data-cp-screen="18"] .cx-lesson-point :is(small,b) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cx-call[data-cp-screen="18"] .cx-lesson-point b {
+    max-height: 2lh;
+    overflow-y: auto;
+  }
+  .cx-call[data-cp-screen="18"] .cx-lesson-point button:last-child { margin-inline-start: auto; }
+
+  /* Konu adı ve kredi tutarı tam okunsun. Yer yettiğinde tek satır korunur. */
+  .cp-prep-layout[data-cp-screen="31"] { container: prep-home / inline-size; }
+  @container prep-home (width < 16rem) {
+    .cp-prep-layout[data-cp-screen="31"] .cp-path-next .cp-path-next-title {
+      display: block;
+      overflow: visible;
+      -webkit-line-clamp: unset;
+    }
+    .cp-prep-layout[data-cp-screen="31"] .cp-path-next .cp-path-next-actions > .cp-step-actions {
+      flex-wrap: wrap;
+    }
+    .cp-prep-layout[data-cp-screen="31"] .cp-path-next .cp-step-actions > .cp-exam-continue {
+      min-width: min-content;
+      height: auto;
+      white-space: normal;
+      overflow: visible;
+    }
+    .cp-prep-layout[data-cp-screen="31"] .cp-path-next .cp-step-actions > .cp-step-skip { flex-grow: 1; }
+    .cp-prep-layout[data-cp-screen="31"]:has(> .cp-prep-actions) .cp-path-jump {
+      max-width: calc(50% - 20px);
+      padding-inline: 5px;
+    }
+    .cp-prep-layout[data-cp-screen="31"] > .cp-prep-actions {
+      min-height: max(44px, 3.4rem);
+      padding-inline-start: 50%;
+    }
+    .cp-prep-layout[data-cp-screen="31"] .cp-prep-tools-open { padding-inline: 5px; }
+  }
+
+  /* Tekrarın kendi 52 px kuralını koru. Bağımsız kartta da hedef en az 44 px. */
+  :where([data-cp-screen="46"]) .cp-exam-continue,
+  :where([data-cp-screen="97"]) .tf-focus-next { min-height: 44px; }
+  [data-cp-screen="57"] .cp-prep-card-foot { flex-wrap: wrap; }
+  [data-cp-screen="57"] :is(.cp-my-preps-new,.cp-prep-card-go.is-glass) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .cp-pod[data-cp-design] .cp-pod-retry { min-height: 44px; flex-shrink: 0; }
+  .cx-page[data-cp-screen="122"] .cp-set-hero-text > :is(strong,span:not(.cp-set-hero-plan)) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media screen and (max-width: 359px) {
+  .cx-page[data-cp-screen="122"] .cp-set-hero-text { flex-basis: min(100%, 6rem); }
+}
+@media screen and (max-width: 320px) and (max-height: 600px) {
+  /* Odak ortalanırken Başla düğmesinin üstü başlık çubuğuna girmesin. */
+  .cp-sor-view[data-cp-screen="5"] .cp-sor-hero--rich > .cp-sor-start { scroll-margin-top: 44px; }
+}

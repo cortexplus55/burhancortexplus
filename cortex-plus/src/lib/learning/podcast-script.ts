@@ -261,3 +261,15 @@ export function formatClock(ms: number): string {
   const seconds = total % 60;
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
+
+/** Optional listening pause, never a new generation format or a scored quiz. */
+export function recallBreaks(chapters:PodcastChapter[]) {
+  const lines = flattenLines(chapters);
+  return new Set(lines.flatMap((line,i)=>{
+    const answer = lines[i+1];
+    if (!answer || answer.chapterIndex!==line.chapterIndex || answer.beat==="ask") return [];
+    if (line.beat==="ask" && answer.beat==="reveal") return [i];
+    return line.speaker==="kerem" && answer.speaker==="ada" && /[?？]$/.test(line.text.trim())
+      && !/[?？]$/.test(answer.text.trim()) ? [i] : [];
+  }));
+}

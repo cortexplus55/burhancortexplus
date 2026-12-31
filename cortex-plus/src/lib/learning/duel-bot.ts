@@ -1,4 +1,4 @@
-import { DUEL_SECONDS, questionPoints, scoreDuel, type DuelAnswer, type DuelQuestion } from "@/lib/learning/duel";
+import { compareDuel, DUEL_SECONDS, questionPoints, scoreDuel, type DuelAnswer, type DuelQuestion } from "@/lib/learning/duel";
 
 /**
  * Bot rakip (29 Ekim 2026). Düello yalnız eşzamansızdı: arkadaş gelene kadar öğrenci tek başına
@@ -105,6 +105,7 @@ export type HeadToHead = {
 /** Sonuç ekranındaki kafa kafaya tablo. Öğrencinin puanı sunucudan gelir; botunki tur kaydından. */
 export function headToHead(input: {
   studentScore: number;
+  studentCorrect: number;
   studentAnswers: readonly DuelAnswer[];
   correctIndexes: readonly number[];
   bot: { score: number; steps: readonly BotStep[] };
@@ -118,7 +119,11 @@ export function headToHead(input: {
   const studentTimes = rows.map((row) => row.studentMs).filter((ms): ms is number => ms != null);
   const studentAvgMs = studentTimes.length ? Math.round(studentTimes.reduce((sum, ms) => sum + ms, 0) / studentTimes.length) : null;
   const botAvgMs = input.bot.steps.length ? Math.round(input.bot.steps.reduce((sum, step) => sum + step.ms, 0) / input.bot.steps.length) : 0;
-  const winner = input.studentScore > input.bot.score ? "student" : input.studentScore < input.bot.score ? "bot" : "tie";
+  const difference = compareDuel(
+    { correct: input.studentCorrect, score: input.studentScore },
+    { correct: input.bot.steps.filter(step => step.correct).length, score: input.bot.score },
+  );
+  const winner = difference < 0 ? "student" : difference > 0 ? "bot" : "tie";
   const headline = winner === "student" ? "Kazandın! 🏆" : winner === "bot" ? "Bu sefer bot önde" : "Berabere";
   return { winner, headline, rows, studentAvgMs, botAvgMs };
 }

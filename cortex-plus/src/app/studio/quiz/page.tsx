@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { QuizStudio } from "@/components/learning/studio/quiz-studio";
 import { readStudioTopics, topicsDisplayLabel } from "@/lib/learning/studio-topics";
 import { getCreditCost } from "@/lib/credits/rules";
@@ -20,7 +21,7 @@ export default async function QuizStudioPage({
   const params = await searchParams;
   const [creditCost, documents, conversation, sik] = await Promise.all([
     getCreditCost("QUIZ_GENERATE"),
-    loadCompletedDocumentOptions(supabase, user.id),
+    loadCompletedDocumentOptions(supabase, user.id, undefined, params.documentId),
     // Sesli görüşme sonu kısayolu (4 Aralık 2026): sorular bu sohbetin metninden.
     studioConversationOption(supabase, user.id, params.sohbet),
     // P10 (ui.v2.sik): şıklar tek bileşen görünümü.
@@ -30,6 +31,7 @@ export default async function QuizStudioPage({
     params.documentId && documents.some((d) => d.id === params.documentId)
       ? params.documentId
       : null;
+  if (params.documentId && !initialDocumentId) notFound();
   const initialTopics = readStudioTopics(params.topics);
   return (
     <UiScope keys={sik ? ["sik"] : []}>

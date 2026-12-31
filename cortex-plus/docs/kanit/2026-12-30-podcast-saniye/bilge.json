@@ -1,0 +1,86 @@
+[
+  {
+    "before": true,
+    "width": 360,
+    "theme": "light",
+    "font": "16px",
+    "afterLogin": 7.074,
+    "paused": 7.23824,
+    "afterQuestion": 0.0,
+    "seekable": 1.0,
+    "rate": 1.0,
+    "deltaMs": 7238.24
+  },
+  {
+    "before": false,
+    "width": 360,
+    "theme": "light",
+    "font": "16px",
+    "afterLogin": 7.076,
+    "paused": 7.207756,
+    "afterQuestion": 7.20325,
+    "seekable": 1.0,
+    "rate": 1.0,
+    "deltaMs": 4.506
+  },
+  {
+    "before": false,
+    "width": 390,
+    "theme": "dark",
+    "font": "20px",
+    "afterLogin": 7.127,
+    "paused": 7.350784,
+    "afterQuestion": 7.350512,
+    "seekable": 1.0,
+    "rate": 1.0,
+    "deltaMs": 0.272
+  },
+  {
+    "before": false,
+    "width": 430,
+    "theme": "light",
+    "font": "16px",
+    "afterLogin": 7.116,
+    "paused": 7.49505,
+    "afterQuestion": 7.494787,
+    "seekable": 1.0,
+    "rate": 1.0,
+    "deltaMs": 0.263
+  },
+  {
+    "before": false,
+    "width": 360,
+    "theme": "dark",
+    "font": "16px",
+    "afterLogin": 7.095,
+    "paused": 7.334745,
+    "afterQuestion": 7.335075,
+    "seekable": 1.0,
+    "rate": 1.0,
+    "deltaMs": 0.33
+  },
+  {
+    "before": false,
+    "width": 390,
+    "theme": "light",
+    "font": "20px",
+    "afterLogin": 7.141,
+    "paused": 7.259971,
+    "afterQuestion": 7.259786,
+    "seekable": 1.0,
+    "rate": 1.0,
+    "deltaMs": 0.185
+  },
+  {
+    "before": false,
+    "width": 430,
+    "theme": "dark",
+    "font": "16px",
+    "afterLogin": 7.071,
+    "paused": 7.165206,
+    "afterQuestion": 7.165205,
+    "seekable": 1.0,
+    "rate": 1.0,
+    "deltaMs": 0.001
+  }
+]

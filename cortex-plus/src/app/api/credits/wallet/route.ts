@@ -1,4 +1,7 @@
+import { studentLedger } from "@/lib/credits/ledger-status";
 import { NextResponse } from "next/server";
+import { creditTariff } from "@/lib/credits/tariff";
+import { loadCreditForecast } from "@/lib/credits/forecast-server";
 import { withUser } from "@/lib/api/guards";
 import { readCreditWallet } from "@/lib/credits/service";
 import { freePreview } from "@/lib/billing/free-preview";
@@ -6,7 +9,7 @@ import { ensureFreeDailyCredits, freeDailySummaryFlag } from "@/lib/credits/free
 import { requestDeviceHash } from "@/lib/abuse/device-id";
 import { hashIp, requestIp } from "@/lib/abuse/record";
 import { grantWelcomeWithNotice, shouldTryLazyWelcome } from "@/lib/credits/welcome";
-import { LEDGER_ENTRY_TYPES, ledgerEntriesFromRows, type LedgerRow, type WalletSummary } from "@/lib/credits/wallet-view";
+import { LEDGER_ENTRY_TYPES, type LedgerRow, type WalletSummary } from "@/lib/credits/wallet-view";
 
 export const dynamic = "force-dynamic";
 
@@ -63,14 +66,16 @@ export async function GET(request: Request) {
 
     const { data: rows, error } = await service
       .from("credit_ledger")
-      .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, metadata")
+      .select("id, created_at, entry_type, delta, amount, feature_key, action_code, idempotency_key, reference_id, metadata")
       .eq("user_id", userId)
       .in("entry_type", [...LEDGER_ENTRY_TYPES])
       .order("created_at", { ascending: false })
       .limit(20);
     // Defter okunamazsa havuzlar yine gösterilir; pencere "son işlemler okunamadı" der.
-    const ledger = error ? null : ledgerEntriesFromRows((rows ?? []) as LedgerRow[]);
-    return NextResponse.json({ wallet: summary, ledger, welcomeGranted }, { headers: NO_STORE });
+    const ledger = error ? null : await studentLedger(service, userId, (rows ?? []) as LedgerRow[]);
+    const forecast = unlimited ? null : await loadCreditForecast(service, userId);
+    if (!unlimited && (forecast?.tariff ?? await creditTariff(service, userId)) === "v2") summary.tariff = "v2";
+    return NextResponse.json({ wallet: summary, ledger, welcomeGranted, ...(forecast ? { forecast } : {}) }, { headers: NO_STORE });
   } catch {
     return NextResponse.json({ error: "Kredi bilgisi şu an okunamadı." }, { status: 503, headers: NO_STORE });
   }

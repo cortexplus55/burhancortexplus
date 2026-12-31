@@ -20,12 +20,22 @@ export type DuelAnswer = { choice: number | null; ms: number };
 export function duelRules(count: number = DUEL_QUESTIONS): string[] {
   return [
     `Her biri için ${DUEL_SECONDS} saniyede ${count} soru yanıtla.`,
-    `Her doğru cevap ${BASE_POINTS} puan, hızına göre en fazla ${MAX_SPEED_BONUS} ek puan. Son turda puanlar ikiye katlanır.`,
+    `Her doğru cevap ${BASE_POINTS} puan, hızına göre en fazla ${MAX_SPEED_BONUS} ek puan. Son turda puanlar ikiye katlanır. Sıralamada önce doğru sayısı, eşitlikte puan belirleyicidir.`,
     "Bağlantıyı bir arkadaşına gönder; oynamak için hesap gerekmiyor.",
   ];
 }
 
 export const DUEL_RULES = duelRules();
+
+type Standing = { correct: number; score: number };
+/** Higher accuracy always wins. Speed and the last-question bonus only break ties. */
+export function compareDuel(a: Standing, b: Standing) {
+  return b.correct - a.correct || b.score - a.score;
+}
+
+export function duelRank(rows: readonly Standing[], target: Standing) {
+  return 1 + rows.filter(other => compareDuel(other, target) < 0).length;
+}
 
 /** Tek doğrulu, 4 ya da 5 şıklı (öğrencinin sınav biçimi) sorulara çevirir; uymayanı atar. */
 export function toDuelQuestions(

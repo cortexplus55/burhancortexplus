@@ -76,3 +76,13 @@ it("PDF komutu belge kimliği olmadan geçmişe düşmez, belgeyle tek set tesli
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual(fromPdf);
 });
+
+it("fiyat değiştiğinde eski onayla yeniden denetmez ve yeni onay ister", async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ code: "price_changed" }, { status: 409 }));
+  vi.stubGlobal("fetch", fetch);
+  const { result } = renderHook(() => useTeacherDeck());
+  await act(async () => { await result.current.start({ ...input, approvedCredits: 2 }); });
+  expect(result.current.state).toMatchObject({ status: "error", message: expect.stringContaining("ücreti değişti") });
+  expect(result.current.retry).toBeUndefined();
+  expect(fetch).toHaveBeenCalledOnce();
+});

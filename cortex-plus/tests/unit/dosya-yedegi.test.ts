@@ -177,10 +177,39 @@ describe("dosya yedeği", () => {
     }
   });
 
+  it("9.9 · eski anlık kopyadan hesap geri gelirken sonraki silme ve diğer kullanıcı korunur", async () => {
+    await yedekle({ ...ortak(), simdi: () => "2026-12-17T00:00:00Z" });
+    const son = path.join(hedef, "son");
+    depo.koy("kullanici-1/belge-d/yeni.pdf", "sonradan eklenen dosya");
+    depo.dosyalar.delete("documents/kullanici-1/belge-b/slayt.pdf");
+    await yedekle({ ...ortak(), hedef: son, simdi: () => "2026-12-19T00:00:00Z" });
+    const bos = sahteDepo();
+    const bosAdres = await bos.ac();
+    try {
+      const dene = { ...ortak(), adres: bosAdres, kullanici: "kullanici-1", guncel: son };
+      await expect(geriYukle({ ...dene, guncel: undefined })).rejects.toThrow("güncel");
+      await expect(geriYukle({ ...dene, guncel: hedef })).rejects.toThrow("daha yeni");
+      await expect(geriYukle({ ...dene, guncel: path.join(hedef, "yok") })).rejects.toThrow("liste");
+      expect(bos.dosyalar.size).toBe(0);
+      expect(await geriYukle(dene)).toEqual({ yuklenen: 1 });
+      expect([...bos.dosyalar.keys()]).toEqual(["documents/kullanici-1/belge-a/not.pdf"]);
+      await expect(geriYukle(dene)).rejects.toThrow("HTTP 409");
+      expect(await geriYukle({ ...dene, kullanici: "kullanici-2" })).toEqual({ yuklenen: 1 });
+      expect(bos.dosyalar.size).toBe(2);
+      depo.koy("kullanici-1/belge-a/not.pdf", "değişen metin", "2026-12-20T00:00:00Z");
+      await yedekle({ ...ortak(), hedef: son, simdi: () => "2026-12-20T00:00:00Z" });
+      expect(await geriYukle(dene)).toEqual({ yuklenen: 0 });
+    } finally {
+      await bos.kapat();
+    }
+  });
+
   it("anahtar başlıkları ve seçenekler", () => {
     expect(yetkiBasliklari("sb_secret_x")).toEqual({ apikey: "sb_secret_x" });
     expect(yetkiBasliklari("eyJabc")).toEqual({ apikey: "eyJabc", Authorization: "Bearer eyJabc" });
     expect(secenekler(["yedekle", "--hedef", "D:/yedek"])).toMatchObject({ komut: "yedekle", kova: "documents", hedef: "D:/yedek" });
+    expect(secenekler(["geri-yukle","--hedef","eski","--guncel","son","--kullanici","a"]))
+      .toMatchObject({ hedef:"eski", guncel:"son", kullanici:"a" });
     expect(() => secenekler(["sil", "--hedef", "x"])).toThrow();
     expect(() => secenekler(["yedekle"])).toThrow("--hedef");
     expect(() => secenekler(["yedekle", "--hedef", "x", "--kova", "../y"])).toThrow();
@@ -192,5 +221,53 @@ describe("dosya yedeği", () => {
     expect(kaynak.match(/method: "POST"/g)).toHaveLength(2); // liste + yerel geri yükleme
     expect(kaynak).not.toMatch(/method: "(DELETE|PUT|PATCH)"/);
     expect(kaynak.indexOf("yerelAdresMi(adres)) throw")).toBeGreaterThan(0);
+  });
+});
+
+describe("K096 · yazmadan önce ve teslimden sonra doğrulama", () => {
+  it("son dosya bozuksa ilk dosyayı da yazmaz", async () => {
+    await yedekle(ortak());
+    await writeFile(path.join(hedef, "documents/kullanici-2/belge-c/foto.pdf"), "bozuk");
+    depo.dosyalar.clear();
+    await expect(geriYukle(ortak())).rejects.toThrow("bozuk");
+    expect(depo.dosyalar.size).toBe(0);
+  });
+
+  it("boş veya okunamayan yedek dizinini doğrulanmış gibi göstermez", async () => {
+    await expect(dogrula(ortak())).rejects.toThrow("liste");
+    await writeFile(path.join(hedef, "documents.manifest.json"), "{");
+    await expect(dogrula(ortak())).rejects.toThrow("liste");
+    await expect(yedekle(ortak())).rejects.toThrow("liste");
+  });
+
+  it.each(["takenAt", "removedAt"])("bozuk %s tarihini etkin dosya olarak yorumlamaz", async field => {
+    await yedekle(ortak());
+    const yol = path.join(hedef, "documents.manifest.json");
+    const liste = JSON.parse(await readFile(yol, "utf8"));
+    if (field === "takenAt") liste.takenAt = 0;
+    else liste.files[0].removedAt = 0;
+    await writeFile(yol, JSON.stringify(liste));
+    depo.dosyalar.clear();
+    await expect(geriYukle(ortak())).rejects.toThrow("geçersiz");
+    expect(depo.dosyalar.size).toBe(0);
+  });
+
+  it("depo yazmayı onaylasa da geri okunan içerik tutmuyorsa başarı bildirmez", async () => {
+    await yedekle(ortak());
+    depo.dosyalar.clear();
+    const yol = "documents/kullanici-1/belge-a/not.pdf";
+    const server = createServer((req, res) => {
+      req.resume();
+      if (req.method === "POST") res.writeHead(200).end("{}");
+      else if (req.url?.endsWith(yol)) res.writeHead(200).end("yanlış içerik");
+      else res.writeHead(404).end();
+    });
+    try {
+      await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+      const local = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+      await expect(geriYukle({ ...ortak(), adres:local })).rejects.toThrow("doğrulanamadı");
+    } finally {
+      server.close();
+    }
   });
 });

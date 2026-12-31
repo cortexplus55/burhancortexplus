@@ -31,7 +31,7 @@ import {
   RESTUDY_STEP_LABEL,
 } from "@/lib/learning/free-restudy";
 import { PREVIOUS_SETS_NOTE, PREVIOUS_SETS_TITLE, previousSetLine, regenerateLabel } from "@/lib/learning/regenerate-copy";
-import { examPrepPreviousSetHref } from "@/lib/learning/exam-prep-hrefs";
+import { examPrepHomeHref, examPrepNodeHref, examPrepPreviousSetHref } from "@/lib/learning/exam-prep-hrefs";
 import Link from "next/link";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 import { EmojiIcon, EmojiLabel } from "@/components/ui/emoji-label";
@@ -89,6 +89,11 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
   const freeRestudy = FREE_RESTUDY_KINDS.has(kind) && kind !== "lesson";
   // Çözülen soru 0 (1 Aralık 2026): yüzde ve "x/y" yok; "Soru çözülmedi". Podcast'te satır yok (dinleme).
   const unmeasuredLine = unmeasuredResultLine(kind, score.total);
+  const recap = payload.type === "lesson" && score.total > 0 && life.lessonRevisitItems?.length
+    ? life.lessonRevisitItems : null;
+  const planHref = examPrepHomeHref(prepId);
+  // Yalnız etiket değişir. İlerleme adresi her zaman bitirme yanıtından gelir.
+  const nextLesson = recap && life.readyLessonId && nextHref === examPrepNodeHref(prepId, life.readyLessonId);
   return (
     <>
       {stage === "result" && gainOpen && topicGain ? <TopicGainCard gain={topicGain} nextHref={nextHref} /> : null}
@@ -210,8 +215,10 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
                 ))}
             </ul>
           ) : null}
-          {payload.type === "lesson" && score.total > 0 && life.lessonRevisitItems?.length ? (
-            <LessonRevisit items={life.lessonRevisitItems} language={life.language} />
+          {recap ? (
+            <LessonRevisit key={attemptId ?? "local"} items={recap} language={life.language} result
+              planHref={!nextLesson && nextHref !== planHref && !restudyNextHref ? planHref : undefined}
+              completed={attemptId && !life.reviewSaved ? { prepId, attemptId } : undefined} />
           ) : null}
           {resumeEnabled && (score.retried > 0 || (score.total > 0 && score.score < score.total)) ? (
             <div className="cp-exam-retry-card">
@@ -258,7 +265,8 @@ export function ResultScreen({ life }: { life: NodeLifecycle }) {
               </button>
             ) : (
               <Link href={nextHref} className="cp-exam-continue cp-exam-continue--primary">
-                {payload.type === "lesson" ? "Sıradaki adıma geç" : "Devam et"}
+                {nextLesson ? "Sonraki ders" : recap && nextHref === planHref ? "Planıma dön"
+                  : payload.type === "lesson" ? "Sıradaki adıma geç" : "Devam et"}
               </Link>
             )}
             <div className="cp-result-secondary">

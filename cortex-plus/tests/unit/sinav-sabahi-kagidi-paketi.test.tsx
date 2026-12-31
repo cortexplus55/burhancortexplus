@@ -171,6 +171,76 @@ describe("kâğıdın ekranı", () => {
     weakSpots: [{ text: "Avogadro sayısı tanecik sayısını verir, kütleyi vermez.", topic: "Kimya" }],
   });
   const share = { url: "https://cortexplus.app/hazirlik-davet/abc", whatsappHref: "https://wa.me/?text=x", qrSrc: "data:image/svg+xml;base64,AA" };
+  const personalSheet = buildCramSheet({
+    topics: [{ key: "a", label: "Basınç" }, { key: "b", label: "Kuvvet" }],
+    lessons: [],
+    examPoints: [
+      { topicKey: "a", points: ["Dikkat, birimleri karıştırma."] },
+      { topicKey: "b", points: ["Kuvvet bir vektördür."] },
+    ],
+    focusTopics: [{ label: "Basınç", percent: 42 }, { label: "Kuvvet", percent: 90, openWrongs: 3 }],
+    weakSpots: [{ text: "Sıvının yoğunluğu arttıkça basınç artar.", topic: "Basınç" }],
+    boardNotes: [{ title: "Özel defterim", lines: ["Yarın benim çizimimi incele."] }],
+  });
+
+  it("Tümü çıktısında kişisel bilgiler ayrı seçimle görünür, seçim süzgeç ve görünüm değişiminde sıfırlanır", () => {
+    const { container } = render(
+      <CramSheetView sheet={personalSheet} prepTitle="Özel başlık" examDay="21 Ekim" homeHref="/x" share={share} />,
+    );
+    const article = container.querySelector("article")!;
+    const privateText = ["Özel başlık", "21 Ekim", "2 / 2 konudan", "Önce bunlara bak", "Zayıf · %42", "3 açık yanlış",
+      "Özel defterim", "Yarın benim çizimimi", "Sıvının yoğunluğu"];
+    const expectPrivate = (visible: boolean) => {
+      for (const value of privateText) expect(article.textContent?.includes(value), value).toBe(visible);
+    };
+    const select = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+    const consent = () => screen.getByRole("checkbox", { name: /PDF’ye kişisel bilgilerimi/ }) as HTMLInputElement;
+    expectPrivate(true);
+    expect(article.hasAttribute("data-print-personal")).toBe(false);
+    select(/A4 Kağıt/);
+    expectPrivate(false);
+    expect(article.textContent).toContain("Kuvvet bir vektördür.");
+    expect(consent().checked).toBe(false);
+    fireEvent.click(screen.getByLabelText("PDF’ye hazırlık davetini ekle"));
+    expectPrivate(false);
+    fireEvent.click(consent());
+    expectPrivate(true);
+    expect(article.getAttribute("data-print-personal")).toBe("yes");
+    select(/Sınav Tuzakları/);
+    expect(consent().checked).toBe(false);
+    expectPrivate(false);
+    expect(article.textContent).toContain("birimleri karıştırma");
+    select(/Yanıldığım Noktalar/);
+    expect(screen.getByRole("region", { name: "En çok yanıldığın noktalar" }).hasAttribute("data-cram-personal")).toBe(false);
+    expect(article.textContent).toContain("Sıvının yoğunluğu");
+    expect(article.textContent).not.toContain("Özel defterim");
+    select(/Tümü/);
+    expectPrivate(false);
+    fireEvent.click(consent());
+    expect(article.querySelector(".cp-cram-qr")).toBeNull();
+    select(/Koyu Görünüm/);
+    expectPrivate(true);
+    expect(article.hasAttribute("data-print-personal")).toBe(false);
+    select(/A4 Kağıt/);
+    expectPrivate(false);
+  });
+
+  it("tahta notunu kaynağından ve eski kâğıdın başlığından tanır, başka kâğıda izin taşımaz", () => {
+    const board = personalSheet.sections.find(section => section.source === "board")!;
+    expect(board.topic).toContain("Özel defterim");
+    const legacy = { ...board, source: undefined };
+    const renamed = { ...board, topic: "Başlığı değişen not" };
+    const renderSheet = (note: typeof board) => (
+      <CramSheetView sheet={{ ...personalSheet, sections: [note] }} prepTitle="Çalışma" examDay={null} homeHref="/x" />
+    );
+    const { container, rerender } = render(renderSheet(renamed));
+    fireEvent.click(screen.getByRole("button", { name: /A4 Kağıt/ }));
+    expect(container.textContent).not.toContain("Yarın benim çizimimi");
+    fireEvent.click(screen.getByRole("checkbox", { name: /PDF’ye kişisel bilgilerimi/ }));
+    expect(container.textContent).toContain("Yarın benim çizimimi");
+    rerender(renderSheet(legacy));
+    expect(container.textContent).not.toContain("Yarın benim çizimimi");
+  });
 
   it("süzgeç çipleri: Formüller yalnız formül özetini, Yanıldığım Noktalar yalnız yanlışları gösterir", () => {
     render(<CramSheetView sheet={sheet} prepTitle="Kimya vizesi" examDay={null} homeHref="/x" share={share} />);
@@ -197,14 +267,24 @@ describe("kâğıdın ekranı", () => {
     expect(screen.getByRole("button", { name: /Bağlantıyı Kopyala/ })).toBeTruthy();
     const sign = container.querySelector(".cp-cram-sign")!;
     expect(within(sign as HTMLElement).getByText("Cortex Plus · cortexplus.app")).toBeTruthy();
+    expect(sign.querySelector(".cp-cram-qr")).toBeNull();
+    fireEvent.click(screen.getByLabelText("PDF’ye hazırlık davetini ekle"));
     expect(sign.querySelector(".cp-cram-qr")!.getAttribute("src")).toBe(share.qrSrc);
   });
 
-  it("yazdırmadan önce süzgeç Tümü'ne döner (kâğıdın tamamı basılır)", () => {
+  it("yalnız seçili formülleri basar, kişisel yanlışları yazdırmaz", () => {
     render(<CramSheetView sheet={sheet} prepTitle="Kimya vizesi" examDay={null} homeHref="/x" share={share} />);
     fireEvent.click(screen.getByRole("button", { name: /Formüller/ }));
-    window.dispatchEvent(new Event("beforeprint"));
-    expect(screen.getByRole("button", { name: /Tümü/ }).getAttribute("aria-pressed")).toBe("true");
+    const article = document.querySelector("article")!;
+    fireEvent.click(screen.getByRole("button", { name: /A4 Kağıt Önizlemesi/ }));
+    const before = article.querySelector(".cp-cram-page")!.textContent;
+    for (const event of ["beforeprint", "afterprint"]) {
+      window.dispatchEvent(new Event(event));
+      expect(screen.getByRole("button", { name: /Formüller/ }).getAttribute("aria-pressed")).toBe("true");
+      expect(article.querySelector(".cp-cram-page")!.textContent).toEqual(before);
+      expect(article.querySelector(".cp-cram-qr")).toBeNull();
+      expect(article.textContent).not.toContain("Avogadro sayısı");
+    }
   });
 
   it("ön izlemede (ana sayfa turu) süzgeç, paylaşım ve imza yok", () => {
@@ -238,7 +318,10 @@ describe("bulunabilirlik ve baskı", () => {
   it("yükleyici soru kökü değil kavramsal ders ve notun kurallarını okur", () => {
     const loader = read("src/lib/learning/cram-sheet-load.ts");
     expect(loader).toContain("missLesson(stored)");
-    expect(loader).toContain("loadSourceRules(service, await loadPrepDocumentIds(service, input.prepId)");
+    expect(loader).toContain("const [topics, documentIds] = await Promise.all([");
+    expect(loader).toContain("settle(() => loadPrepDocumentIds(service, input.prepId), [])");
+    expect(loader).toContain("loadSourceRules(service, documentIds, CRAM_LIMITS.teacherRules)");
+    expect(loader).toContain("loadExamPoints(service, documentIds, topics)");
     expect(loader).not.toContain("reviewItemCramText(row.item)");
   });
 });

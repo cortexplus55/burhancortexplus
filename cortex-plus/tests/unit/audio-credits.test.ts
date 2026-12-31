@@ -54,6 +54,8 @@ const {
   audioIdempotencyKey,
   countNewAudioChars,
   synthesizeCharged,
+  synthesizeIncluded,
+  synthesizeShared,
 } = await import("@/lib/learning/audio-cache");
 
 type Row = { storage_path: string; duration_ms: number };
@@ -171,6 +173,105 @@ describe("yalnızca gerçekten üretilecek karakter sayılıyor", () => {
   });
 });
 
+describe("fiyata dahil sesin eşzamanlı açılması", () => {
+  it("iki oynatıcı ters sırada beklese bile aynı satırı bir kez üretir, her oynatıcı kendi sırasını alır", async () => {
+    const service = fakeService();
+    const lines = Array.from({ length: 24 }, (_, i) => line(`Cümle ${i}.`));
+    const left = vi.fn();
+    const right = vi.fn();
+    const [a, b] = await Promise.all([
+      synthesizeIncluded(asService(service), "u1", lines, { onTrack: left }),
+      synthesizeIncluded(asService(service), "u1", [...lines].reverse(), { onTrack: right }),
+    ]);
+    expect(a.ok && b.ok).toBe(true);
+    if (!a.ok || !b.ok) throw new Error("ses alınamadı");
+    expect(a.tracks).toEqual([...b.tracks].reverse());
+    for (const [result, events] of [[a, left], [b, right]] as const) {
+      expect(result.creditsSpent).toBe(0);
+      expect(events).toHaveBeenCalledTimes(lines.length);
+      result.tracks.forEach((track, index) => expect(events).toHaveBeenCalledWith(index, track));
+    }
+    expect(mocks.synthesizeLine).toHaveBeenCalledTimes(lines.length);
+    expect(mocks.recordUsage).toHaveBeenCalledTimes(lines.length);
+    expect(mocks.reserveCredits).not.toHaveBeenCalled();
+  });
+
+  it("önbellekteki satırın bağlantısını bekleyen oynatıcı diğerinin bitirdiği işi tekrarlamaz", async () => {
+    const service = fakeService({ cachedTexts: ["Kayıtlı."] });
+    const from = service.storage.from;
+    const signed = from().createSignedUrls;
+    const waiting = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const urls = vi.fn(signed).mockImplementationOnce(async (paths) => {
+      waiting.resolve();
+      await resume.promise;
+      return signed(paths);
+    });
+    service.storage.from = () => ({ ...from(), createSignedUrls: urls });
+    const slow = synthesizeIncluded(asService(service), "u1", [line("Kayıtlı."), line("Yeni.")], { onTrack: vi.fn() });
+    await waiting.promise;
+    const fast = await synthesizeIncluded(asService(service), "u1", [line("Yeni.")]);
+    resume.resolve();
+    expect(fast.ok).toBe(true);
+    expect((await slow).ok).toBe(true);
+    expect(mocks.synthesizeLine).toHaveBeenCalledTimes(1);
+    expect(mocks.recordUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it("ilk akış kapanırsa diğer istek aynı üretimden kendi adresini alır", async () => {
+    const service = fakeService();
+    const urls = vi.fn(service.storage.from().createSignedUrls);
+    const from = service.storage.from;
+    service.storage.from = () => ({ ...from(), createSignedUrls: urls });
+    const lines = [line("Tahtadaki işlem."), line("Tahtadaki işlem.")];
+    const second = vi.fn();
+    const [a, b] = await Promise.all([
+      synthesizeIncluded(asService(service), "u1", lines, { onTrack: () => { throw new Error("Akış kapandı"); } }),
+      synthesizeIncluded(asService(service), "u1", lines, { onTrack: second }),
+    ]);
+    expect(a).toEqual({ ok: false, reason: "audio_unavailable" });
+    expect(b.ok && b.tracks.length).toBe(2);
+    expect(second).toHaveBeenCalledTimes(2);
+    expect(urls).toHaveBeenCalledTimes(4);
+    expect(mocks.synthesizeLine).toHaveBeenCalledTimes(1);
+    expect(mocks.recordUsage).toHaveBeenCalledTimes(1);
+    expect(mocks.refundCredits).not.toHaveBeenCalled();
+  });
+
+  it("başarısız ses kaydını tutmaz, sonraki deneme çalışır ve bitmiş istek de bellekte kalmaz", async () => {
+    const lines = [line("Yeniden dene.")];
+    const failed = asService(fakeService({ uploadFails: true }));
+    const results = await Promise.all([
+      synthesizeIncluded(failed, "u1", lines),
+      synthesizeIncluded(failed, "u1", lines),
+    ]);
+    expect(results.every((result) => !result.ok)).toBe(true);
+    expect(mocks.synthesizeLine).toHaveBeenCalledTimes(1);
+    for (let run = 0; run < 2; run++) {
+      const service = fakeService();
+      expect((await synthesizeIncluded(asService(service), "u1", lines)).ok).toBe(true);
+      expect(service.rows.size).toBe(1);
+    }
+    expect(mocks.synthesizeLine).toHaveBeenCalledTimes(3);
+    expect(mocks.recordUsage).toHaveBeenCalledTimes(3);
+  });
+
+  it("farklı öğrenci, ortak havuz ve ücretli okuma kendi maliyet kaydını kullanır", async () => {
+    const lines = [line("Pusula.")];
+    const results = await Promise.all([
+      synthesizeIncluded(asService(fakeService()), "u1", lines),
+      synthesizeIncluded(asService(fakeService()), "u2", lines),
+      synthesizeShared(asService(fakeService()), "u1", lines),
+      synthesizeCharged(asService(fakeService()), "u1", lines),
+    ]);
+    expect(results.map((result) => result.ok && result.creditsSpent)).toEqual([0, 0, 0, 1]);
+    expect(mocks.synthesizeLine).toHaveBeenCalledTimes(4);
+    expect(mocks.recordUsage).toHaveBeenCalledTimes(4);
+    expect(mocks.reserveCredits).toHaveBeenCalledTimes(1);
+    expect(mocks.commitCredits).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("ücretli seslendirme yolu", () => {
   it("112 satırı tek rezervasyonla, sınırlı eşzamanlılıkla eksiksiz üretir", async () => {
     let active = 0;
@@ -262,10 +363,22 @@ describe("ücretli seslendirme yolu", () => {
 
   it("üretim başarısızsa krediyi iade ediyor", async () => {
     const service = fakeService({ uploadFails: true });
+    mocks.synthesizeLine.mockImplementationOnce(async (text, _speaker, _style, report) => {
+      const usage = [{ model: "gpt-realtime-2.1", tokensIn: 9, tokensOut: 2 },
+        { model: "gpt-realtime-2.1-audio", tokensIn: 0, tokensOut: 13 }];
+      report({ response: "r1", outcome: "failed", usage: [{ ...usage[0], tokensIn: 0, tokensOut: 0 }] });
+      report({ response: "r2", outcome: "completed", usage });
+      return { audio: Buffer.from("wav"), durationMs: 1234, chars: text.length, format: { mime: "audio/wav", ext: "wav" }, usage };
+    });
     const result = await synthesizeCharged(asService(service), "user-1", [
       line("Yeni"),
     ]);
 
+    expect(mocks.recordUsage.mock.calls.map(([, entry]) => entry)).toMatchObject([
+      { reservationId: "res-1", trace: { response: "r1", outcome: "failed", attempt: 1 } },
+      { reservationId: "res-1", tokensIn: 9, trace: { response: "r2", outcome: "completed", attempt: 2 } },
+      { reservationId: "res-1", tokensOut: 13, trace: { response: "r2", attempt: 2 } },
+    ]);
     expect(result).toEqual({ ok: false, reason: "audio_unavailable" });
     expect(mocks.refundCredits).toHaveBeenCalledWith(expect.anything(), "res-1");
     expect(mocks.commitCredits).not.toHaveBeenCalled();

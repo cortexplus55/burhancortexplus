@@ -198,6 +198,48 @@ describe("Realtime seslendirme istemcisi", async () => {
     expect(socket.closed).toBe(true);
   });
 
+  it("K094 · boş ses başarı sayılmaz, önbellek metin girdisine ikinci kez eklenmez", async () => {
+    const socket = fakeSocket();
+    const onResponse = vi.fn();
+    const promise = rt.speakWithRealtime({ apiKey:"k", model:"x", text:"a", voice:"marin",
+      timeoutMs:5000, socketFactory:()=>socket, onResponse });
+    socket.onopen?.({});
+    socket.emit({ type:"response.done", response:{id:"r",status:"completed",usage:{
+      input_token_details:{text_tokens:16,cached_tokens:10},output_token_details:{text_tokens:4,audio_tokens:0},
+    }} });
+    await expect(promise).rejects.toMatchObject({code:"empty_audio"});
+    expect(onResponse).toHaveBeenCalledExactlyOnceWith({textIn:16,cachedTextIn:10,textOut:4,audioOut:0},"r","failed");
+  });
+
+  it("K094 · kısmi PCM ve kayıp bağlantı, kullanım olmadan başarı veya mükerrer gider yazmaz", async () => {
+    const socket = fakeSocket();
+    const onResponse = vi.fn();
+    const promise = rt.speakWithRealtime({ apiKey:"k", model:"x", text:"a", voice:"marin",
+      timeoutMs:5000, socketFactory:()=>socket, onResponse });
+    socket.onopen?.({});
+    socket.emit({ type:"response.created", response:{ id:"r" } });
+    socket.emit({ type:"response.output_audio.delta", delta:"AAAA" });
+    socket.onerror?.({});
+    socket.emit({ type:"response.done", response:{id:"r",status:"completed"} });
+    await expect(promise).rejects.toThrow();
+    expect(onResponse).toHaveBeenCalledExactlyOnceWith({ textIn:0, textOut:0, audioOut:0 }, "r", "failed");
+  });
+
+  it.each([
+    [{ output_tokens: 16 }, 0, 0],
+    [{ output_tokens: 16, output_token_details: { text_tokens: 5 } }, 11, 5],
+    [{ output_token_details: { audio_tokens: 11, text_tokens: 5 } }, 11, 5],
+  ] as const)("ses ve metni çift fiyatlamaz, başarısız yanıtın ölçüsünü saklar (%j)", async (usage, audioOut, textOut) => {
+    const socket = fakeSocket();
+    const onResponse = vi.fn();
+    const promise = rt.speakWithRealtime({ apiKey: "k", model: "x", text: "a", voice: "marin",
+      timeoutMs: 5_000, socketFactory: () => socket, onResponse });
+    socket.onopen?.({});
+    socket.emit({ type: "response.done", response: { id: "r", status: "failed", usage } });
+    await expect(promise).rejects.toThrow();
+    expect(onResponse).toHaveBeenCalledExactlyOnceWith({ textIn: 0, audioOut, textOut }, "r", "failed");
+  });
+
   it("'model yok' hatası ayrı kodla döner (yedeğe geçiş için); ayar reddi de isteği düşürür", async () => {
     const socket = fakeSocket();
     const promise = rt.speakWithRealtime({ apiKey: "k", model: "x", text: "a", voice: "marin", timeoutMs: 5_000, socketFactory: () => socket });

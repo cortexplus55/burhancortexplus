@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resumeReferralOrder } from "@/lib/credits/referral-v2";
 import { applyRevenueCatEvent, storedEventPayload } from "@/lib/billing/revenuecat-apply";
 import { parseRevenueCatBody, planRevenueCatEvent, storePayloadHash } from "@/lib/billing/revenuecat-webhook";
 
 vi.mock("@/lib/audit", () => ({ auditLog: vi.fn() }));
-vi.mock("@/lib/credits/referral-v2", () => ({ awardReferralPayment: vi.fn(), revertReferralPayment: vi.fn() }));
+vi.mock("@/lib/credits/referral-v2", () => ({ awardReferralPayment: vi.fn(), resumeReferralOrder: vi.fn(), revertReferralPayment: vi.fn() }));
 
 beforeEach(() => vi.stubEnv("VERCEL_ENV", "production"));
 afterEach(() => vi.unstubAllEnvs());
@@ -54,7 +55,9 @@ function fixture() {
     error: null,
   }));
   const db = {
-    rpc,
+    rpc: (name: string, args: Row) => name === "reserve_store_purchase"
+      ? Promise.resolve({ data: { result: "existing" }, error: null })
+      : rpc(name, args),
     from(table: string) {
       let match = rows[table].slice();
       let patch: Row | undefined;
@@ -67,8 +70,6 @@ function fixture() {
         return { data: result[0] ?? null, error: null };
       }
       const query = {
-        // Sipariş zaten var. ignoreDuplicates yeni satır döndürmez.
-        upsert() { return { select: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }; },
         async insert(row: Row) {
           if (hooks.failTable === table) return { error: { code: "503" } };
           rows[table].push(row);
@@ -120,11 +121,14 @@ describe("Mağaza siparişi tekrar geldiğinde", () => {
 
   it("aynı işlem yeni bildirim kimliğiyle geldiğinde yeniden teslim etmez ve neti değiştirmez", async () => {
     const { apply, payment, rpc } = fixture();
+    vi.mocked(resumeReferralOrder).mockClear();
     const before = { ...payment };
     expect((await apply("RENEWAL", { ...price, id: "farklı" })).detail).toBe("already_processed");
+    expect(resumeReferralOrder).toHaveBeenCalledWith(expect.anything(), order);
     payment.status = "refunded";
     expect((await apply("RENEWAL", price)).detail).toBe("already_refunded");
     expect(payment).toEqual({ ...before, status: "refunded" });
+    expect(resumeReferralOrder).toHaveBeenCalledTimes(1);
     expect(rpc).not.toHaveBeenCalled();
   });
   it("yarıda kalan onayı yalnız özgün fiş sürdürebilir", async () => {
@@ -136,6 +140,42 @@ describe("Mağaza siparişi tekrar geldiğinde", () => {
     expect(rpc).not.toHaveBeenCalled();
     expect((await apply("RENEWAL")).detail).toBe("completed");
     expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("eski yazım arasına giren bildirim fiş üretmez, yalnız özgün kayıt gelirse ilerler", async () => {
+    const { apply, payment, rows, sale, hooks, rpc } = fixture();
+    Object.assign(payment, { status: "pending", created_at: new Date(Date.now() - 1000).toISOString() });
+    rows.payment_webhook_events = [];
+    expect(await apply("RENEWAL")).toMatchObject({ status: "retry", detail: "original_receipt_pending" });
+    expect(rows.payment_webhook_events).toEqual([]);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(rows.audit_logs).toMatchObject([{ metadata: { reason: "original_receipt_pending" } }]);
+    sale.processed_at = null;
+    rows.payment_webhook_events.push(sale);
+    hooks.result = { result: "completed", payment_id: payment.id, payer_id: user, beneficiary_id: user };
+    expect((await apply("RENEWAL")).detail).toBe("completed");
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([0, 1, 59901])("bekleyen siparişin tutarı doğrulanamıyorsa incelemeye ayırır · %i", async amount => {
+    const { apply, payment, sale, rows, rpc } = fixture();
+    payment.status = "pending";
+    payment.amount_try = amount;
+    sale.processed_at = null;
+    expect((await apply("RENEWAL")).detail).toBe("purchase_review");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(rows.audit_logs).toMatchObject([{ metadata: { reason: "pending_amount_mismatch" } }]);
+    expect(payment.status).toBe("pending");
+    expect(sale.processed_at).toBeNull();
+  });
+  it("iki okuma arasında işlem biterse tekrar sorgular, yanlış inceleme açmaz", async () => {
+    const { apply, payment, rows, rpc } = fixture();
+    payment.status = "pending";
+    expect((await apply("RENEWAL")).status).toBe("retry");
+    payment.status = "paid";
+    expect((await apply("RENEWAL")).detail).toBe("already_processed");
+    expect(rows.audit_logs).toHaveLength(0);
+    expect(rpc).not.toHaveBeenCalled();
   });
   it("işlem kimliği yerine olay kimliğiyle tahsilat yapmaz, inceleme yazılamazsa tekrar dener", async () => {
     const { apply, hooks, rpc } = fixture();

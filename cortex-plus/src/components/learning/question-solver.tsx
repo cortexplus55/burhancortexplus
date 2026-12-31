@@ -1,5 +1,7 @@
 "use client";
 
+import { passQuestion } from "@/lib/solve/solve-handoff";
+import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { studioScreen } from "@/lib/studio-screen";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Camera, CheckCircle2, ChevronsRight, ImageUp, ListPlus, Presentation, RotateCcw, ShieldAlert, TriangleAlert, X } from "lucide-react";
@@ -79,6 +81,11 @@ export function QuestionSolver({
   prep?: { id: string; title: string } | null;
   tutorStyle?: TutorStyle;
 }) {
+  const account = useStudentShellAccount()?.draftScope;
+  const [copy, setCopy] = useState<string | null>(null);
+  const [savePhoto, setSavePhoto] = useState(false);
+  const [savedChat, setSavedChat] = useState<string | null>(null);
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   // Mobil uygulamada fotoğraf yüklenmeden önce kırpılır (4 Aralık 2026): sayfadaki tek soru kalsın, fazladan soru için
   // kredi harcanmasın.
@@ -110,13 +117,14 @@ export function QuestionSolver({
   // F5 (30 Kasım 2026): ekrandaki çözüm bu sekmenin deposundan geri gelir, kalemle yeniden yazılmaz. Boyamadan önce
   // (yerleşim etkisi): boş form bir an görünüp çözüme atlamasın.
   useIsomorphicLayoutEffect(() => {
-    const saved = loadActiveSolution(prepId);
+    const saved = loadActiveSolution(prepId, Date.now(), account);
     if (!saved) return;
     markSolutionWritten(saved.phase.solution);
+    if (saved.hintsFirst) setView("socratic");
     setPhase(saved.phase);
     setText(saved.text);
     setRestoredImage(saved.image);
-  }, [prepId]);
+  }, [prepId, account, setView]);
 
   // Çözüm (ve denetimden sonraki düzeltmesi) her değiştiğinde saklanır.
   useEffect(() => {
@@ -125,12 +133,12 @@ export function QuestionSolver({
     const done = phase;
     void (thumbRef.current ?? Promise.resolve(null)).then((thumb) => {
       if (cancelled) return;
-      saveActiveSolution({ phase: done, text, image: thumb ?? restoredImage, prepId });
+      saveActiveSolution({ account, hintsFirst:view === "socratic", phase: done, text, image: thumb ?? restoredImage, prepId });
     });
     return () => {
       cancelled = true;
     };
-  }, [phase, text, restoredImage, prepId]);
+  }, [phase, text, restoredImage, prepId, account, view]);
 
   // Sayfadan çıkarken yarıda kalan toplu çözüm: çözümü başlamamış soruların kredisi iade edilir.
   useEffect(
@@ -150,10 +158,13 @@ export function QuestionSolver({
   }, [phase.kind]);
 
   const busy = phase.kind === "solving" || counting || confirming;
+  const numbered = !!namedQuestionNumber(text);
+  const confirmedText = copy === null ? "" : numbered ? copy.trim()
+    : "Öğrencinin doğruladığı soru metni: " + copy.trim() + "\n" + text;
   const canSolve = !busy && (Boolean(file) || text.trim().length >= 8);
 
   function pick(next: File | undefined) {
-    if (!next) return;
+    if (busy || !next) return;
     if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(next.type) && !next.type.startsWith("image/")) {
       setPhase({ kind: "error", message: "Yalnız fotoğraf seçebilirsin (JPG, PNG, WEBP)." });
       return;
@@ -166,6 +177,8 @@ export function QuestionSolver({
   }
 
   function acceptPhoto(next: File) {
+    setCopy(null);
+    setSavePhoto(false);
     setFile(next);
     setOffer(null);
     setPhase({ kind: "idle" });
@@ -183,14 +196,29 @@ export function QuestionSolver({
   */
   async function solve() {
     if (!canSolve) return;
-    if (file && !namedQuestionNumber(text)) {
+    if (file && numbered) {
+      // Do not count a page the student has already narrowed to one question.
+      // They can still check the selected number and supply a correction.
+      setCopy(text);
+      setPhase({ kind: "idle" });
+      return;
+    }
+    if (file) {
       setCounting(true);
       setPhase({ kind: "idle" });
-      const counted = await detectSolveQuestions({ file, text }).catch(() => ({ kind: "unknown" as const }));
+      const counted = await detectSolveQuestions({ file, text, account, preview: true }).catch(() => ({ kind: "unknown" as const }));
       setCounting(false);
       if (counted.kind === "refused") {
         if (counted.status === 402) openPaywall(counted.code, counted.message);
         setPhase({ kind: "error", message: counted.message, status: counted.status });
+        return;
+      }
+      if (counted.kind === "count" && counted.numbers.length === 1) {
+        setCopy(counted.readback ?? "");
+        return;
+      }
+      if (counted.kind === "unknown") {
+        setPhase({kind:"error",message:"Fotoğraf okunamadı. Net bir fotoğrafla yeniden dene. Kredi kullanılmadı."});
         return;
       }
       if (counted.kind === "count" && counted.numbers.length >= 2) {
@@ -207,7 +235,16 @@ export function QuestionSolver({
     setReviewToken(null);
     setRestoredImage(null);
     thumbRef.current = file ? solutionThumbnail(file) : null;
-    await requestSolve({ file, text: note, review: Boolean(prep) }, (event) => {
+    const save = !!account && !!file && copy !== null && view === "full" && savePhoto;
+    setSavedChat(null);
+    setSaveUnconfirmed(false);
+    let saved = false;
+    await requestSolve({ file, text: note, account, savePhoto: save, review: Boolean(prep) }, (event) => {
+      if (event.type === "saved" && save) {
+        saved = true;
+        setSavedChat(event.conversationId);
+        return;
+      }
       if (event.type === "reviewable") {
         setReviewToken(event.token);
         return;
@@ -215,6 +252,7 @@ export function QuestionSolver({
       if (event.type === "error" && event.status === 402) openPaywall(event.code, event.message);
       setPhase((current) => solvePhaseAfter(current, event));
     });
+    if (save && !saved) setSaveUnconfirmed(true);
   }
 
   /** "Hepsini çöz": tek onayla bütün soruların kredisi düşer, sonra sorular sırayla çözülür (kartlar alt alta). */
@@ -269,6 +307,9 @@ export function QuestionSolver({
     if (batchRef.current) releaseSolveBatch({ batchId: batchRef.current.batchId, questions: batchRef.current.pending });
     batchRef.current = null;
     clearActiveSolution();
+    setSavedChat(null);
+    setCopy(null);
+    setSavePhoto(false);
     thumbRef.current = null;
     setRestoredImage(null);
     setReviewToken(null);
@@ -349,21 +390,21 @@ export function QuestionSolver({
             </div>
           ) : null}
           <div className="cp-solver-pickers">
-            <button type="button" className="cp-solver-pick" onClick={() => cameraRef.current?.click()}>
+            <button type="button" className="cp-solver-pick" disabled={busy} onClick={() => cameraRef.current?.click()}>
               <Camera aria-hidden /> Fotoğraf çek
             </button>
-            <button type="button" className="cp-solver-pick" onClick={() => galleryRef.current?.click()}>
+            <button type="button" className="cp-solver-pick" disabled={busy} onClick={() => galleryRef.current?.click()}>
               <ImageUp aria-hidden /> Galeriden seç
             </button>
             <input
               ref={cameraRef}
-              type="file"
+              disabled={busy} type="file"
               accept="image/*"
               capture="environment"
               hidden
               onChange={(e) => pick(e.target.files?.[0])}
             />
-            <input ref={galleryRef} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+            <input ref={galleryRef} disabled={busy} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
           </div>
           {/* Görünüm göndermeden önce seçilir (30 Kasım 2026): önceden yalnız çözüm geldikten sonra değişiyordu. */}
           <div className="cp-solver-modes cp-solver-modes--form" role="radiogroup" aria-label="Çözüm nasıl gelsin?">
@@ -372,6 +413,7 @@ export function QuestionSolver({
               role="radio"
               aria-checked={view === "full"}
               className={view === "full" ? "is-on" : undefined}
+              disabled={busy}
               onClick={() => setView("full")}
             >
               <EmojiLabel text={`🪜 ${TUTOR_STYLE_NAMES.step_by_step}`} />
@@ -381,7 +423,8 @@ export function QuestionSolver({
               role="radio"
               aria-checked={view === "socratic"}
               className={view === "socratic" ? "is-on" : undefined}
-              onClick={() => setView("socratic")}
+              disabled={busy}
+              onClick={() => { setSavePhoto(false); setView("socratic"); }}
             >
               <EmojiLabel text={`💡 ${TUTOR_STYLE_NAMES.hints_first}`} />
             </button>
@@ -396,6 +439,8 @@ export function QuestionSolver({
                 disabled={busy}
                 onClick={() => {
                   setOffer(null);
+                  setCopy(null);
+                  setSavePhoto(false);
                   setFile(null);
                   if (cameraRef.current) cameraRef.current.value = "";
                   if (galleryRef.current) galleryRef.current.value = "";
@@ -410,6 +455,7 @@ export function QuestionSolver({
           </label>
           <textarea
             id="cp-solver-text"
+            disabled={busy || (copy !== null && numbered)}
             className="cp-solver-text"
             rows={file ? 2 : 4}
             maxLength={4000}
@@ -417,7 +463,23 @@ export function QuestionSolver({
             placeholder={file ? "Örneğin: 3. soruyu çöz" : "Soruyu ve şıklarını buraya yaz"}
             onChange={(e) => setText(e.target.value)}
           />
-          {offer ? (
+          {copy !== null && file ? (
+            <div className="cp-solver-offer">
+              <label className="cp-solver-label" htmlFor="cp-solver-copy">{numbered ? "Seçtiğin soru numarasını kontrol et. Gerekirse soruyu buraya yaz." : "Sayıları ve işaretleri fotoğrafla karşılaştır. Hatalıysa düzelt."}</label>
+              <textarea id="cp-solver-copy" className="cp-solver-text" rows={4} maxLength={numbered ? 4000 : 1800} value={copy}
+                placeholder="Fotoğraftaki soruyu yaz" onChange={e => setCopy(e.target.value)} disabled={busy} />
+              {account && view === "full" && <label className="flex min-h-11 items-center gap-2">
+                <input type="checkbox" checked={savePhoto} disabled={busy} onChange={e=>setSavePhoto(e.target.checked)} />
+                Soruyu, notumu ve çözümü sohbet geçmişime kaydet
+              </label>}
+              {confirmedText.length > 4000 && <p role="alert">Soru ve notun birlikte çok uzun. Notunu kısalt.</p>}
+              <button type="button" className="cp-solver-go" disabled={busy || !copy.trim() || confirmedText.length > 4000}
+                onClick={() => void solveSingle(confirmedText)}>
+                Onayla ve {view === "full" ? "çöz" : "ipucu al"} · {creditLabel(questionSolveCredits())}
+              </button>
+              <button type="button" className="cp-solver-link" disabled={busy} onClick={() => { setCopy(null); setSavePhoto(false); }}>Vazgeç</button>
+            </div>
+          ) : offer ? (
             <div className="cp-solver-offer" role="group" aria-label="Kaç soru çözülsün?">
               <div className="st-offer-stats">
                 <span><strong>{offer.length}</strong>Soru</span>
@@ -444,7 +506,7 @@ export function QuestionSolver({
                 ? `${SOLVE_STAGE_LABEL[phase.stage]} ${seconds} sn`
                 : counting
                   ? SOLVE_STAGE_LABEL.counting
-                  : "Çöz"}
+                  : file || text.trim() ? `Çöz · Soru başına ${creditLabel(questionSolveCredits())}` : "Çöz"}
             </button>
           )}
           {phase.kind === "error" ? (
@@ -457,10 +519,15 @@ export function QuestionSolver({
         <SolutionView
           phase={phase}
           imageSrc={previewUrl ?? restoredImage}
+          studentNote={text}
           onReset={reset}
           initialTutorStyle={tutorStyleForView(view)}
           onViewChange={setView}
-          extra={prep && reviewToken ? <AddToReview key={reviewToken} prepId={prep.id} token={reviewToken} /> : null}
+          extra={<>
+            {saveUnconfirmed && <p role="status">Geçmişe kaydı doğrulayamadım. Yeniden çözmeden önce sohbet geçmişini kontrol et.</p>}
+            {savedChat && <a className="cp-solver-link" href={"/ogretmen?sohbet="+encodeURIComponent(savedChat)}>Kayıtlı çözümü aç · Ücretsiz</a>}
+            {prep && reviewToken ? <AddToReview key={reviewToken} prepId={prep.id} token={reviewToken} /> : null}
+          </>}
         />
       )}
       <CreditGate
@@ -589,6 +656,7 @@ function stepTitle(step: { title?: string; say: string; math?: string }, index: 
 }
 
 export type SolutionViewProps = {
+  studentNote?: string;
   phase: SolveDone;
   onReset?: () => void;
   extra?: ReactNode;
@@ -670,6 +738,7 @@ function CheckedSolutionView({ check, ...props }: SolutionViewProps & { check: S
 }
 
 function FullSolutionView({
+  studentNote,
   phase,
   onReset,
   extra,
@@ -690,9 +759,14 @@ function FullSolutionView({
   const [lightbox, setLightbox] = useState(false);
   const answerLine = solutionAnswerLine(solution);
   const steps = solution.steps;
-  const allShown = shown >= steps.length;
+  const allShown = steps.length > 0 && shown >= steps.length;
   const locked = view === "socratic" && !allShown;
-  const hint = socraticHint(solution);
+  const hint = view === "socratic" ? socraticHint(solution) : "";
+  const guiding = locked ? [
+    "Sonucu ve çözüm adımlarını verme. Bana yalnız ilk ipucunu ver.",
+    studentNote?.trim() && "Düşüncem: " + studentNote.trim().slice(0,120),
+    "Soru: " + solution.question.trim(),
+  ].filter(Boolean).join("\n") : undefined;
 
   const writeKey = solutionWriteKey(solution, embedded);
   const [live] = useState(() => shouldWriteSolution(writeKey));
@@ -860,8 +934,8 @@ function FullSolutionView({
 
       {view === "socratic" && !allShown ? (
         // Öğrencinin düğmesi yazılmaz, hep görünür (data-lw-skip).
-        <button type="button" className="cp-solver-next" data-lw-skip onClick={revealSteps}>
-          {shown === 0 ? "Çözüm Adımlarını Göster" : "Sonraki adım"}
+        <button type="button" className="cp-solver-next" data-lw-skip onClick={steps.length ? revealSteps : openFull}>
+          {!steps.length ? "Cevabı göster" : shown === 0 ? "Çözüm Adımlarını Göster" : "Sonraki adım"}
         </button>
       ) : null}
 
@@ -870,7 +944,7 @@ function FullSolutionView({
           <p className="cp-solver-answer-label">Doğru cevap</p>
           {!locked ? <TrustBadge status={phase.status} verifying={phase.verifying} agreed={phase.agreed} /> : null}
         </div>
-        <p className="cp-solver-answer-value">{answerLine}</p>
+        <p className="cp-solver-answer-value">{locked ? null : answerLine}</p>
         {!locked && solution.answer.text && solution.answer.text !== answerLine ? (
           <p className="cp-solver-answer-text">{solution.answer.text}</p>
         ) : null}
@@ -894,8 +968,8 @@ function FullSolutionView({
       {embedded ? null : extra}
       {embedded ? null : (
         <div className="cp-solver-actions">
-          <DiscussAction solution={solution} onDiscuss={onDiscuss} />
-          <BoardAction solution={solution} answerLine={answerLine} />
+          <DiscussAction solution={solution} onDiscuss={onDiscuss} prompt={guiding} />
+          <BoardAction solution={solution} answerLine={answerLine} guiding={guiding} />
           {onReset ? (
             <button type="button" className="cp-solver-secondary" onClick={onReset}>
               <EmojiLabel text="📸 Yeni Soru Yükle" />
@@ -934,7 +1008,8 @@ function FullSolutionView({
  * (tahta yazarı anlatımı bu çözümle tutarlı kurar); soru Çöz sayfası bir hazırlıktan açıldıysa (`?hazirlik=`) tahta da o
  * hazırlığın notuna dayanır.
  */
-function BoardAction({ solution, answerLine }: { solution: { question: string; steps: readonly { title?: string; say: string; math?: string }[] }; answerLine: string | null }) {
+function BoardAction({ solution, answerLine, guiding }: { guiding?: string; solution: { question: string; steps: readonly { title?: string; say: string; math?: string }[] }; answerLine: string | null }) {
+  const account = useStudentShellAccount()?.draftScope;
   const href = () => {
     let prepId: string | null = null;
     try {
@@ -942,7 +1017,14 @@ function BoardAction({ solution, answerLine }: { solution: { question: string; s
     } catch {
       prepId = null;
     }
-    return boardHref({ question: boardQuestionFromSolution(solution.question), prepId, source: "cozum" });
+    const text = boardQuestionFromSolution(guiding ?? solution.question);
+    const full = guiding ? undefined : boardSolutionText({ question:solution.question, steps:solution.steps, answerLine });
+    try {
+      sessionStorage.removeItem(BOARD_SOLUTION_KEY);
+      if (account) passQuestion({to:"board",account,prepId,text,solution:full});
+      else if (full) sessionStorage.setItem(BOARD_SOLUTION_KEY, full);
+    } catch { /* Gizli veri adres çubuğuna taşınmaz. */ }
+    return boardHref({ question: account ? null : text, prepId, source: "cozum" });
   };
   return (
     <a
@@ -951,11 +1033,6 @@ function BoardAction({ solution, answerLine }: { solution: { question: string; s
       data-board-solution
       onClick={(event) => {
         event.preventDefault();
-        try {
-          sessionStorage.setItem(BOARD_SOLUTION_KEY, boardSolutionText({ question: solution.question, steps: solution.steps, answerLine }));
-        } catch {
-          /* gizli pencerede depolama kapalı olabilir; tahta çözümsüz de anlatır */
-        }
         primeBoardAudio();
         window.location.assign(href());
       }}
@@ -978,6 +1055,7 @@ function DiscussAction({
   prompt?: string;
   label?: string;
 }) {
+  const account = useStudentShellAccount()?.draftScope;
   const prompt = given ?? solveDiscussPrompt(solution);
   if (onDiscuss) {
     return (
@@ -992,7 +1070,9 @@ function DiscussAction({
       className="cp-solver-discuss"
       onClick={() => {
         try {
-          sessionStorage.setItem(SOLVE_DISCUSS_STORAGE_KEY, prompt);
+          sessionStorage.removeItem(SOLVE_DISCUSS_STORAGE_KEY);
+          if (account) passQuestion({to:"teacher",account,text:prompt});
+          else sessionStorage.setItem(SOLVE_DISCUSS_STORAGE_KEY, prompt);
         } catch {
           /* gizli pencerede depolama kapalı olabilir */
         }

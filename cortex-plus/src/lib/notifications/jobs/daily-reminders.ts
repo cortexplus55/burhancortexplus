@@ -4,6 +4,8 @@ import { renderReminderMail } from "@/lib/email/templates";
 import { sendReferralGiftMails, sendReferralInviteMails, verifiedUserIds } from "@/lib/email/daily-mails";
 import { sendWelcomeCatchUp } from "@/lib/email/lifecycle";
 import { isFeatureEnabled, SPACED_REVIEW_FLAG } from "@/lib/admin/feature-flags";
+import { displayMinute, studyReminderAllowed } from "@/lib/learning/study-availability";
+import { isQuietHour, istanbulClock } from "@/lib/notifications/schedule";
 import { istanbulDay } from "@/lib/istanbul-day";
 import { examPrepDueReviewHref } from "@/lib/learning/exam-prep-hrefs";
 import { missingRelation } from "@/lib/learning/missing-column";
@@ -45,10 +47,6 @@ export type DailyReminderOptions = {
   dailyMails: boolean;
 };
 
-function isoDay(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
 /** Bugün hatırlatma bildirimi almış öğrenciler: yeni tabloda tür, eski tabloda (göç öncesi) herhangi bir bildirim. */
 async function notifiedToday(service: SupabaseClient, userIds: string[], todayStartIso: string): Promise<Set<string>> {
   const out = new Set<string>();
@@ -68,8 +66,12 @@ async function notifiedToday(service: SupabaseClient, userIds: string[], todaySt
 
 export async function runDailyReminders(service: SupabaseClient, options: DailyReminderOptions) {
   const { now, startedAt } = options;
-  const today = isoDay(now);
-  const yesterday = isoDay(new Date(now.getTime() - 24 * 60 * 60 * 1000));
+  // Elle başlatılan görev de gece uygulama içi hatırlatma açmamalı.
+  if (isQuietHour(now)) return { checked: 0, sent: 0, mailed: 0, mailSkipped: 0, referral: null };
+  const today = istanbulDay(now);
+  const clock = istanbulClock(now);
+  const time = displayMinute(clock.hour * 60 + clock.minute);
+  const yesterday = istanbulDay(new Date(now.getTime() - 24 * 60 * 60 * 1000));
   // Günü gelen tekrar (20 Ekim 2026): aynı günlük bildirimin içinde.
   const spacedReview = await isFeatureEnabled(service, SPACED_REVIEW_FLAG).catch(() => false);
 
@@ -96,13 +98,14 @@ export async function runDailyReminders(service: SupabaseClient, options: DailyR
       unfinishedPrepIds(service, prepIds),
       lastActivityByUser(service, userIds),
       service.from("user_streaks").select("user_id, current_streak, last_activity_date").in("user_id", userIds),
-      notifiedToday(service, userIds, `${today}T00:00:00Z`),
+      notifiedToday(service, userIds, `${today}T00:00:00+03:00`),
       spacedReview ? dueReviewsByPrep(service, prepIds, istanbulDay(now)) : Promise.resolve(new Map<string, number>()),
     ]);
     for (const userId of sentToday) alreadyNotified.add(userId);
     const streakByUser = new Map((streaks ?? []).map((row) => [row.user_id as string, row]));
 
     for (const prep of scoped) {
+      if (!studyReminderAllowed(today, time, prep.study_days, prep.availability)) continue;
       const userId = prep.user_id;
       const prepId = prep.id;
       const unfinished = unfinishedByPrep.has(prepId);
@@ -137,7 +140,7 @@ export async function runDailyReminders(service: SupabaseClient, options: DailyR
         daysUntilExam,
         prepTitle: prep.title ?? "Sınav hazırlığın",
         // Tekrar hatırlatması (ya da yolu bitmiş hazırlıkta tekrarlı sınav uyarısı) doğrudan tekrara açar.
-        path: reminder.kind === "review" || (dueReviews > 0 && !unfinished) ? examPrepDueReviewHref(prepId) : `/deneme-sinavlari/${prepId}`,
+        path: reminder.kind === "review" || (dueReviews > 0 && !unfinished) ? examPrepDueReviewHref(prepId) : `/deneme-sinavlari/${prepId}?hatirlatma=1`,
       };
       const current = best.get(userId);
       if (!current || moreUrgent(candidate, current) < 0) best.set(userId, candidate);

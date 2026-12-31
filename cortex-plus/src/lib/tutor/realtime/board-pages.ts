@@ -1,3 +1,4 @@
+import { signQuestion } from "./lesson-point";
 import type { BoardCard } from "./config";
 import type { CallLines } from "./call-screen";
 import { lessonBoard, type LessonBoard } from "./live-board";
@@ -31,7 +32,8 @@ export function changePage(lines: CallLines, update: TranscriptUpdate): BoardPag
     const pinned = previous.at(-1) ?? lesson ?? undefined;
     return { cleared: !pinned, pinned, previous: previous.slice(0, -1) };
   }
-  if (lesson && isContinuation(update.text)) {
+  const resume = lines.focus && /^devam(?: et)?[.!? ]*$/iu.test(update.text.trim());
+  if (lesson && !resume && (isContinuation(update.text) || (!update.uncertain && signQuestion(update.text)))) {
     return { pinned: lesson, previous, cleared: false };
   }
   const store = lesson && (lesson.spoken || lesson.card) && previous.at(-1)?.key !== lesson.key;

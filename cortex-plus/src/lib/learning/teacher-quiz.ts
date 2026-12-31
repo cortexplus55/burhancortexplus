@@ -1,4 +1,4 @@
-import { KEY_CONSISTENCY_PREFIX, hasFalseArithmetic } from "@/lib/learning/answer-key-consistency";
+import { KEY_CONSISTENCY_PREFIX, hasFalseArithmetic, requestedQuantityUnit } from "@/lib/learning/answer-key-consistency";
 import { ANSWER_LEAK_PREFIX, SINGLE_CHOICE_ISSUE_PREFIX, answerLeakIssue, singleChoiceVerdict } from "@/lib/learning/single-choice-guard";
 import { quizKeyRepeatsSourceError, sourceCorrectionPromptBlock, type SourceCorrectionWarning } from "@/lib/learning/source-correction";
 import { CONTENT_STYLE } from "@/lib/ai/content-style";
@@ -1253,7 +1253,13 @@ function answerOnlyWordInStem(stem: string, answer: string, options: string[]): 
         .map((word) => [/\d/.test(word) ? word : word.slice(0, 5), word] as const),
     );
   const others = new Set(options.filter((option) => option !== answer).flatMap((option) => [...keys(option).keys()]));
-  const inStem = keys(stem);
+  // Sorulan birimden farklı bir büyüklüğün açıkça etiketlenmiş
+  // sayısı cevabı vermez. Aynı sayı başka yerde de varsa denetim sürer.
+  const target = requestedQuantityUnit(stem, options);
+  const inStem = keys(target ? stem.replace(
+    /(?<![\p{L}\d.,])\d+(?:[.,]\d+)?\s+(kg|N|J|W|Pa)(?![\p{L}\p{N}]|\s*[/*·×^])/gu,
+    (given, unit) => unit === target ? given : unit,
+  ) : stem);
   for (const [key, word] of keys(answer)) {
     if (!others.has(key) && inStem.has(key)) return word;
   }
@@ -1278,6 +1284,7 @@ const QUIZ_ARITHMETIC_ISSUE = `${KEY_CONSISTENCY_PREFIX}: açıklamadaki, gerek�
 
 function keyMismatchIssue(question: QuizQuestion, keyed: number[]): string | null {
   const mismatch = explanationAnswerMismatch({
+    prompt: question.text,
     options: question.options,
     keyed,
     steps: question.steps,

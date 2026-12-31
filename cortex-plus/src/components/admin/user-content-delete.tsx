@@ -80,7 +80,7 @@ function ConfirmPanel({
       )}
       {extra.length ? (
         <p className="adm-tool-hint">
-          Bu belgelerle kurulmuş şu hazırlıklar da silinir: <strong>{extra.join(", ")}</strong>
+          Şu hazırlıklar korunur: <strong>{extra.join(", ")}</strong>
         </p>
       ) : null}
       <label className="adm-tool-field">

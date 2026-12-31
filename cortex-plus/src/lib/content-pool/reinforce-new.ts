@@ -5,6 +5,7 @@ import { generateReinforceItems, openaiLlm, type LlmCall } from "@/lib/content-p
 import { CONTENT_VERSION, type PoolUnit } from "@/lib/content-pool/keys";
 import { supabasePoolStore } from "@/lib/content-pool/supabase-store";
 import type { PoolItem } from "@/lib/content-pool/schema";
+import { poolChoiceDigest } from "./verified-choice";
 import { isValidChoiceIndex, keepAnswerKeyed } from "@/lib/learning/answer-key";
 
 /*
@@ -57,7 +58,10 @@ export function reinforceRows(unit: PoolUnit, outcomeId: string, items: PoolItem
     explanation: item.explanation,
     status: "verified",
     ...(withOrigin ? { origin: "reinforce" } : {}),
-    qa: { outcome_code: item.outcome_code, verified_by: verifyModel, origin: "reinforce", requested_by: userId, gate_version: GATE_VERSION, triad: true },
+    qa: {
+      outcome_code: item.outcome_code, verified_by: verifyModel, verified_content_sha256: poolChoiceDigest(item),
+      origin: "reinforce", requested_by: userId, gate_version: GATE_VERSION, triad: true,
+    },
   }));
 }
 

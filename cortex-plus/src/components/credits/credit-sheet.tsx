@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { useDismiss } from "@/lib/ui/use-dismiss";
 import "@/styles/credits.css";
 
-const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'summary, a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * Kredi pencerelerinin kabı (3 Aralık 2026): masaüstünde ortada 480 px, telefonda alttan tam genişlik (güvenli alan,
@@ -35,7 +35,9 @@ export function CreditSheet({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Tab" || !panelRef.current) return;
-      const items = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const items = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+        item => item.tagName === "SUMMARY" || !item.closest("details:not([open])"),
+      );
       if (!items.length) return;
       const first = items[0]!;
       const last = items[items.length - 1]!;

@@ -77,3 +77,42 @@ describe("Genel çalışma • kaynaklı, tarihsiz yerel ders", () => {
     }
   });
 });
+
+it("kayıtlı dersin enerjiyi maddeyle karıştıran cümlesini de açıklayıp yeni uygulamaya geçer", () => {
+  const repair = act(question, "Bence enerjiyi su veriyor.");
+  const saved = JSON.parse(JSON.stringify(repair));
+  expect(view(sample, saved, t).feedback).toMatch(/Su.*ışık.*fırında/iu);
+  expect(JSON.stringify(saved)).not.toContain("enerjiyi");
+  expect(view(sample, act(saved), t).feedback).toBeUndefined();
+  const again = act(repair);
+  const done = act(again, "Bitki enerjisini ışıktan alıyor.");
+  expect(view(sample, done, t)).toMatchObject({ phase: "result", evidence: "after_repair" });
+  expect(done.answers.apply?.correct).toBe(false);
+  expect(done.answers.retry?.correct).toBe(true);
+});
+
+it("farklı veya eksik kaynakta ışıkla ilgili varsayım yapmaz", () => {
+  const submit = { action: "submit" as const, text: "Enerjiyi su veriyor.", requestId: randomUUID(), revision: question.revision };
+  const check = sample.apply.check;
+  for (const variant of [
+    { ...check, explanation: "Bu bilgi notlarda yer almıyor." },
+    { ...check, prompt: "Suyun fotosentezdeki rolü nedir?" },
+    { ...check, expectedPoints: ["ısı sağlar"] },
+  ]) {
+    expect(advance({ ...sample, apply: { ...sample.apply, check: variant } }, question, submit, t)).toBe("unclear");
+  }
+  expect(advance({ ...sample, repairs: [{ text: "Işık gerekli." }] }, question, submit, t)).toBe("unclear");
+  for (const text of ["Bence enerjiyi su veriyor ama emin değilim.", "Su enerji verir demedim.", "Bugün hava güzel."]) {
+    expect(advance(sample, question, { ...submit, text }, t)).toBe("unclear");
+  }
+});
+
+it("K013 • kayıtlı dersin sorusu ve notu ışığın görevini doğruluyorsa eş anlamlı yanıtı tanır", () => {
+  const text = "Bitki ışığı enerji kaynağı olarak kullanır.";
+  expect(act(question, text).answers.apply?.correct).toBe(true);
+  const submit = { action: "submit" as const, text, requestId: randomUUID(), revision: question.revision };
+  for (const variant of [{ prompt: "Suyun fotosentezdeki rolü nedir?" }, { explanation: "Bu bilgi notlarda yer almıyor." }]) {
+    const apply = { ...sample.apply, check: { ...sample.apply.check, ...variant } };
+    expect(advance({ ...sample, apply }, question, submit, t)).toBe("unclear");
+  }
+});

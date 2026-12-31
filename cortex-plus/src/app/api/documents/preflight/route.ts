@@ -8,6 +8,7 @@ import { AdminCheckError } from "@/lib/auth/roles";
 import { userFacingIngestionMessage } from "@/lib/documents/ingestion-errors";
 import { DOCUMENT_MAX_PAGES } from "@/lib/credits/config";
 import { DOCUMENT_TOO_LARGE_WARNING, affordablePages, documentSummary } from "@/lib/documents/document-charge-preview";
+import { creditTariff } from "@/lib/credits/tariff";
 import { spendableCredits } from "@/lib/credits/spendable-server";
 
 const bodySchema = z.object({ documentId: z.string().uuid() });
@@ -128,6 +129,8 @@ export async function POST(request: Request) {
     freePages: null,
     creditUse: await documentCreditUse(service, userId, counts.pageCount),
     pageCount: counts.pageCount,
+    completedPdf: doc.status === "completed",
+    scanPricing: (await creditTariff(service, userId)) === "v2",
     // Upper bound: pages without a text layer. Truly blank pages are counted
     // here but ingestion does not charge quota for them.
     scannedPages: counts.scannedPages,

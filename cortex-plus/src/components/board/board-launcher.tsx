@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Send, X } from "lucide-react";
 import { BoardPlayer } from "@/components/board/board-player";
 import { BoardNotebook } from "@/components/board/board-notebook";
 import { primeBoardAudio } from "@/lib/board/audio-loader";
+import { takeQuestion } from "@/lib/solve/solve-handoff";
 import { BOARD_COPY, BOARD_SOLUTION_KEY, boardCredits } from "@/lib/board/copy";
 import { exportBoardImage } from "@/lib/board/export";
 import type { BoardModel } from "@/lib/board/model";
@@ -14,9 +15,11 @@ import "@/styles/board.css";
 import { useEntitlementUi } from "@/components/entitlements/entitlement-ui";
 import { creditCostsFor, creditLabel } from "@/lib/credits/config";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
+import { notebookKey, readNotebook, type NotebookDraft } from "@/lib/board/notebook-draft";
 import {
-  boardIntentKey, boardRequestTag, boardRetryPending, clearBoardIntent, readBoardIntent, writeBoardIntent, type BoardIntent,
+  boardIntentKey, boardRequestTag, boardRetryPending, clearBoardIntent, previousBoardAfterRefusal, readBoardIntent, writeBoardIntent, type BoardIntent,
 } from "@/lib/board/pending-board";
+import { positionFailure, studyPosition } from "@/lib/learning/study-position";
 import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
 
 /**
@@ -24,6 +27,8 @@ import { BOARD_FONT_CLASS } from "@/components/board/board-fonts";
  * gelince oynatıcı açılır. Bekleme, hata ve iade dürüstçe söylenir; kredi yetmezse genel "Yetersiz Kredi" penceresi
  * açılır (istek gözlemcisi) ve "Tahta demosunu izle · 0 Kredi" bağlantısı öne çıkar. Bitişte takip sorusu yeni tahta.
  */
+
+const MathNotebook = lazy(() => import("./math-notebook"));
 
 type BoardResponse =
   | { boardId: string; mode: "board"; model: BoardModel; token: string | null; teacherName: string; saved: boolean }
@@ -35,17 +40,23 @@ function walletLine(balance: unknown) {
     ? `Bakiyen ${creditLabel(balance)}.` : "";
 }
 
+type Proof = Pick<BoardIntent,"requestId"|"tag">;
+type SavedBoard = {
+  revision:string; snapshot:Proof & {step:number;notebook:NotebookDraft}; model:BoardModel;teacherName:string;
+};
 type ViewState =
   | { kind: "compose"; shortfall: boolean; message?: string; missing?: { checkedAt: number; solution?: string | null } }
   | { kind: "waiting"; question: string; checking?: boolean }
   | { kind: "error"; question: string; refunded: boolean; requestId: string; wallet?: string; incompatible?: boolean }
-  | { kind: "ready"; data: BoardResponse; question: string; receipt?: string };
+  | { kind: "ready"; data: BoardResponse; question: string; receipt?: string; resumeAtEnd?: boolean; proof?:Proof; savedBoard?:SavedBoard };
 
 export type BoardLauncherProps = {
   initialQuestion: string;
+  teacherV2?: boolean;
   prepId: string | null;
   /** Çözüm kartından açıldı: çözücünün çözümü sekme belleğinden okunur. */
   fromSolution: boolean;
+  fromPdfStudy?: boolean;
   teacherName: string;
   closeHref: string;
   /** Uç adresi (örnek ekranda sahte uç). */
@@ -96,21 +107,35 @@ export function BoardPrepUnavailable() {
 
 export function BoardLauncher(props: BoardLauncherProps) {
   const account = useStudentShellAccount()?.draftScope;
-  return <BoardSession key={boardIntentKey(account, props.prepId)} {...props} account={props.endpoint ? undefined : account} />;
+  const scope = notebookKey(account, props.prepId);
+  return <BoardSession key={scope} {...props} storageKey={props.teacherV2 ? scope : ""} account={props.endpoint ? undefined : account} />;
 }
 
 function BoardSession({
+  storageKey,
   account,
   initialQuestion,
+  teacherV2 = false,
   prepId,
   fromSolution,
+  fromPdfStudy = false,
   teacherName,
   closeHref,
   endpoint = "/api/learning/board",
   demoHref = "/tahta/ornek",
-}: BoardLauncherProps & { account?: string }) {
+}: BoardLauncherProps & { storageKey: string; account?: string }) {
   const intentKey = boardIntentKey(account, prepId);
   const [last, setLast] = useState<BoardIntent | null>(null);
+  const [resume, setResume] = useState<NotebookDraft | null>(null);
+  const step = useRef(0);
+  const revision = useRef<string|null>(null);
+  const [bookmarks,setBookmarks] = useState<{items:{id:string;title:string}[];page:number;more:boolean}|null>(null);
+  const [opening,setOpening] = useState(false);
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    if (storageKey && !resume) setAvailable(Boolean(readNotebook(storageKey)));
+  }, [storageKey, resume]);
+  const [notebook, setNotebook] = useState<"unused" | "open" | "closed">("unused");
   const [view, setView] = useState<ViewState>({ kind: "compose", shortfall: false });
   const usage = useEntitlementUi()?.usage ?? null;
   const price = usage ? creditCostsFor(usage.tariff).board_lesson : boardCredits();
@@ -120,21 +145,32 @@ function BoardSession({
     return () => { toast.dismiss(id); };
   }, [view]);
   const [draft, setDraft] = useState(initialQuestion);
+  const confirmPrice = fromSolution || fromPdfStudy;
   const approvedPrice = useRef<number | undefined>(undefined);
   const startedRef = useRef(false);
   const solutionRef = useRef<string | null | undefined>(undefined);
   const busyRef = useRef(false);
+  const [original, setOriginal] = useState(initialQuestion);
+  useEffect(() => {
+    if (!fromSolution || !account || initialQuestion) return;
+    const entry = takeQuestion("board", account, prepId);
+    if (!entry) return;
+    setOriginal(entry.text.slice(0,400));
+    solutionRef.current = entry.solution?.slice(0,4000) ?? null;
+    setDraft(entry.text.slice(0,400));
+  }, [fromSolution, account, prepId, initialQuestion]);
 
   const start = useCallback(
     async (question: string, previousId?: string, recover?: BoardIntent) => {
       const text = question.trim();
+      if (opening) return;
       if ((!recover && text.length < 2) || busyRef.current) return;
       // The solve card opens a draft. A changed question must not inherit the old answer.
       if (!recover && fromSolution) {
-        if (solutionRef.current === undefined) solutionRef.current = readSolution();
-        if (text !== initialQuestion.trim()) solutionRef.current = null;
-        if (!previousId) approvedPrice.current = price;
+        if (solutionRef.current === undefined) solutionRef.current = initialQuestion ? readSolution() : null;
+        if (text !== original.trim()) solutionRef.current = null;
       }
+      if (!recover && !previousId && confirmPrice) approvedPrice.current = price;
       const known = readBoardIntent(intentKey);
       // Başka sekmede başlayıp henüz gösterilmemiş bir isteği ezme.
       if (known && !recover && (known.requestId !== last?.requestId || known.startedAt !== last?.startedAt)) {
@@ -168,7 +204,7 @@ function BoardSession({
           body: JSON.stringify({
             ...(recover ? { recoverOnly: true, tag: recover.tag } : {
               boardQuestion: text,
-              ...(fromSolution ? { approvedCredits: approvedPrice.current } : {}),
+              ...(confirmPrice ? { approvedCredits: approvedPrice.current } : {}),
               ...(solutionRef.current ? { solution: solutionRef.current } : {}),
             }),
             ...(prepId ? { prepId } : {}),
@@ -187,14 +223,14 @@ function BoardSession({
           const notFound = response.status === 404 && payload?.code === "board_not_found";
           // Çözüm sekme kapandığında kaybolabilir. Varsa yalnız bellekte tut,
           // böylece ücret onayında kontrol edilen içerik değişmez.
-          if (notFound && fromSolution && solutionRef.current === undefined) solutionRef.current = readSolution();
+          if (notFound && fromSolution && solutionRef.current === undefined) solutionRef.current = initialQuestion ? readSolution() : null;
           const missing = notFound ? { checkedAt, solution: solutionRef.current } : undefined;
           setView({ kind: "compose", shortfall: false, missing, message: [missing ? BOARD_COPY.missing : BOARD_COPY.pending, walletLine(payload?.balance)].filter(Boolean).join(" ") });
           return;
         }
         if (response.status === 402) {
-          clearBoardIntent(intentKey, requestId);
-          setLast(null);
+          const prior = previousBoardAfterRefusal(intentKey, requestId, known);
+          setLast(prior);
           // Genel "Yetersiz Kredi" penceresi istek gözlemcisiyle açılır; burada demo öne çıkar.
           setDraft(text);
           setView({ kind: "compose", shortfall: true });
@@ -225,12 +261,17 @@ function BoardSession({
         if (recover && (data.saved !== true || !data.question?.trim())) throw new Error("incomplete_recovery");
         const current = readBoardIntent(intentKey);
         if (current?.requestId === requestId) {
-          writeBoardIntent(intentKey, { ...current, delivered: true });
+          const delivered = { ...current, delivered: true };
+          writeBoardIntent(intentKey, delivered);
+          setLast(delivered);
         }
         solutionRef.current = null;
         const wallet = walletLine(data.balance);
         const message = data.restored ? "Kayıtlı tahta açıldı. Tekrar kredi düşmedi." : "Tahtan kaydedildi.";
+        revision.current = null;
         setView({ kind: "ready", data, question: data.question ?? text,
+          proof:current?.requestId===requestId ? {requestId,tag:current.tag} : recover,
+          resumeAtEnd: recover?.delivered === true && recover.completed === true,
           receipt: data.saved && wallet ? message + " " + wallet : undefined,
         });
       } catch {
@@ -240,7 +281,7 @@ function BoardSession({
         busyRef.current = false;
       }
     },
-    [account, endpoint, fromSolution, initialQuestion, intentKey, last, prepId, price],
+    [account, opening, confirmPrice, endpoint, fromSolution, initialQuestion, original, intentKey, last, prepId, price],
   );
 
   useEffect(() => {
@@ -251,18 +292,61 @@ function BoardSession({
       // Kapanıştan sonra adres eski soruyu taşısa bile ödeme otomatik başlamaz.
       dropQuestionFromUrl();
       setLast(prior);
-    } else if (!fromSolution && initialQuestion.trim()) void start(initialQuestion);
-  }, [fromSolution, initialQuestion, intentKey, start]);
+    } else if (!confirmPrice && initialQuestion.trim()) void start(initialQuestion);
+  }, [confirmPrice, initialQuestion, intentKey, start]);
 
   const followUp = useCallback((question: string) => void start(question), [start]);
 
+  async function openSaved(id?:string, page=0) {
+    if (!account || busyRef.current || opening) return;
+    setOpening(true);
+    try {
+      if (!id) {
+        const result = await studyPosition<NonNullable<typeof bookmarks>>(account,{action:"boards",prepId,page});
+        setBookmarks(result);
+        return;
+      }
+      const savedBoard = await studyPosition<SavedBoard>(account,{action:"openBoard",id,prepId});
+      const {snapshot,model,teacherName:name} = savedBoard;
+      revision.current = savedBoard.revision;
+      step.current = snapshot.step;
+      setView({kind:"ready",question:snapshot.notebook.question, savedBoard,
+        resumeAtEnd:snapshot.step===model.beats.length,
+        proof:{requestId:snapshot.requestId,tag:snapshot.tag},
+        data:{mode:"board",boardId:id,saved:true,model,teacherName:name,token:null}});
+      setNotebook("open");
+    } catch (error) { setView({kind:"compose",shortfall:false,message:positionFailure(error)}); }
+    finally { setOpening(false); }
+  }
+
+  if (resume && storageKey) return (
+    <Suspense fallback={<p role="status">Defter açılıyor…</p>}>
+      <MathNotebook question={resume.question} teacherName={teacherName} storageKey={storageKey}
+        initial={resume} open onClose={() => setResume(null)} />
+    </Suspense>
+  );
+
   if (view.kind === "ready") {
     const { data } = view;
-    if (data.mode === "board") {
-      return (
+    const open = notebook === "open";
+    const onOpenNotebook = teacherV2 ? (beat=0) => { step.current=beat; setNotebook("open"); } : undefined;
+    const proof = view.proof;
+    const saveAccount = data.mode==="board" && data.saved && account && proof ? async (draft:NotebookDraft|null) => {
+      const input = draft ? {action:"saveBoard",id:data.boardId,prepId,revision:revision.current,
+        snapshot:{requestId:proof.requestId,tag:proof.tag,step:step.current,notebook:draft}} :
+        {action:"remove",kind:"board",id:data.boardId,revision:revision.current};
+      const result = await studyPosition<{revision:string}>(account,input);
+      if (!result.revision) throw new Error("unconfirmed");
+      revision.current=result.revision;
+    } : undefined;
+    const player = data.mode === "board" ? (
         <BoardPlayer
           key={data.boardId}
+          savedStep={view.savedBoard?.snapshot.step}
           model={data.model}
+          onOpenNotebook={onOpenNotebook}
+          suspended={open}
+          resumeAtEnd={view.resumeAtEnd}
           teacherName={data.teacherName || teacherName}
           audio={data.token ? { boardId: data.boardId, token: data.token } : null}
           closeHref={closeHref}
@@ -270,18 +354,37 @@ function BoardSession({
           onFollowUp={followUp}
           onExport={(kind, board, extras) => void exportBoardImage(kind, board, extras)}
         />
-      );
-    }
-    return (
-      <BoardNotebook key={data.boardId} title={data.title} text={data.text} teacherName={data.teacherName || teacherName} closeHref={closeHref}>
+    ) : (
+      <BoardNotebook onOpenNotebook={onOpenNotebook} key={data.boardId} title={data.title} text={data.text} teacherName={data.teacherName || teacherName} closeHref={closeHref}>
         <FollowForm onSubmit={followUp} />
       </BoardNotebook>
+    );
+    if (!teacherV2) return player;
+    return (
+      <>
+        <div inert={open}>{player}</div>
+        {notebook !== "unused" && (
+          <Suspense fallback={<button type="button" className="cx-board-icon fixed inset-0 z-[61] m-auto" onClick={() => setNotebook("closed")}>Tahtaya dön</button>}>
+            <MathNotebook
+              key={data.boardId}
+              storageKey={storageKey}
+              saveAccount={saveAccount}
+              hasSavedWork={!!view.savedBoard}
+              initial={view.savedBoard?.snapshot.notebook}
+              open={open}
+              onClose={() => setNotebook("closed")}
+              question={view.question}
+              teacherName={data.teacherName || teacherName}
+            />
+          </Suspense>
+        )}
+      </>
     );
   }
 
   const missing = view.kind === "compose" ? view.missing : undefined;
   const retryBlocked = !!last && !!missing && boardRetryPending(last, missing.checkedAt, draft,
-    draft.trim() === initialQuestion.trim() ? missing.solution : null);
+    draft.trim() === original.trim() ? missing.solution : null);
   const pending = !!last && !last.delivered && view.kind === "compose" && (!missing || retryBlocked);
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -299,7 +402,8 @@ function BoardSession({
         </div>
         <span className="cx-board-spacer" aria-hidden />
       </header>
-      <div className="cx-board-wait" aria-live="polite">
+      <div className="cx-board-wait" aria-live="polite"
+        style={view.kind==="compose" && storageKey ? { overflowY:"auto", justifyContent:"safe center" } : undefined}>
         {view.kind === "waiting" ? (
           <>
             <p className="cx-board-wait-question">{view.question}</p>
@@ -332,9 +436,27 @@ function BoardSession({
               onClick={() => void start("", undefined, last)} data-board-recover>
               {last.delivered ? BOARD_COPY.openPrevious : BOARD_COPY.checkPrevious}
             </button>}
+            {storageKey && available && <button type="button" className="cx-board-link min-h-11" onClick={() => {
+              const saved = readNotebook(storageKey);
+              if (saved) setResume(saved);
+              else setAvailable(false);
+            }}>Kayıtlı matematik defterini aç · Ücretsiz</button>}
+            {account && storageKey && !pending && !fromSolution && !fromPdfStudy && <>
+              <button type="button" className="cx-board-link min-h-11" disabled={opening}
+                onClick={()=>bookmarks ? setBookmarks(null) : void openSaved()}>
+                {bookmarks ? "Hesap kayıtlarını kapat" : "Hesabımdaki tahta ve defterler"}</button>
+              {bookmarks?.items.length===0 && <p role="status">Bu derste hesabına kaydettiğin tahta yok.</p>}
+              {bookmarks?.items.map(item=><button type="button" key={item.id} className="cx-board-link min-h-11"
+                disabled={opening} onClick={()=>void openSaved(item.id)}>{item.title} · Ücretsiz aç</button>)}
+              {bookmarks && bookmarks.page>0 && <button type="button" className="cx-board-link min-h-11" disabled={opening}
+                onClick={()=>void openSaved(undefined,bookmarks.page-1)}>Daha yeni kayıtlar</button>}
+              {bookmarks?.more && <button type="button" className="cx-board-link min-h-11" disabled={opening}
+                onClick={()=>void openSaved(undefined,bookmarks.page+1)}>Daha eski kayıtlar</button>}
+            </>}
             <label className="cx-board-wait-question" htmlFor="cx-board-question">
               {BOARD_COPY.composeTitle}
             </label>
+            {fromPdfStudy && <p className="cx-board-wait-line">Tahtaya yalnızca yazdığın soru aktarılır. PDF’den gereken bilgileri soruya ekleyebilirsin.</p>}
             <textarea
               id="cx-board-question"
               className="cx-board-textarea"

@@ -18,6 +18,11 @@ import {
   type SpeakerId,
   type TimedLine,
 } from "@/lib/learning/podcast-script";
+import { prepRecordingKey, recordingDigest, type PrepRecording, type PrepMark } from "@/lib/learning/prep-podcast-position";
+import { positionFailure, studyPosition } from "@/lib/learning/study-position";
+import { startPodcastLine, podcastPosition, podcastPositionKey, savePodcastPosition } from "@/lib/learning/podcast-position";
+import { PodcastMount, usePodcastTransport } from "@/components/parity/podcast-continuity";
+import { PodcastQuestion } from "@/components/parity/podcast-question";
 import { PodcastKaraokeLine } from "@/components/parity/podcast-karaoke";
 import { cn } from "@/lib/utils";
 import { studentSafeText } from "@/lib/learning/student-safe-text";
@@ -101,7 +106,15 @@ function scriptHeading(title: string, chapterTitle: string): string {
   return generic && chapterTitle ? chapterTitle : title;
 }
 
-export function ExamPodcastPlayer({
+export function ExamPodcastPlayer(props: Parameters<typeof PodcastBody>[0]) {
+  return (
+    <PodcastMount sessionKey={props.embed ? undefined : props.resumeKey}>
+      <PodcastBody {...props} />
+    </PodcastMount>
+  );
+}
+
+function PodcastBody({
   title,
   chapters,
   onFinish,
@@ -109,6 +122,7 @@ export function ExamPodcastPlayer({
   finishing,
   embed = false,
   resumeKey,
+  legacyResumeKey,
   scriptNote,
   onCreditsSpent,
   onAudioReady,
@@ -123,6 +137,7 @@ export function ExamPodcastPlayer({
   embed?: boolean;
   /** Aynı hazırlık ve konuda kaldığı yerden devam. */
   resumeKey?: string;
+  legacyResumeKey?: string;
   /** Senaryo kredisinin ne zaman düştüğü. */
   scriptNote?: string;
   /** Ses üretimi bitince düşen kredi. 0 önbellektir. */
@@ -139,8 +154,10 @@ export function ExamPodcastPlayer({
   const chaptersKey = JSON.stringify(Array.isArray(chapters) ? chapters : []);
   const normalized = useMemo(() => normalizeChapters(JSON.parse(chaptersKey) as unknown), [chaptersKey]);
   // Kaldığı yer anahtarı ses isteğini yeniden başlatmaz; yalnız okunur.
-  const resumeKeyRef = useRef(resumeKey);
-  resumeKeyRef.current = resumeKey;
+  const account = useStudentShellAccount();
+  const scope = account?.draftScope ?? "";
+  const resumeKeyRef = useRef({scope,resumeKey,legacyResumeKey});
+  resumeKeyRef.current = {scope,resumeKey,legacyResumeKey};
   const [audio, setAudio] = useState<(AudioLine | null)[] | null>(null);
   const [progress, setProgress] = useState({ ready: 0, total: 0 });
   /*
@@ -163,12 +180,16 @@ export function ExamPodcastPlayer({
     sürdürülebiliyor): "hakkın yetmedi" deyip /krediler'e göndermek yanlıştı, orada ses sayacı yok.
     Abone yine kendi hakkına bakar. Kabuk bağlamı yoksa abone sayılmaz.
   */
-  const subscriber = useStudentShellAccount()?.isPremium === true;
+  const { report, slot } = usePodcastTransport();
+  const subscriber = account?.isPremium === true;
   /**
    * Ses isteği düşerse (ağ, sağlayıcı) oynatıcı kendiliğinden yeniden dener; "üretilemedi"
    * ancak iki denemeden sonra ve bir "yeniden dene" düğmesiyle görünür (19 Ekim 2026,
    * ürün sahibi: "podcast istendiyse üretilsin").
    */
+  const [recording,setRecording] = useState<{key:PrepRecording;mark:PrepMark}|null>(null);
+  const [saving,setSaving] = useState(false);
+  const [markNote,setMarkNote] = useState("");
   const [audioAttempt, setAudioAttempt] = useState(0);
   /** Bir bölümün sesi üç denemede de gelmedi; gelen kısım çalar, düğme eksik bölümü yeniden ister. */
   const [audioGap, setAudioGap] = useState(false);
@@ -184,17 +205,19 @@ export function ExamPodcastPlayer({
   const [positionMs, setPositionMs] = useState(0);
   const [heard, setHeard] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
-  const [panel, setPanel] = useState<"chapters" | "transcript" | "tools" | null>(null);
+  const [panel, setPanel] = useState<"chapters" | "transcript" | "tools" | "bilge" | null>(null);
+  const [checkpoint, setCheckpoint] = useState<(TimedLine & {offsetMs:number}) | null>(null);
   const transcript = panel === "transcript";
   const panelBack = useRef<HTMLButtonElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const captionRef = useRef<HTMLSpanElement>(null);
-  const followLine = useRef(true);
+  const [following, setFollowing] = useState(true);
+  const stopFollowing = () => { if (transcript) setFollowing(false); };
   useDismiss(panel !== null, () => setPanel(null), { initialFocus: panelBack });
 
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
-    followLine.current = true;
+    setFollowing(true);
   }, [panel]);
   // Sınav Radyosu bağlantısı hazırlığın adresinden: oynatıcı hazırlık sayfalarında çizilir, kimlik oradan okunur.
   const radioPrepId = prepIdFromPath(usePathname());
@@ -227,6 +250,7 @@ export function ExamPodcastPlayer({
   const expectedRef = useRef(0);
   const completeRef = useRef(false);
   const waitingRef = useRef(false);
+  const waitingOffsetRef = useRef(0);
   const playRef = useRef<(index: number, offsetMs?: number) => void>(() => {});
   const timelineRef = useRef<TimedLine[]>([]);
   const totalRef = useRef(0);
@@ -253,12 +277,19 @@ export function ExamPodcastPlayer({
   useEffect(() => {
     tokenRef.current += 1;
     elementRef.current?.pause();
+    setRecording(null);
+    setMarkNote("");
+    resumedRef.current = false;
+    savedSecondRef.current = -1;
     setAudio(null);
+    setCheckpoint(null);
+    setPanel(null);
     setProgress({ ready: 0, total: 0 });
     linesRef.current = [];
     expectedRef.current = 0;
     completeRef.current = false;
     waitingRef.current = false;
+    waitingOffsetRef.current = 0;
     setPlaying(false);
     setPositionMs(0);
     setHeard(false);
@@ -271,6 +302,9 @@ export function ExamPodcastPlayer({
     }
     let alive = true;
     let started = false;
+    // A late alias from the parent must not restart audio (or its charge).
+    const openingKey = resumeKeyRef.current.resumeKey;
+    let restored = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const controller = new AbortController();
     const place = (index: number, line: AudioLine, total: number) => {
@@ -286,16 +320,16 @@ export function ExamPodcastPlayer({
       if (!started && index === 0) {
         started = true;
         setStatus("ready");
-        onAudioReadyRef.current?.();
         const retryFrom = retryFromRef.current;
         retryFromRef.current = null;
         const key = resumeKeyRef.current;
-        const saved = key ? Number(window.localStorage.getItem(`cp-pod-pos:${key}`)) : 0;
+        const saved = podcastPosition(key.scope,key.resumeKey,key.legacyResumeKey);
+        if (restored) return;
         if (retryFrom != null) playRef.current(retryFrom);
         else if (!(Number.isFinite(saved) && saved > 800)) playRef.current(0);
       } else if (waitingRef.current && index === indexRef.current) {
         waitingRef.current = false;
-        playRef.current(index);
+        playRef.current(index, Math.min(waitingOffsetRef.current, Math.max(0, line.durationMs - 1)));
       }
     };
     const total = normalized.reduce((sum, chapter) => sum + chapter.lines.length, 0);
@@ -424,6 +458,31 @@ export function ExamPodcastPlayer({
     };
 
     void (async () => {
+      const identity = prepRecordingKey(openingKey);
+      if (scope && identity) {
+        const key = {...identity,script:await recordingDigest(normalized)};
+        if (!alive) return;
+        const mark = await studyPosition<PrepMark & {local?:boolean;lines?:unknown}>(scope,
+          {action:"openRecording",recording:key});
+        if (!alive) return;
+        if (!mark.local) {
+          if (!mark.id) throw new Error("delivery_unconfirmed");
+          setRecording({key,mark:{id:mark.id,revision:mark.revision,step:mark.step}});
+          if (mark.step!==undefined) {
+            const cached = validatePodcastAudio(normalized,mark.lines);
+            if (!cached || !cached[mark.step] || mark.offsetMs===undefined ||
+              mark.offsetMs>=cached[mark.step].durationMs) throw new Error("position_changed");
+            restored = true;
+            resumedRef.current = true;
+            const ms = cached.slice(0,mark.step).reduce((sum,line)=>sum+line.durationMs,0)+mark.offsetMs;
+            setSpeed(SPEEDS.find(rate=>rate===mark.speed) ?? 1);
+            setPositionMs(ms);
+            setMarkNote("Hesabındaki konum açıldı. Ses başlatılmadı.");
+            cached.forEach((line,i)=>place(i,line,cached.length));
+            return;
+          }
+        }
+      }
       await runChapter(0);
       await mapWithConcurrency(
         normalized.slice(1).map((_, index) => index + 1),
@@ -452,6 +511,7 @@ export function ExamPodcastPlayer({
           if (waitingRef.current) playRef.current(indexRef.current);
           return;
         }
+        if (prepRecordingKey(openingKey) && scope) setMarkNote(positionFailure(error));
         setStatus("fallback");
       });
     return () => {
@@ -461,7 +521,7 @@ export function ExamPodcastPlayer({
       tokenRef.current += 1;
       elementRef.current?.pause();
     };
-  }, [normalized, audioAttempt]);
+  }, [normalized, audioAttempt, scope]);
 
   useEffect(() => {
     return () => {
@@ -472,7 +532,7 @@ export function ExamPodcastPlayer({
 
   // Tam metin sadece kendi alanında hareket eder. Öğrenci başka bir satırı okurken onu geri çekme.
   useEffect(() => {
-    if (!transcript || !followLine.current) return;
+    if (!transcript || !following) return;
     const box = bodyRef.current;
     const line = scriptRef.current?.querySelector(".cp-pod-line-jump.is-now");
     if (!line || !box) return;
@@ -481,7 +541,7 @@ export function ExamPodcastPlayer({
     if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
       box.scrollTop += rect.top - bounds.top - 8;
     }
-  }, [transcript, activeIndex, status]);
+  }, [transcript, activeIndex, status, following]);
 
   // Uzun cümleler için ikinci bir kaydırma alanı açmadan o an okunan kelimeyi göster.
   useEffect(() => {
@@ -502,8 +562,13 @@ export function ExamPodcastPlayer({
     (index: number, offsetMs = 0) => {
       const line = linesRef.current[index];
       if (!line) {
+        // Öğrenci henüz yüklenmeyen bölüme atladı. Önceki cümlenin
+        // sesi ve gecikmiş olayları yeni konumu değiştirmesin.
+        tokenRef.current += 1;
         waitingRef.current = true;
+        waitingOffsetRef.current = offsetMs;
         indexRef.current = index;
+        elementRef.current?.pause();
         if (completeRef.current) {
           // Gelmeyen bölüm atlanır: sesin kalanı yine çalar.
           const later = linesRef.current.findIndex((item, at) => at > index && Boolean(item));
@@ -511,8 +576,12 @@ export function ExamPodcastPlayer({
             playRef.current(later);
             return;
           }
+          waitingRef.current = false;
           setPlaying(false);
           setHeard(true);
+        } else {
+          // Beklerken sistem duraklatması ve Bilge sorusu isteği iptal edebilsin.
+          setPlaying(true);
         }
         return;
       }
@@ -520,6 +589,7 @@ export function ExamPodcastPlayer({
       const token = ++tokenRef.current;
       indexRef.current = index;
       waitingRef.current = false;
+      waitingOffsetRef.current = 0;
 
       let element = elementRef.current;
       if (!element) {
@@ -532,19 +602,24 @@ export function ExamPodcastPlayer({
       element.preload = "auto";
       element.setAttribute("playsinline", "true");
       const startAt = Math.max(0, offsetMs) / 1000;
-      const arm = () => {
-        if (token !== tokenRef.current) return;
-        if (Number.isFinite(element!.duration) && startAt < element!.duration) {
-          element!.currentTime = startAt;
-        }
-      };
-      element.onloadedmetadata = arm;
-      if (element.readyState >= 1) arm();
-
+      const current = () => token === tokenRef.current;
+      setMarkNote("");
       element.ontimeupdate = () => {
         if (token !== tokenRef.current) return;
         const start = timelineRef.current[index]?.startMs ?? 0;
         setPositionMs(start + element!.currentTime * 1000);
+      };
+      element.onpause = () => {
+        if (token !== tokenRef.current || element!.ended || !element!.paused || waitingRef.current) return;
+        // Audio may pause without a Media Session action (e.g. an incoming call).
+        const row = timelineRef.current[index];
+        if (row && Number.isFinite(element!.currentTime)) {
+          const ms = Math.max(row.startMs,Math.min(row.endMs,row.startMs+element!.currentTime*1000));
+          setPositionMs(ms);
+          const key = resumeKeyRef.current;
+          if (key.resumeKey) savePodcastPosition(key.scope,key.resumeKey,ms);
+        }
+        setPlaying(false);
       };
       element.onended = () => {
         if (token !== tokenRef.current) return;
@@ -565,6 +640,7 @@ export function ExamPodcastPlayer({
               return;
             }
             waitingRef.current = true;
+            waitingOffsetRef.current = 0;
             indexRef.current = index + 1;
             return;
           }
@@ -581,10 +657,16 @@ export function ExamPodcastPlayer({
         playRef.current(index + 1);
       };
 
-      void element.play().then(
-        () => setPlaying(true),
-        () => setPlaying(false),
-      );
+      startPodcastLine(element,startAt,current,()=>{
+        element.playbackRate = speed;
+        void element.play().then(
+          () => { if (current()) setPlaying(true); },
+          () => { if (current()) setPlaying(false); },
+        );
+      },()=>{
+        setMarkNote("Bu saniye seste bulunamadı. Transkriptten bir satır seç.");
+        setPlaying(false);
+      });
 
       const next = linesRef.current[index + 1];
       if (next) {
@@ -602,26 +684,95 @@ export function ExamPodcastPlayer({
     if (elementRef.current) elementRef.current.playbackRate = speed;
   }, [speed]);
 
-  const resumeStorageKey = resumeKey ? `cp-pod-pos:${resumeKey}` : null;
+  const resumeStorageKey = resumeKey ? podcastPositionKey(scope,resumeKey) : null;
+  useEffect(()=>{
+    if (!resumeStorageKey) return;
+    try {
+      const previous = Number(localStorage.getItem(resumeStorageKey+":speed"));
+      const selected = SPEEDS.find(rate=>rate===previous);
+      if (selected) setSpeed(selected);
+    } catch { /* Browser storage is optional. */ }
+  },[resumeStorageKey]);
   const resumedRef = useRef(false);
   const savedSecondRef = useRef(-1);
 
   useEffect(() => {
     if (!resumeStorageKey || status !== "ready" || progress.total === 0 || progress.ready < progress.total || resumedRef.current) return;
     resumedRef.current = true;
-    const saved = Number(window.localStorage.getItem(resumeStorageKey));
+    const saved = podcastPosition(scope,resumeKey,legacyResumeKey);
     if (Number.isFinite(saved) && saved > 800 && saved < totalMs - 800) {
       setPositionMs(saved);
     }
-  }, [resumeStorageKey, status, totalMs, progress.ready, progress.total]);
+  }, [resumeStorageKey, scope, resumeKey, legacyResumeKey, status, totalMs, progress.ready, progress.total]);
 
   useEffect(() => {
-    if (!resumeStorageKey || positionMs < 800) return;
+    if (!resumeKey || status!=="ready") return;
+    if (heard && positionMs>=totalMs-80) {
+      savePodcastPosition(scope,resumeKey,0);
+      return;
+    }
+    if (positionMs<800) return;
     const second = Math.floor(positionMs / 1000);
     if (savedSecondRef.current === second) return;
     savedSecondRef.current = second;
-    window.localStorage.setItem(resumeStorageKey, String(Math.round(positionMs)));
-  }, [resumeStorageKey, positionMs]);
+    savePodcastPosition(scope,resumeKey,positionMs);
+  }, [resumeKey, scope, positionMs, heard, status, totalMs]);
+
+  // timeupdate can trail the actual audio when the system interrupts a
+  // sentence. Capture the media cursor before invalidating its callbacks.
+  function pauseAtCursor() {
+    const element = elementRef.current;
+    const row = timelineRef.current[indexRef.current];
+    let cursor = activeLine && {...activeLine,offsetMs:lineOffsetMs};
+    if (row && waitingRef.current) {
+      cursor = {...row,offsetMs:waitingOffsetRef.current};
+    } else if (playing && element && row && Number.isFinite(element.currentTime)) {
+      const ms = Math.max(row.startMs, Math.min(row.endMs, row.startMs + element.currentTime*1000));
+      cursor = {...row,offsetMs:ms-row.startMs};
+      setPositionMs(ms);
+      if (resumeKey) savePodcastPosition(scope,resumeKey,ms);
+    }
+    tokenRef.current++;
+    waitingRef.current=false;
+    element?.pause();
+    setPlaying(false);
+    return cursor;
+  }
+
+  const matchesRecording = recording && [recording.key.prepId,recording.key.topicId,recording.key.length].join(":")===resumeKey;
+  async function markRecording(remove = false) {
+    if (!scope || !recording || !matchesRecording || saving || !activeLine || playing) return;
+    const {key,mark} = recording;
+    const target = {id:mark.id,revision:mark.revision,recording:key};
+    setSaving(true);
+    try {
+      const result = await studyPosition<{revision:string}>(scope,remove ?
+        {...target,action:"removeRecording"} :
+        {...target,action:"saveRecording",step:activeIndex,offsetMs:Math.round(lineOffsetMs),speed});
+      if (!result.revision) throw new Error("position_unavailable");
+      if (resumeKeyRef.current.scope!==scope || resumeKeyRef.current.resumeKey!==resumeKey) return;
+      setRecording(current=>current===recording ?
+        {key,mark:{id:mark.id,revision:result.revision,step:remove ? undefined : activeIndex}} : current);
+      setMarkNote(remove ? "Hesaptaki konum silindi." : "Dinleme konumun hesabına kaydedildi.");
+    } catch(error) { setMarkNote(positionFailure(error)); }
+    finally { setSaving(false); }
+  }
+
+  function askBilge() {
+    if (!activeLine) return;
+    // Keep the sentence in the question and the media offset in the player.
+    const cursor = pauseAtCursor();
+    if (!cursor) return;
+    setCheckpoint(cursor);
+    setPanel("bilge");
+  }
+
+  function resumeAfterQuestion() {
+    if (!checkpoint) return;
+    setFollowing(true);
+    setPanel(null);
+    seekTo((timeline[checkpoint.index]?.startMs ?? checkpoint.startMs) + checkpoint.offsetMs);
+  }
 
   function seekTo(ms: number) {
     if (!audio) return;
@@ -629,6 +780,7 @@ export function ExamPodcastPlayer({
     const index = Math.max(0, lineAt(timeline, clamped));
     const start = timeline[index]?.startMs ?? 0;
     setPositionMs(clamped);
+    if (resumeKey && clamped<800) savePodcastPosition(scope,resumeKey,0);
     setHeard(false);
     playFromLine(index, clamped - start);
   }
@@ -637,9 +789,7 @@ export function ExamPodcastPlayer({
     // Ses yoksa oynatacak bir şey de yok; düğme zaten kapalı.
     if (!audio) return;
     if (playing) {
-      tokenRef.current += 1;
-      elementRef.current?.pause();
-      setPlaying(false);
+      pauseAtCursor();
       return;
     }
     if (totalMs > 0 && positionMs >= totalMs - 80) {
@@ -665,13 +815,33 @@ export function ExamPodcastPlayer({
     seekTo(prev?.startMs ?? 0);
   }
 
+  const nextChapter = timeline.find(row=>row.chapterIndex>(activeLine?.chapterIndex ?? 0));
+  function skipNext() {
+    if (nextChapter) seekTo(nextChapter.startMs);
+  }
   function cycleSpeed() {
     const index = SPEEDS.indexOf(speed);
-    setSpeed(SPEEDS[(index + 1) % SPEEDS.length]);
+    const next = SPEEDS[(index + 1) % SPEEDS.length];
+    setSpeed(next);
+    if (resumeStorageKey) {
+      try { localStorage.setItem(resumeStorageKey+":speed",String(next)); } catch { /* Optional. */ }
+    }
   }
 
-  const controlsRef = useRef({ toggle, seekTo, cycleSpeed });
-  controlsRef.current = { toggle, seekTo, cycleSpeed };
+  const controlsRef = useRef({ toggle, seekTo, cycleSpeed, skipPrevious, skipNext });
+  controlsRef.current = panel === "bilge"
+    ? { toggle: () => {}, seekTo: () => {}, cycleSpeed, skipPrevious:()=>{}, skipNext:()=>{} }
+    : { toggle, seekTo, cycleSpeed, skipPrevious, skipNext };
+  useEffect(() => {
+    if (status === "ready" && (slot || !report)) onAudioReadyRef.current?.();
+  }, [slot, report, status]);
+
+  const currentTitle = normalized[activeLine?.chapterIndex ?? 0]?.title || title;
+  useEffect(() => {
+    if (!report || status !== "ready") return;
+    report({ title: studentSafeText(currentTitle), playing, toggle: () => controlsRef.current.toggle() });
+    return () => report(null);
+  }, [currentTitle, playing, report, status]);
   const positionRef = useRef(0);
   positionRef.current = positionMs;
   const playingRef = useRef(false);
@@ -680,8 +850,9 @@ export function ExamPodcastPlayer({
   useEffect(() => {
     if (status !== "ready" || typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
     const session = navigator.mediaSession;
-    session.metadata = new MediaMetadata({
-      title,
+    if (!session) return;
+    if (typeof MediaMetadata !== "undefined") session.metadata = new MediaMetadata({
+      title:studentSafeText(currentTitle),
       artist: "Cortex Plus",
       album: "Podcast",
     });
@@ -696,10 +867,12 @@ export function ExamPodcastPlayer({
       if (!playingRef.current) controlsRef.current.toggle();
     });
     bind("pause", () => {
-      if (!playingRef.current) return;
-      tokenRef.current += 1;
-      elementRef.current?.pause();
-      setPlaying(false);
+      if (playingRef.current) controlsRef.current.toggle();
+    });
+    bind("previoustrack", normalized.length>1 ? ()=>controlsRef.current.skipPrevious() : null);
+    bind("nexttrack", nextChapter ? ()=>controlsRef.current.skipNext() : null);
+    bind("seekto", detail=>{
+      if (typeof detail.seekTime==="number" && Number.isFinite(detail.seekTime)) controlsRef.current.seekTo(detail.seekTime*1000);
     });
     bind("seekbackward", () => controlsRef.current.seekTo(positionRef.current - SKIP_MS));
     bind("seekforward", () => controlsRef.current.seekTo(positionRef.current + SKIP_MS));
@@ -708,21 +881,33 @@ export function ExamPodcastPlayer({
       bind("pause", null);
       bind("seekbackward", null);
       bind("seekforward", null);
+      bind("seekto", null);
+      bind("previoustrack", null);
+      bind("nexttrack", null);
     };
-  }, [status, title]);
+  }, [status, currentTitle, normalized.length, nextChapter]);
+
+  useEffect(()=>{
+    const session = navigator.mediaSession;
+    if (status!=="ready" || !session || totalMs<=0) return;
+    try {
+      session.playbackState = playing ? "playing" : "paused";
+      session.setPositionState?.({duration:totalMs/1000,position:Math.min(totalMs,Math.max(0,positionMs))/1000,playbackRate:speed});
+    } catch { /* Some embedded browsers expose only play and pause. */ }
+  },[status,playing,totalMs,positionMs,speed]);
 
   // Mobil uygulama (26 Kasım 2026): Android'de kilit ekranı ve bildirim alanındaki denetimler; iOS'ta arka plan sesi.
   useNativeMediaControls(
     {
       active: status === "ready" && Boolean(audio),
-      title,
+      title:studentSafeText(currentTitle),
       album: "Podcast",
       playing,
       positionMs,
       durationMs: totalMs,
       rate: speed,
-      canPrevious: false,
-      canNext: false,
+      canPrevious: panel!=="bilge" && normalized.length>1,
+      canNext: panel!=="bilge" && !!nextChapter,
     },
     {
       play: () => {
@@ -731,6 +916,8 @@ export function ExamPodcastPlayer({
       pause: () => {
         if (playingRef.current) controlsRef.current.toggle();
       },
+      previoustrack: ()=>controlsRef.current.skipPrevious(),
+      nexttrack: ()=>controlsRef.current.skipNext(),
       seekbackward: () => controlsRef.current.seekTo(positionRef.current - SKIP_MS),
       seekforward: () => controlsRef.current.seekTo(positionRef.current + SKIP_MS),
       seekto: (ms) => {
@@ -821,8 +1008,12 @@ export function ExamPodcastPlayer({
             <Ellipsis size={20} aria-hidden />
           </button>
         )}
-        {panel ? (
-          <p className="cp-pod-kicker">{transcript ? "Transkript" : panel === "chapters" ? "Bölümler" : "Seçenekler"}</p>
+        {transcript && ready && !following ? (
+          <button type="button" className="cp-pod-rejoin" onClick={() => setFollowing(true)}>
+            Dinlediğim satıra dön
+          </button>
+        ) : panel ? (
+          <p className="cp-pod-kicker">{transcript ? "Transkript" : panel === "chapters" ? "Bölümler" : panel === "bilge" ? "Bilge" : "Seçenekler"}</p>
         ) : <p className="cp-pod-kicker">Podcast</p>}
         {onClose ? (
           <button type="button" className="cp-pod-x" onClick={onClose} aria-label="Kapat">
@@ -831,10 +1022,11 @@ export function ExamPodcastPlayer({
         ) : <span aria-hidden />}
       </header>
       <div className="cp-pod-body" ref={bodyRef} data-view={panel ?? "player"}
-        onWheel={() => { followLine.current = false; }}
-        onTouchMove={() => { followLine.current = false; }}
+        tabIndex={panel === "transcript" ? 0 : undefined}
+        onWheel={stopFollowing}
+        onTouchMove={stopFollowing}
         onKeyDown={(event) => {
-          if (["PageDown", "PageUp", "ArrowUp", "ArrowDown", "End", "Home", "Tab"].includes(event.key)) followLine.current = false;
+          if (["PageDown", "PageUp", "ArrowUp", "ArrowDown", "End", "Home", "Tab"].includes(event.key)) stopFollowing();
         }}
       >
         <div className="cp-pod-tools" hidden={panel !== "tools"}>
@@ -844,8 +1036,18 @@ export function ExamPodcastPlayer({
             <Download size={18} aria-hidden />
             {ready && !audioGap && progress.ready === progress.total ? "İndir" : "Transkripti indir"}
           </button>
+          {report && ready ? (
+            <Link href="/dokumanlar" className="cp-pod-script-btn" onClick={() => setPanel(null)}>
+              Kütüphanede dinle
+            </Link>
+          ) : null}
           <SinavRadyosuLink prepId={radioPrepId} />
         </div>
+        {checkpoint ? (
+          <div className="cp-pod-question-wrap" hidden={panel !== "bilge"}>
+            <PodcastQuestion key={checkpoint.index} sentence={checkpoint.text} chapter={chapterTitle} />
+          </div>
+        ) : null}
         {panel === "chapters" ? (
           <nav className="cp-pod-chapters" aria-label="Bölümler">
             {chaptersInOrder.map(({ chapter, lines }, chapterIndex) => {
@@ -964,15 +1166,34 @@ export function ExamPodcastPlayer({
                 ) : studentSafeText(excerpt)}
               </span>
             </div>
-            <button type="button" className="cp-pod-script-btn cp-pod-show-script" onClick={() => setPanel("transcript")}>
-              <AlignLeft size={17} aria-hidden /> Tam transkript
-              <span className="cp-pod-line-meter" aria-hidden>{activeIndex + 1} / {timeline.length}</span>
-            </button>
+            <div className="cp-pod-actions">
+              <button type="button" className="cp-pod-script-btn cp-pod-show-script" onClick={() => setPanel("transcript")}>
+                <AlignLeft size={17} aria-hidden /> Tam transkript
+                <span className="cp-pod-line-meter" aria-hidden>{activeIndex + 1} / {timeline.length}</span>
+              </button>
+              {ready ? (
+                <button type="button" className="cp-pod-ask" onClick={askBilge}>Bilge’ye sor</button>
+              ) : null}
+            </div>
+            {recording && matchesRecording && !playing && ready && !heard && !audioGap && progress.ready===progress.total && (
+              <div className="cp-pod-actions">
+                <button type="button" className="cp-pod-script-btn min-h-11" disabled={saving}
+                  onClick={()=>void markRecording()}>Konumu hesabıma kaydet</button>
+                {recording.mark.step!==undefined && <button type="button" className="cp-pod-script-btn min-h-11"
+                  disabled={saving} onClick={()=>void markRecording(true)}>Hesaptaki konumu sil</button>}
+              </div>
+            )}
+            {markNote && <p role="status" className="cp-pod-state">{markNote}</p>}
           </>
         ) : null}
       </div>
 
       <footer className="cp-pod-dock">
+        {panel === "bilge" ? (
+          <button type="button" className="cp-pod-resume" onClick={resumeAfterQuestion}>
+            <Play size={17} aria-hidden /> Devam et
+          </button>
+        ) : <>
         {status === "loading" || (status === "ready" && progress.total > progress.ready) ? (
           // Çubuğun kendi satırında, opak zeminde (30 Kasım 2026: yarı saydam üst kenarda dökümün yazısına biniyordu).
           <p className="cp-pod-state cp-pod-state--loading" role="status">
@@ -1093,6 +1314,7 @@ export function ExamPodcastPlayer({
           {finishing ? "Kaydediliyor…" : heard ? "Dinledim, devam" : "Devam et"}
           {!finishing && <ChevronRight size={17} aria-hidden />}
         </button>
+        </>}
       </footer>
     </section>
   );

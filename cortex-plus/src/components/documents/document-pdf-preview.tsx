@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SourcePdfViewer } from "@/components/parity/source-pdf-viewer";
 
 /**
@@ -21,10 +21,28 @@ export function DocumentPdfPreview({
   initialPage?: number;
 }) {
   const [page, setPage] = useState(Math.max(1, Math.trunc(initialPage) || 1));
+  const documentPath = useRef("");
 
   useEffect(() => {
-    setPage(Math.max(1, Math.trunc(initialPage) || 1));
+    // Geri dönüşte sunucunun ilk sayfası önbellekte kalabilir.
+    const url = new URL(window.location.href);
+    documentPath.current = url.pathname;
+    const requested = Number(url.searchParams.get("page"));
+    setPage(Math.max(1, Math.trunc(Number.isFinite(requested) && requested > 0 ? requested : initialPage) || 1));
   }, [initialPage]);
+
+  function changePage(next: number) {
+    setPage(next);
+    // Yalnız açık belgenin sayfa numarasını güncelle. İmzalı adresi geçmişe yazma.
+    const url = new URL(window.location.href);
+    if (url.pathname !== documentPath.current || !/^\/dokumanlar\/[^/]+\/?$/.test(url.pathname)) return;
+    url.searchParams.set("page", String(next));
+    try {
+      window.history.replaceState(window.history.state, "", url);
+    } catch {
+      // WebView geçmişi kilitlediğinde yerel sayfa geçişi yine çalışır.
+    }
+  }
 
   return (
     <section
@@ -33,7 +51,7 @@ export function DocumentPdfPreview({
       aria-label="Belge önizleme"
     >
       <p className="text-sm text-[var(--cs-muted)]">PDF önizleme</p>
-      <SourcePdfViewer signedUrl={signedUrl} page={page} onPageChange={setPage} />
+      <SourcePdfViewer signedUrl={signedUrl} page={page} onPageChange={changePage} />
     </section>
   );
 }

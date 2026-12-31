@@ -34,12 +34,14 @@ export function QuestionReportButton({
   targetId,
   questionRef,
   onResolved,
+  onPendingChange,
 }: {
   source: QuestionReportSource;
   /** Ürün içinde deneme/test kimliği; tanıtım turunda kullanılmaz. */
   targetId?: string;
   questionRef: string;
   onResolved?: (result: QuestionReportResult) => void;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<ReportReason | null>(null);
@@ -72,6 +74,8 @@ export function QuestionReportButton({
   async function send() {
     if (!reason || sending) return;
     setSending(true);
+    onPendingChange?.(true);
+    let pending = false;
     setError(null);
     try {
       const response = await fetch(source === "demo" ? "/api/learning/question-report/demo" : "/api/learning/question-report", {
@@ -89,12 +93,14 @@ export function QuestionReportButton({
         return;
       }
       const done = data as QuestionReportResult;
+      pending = done.verdict === "pending";
       setResult(done);
       onResolved?.(done);
     } catch {
       setError(REPORT_UNAVAILABLE);
     } finally {
       setSending(false);
+      onPendingChange?.(pending);
     }
   }
 
@@ -166,7 +172,7 @@ export function QuestionReportButton({
                     </button>
                     <button type="button" className="cp-qreport-send" onClick={send} disabled={!reason || sending} aria-busy={sending || undefined}>
                       {sending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-                      <span>{sending ? "Gönderiliyor…" : "Bildir"}</span>
+                      <span>{sending ? source === "mock" ? "İnceleniyor" : "Gönderiliyor…" : "Bildir"}</span>
                     </button>
                   </div>
                 </>

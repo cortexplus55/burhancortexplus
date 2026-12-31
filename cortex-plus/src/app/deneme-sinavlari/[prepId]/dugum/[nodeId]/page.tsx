@@ -11,6 +11,7 @@ import { poolSliceForTopic } from "@/lib/content-pool/serve";
 import { poolLessonPreview, savedLessonPreview } from "@/lib/content-pool/lesson-preview";
 import { parseLearningPreferences } from "@/lib/learning/exam-prep-ui-path";
 import { shouldAutoOpenLesson } from "@/lib/learning/lesson-open";
+import { readyLessonAfter } from "@/lib/learning/lesson-revisit";
 import { requireStudentArea } from "@/lib/auth/session";
 import { loadParityShellProps } from "@/lib/student/parity-shell-props";
 import type { PlanNodeKind } from "@/lib/learning/exam-prep-plan";
@@ -52,6 +53,7 @@ import { FIGURE_APPENDIX_LABEL } from "@/lib/documents/extract-image-text";
 import { figureHintsFromRows, type FigureHint } from "@/lib/learning/figure-pages";
 import { ALL_TOPICS_KINDS, ALL_TOPICS_LABEL } from "@/lib/learning/prep-wide-target";
 import { headers } from "next/headers";
+import { deferredReviewRef } from "@/lib/learning/mock-exam/deferred-review";
 import { createTimer } from "@/lib/learning/mock-exam/timing";
 import { handleNodeRequest } from "@/lib/learning/node/handler";
 import { isDistinctStepLabel, pathStepLabel, type StepLabelNode } from "@/lib/learning/path-step-labels";
@@ -439,6 +441,11 @@ export default async function ExamNodePage({
   };
   const stepLabelText = pathStepLabel(ownStep, siblingSteps);
   const stepLabel = isDistinctStepLabel(String(node.kind), stepLabelText) ? stepLabelText : null;
+  const readyLessonId = node.kind === "lesson" && node.status === "done" ? readyLessonAfter(
+    (nodeRows ?? []).map(row => ({
+      id: String(row.id), kind: String(row.kind), status: String(row.status), sortOrder: Number(row.sort_order),
+    })), nodeId,
+  ) : null;
   // "Tekrar İncele (Kredisiz)" (3 Kasım 2026): kayıtlı dersin ilk ekranı sunucu çiziminde; tam kayıt arkadan gelir.
   const initialLessonPreview = autoOpenLesson && farkli !== "1"
     ? await poolLessonPreview(service, { prefs: prep.learning_preferences, topicLabel, title: previewTitle }).catch(() => null)
@@ -459,6 +466,7 @@ export default async function ExamNodePage({
 
   const session = (
       <ExamNodeSession
+        sampleOwner={node.kind === "lesson" && !requestedTopic && farkli !== "1" ? user.id : undefined}
         reviewOffer={
           learnedSkip ? <LearnedSkipBar prepId={prep.id as string} nodeId={node.id as string} /> :
           targetedFirst ? <TargetedFirstBar prepId={prep.id as string} /> : null
@@ -478,7 +486,8 @@ export default async function ExamNodePage({
         // Bitmiş ders düz adresle açılınca kayıtlı hâli (30 Ekim 2026, `opensSavedLesson`); yeni yazım "Farklı anlat"la.
         reviewSaved={lessonReviewSaved}
         autoOpenLesson={autoOpenLesson}
-        autoStart={ac === "1"}
+        // Ertelenen soru ücretsizdir. Tek kullanımlık açılış parametresi olmadan da yeni test kurulumu gösterme.
+        autoStart={ac === "1" || deferredReviewRef(String(node.kind), node.session_meta) !== null}
         initialLessonPreview={initialLessonPreview}
         rewriteHref={node.kind === "lesson" ? examPrepLessonRewriteHref(prepId, nodeId) : null}
         rewriteLesson={node.kind === "lesson" && farkli === "1"}
@@ -494,6 +503,7 @@ export default async function ExamNodePage({
         subject={(prep.exam_type as string | null) ?? null}
         unitTitle={sessionMeta?.unitTitle ?? null}
         stepLabel={stepLabel}
+        readyLessonId={readyLessonId}
         activityMinutes={sessionMeta?.activityMinutes ?? null}
         nodeDone={node.status === "done"}
         regenerate={yeni === "1" && node.status === "done"}

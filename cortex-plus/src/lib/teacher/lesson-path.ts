@@ -12,9 +12,15 @@ const fold = (text: string) => text.toLocaleLowerCase("tr").replace(/\s+/g, " ")
 const PATH_RE = /(?:ders|çalışma)\s+yol(?:u|una|unu|uma)?|yol(?:a|una)\s+(?:dönüştür|çevir)|hazırlık\s+(?:kur|oluştur)/u;
 const MAKE_RE = /oluştur|dönüştür|çevir|hazırla|kur\b|kurar|yap|çıkar|istiyorum/u;
 
+export const GENERAL_PDF_PROMPT = "Bu PDF’yi sınavsız öğrenmek istiyorum. İlk konuyu anlat, bir örnek göster. Sonra benim seçimimi bekle.";
+
+export function noExamRequested(message: string) {
+  return /s[ıi]navs[ıi]z|s[ıi]nav (?:istemiyorum|olmadan|yok)|s[ıi]nav[ıi]m yok|tarihsiz|tarih (?:sorma|istemiyorum|olmadan)|testsiz|test istemiyorum|no (?:test|quiz|exam)/u.test(fold(message));
+}
+
 export function lessonPathRequested(message: string): boolean {
   const text = fold(message);
-  return PATH_RE.test(text) && MAKE_RE.test(text);
+  return !noExamRequested(text) && PATH_RE.test(text) && MAKE_RE.test(text);
 }
 
 export const PATH_FROM_FILE_LABEL = "🧭 Bu Dosyadan Ders Yolu Oluştur ve Aç";

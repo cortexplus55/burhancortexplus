@@ -1,3 +1,4 @@
+import { ActiveDevices } from "@/components/settings/active-devices";
 import { SettingsOverview } from "@/components/settings/settings-overview";
 import { Group, PrivacyGroup, SettingsRows } from "@/components/settings/settings-sections";
 import {
@@ -19,6 +20,7 @@ import { EmailPreferencesCard } from "@/components/profile/email-preferences-car
 import { NotificationPreferencesPanel } from "@/components/notifications/notification-preferences-panel";
 import { publicPreferences } from "@/lib/notifications/preference-api";
 import { loadNotificationPreferences } from "@/lib/notifications/preferences";
+import { MotionPreference } from "@/components/settings/motion-preference";
 import { AppearanceRow } from "@/components/parity/appearance-row";
 import { FeedbackSettings } from "@/components/parity/feedback-settings";
 import { requireUser } from "@/lib/auth/session";
@@ -153,6 +155,7 @@ export default async function AyarlarPage() {
 
         <Group id="gorunum" title="Görünüm" description="Uygulamanın teması. Sistem, cihazının ayarını izler.">
           <AppearanceRow />
+          <MotionPreference />
         </Group>
 
         {/* Oyunlaştırma (5 Aralık 2026): ses ve titreşim varsayılan açık; kütüphanede ya da sessiz ortamda buradan kapatılır. */}
@@ -197,6 +200,7 @@ export default async function AyarlarPage() {
           />
           {/* Mobil uygulamada yüz tanıma / parmak izi kilidi (26 Kasım 2026); web'de ve eski sürümde çizilmez. */}
           <AppLockSetting />
+          <ActiveDevices />
         </Group>
 
         <PrivacyGroup

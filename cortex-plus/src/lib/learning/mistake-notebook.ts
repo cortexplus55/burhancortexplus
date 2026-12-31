@@ -547,14 +547,14 @@ export async function reviewMistake(
   entryId: string,
   answer: string,
 ): Promise<ReviewOutcome | null> {
-  const REVIEW_BASE = "id, source, source_question_id, options, correct_answer, explanation, first_wrong_answer, correct_streak, review_count, wrong_count";
+  const REVIEW_BASE = "id, mastered_at, source, source_question_id, options, correct_answer, explanation, first_wrong_answer, correct_streak, review_count, wrong_count";
   const readEntry = (columns: string) =>
     supabase.from("mistake_entries").select(columns).eq("id", entryId).eq("user_id", userId).maybeSingle();
   let read = await readEntry(`${REVIEW_BASE}, source_ref`);
   if (missingColumn(read.error)) read = await readEntry(REVIEW_BASE);
   const data = read.data as (Record<string, unknown> & PracticeRow) | null;
 
-  if (!data || !(await usableRows(supabase, userId, [data])).length) return null;
+  if (!data || data.mastered_at || !(await usableRows(supabase, userId, [data])).length) return null;
 
   // Sohbetten düşen soru kendini yoklama kartıdır: anahtar yok, "Artık çözebiliyorum" doğru sayılır.
   const selfCheck = isChatMistakeRef(data.source_ref) && !(data.correct_answer as string | null)?.trim();
@@ -591,7 +591,7 @@ export async function reviewMistake(
       masteredAt: (stored.mastered_at as string | null) ?? null,
     };
   } else if (missingFunction(atomic.error)) {
-    await supabase
+    const fallback = await supabase
       .from("mistake_entries")
       .update({
         correct_streak: next.correctStreak,
@@ -602,6 +602,9 @@ export async function reviewMistake(
       })
       .eq("id", entryId)
       .eq("user_id", userId);
+    if (fallback.error) return null;
+  } else if (atomic.error || Array.isArray(atomic.data)) {
+    return null;
   }
 
   return {

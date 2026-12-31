@@ -44,6 +44,7 @@ export async function synthesizeVoiceSentence(
   _client: OpenAI,
   input: { text: string; voice: RealtimeVoiceId; speed: number; signal: AbortSignal; onChunk?: (pcm24k: Buffer) => void },
   prepared?: SpeakInput["prepared"],
+  onAttempt?: SpeakInput["onAttempt"],
 ): Promise<{ audio: Buffer; chars: number; mime: string; usage: { model: string; tokensIn: number; tokensOut: number }[] }> {
   const character = teacherCharacterByVoice(input.voice);
   if (character.voice !== input.voice) throw new Error("unknown_tutor_voice");
@@ -52,6 +53,7 @@ export async function synthesizeVoiceSentence(
   const result = await speakText({
     ...(prepared ? { prepared } : {}),
     text: spoken,
+    onAttempt,
     voice: input.voice,
     // Öğretmen karakterinin tonu (10 Aralık 2026); `marin` (Bilge) bugünkü tonla birebir.
     instructions: character.speechInstructions,
@@ -69,11 +71,12 @@ const fillerMemo = new Map<string, Promise<string | null>>();
 export function fillerAudio(
   client: OpenAI,
   input: { text: string; voice: RealtimeVoiceId; speed: number },
+  onAttempt?: SpeakInput["onAttempt"],
 ): Promise<string | null> {
   const key = `${ttsModel()}|${input.voice}|${input.speed}|${input.text}`;
   let memo = fillerMemo.get(key);
   if (!memo) {
-    memo = synthesizeVoiceSentence(client, { ...input, signal: AbortSignal.timeout(VOICE_TTS_TIMEOUT_MS) })
+    memo = synthesizeVoiceSentence(client, { ...input, signal: AbortSignal.timeout(VOICE_TTS_TIMEOUT_MS) }, undefined, onAttempt)
       .then((result) => result.audio.toString("base64"))
       .catch(() => {
         fillerMemo.delete(key);
@@ -90,10 +93,11 @@ export async function searchVoiceDocuments(
   userId: string,
   query: string,
   documentIds: string[] = [],
+  voice?: import("@/lib/rag/pipeline").EmbeddingUsage["context"],
 ): Promise<DocumentSnippet[]> {
   if (!documentIds.length) return [];
   const matches = await searchDocumentChunksAcross(service, userId, query, documentIds, {
-    limit: 4, perDocument: 4, minSimilarity: 0.3,
+    limit: 4, perDocument: 4, minSimilarity: 0.3, ...(voice ? { voice } : {}),
   });
   return matches.filter(match => documentIds.includes(match.documentId)).map(match => ({
     documentId: match.documentId,
@@ -119,7 +123,8 @@ export const WEB_SEARCH_INSTRUCTION =
 
 export async function searchVoiceWeb(
   client: OpenAI,
-  input: { query: string; signal: AbortSignal; onUsage?: (usage: { model: string; tokensIn: number; tokensOut: number }) => void },
+  input: { query: string; signal: AbortSignal; onUsage?: (usage: { response?: string; request?: string; model: string; tokensIn: number; tokensOut: number;
+    calls: number | null; outcome: "completed" | "cancelled" | "failed" | "unknown" }) => void },
 ): Promise<WebFinding | null> {
   const response = await client.responses.create(
     {
@@ -132,8 +137,15 @@ export async function searchVoiceWeb(
     },
     { signal: input.signal, maxRetries: 0 },
   );
+  // Yanıt metni, ücretli arama aracı kullanıldığını göstermez.
+  const tools = response.output?.filter(item => item.type === "web_search_call");
+  const complete = response.status === "completed";
+  const calls = tools?.every(item => item.id && item.status === "completed") && (complete || tools.length)
+    ? new Set(tools.map(item => item.id)).size : null;
   input.onUsage?.({
-    model: VOICE_SEARCH_MODEL,
+    response: response.id, request: response._request_id ?? undefined, calls,
+    outcome: complete ? "completed" : response.status === "failed" || response.status === "cancelled" ? response.status : "unknown",
+    model: response.model || VOICE_SEARCH_MODEL,
     tokensIn: response.usage?.input_tokens ?? 0,
     tokensOut: response.usage?.output_tokens ?? 0,
   });

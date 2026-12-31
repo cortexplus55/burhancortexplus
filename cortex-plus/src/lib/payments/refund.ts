@@ -29,6 +29,18 @@ export type RefundReasonPayload = {
   error_step?: string | null;
 };
 
+// Geri alınamayan tutar, daha yeni veya eşzamanlı bir hakka da ait olabilir.
+// Yalnız kesinleşen hareketleri bildir. Bu metin cüzdana yazmaz.
+export function refundCreditSummary(reason: Pick<RefundReasonPayload, "state" | "reversed" | "unrecovered"> | null) {
+  if (reason?.state !== "applied") return "";
+  const parts: string[] = [];
+  if (reason.reversed != null && reason.reversed > 0) parts.push(reason.reversed + " kredi geri alındı");
+  if (reason.unrecovered != null && reason.unrecovered > 0) {
+    parts.push(reason.unrecovered + " kredi geri alınamadı. Siparişle kredi hareketlerini karşılaştırın.");
+  }
+  return parts.join(" · ");
+}
+
 export type ComputeRefundPlanInput = {
   paidKurus: number;
   refundKurus: number;
@@ -548,7 +560,7 @@ export async function previewPaymentRefund(
     parts.push("Bu ödemenin etkin döneme ait olduğu doğrulanamadı. Üyelik süresi ve Paket Kredisi değişmeyecek.");
   } else if (ctx.purchasedCredits > 0) {
     parts.push(
-      `Satın alınan ${ctx.purchasedCredits} kredi · şu an bakiye ${ctx.availableBalance} · geri alınacak ${plan.reversed} · geri alınamayan ${plan.unrecovered}${plan.unrecovered > 0 ? " (harcanmış)" : ""}`,
+      `Satın alınan ${ctx.purchasedCredits} kredi · şu an bakiye ${ctx.availableBalance} · geri alınacak ${plan.reversed} · geri alınamayan ${plan.unrecovered}`,
     );
   }
   if (ctx.touchSubscription) {

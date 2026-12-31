@@ -1,7 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Loader2, Mic, Square, Timer, Volume2 } from "lucide-react";
 import { speakTurkish, stopSpeech } from "@/lib/learning/studio-speech";
 import {
@@ -70,14 +70,37 @@ export function OralAnswerDesk({
   const [micNote, setMicNote] = useState(
     isRecordingSupported() ? "" : "Mikrofon izni verilmedi. Cevaplarını yazarak verebilirsin.",
   );
-  const [recording, setRecording] = useState(false);
+  const [micPhase, setMicPhase] = useState<"idle" | "opening" | "recording" | "transcribing">("idle");
+  const recording = micPhase === "recording";
   const [recSec, setRecSec] = useState(0);
   const [level, setLevel] = useState(0);
   const [status, setStatus] = useState<"speaking" | "listening" | "thinking">("speaking");
   const [confirmBlank, setConfirmBlank] = useState(false);
-  const recorder = useRef<Recorder | null>(null);
+  const capture = useRef<{ controller: AbortController; recorder: Recorder | null } | null>(null);
   const mainAnswer = useRef("");
   const textRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const cancelInput = useCallback(() => {
+    const active = capture.current;
+    if (!active) return;
+    capture.current = null;
+    active.controller.abort();
+    active.recorder?.cancel();
+    setMicPhase("idle");
+    setLevel(0);
+    setStatus("listening");
+  }, []);
+
+  useLayoutEffect(() => {
+    const onVisibility = () => { if (document.hidden) cancelInput(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", cancelInput);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", cancelInput);
+      cancelInput();
+    };
+  }, [cancelInput, index, prompt]);
 
   useEffect(() => {
     setProbe(null);
@@ -98,8 +121,6 @@ export function OralAnswerDesk({
     return () => {
       cancelled = true;
       stopSpeech();
-      recorder.current?.cancel();
-      recorder.current = null;
     };
   }, [prompt, index]);
 
@@ -113,6 +134,8 @@ export function OralAnswerDesk({
   }, [recording]);
 
   function finishNow() {
+    cancelInput();
+    stopSpeech();
     const out = oralDeskAnswer({ probeOpen: Boolean(probe), firstAnswer: mainAnswer.current, follow, value });
     onFinish(out.answer, out.firstAnswer);
   }
@@ -124,7 +147,13 @@ export function OralAnswerDesk({
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.code === "Space" && document.activeElement !== textRef.current && !recording) {
+      if (event.defaultPrevented || event.repeat || event.isComposing || document.hidden) return;
+      if (event.code === "Space") {
+        // Odak bir düğmedeyse Space o düğmenin yerel tıklamasına aittir.
+        const page = (target: EventTarget | null) =>
+          target === window || target === document || target === document.body || target === document.documentElement;
+        if (!page(event.target) || !page(document.activeElement) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (micPhase !== "idle" || left <= 0) return;
         event.preventDefault();
         void listen();
       }
@@ -136,7 +165,7 @@ export function OralAnswerDesk({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recording, value, follow, probe, busy]);
+  }, [micPhase, value, follow, probe, busy, index, prompt, left]);
 
   function clock(sec: number) {
     const m = Math.floor(sec / 60);
@@ -145,45 +174,64 @@ export function OralAnswerDesk({
   }
 
   async function listen() {
+    if (capture.current || document.hidden || left <= 0) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    capture.current = { controller, recorder: null };
+    stopSpeech();
     // Mikrofona basan öğrenci cevaba başlamıştır: okuma payı biter (stüdyoyla aynı kural).
     session.beginAnswer();
     setMicNote("");
     setStatus("listening");
-    const next = await startRecording({ onLevel: setLevel });
+    setMicPhase("opening");
+    const next = await startRecording({
+      onLevel: nextLevel => { if (!signal.aborted) setLevel(nextLevel); },
+    }).catch(() => null);
+    // İzin penceresi açıkken öğrenci soruyu değiştirmiş veya ekranı kapatmış olabilir.
+    if (signal.aborted || document.hidden) {
+      next?.cancel();
+      if (!signal.aborted) cancelInput();
+      return;
+    }
     if (!next) {
+      cancelInput();
       setMicNote("Mikrofon izni verilmedi. Cevaplarını yazarak verebilirsin.");
       return;
     }
-    recorder.current = next;
-    setRecording(true);
+    capture.current.recorder = next;
+    setMicPhase("recording");
   }
 
   async function stopListen() {
-    const current = recorder.current;
-    recorder.current = null;
-    setRecording(false);
+    const active = capture.current;
+    if (!active?.recorder || micPhase !== "recording") return;
+    const { signal } = active.controller;
+    setMicPhase("transcribing");
     setLevel(0);
     setStatus("thinking");
-    if (!current) return;
-    const blob = await current.stop();
-    if (!blob) {
-      setMicNote("Sesini çözemedim. Tekrar konuş ya da yaz.");
-      setStatus("listening");
-      return;
-    }
-    const text = await transcribe(blob);
+    const blob = await active.recorder.stop().catch(() => null);
+    if (signal.aborted) return;
+    active.recorder = null;
+    const text = blob ? await transcribe(blob, signal).catch(() => null) : null;
+    if (signal.aborted) return;
+    capture.current = null;
+    setMicPhase("idle");
+    setStatus("listening");
     if (!text) {
       setMicNote("Sesini çözemedim. Tekrar konuş ya da yaz.");
-      setStatus("listening");
       return;
     }
     if (probe) setFollow((prev) => (prev ? `${prev} ${text}` : text));
-    else onChange(value ? `${value} ${text}` : text);
-    setStatus("listening");
+    else {
+      const draft = textRef.current?.value ?? value;
+      onChange(draft ? `${draft} ${text}` : text);
+    }
   }
 
   function submit() {
-    if (busy) return;
+    if (busy || !(probe ? follow : value).trim()) return;
+    cancelInput();
+    stopSpeech();
     if (probe) {
       const out = oralDeskAnswer({ probeOpen: true, firstAnswer: mainAnswer.current, follow, value });
       if (index + 1 < total) onAdvance(out.answer, out.firstAnswer);
@@ -221,6 +269,7 @@ export function OralAnswerDesk({
   }
 
   function markDontKnow() {
+    cancelInput();
     if (!confirmBlank) {
       setConfirmBlank(true);
       return;
@@ -270,7 +319,7 @@ export function OralAnswerDesk({
         <div className="pm-orb cp-oral-orb" />
       </div>
       <p className="cp-oral-status" aria-live="polite">
-        <EmojiLabel text={statusLabel} />
+        <EmojiLabel text={micPhase === "opening" ? "Mikrofon açılıyor…" : statusLabel} />
       </p>
       {recording ? (
         <p className="cp-oral-listen-clock" aria-live="polite">
@@ -295,6 +344,7 @@ export function OralAnswerDesk({
           type="button"
           className="cp-oral-textbtn"
           onClick={() => {
+            cancelInput();
             setStatus("speaking");
             speakTurkish(probe?.question || prompt, {
               onEnd: () => setStatus("listening"),
@@ -329,6 +379,8 @@ export function OralAnswerDesk({
           type="button"
           className={`cp-oral-mic-btn${recording ? " is-recording" : ""}`}
           aria-label={recording ? "Kaydı bitir" : "Konuşarak cevapla"}
+          aria-busy={micPhase === "opening" || micPhase === "transcribing"}
+          aria-disabled={micPhase === "opening" || micPhase === "transcribing"}
           onClick={() => (recording ? void stopListen() : void listen())}
         >
           {recording ? <Square className="h-7 w-7" /> : <Mic className="h-7 w-7" />}
@@ -346,6 +398,7 @@ export function OralAnswerDesk({
           onChange={(event) => {
             // Yazmaya başlayan öğrenci cevaba başlamıştır: okuma payı biter.
             session.beginAnswer();
+            if (micPhase === "opening") cancelInput();
             if (probe) setFollow(event.target.value);
             else onChange(event.target.value);
           }}

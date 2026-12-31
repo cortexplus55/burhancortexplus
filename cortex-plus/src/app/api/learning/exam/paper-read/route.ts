@@ -1,3 +1,5 @@
+import { examTransitionFailure, invalidExamRequest, leaseSchema, transitionExam } from "@/lib/learning/mock-exam/handoff";
+import { isUntimed } from "@/lib/learning/mock-exam/time-limit";
 import { NextResponse } from "next/server";
 import { openaiClient } from "@/lib/ai/openai-client";
 import { z } from "zod";
@@ -25,9 +27,9 @@ const photo = z
   .max(900_000)
   .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/);
 
-const bodySchema = z.object({
-  examId: z.string().uuid(),
+const bodySchema = leaseSchema.extend({
   questionIds: z.array(z.string()).optional(),
+  singleOpenId: z.string().uuid().optional(),
   photos: z.array(photo).min(1).max(PAPER_MAX_PHOTOS),
 });
 
@@ -43,8 +45,9 @@ export async function POST(request: Request) {
   if (!guard.ok) return guard.response;
   const { userId, service } = guard.ctx;
 
-  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return errorResponse(400, "invalid_input");
+  const body = await request.json().catch(() => null);
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) return invalidExamRequest(body);
 
   const { data: exam } = await service
     .from("practice_exams")
@@ -70,6 +73,20 @@ export async function POST(request: Request) {
     return errorResponse(409, "exam_sheet_changed");
   }
 
+  const session = leaseSchema.parse(parsed.data);
+  const control = await transitionExam(service, userId, "paper_check", session);
+  if (control.code !== "ok") return examTransitionFailure(control);
+  // Öğretici çalışmadaki tek fotoğraf, tüm kâğıdı teslim eden işlemden ayrıdır.
+  const { singleOpenId } = parsed.data;
+  const target = singleOpenId ? questions.find(item => item.id === singleOpenId) : null;
+  if (singleOpenId) {
+    if (!isUntimed(control.duration_minutes) || control.deadlineAt || control.frozen) {
+      return errorResponse(403, "practice_only");
+    }
+    if (!target || !["open", "short_answer"].includes(target.question_type) || target.options.length ||
+      !ids || parsed.data.photos.length !== 1) return errorResponse(400, "invalid_input");
+  }
+  const sheet = target ? [target] : questions;
   const model = contentModel();
   try {
     const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: 100_000, maxRetries: 0 });
@@ -77,11 +94,11 @@ export async function POST(request: Request) {
       model,
       response_format: { type: "json_object" },
       messages: [
-        { role: "system", content: PAPER_READ_SYSTEM },
+        { role: "system", content: target ? PAPER_READ_SYSTEM + "\nTek yanıt fotoğrafı. Sorunun kâğıttaki numarasından bağımsız olarak yalnız n=1 için oku." : PAPER_READ_SYSTEM },
         {
           role: "user",
           content: [
-            { type: "text", text: paperReadUserPrompt(questions) },
+            { type: "text", text: paperReadUserPrompt(sheet) },
             ...parsed.data.photos.map((url) => ({ type: "image_url" as const, image_url: { url, detail: "high" as const } })),
           ],
         },
@@ -95,7 +112,15 @@ export async function POST(request: Request) {
       tokensOut: response.usage?.completion_tokens ?? 0,
     }).catch(() => undefined);
     const read = parsePaperRead(parseModelJson(response.choices[0]?.message?.content ?? ""));
-    const { answers, unread } = paperAnswers(questions, read);
+    const { answers, unread } = paperAnswers(sheet, read);
+    if (target) {
+      const text = answers[target.id];
+      if (read.length !== 1 || !text) return errorResponse(422, "unreadable");
+      // Yalnız öneri. Öğrenci onaylarsa normal taslak kaydı devreye girer.
+      return NextResponse.json({ questionId: target.id, text });
+    }
+    const stored = await transitionExam(service, userId, "paper", { ...session, answers });
+    if (stored.code !== "ok") return examTransitionFailure(stored);
     return NextResponse.json({ answers, unread, total: questions.length });
   } catch (error) {
     console.error("paper_read_failed", {

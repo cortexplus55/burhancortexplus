@@ -3,6 +3,7 @@
  * cevap kaydı, parça parça yoklama, bitirme, sonuç bekleme ve yoklama. Ekran bileşenleri yalnız çizer; aşama ve
  * istekler burada. `router.refresh()` sunucu özelliklerini yenilese de açılış yeniden koşmaz (`openedForRef`).
  */
+import { forgetInterruptedLesson } from "@/lib/learning/interrupted-lesson";
 import { peekInstantLesson, type LessonPreview } from "@/lib/learning/instant-lesson";
 import { ANSWER_LOCK_KEY, lockedKeys } from "@/lib/learning/answer-lock";
 import { mapToOptions, placeKeyOnShown, sameChoice } from "@/lib/learning/option-match";
@@ -45,7 +46,7 @@ import { onGenerationSucceeded } from "@/lib/credits/spendable";
 import { difficultyFromFamiliarity, openingStage, readSavedSignals, signalsSkippedToday, stepAfterMood } from "@/lib/learning/lesson-open";
 import { useLearningTimer } from "@/components/learning/use-learning-timer";
 import type { LearningSurface } from "@/lib/learning/learning-time";
-import { missedCards } from "@/lib/learning/flashcard-round";
+import { finalRetries, missedCards, spacedRetry } from "@/lib/learning/flashcard-round";
 import { elapsedMinutes } from "@/lib/learning/activity-duration";
 import type { NodeSource } from "@/components/parity/node-sources";
 import { DEFAULT_PODCAST_LENGTH, type PodcastLength } from "@/lib/learning/podcast-formats";
@@ -57,8 +58,8 @@ import type { PreviousSet } from "@/lib/learning/regenerate-copy";
 /** Önceki set yoksa her çizimde aynı dizi (bağımlılık listeleri yeniden koşmasın). */
 const EMPTY_PREVIOUS_SETS: PreviousSet[] = [];
 import { announceInsufficientCredits, insufficientCreditsDetail, isInsufficientCreditsCode, stepCreditCost, stepEstimateLabel } from "@/lib/learning/path-step-access";
-import { dropRunningJob, settleRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
-import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
+import { useRunningJobs } from "@/components/learning/use-running-jobs";
+import { examPrepNodeHref, examPrepPreviousSetHref } from "@/lib/learning/exam-prep-hrefs";
 
 /** Kalıcı arka plan işiyle açılan uzun adımlar (3 Aralık 2026); yazılı deneme ve video kendi işlerinde. */
 const BACKGROUND_STEP_KINDS: ReadonlySet<string> = new Set(["podcast"]);
@@ -114,6 +115,7 @@ export type Payload = {
   items?: { text: string; correct?: boolean; explanation?: string; correctedStatement?: string }[];
   cards?: { front: string; back: string }[];
   practice?: string;
+  mockReview?: import("../exam-review-practice").DeferredReview;
   reused?: boolean;
   /** Kilitli araç (Bilgi boşlukları, Tekrar): tamamla düğmesi yok. */
   locked?: boolean;
@@ -206,6 +208,7 @@ export type SaveJob = {
 
 /** `ExamNodeSession` özellikleri. */
 export type ExamNodeSessionProps = {
+  sampleOwner?: string;
   /** Yalnız kurulumda, ilk sorudan önce sunulan ücretsiz tekrar veya atlama. */
   reviewOffer?: React.ReactNode;
   /** Yalnız yerel E2E oynatıcısı. Kayıt ve bitiş gerçek uçlara gitmez. */
@@ -217,6 +220,8 @@ export type ExamNodeSessionProps = {
    * bölünmüş ünitenin dersi "Ders 2/3". Yalnız türün sabit adından farklıysa verilir; kurulum başlığı onu yazar.
    */
   stepLabel?: string | null;
+  /** Aynı hazırlıkta sıradaki etkin adımın açık bir ders olduğu doğrulandıysa kimliği. */
+  readyLessonId?: string | null;
   /** Düğüm daha önce bitirildiyse hazırlık ekranı kendiliğinden yeniden kaydedilmez. */
   nodeDone?: boolean;
   /** Faz 4: bitmiş adımda açık yeni üretim (`?yeni=1`, "Yeni 8 Kart Üret (8 Kredi)"). */
@@ -297,6 +302,7 @@ export type ExamNodeSessionProps = {
 };
 
 export function useNodeLifecycle(props: ExamNodeSessionProps) {
+  const { dropRunningJob, settleRunningJob, trackRunningJob } = useRunningJobs();
   const {
     prepId,
     nodeId,
@@ -487,10 +493,11 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   /** İlk turun sonunda "Hayır" denen kartlar: tekrar turu teklifi. */
   const [cardOffer, setCardOffer] = useState<number[] | null>(null);
   /** Tekrar turu: sıradaki kartlar, konum ve bu turda bilinenler. */
-  const [cardRepeat, setCardRepeat] = useState<{ list: number[]; pos: number; known: number[] } | null>(null);
+  const [cardRepeat, setCardRepeat] = useState<{ list: number[]; pos: number; known: number[]; resumeAt?: number } | null>(null);
   /** Kart sonucu "Bildiğin kartlar N/M" — kayıttaki puan katılım puanı. */
   const [cardSummary, setCardSummary] = useState<{ known: number; partial: number; total: number; repeated: number } | null>(null);
   const [lessonRevisitItems, setLessonRevisitItems] = useState<RevisitItem[]>([]);
+  const [readyLessonId, setReadyLessonId] = useState<string | null>(null);
   const [score, setScore] = useState({ score: 0, total: 1, retried: 0 });
   /** Bu etkinlikle kazanılan yıldız (kıyas ürünü: sonuç ekranında "+17 yıldız"). */
   const [starsEarned, setStarsEarned] = useState(0);
@@ -1425,6 +1432,13 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
   }
 
+  function showUnverifiedCards() {
+    const message = "Kartların kaydı doğrulanamadı. Yeni bir işlem başlatmadan önce kredi hareketlerini kontrol et.";
+    setGenerationFailure({ message, retryMintsNewId: false, canRetryNow: false,
+      action: { href: "/krediler", label: "Kredi hareketleri" } });
+    setGenerationError(message);
+  }
+
   async function start(overrides?: {
     difficulty?: Difficulty;
     voiceMode?: boolean;
@@ -1453,8 +1467,18 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     setGenerationFailure(null);
     setLoading(true);
     setGenerationError(null);
+    let cardJob: string | null = null;
+    let reqId: string | undefined;
     try {
-      const reqId = resumeEnabled ? getOrCreateClientRequestId() : undefined;
+      reqId = resumeEnabled ? getOrCreateClientRequestId() : undefined;
+      if (kind === "flashcards" && !overrides?.review && !overrides?.replay) {
+        cardJob = `cards:${nodeId}:${reqId ?? "legacy"}`;
+        if (clickedAt !== null || overrides?.autoRetried) trackRunningJob({
+          id: cardJob, label: meta.setupLabel, href: examPrepNodeHref(prepId, nodeId),
+          estimate: stepEstimateLabel(kind),
+          poll: { type: "cards", request: reqId ? { prepId, nodeId, clientRequestId: reqId } : undefined },
+        });
+      }
       if (reqId) setClientRequestId(reqId);
       const requestStartedAt = performance.now();
       const res = await fetch(endpoint, {
@@ -1507,12 +1531,14 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 402) {
+        if (cardJob) dropRunningJob(cardJob);
         announceShortfall(data);
         setPaywallGate(nodeGateForCode(data.code, gateCopy, isPremiumAccount, data));
         setPaywall(true);
         return;
       }
       if (res.status === 202 && data.pending === true && typeof data.attemptId === "string") {
+        if (cardJob) dropRunningJob(cardJob);
         beginBackgroundWait(data.attemptId);
         return;
       }
@@ -1547,7 +1573,16 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
         // 19 Ekim 2026 (ürün sahibi: "oluşturulamadı gibi uyarılar olmasın"): üretim düşünce
         // ekran bir kez kendiliğinden yeniden dener; hazırlanıyor ekranı kapanmaz. Hak, paket
         // ve kaynak hataları yeniden denemekle geçmez, onlar hemen söylenir.
+        // Kesinti sonrası tahsilatı belirsiz kart için yeni anahtar üretme.
+        // Aynı anahtarın durumu salt okunur yoldan doğrulanabilir.
+        const uncertainCard = cardJob && reqId && res.status >= 500 && code !== BUSY_CODE &&
+          data.refunded !== true && data.settlement !== "not_charged" && code !== "source_unavailable";
+        if (uncertainCard) {
+          showUnverifiedCards();
+          return;
+        }
         if (typeof code === "string" && AUTO_RETRY_CODES.has(code) && !overrides?.autoRetried) {
+          if (cardJob) dropRunningJob(cardJob);
           clearClientRequestId();
           await new Promise((resolve) => setTimeout(resolve, AUTO_RETRY_DELAY_MS));
           startInFlight.current = false;
@@ -1564,13 +1599,21 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
             reason: typeof data.reason === "string" ? data.reason : undefined,
           },
         );
+        if (cardJob && (data.refunded === true || (res.status < 500 && code !== "generation_in_progress"))) {
+          settleRunningJob(cardJob, "failed");
+        }
         if (failure.retryMintsNewId) clearClientRequestId();
         setGenerationFailure(failure);
         setGenerationError(failure.message);
         return;
       }
+      if (cardJob && (data.payload?.type !== "cards" || !data.payload.cards?.length)) {
+        showUnverifiedCards();
+        return;
+      }
       setQueueNote(false);
       applyStartPayload(data);
+      if (cardJob) settleRunningJob(cardJob, "done", data.attemptId ? examPrepPreviousSetHref(prepId, nodeId, data.attemptId) : undefined);
       if (typeof data.balance === "number") {
         window.dispatchEvent(new CustomEvent("cortex-balance", { detail: data.balance }));
       }
@@ -1581,15 +1624,21 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     } catch {
       // Bağlantı ders yazılırken koptuysa sunucu çoğu zaman yazmayı bitiriyor
       // (16 Ekim 2026: hata çıktı, sayfa yenilenince ders oradaydı). Önce bir kez bak.
-      if (resumeEnabled && (await resumeAfterLostStart())) return;
-      setGenerationError("Hazırlanıyor. Yeniden dene.");
+      const recovered = resumeEnabled && await resumeAfterLostStart(cardJob ? reqId : undefined);
+      if (recovered) {
+        if (cardJob) settleRunningJob(cardJob, "done", examPrepPreviousSetHref(prepId, nodeId, recovered));
+        return;
+      }
+      if (cardJob && reqId) showUnverifiedCards();
+      else setGenerationError("Hazırlanıyor. Yeniden dene.");
     } finally {
+      if (cardJob && !reqId) dropRunningJob(cardJob);
       setLoading(false);
       startInFlight.current = false;
     }
   }
 
-  async function resumeAfterLostStart(): Promise<boolean> {
+  async function resumeAfterLostStart(expectedRequest?: string): Promise<string | false> {
     try {
       const res = await fetch(endpoint, {
         method: "POST",
@@ -1598,10 +1647,11 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.resumed || !data.attemptId || !data.payload) return false;
+      if (expectedRequest && (data.clientRequestId !== expectedRequest || data.payload.type !== "cards" || !data.payload.cards?.length)) return false;
       applyStartPayload(data);
       setPlayStartedAt(Date.now());
       setStage("play");
-      return true;
+      return data.attemptId;
     } catch {
       return false;
     }
@@ -1627,6 +1677,9 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
   function applyComplete(data: Record<string, unknown>, moveStage: boolean) {
     // İlerleme önbelleği (1 Aralık 2026): bitişin her yolu (yanıt, yoklama, yeniden dene) buradan geçer; hazırlık
     // sayfası ve /ilerleme açılırken bayat çizimi sunucudan yeniler. Ardındaki `router.refresh()` önbelleği boşaltır.
+    if (attemptIdRef.current && generationIdRef.current) {
+      forgetInterruptedLesson("cp:lesson:v1:" + attemptIdRef.current + ":" + generationIdRef.current);
+    }
     try {
       if (sessionStorage.getItem(visitKey) === attemptIdRef.current) sessionStorage.removeItem(visitKey);
       if (attemptIdRef.current && generationIdRef.current) {
@@ -1670,6 +1723,7 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     if (data.review) setWrittenReview(data.review as WrittenExamReview);
     if (data.oralReview) setOralReport(data.oralReview as OralExamReport);
     setNextHref(typeof data.nextHref === "string" ? data.nextHref : `/deneme-sinavlari/${prepId}`);
+    setReadyLessonId(typeof data.readyLessonId === "string" ? data.readyLessonId : null);
     setLevelHint(data.levelHint === "too_hard" || data.levelHint === "too_easy" ? data.levelHint : null);
     setTopicGain(topicGainWorthShowing(data.topicGain) ? data.topicGain : null);
     setPathChange(parsePathChange(data.pathChange));
@@ -2024,12 +2078,17 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
 
   /**
    * Kartı değerlendir. Bildim tam, Zorlandım kısmi, Bilemedim sıfır kredi.
-   * İlk turda hiç bilinmeyen kart sonda bir kez daha gelir; tekrar turu skoru değiştirmez.
+   * Bilinmeyen kart iki başka karttan sonra ya da sonda bir kez daha gelir; tekrar turu skoru değiştirmez.
    */
   function rateCard(quality: 1 | 3 | 5) {
     setFlipped(false);
     setRevealedCard(-1);
     if (cardRepeat) {
+      if (cardRepeat.resumeAt != null) {
+        setIndex(cardRepeat.resumeAt);
+        setCardRepeat(null);
+        return;
+      }
       if (cardRepeat.pos + 1 < cardRepeat.list.length) {
         setCardRepeat({ ...cardRepeat, pos: cardRepeat.pos + 1 });
       } else {
@@ -2039,11 +2098,16 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     }
     const nextAnswers = { ...answersRef.current, [String(index)]: quality };
     updateAnswer(String(index), quality);
+    const retry = spacedRetry(nextAnswers, index, cards.length);
+    if (retry !== null) {
+      setCardRepeat({ list: [retry], pos: 0, known: [], resumeAt: index + 1 });
+      return;
+    }
     if (index + 1 < cards.length) {
       setIndex(index + 1);
       return;
     }
-    const missed = missedCards(nextAnswers, cards.length);
+    const missed = finalRetries(nextAnswers, cards.length);
     if (missed.length) setCardOffer(missed);
     else finishCards(nextAnswers);
   }
@@ -2579,6 +2643,8 @@ export function useNodeLifecycle(props: ExamNodeSessionProps) {
     writtenReview,
     setWrittenReview,
     nextHref,
+    // İlk sonuçta bitiş yanıtı, sunucu yenilenince güncel yol geçerli.
+    readyLessonId: props.nodeDone ? props.readyLessonId : readyLessonId,
     levelHint,
     topicGain,
     pathChange,

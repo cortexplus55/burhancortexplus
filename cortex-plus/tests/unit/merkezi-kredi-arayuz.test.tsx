@@ -6,6 +6,7 @@ import { InsufficientCreditsHost } from "@/components/credits/insufficient-credi
 import { CreditGate } from "@/components/paywall/credit-gate";
 import { SubscriptionCards } from "@/components/parity/subscription-cards";
 import { CREDITS_CHANGED_EVENT, INSUFFICIENT_CREDITS_EVENT } from "@/lib/credits/credit-events";
+import { usageForecast } from "@/lib/credits/forecast";
 import { ZERO_CREDIT_NOTE, creditCostTable } from "@/lib/credits/config";
 import { resetCreditStoreForTests, startCreditListeners } from "@/lib/credits/wallet-store";
 import type { WalletSummary } from "@/lib/credits/wallet-view";
@@ -81,7 +82,8 @@ describe("⚡ kredi göstergesi", () => {
     expect(pools.textContent).toContain("Bitiş: 5 Ocak 2027");
     expect(pools.textContent).toContain("Ek Kredi");
     expect(pools.textContent).toContain("Süresiz");
-    expect(dialog.textContent).toContain("Hangi özellik kaç kredi?");
+    expect(within(dialog).queryByTestId("credit-cost-table")).toBeNull();
+    await within(dialog).findByText("Hangi özellik kaç kredi?");
     // Tarife tek kaynaktan (config): her satır adıyla ve kredisiyle.
     const table = within(dialog).getByTestId("credit-cost-table").textContent ?? "";
     for (const row of creditCostTable()) expect(table, row.label).toContain(`${row.label}${row.credits}`);
@@ -125,6 +127,22 @@ describe("⚡ kredi göstergesi", () => {
 });
 
 describe("Yetersiz Kredi: tek pencere", () => {
+  it("sıfır kredide ücretsiz kayıtlı çalışmalar ve tek satın alma yolu açıktır", async () => {
+    render(<InsufficientCreditsHost />);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(INSUFFICIENT_CREDITS_EVENT, { detail: { required: 15, available: 0, deficit: 15 } }));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Yetersiz Kredi" });
+    fireEvent.click(within(dialog).getByText("Ücretsiz çalışmaya devam et"));
+    expect(within(dialog).getByRole("link", { name: "Bilgi kartlarım" }).getAttribute("href")).toBe("/flashcardlar");
+    expect(within(dialog).getByRole("link", { name: "Hazır podcast’ler" }).getAttribute("href")).toBe("/sinav-radyosu");
+    const buy = within(dialog).getByText("Kredi al");
+    expect(buy.closest("details")?.open).toBe(false);
+    fireEvent.click(buy);
+    expect(buy.closest("details")?.open).toBe(true);
+    expect(within(dialog).getByRole("link", { name: "Paketleri İncele" }).getAttribute("href")).toContain("/pay");
+  });
+
   it("cp:insufficient-credits olayı sayılarla açar; önerilen paket eksiği kapatan en küçük", () => {
     render(<InsufficientCreditsHost />);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -137,6 +155,10 @@ describe("Yetersiz Kredi: tek pencere", () => {
     expect(numbers).toContain("Bakiyen40 Kredi");
     expect(numbers).toContain("Gereken250 Kredi");
     expect(numbers).toContain("Eksik210 Kredi");
+    const showPackages = within(dialog).getByText("Kredi al");
+    expect(showPackages.closest("details")?.open).toBe(false);
+    fireEvent.click(showPackages);
+    expect(showPackages.closest("details")?.open).toBe(true);
     // 210 eksik → 600'lük paket önerilir (marka düğmesi); 200'lük zayıf.
     expect(within(dialog).getByRole("link", { name: "600 Ek Kredi Al (₺599)" }).className).toContain("cx-brand");
     expect(within(dialog).getByRole("link", { name: "200 Ek Kredi Al (₺199)" }).className).toContain("cx-weak");
@@ -228,6 +250,46 @@ describe("/pay: paketler ve Ek Kredi", () => {
     for (const banned of ["İlk ders ücretsiz", "Kart gerekmez", "7.200", "~200 ders", "310 test", "4.350 sohbet", "Plus'a özel", "Sadece Plus"]) {
       expect(text, banned).not.toContain(banned);
     }
+  });
+
+  it("8.3 · süre ve kullanım değişince kart, gerekçe ve satın alma adı birlikte değişir, fiyat ve kredi sabit kalır", () => {
+    const now = Date.parse("2026-12-29T12:00:00+03:00");
+    const offers = (daily: number) => <SubscriptionCards embedded checkoutEnabled plans={PLANS}
+      forecast={usageForecast(Array.from({ length: 7 }, (_, day) => ({
+        amount: daily, created_at: new Date(now - (day + 1) * 86_400_000).toISOString(),
+      })), "v2", now)} />;
+    const page = render(offers(50));
+    const check = (need: number, name?: string, id?: string) => {
+      const reason = screen.getByText(/Son 7 günlük kullanımına göre/).textContent;
+      expect(reason).toContain(need + " kredi gerekir");
+      expect(screen.getByTestId("plan-work-week").textContent).toBe("₺349 / 7 gün · 350 Kredi");
+      expect(screen.getByTestId("plan-work-plus").textContent).toBe("₺599 / ay · 600 Kredi");
+      expect(screen.getByTestId("plan-work-sigma").textContent).toBe("₺1.999 / ay · 2.200 Kredi");
+      if (!name) {
+        expect(screen.queryByText("Önerilen")).toBeNull();
+        expect(reason).toContain("tek bir paket yok");
+        return;
+      }
+      expect(reason).toContain("en uygun paket " + name);
+      const card = screen.getByTestId("plan-" + id);
+      expect(card.contains(screen.getByText("Önerilen"))).toBe(true);
+      expect(within(card).getByRole("button", { name: name + " paketini al" })).toBeTruthy();
+    };
+    check(350, "Go", "week");
+    page.rerender(offers(51));
+    check(357, "Pro", "plus");
+    fireEvent.change(screen.getByRole("combobox", { name: "Çalışma süren" }), { target: { value: "30" } });
+    check(1530, "Elite", "sigma");
+    page.rerender(offers(74));
+    check(2220);
+    expect(requests.some(url => url.includes("/payments/"))).toBe(false);
+  });
+
+  it("hesabın tarifesi paket kapasitesine ve ücret tablosuna aynı anda yansır", () => {
+    render(<SubscriptionCards plans={PLANS} forecast={usageForecast([], "v2")} />);
+    expect(screen.getByTestId("plan-plus").textContent).toContain("100 ders, 20 podcast veya 50 deneme");
+    const table = screen.getByTestId("credit-cost-table").textContent;
+    for (const row of creditCostTable("v2")) expect(table, row.label).toContain(row.label + row.credits);
   });
 
   it("etkin paket: aynı ya da daha az kredili paket alınamaz; Ek Kredi her zaman alınır", () => {

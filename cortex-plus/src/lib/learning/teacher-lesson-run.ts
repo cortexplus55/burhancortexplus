@@ -959,19 +959,24 @@ export async function teacherLessonPipeline(
   }
 }
 
+/** Yalnız isteği tamamlayan model ve sunucunun bildirdiği işlem sınıfı fiyatlandırılır. */
+export function lessonUsageModel(model: string, servedTier?: string | null) {
+  return servedTier === "fast" || servedTier === "priority" ? `${model}-fast` : model;
+}
+
 /**
  * OpenAI çağrısı: yazar akışla ve düşük düşünmeyle, tek sefer. Öğrenci beklerken hızlı işlem.
  * Yerel ölçüm betiği de bunu kullanır: canlıyla aynı ayar.
  */
 export function createLessonIo(
-  openai: OpenAI,
+  client: OpenAI | ((onBackup: (model: string) => void) => OpenAI),
   model: string,
   options: {
     fast?: boolean;
     /** Öğrenci profili (`student-pedagogy.ts`): yazar isteminin sonuna eklenir. */
     profile?: string;
     onCall?: () => void;
-    onUsage: (usage: OpenAI.CompletionUsage | null | undefined, servedTier: string | null | undefined) => Promise<void> | void;
+    onUsage: (usage: OpenAI.CompletionUsage | null | undefined, servedTier: string | null | undefined, response?: string, failed?: boolean, servedModel?: string) => Promise<void> | void;
     /** Yazım süresi ve ilk jetona kadar geçen süre, kayıt için. */
     onTiming?: (event: { role: "write"; ms: number; firstTokenMs?: number }) => void;
     /** İlk yazım çağrısının ilk jetonu (bir kez). */
@@ -991,52 +996,59 @@ export function createLessonIo(
         if (stallTimer) clearTimeout(stallTimer);
         stallTimer = setTimeout(() => stall.abort(new Error("write_stalled")), WRITE_STALL_MS);
       };
-      const stream = await openai.chat.completions.create(
-        {
-          model,
-          response_format: { type: "json_object" },
-          stream: true,
-          stream_options: { include_usage: true },
-          ...reasoningEffortFor(model, "low"),
-          ...tier,
-          messages: [
-            { role: "system", content: withStudentProfile(system, options.profile ?? "") },
-            { role: "user", content: user },
-          ],
-        },
-        { signal: AbortSignal.any([AbortSignal.timeout(WRITE_TIMEOUT_MS), stall.signal]) },
-      );
-      let text = "";
-      let finish: string | null = null;
+      let response: string | undefined;
+      let failed = true;
       let usage: OpenAI.CompletionUsage | null = null;
       let served: string | null = null;
+      // Aynı dersin iki yazımı eşzamanlı çalışabilir. Model bilgisi bu isteğin akışında kalır.
+      let servedModel = model;
+      let text = "";
+      let finish: string | null = null;
       try {
-      for await (const chunk of stream) {
-        const delta = chunk.choices[0]?.delta?.content ?? "";
-        if (delta) {
-          if (firstTokenMs === undefined) {
-            firstTokenMs = Date.now() - callStarted;
-            if (!firstTokenSeen) {
-              firstTokenSeen = true;
-              try {
-                options.onFirstToken?.();
-              } catch {
-                // Yalnız ekran aşaması; yazımı durdurmaz.
+        const openai = typeof client === "function" ? client(backup => { servedModel = backup; }) : client;
+        const stream = await openai.chat.completions.create(
+          {
+            model,
+            response_format: { type: "json_object" },
+            stream: true,
+            stream_options: { include_usage: true },
+            ...reasoningEffortFor(model, "low"),
+            ...tier,
+            messages: [
+              { role: "system", content: withStudentProfile(system, options.profile ?? "") },
+              { role: "user", content: user },
+            ],
+          },
+          { signal: AbortSignal.any([AbortSignal.timeout(WRITE_TIMEOUT_MS), stall.signal]) },
+        );
+        for await (const chunk of stream) {
+          response ||= chunk.id;
+          const delta = chunk.choices[0]?.delta?.content ?? "";
+          if (delta) {
+            if (firstTokenMs === undefined) {
+              firstTokenMs = Date.now() - callStarted;
+              if (!firstTokenSeen) {
+                firstTokenSeen = true;
+                try {
+                  options.onFirstToken?.();
+                } catch {
+                  // Yalnız ekran aşaması; yazımı durdurmaz.
+                }
               }
             }
+            armStall();
+            text += delta;
+            try {
+              onDelta(delta);
+            } catch (error) {
+              console.error("teacher_lesson_delta_failed", { cause: error instanceof Error ? error.message.slice(0, 120) : "unknown" });
+            }
           }
-          armStall();
-          text += delta;
-          try {
-            onDelta(delta);
-          } catch (error) {
-            console.error("teacher_lesson_delta_failed", { cause: error instanceof Error ? error.message.slice(0, 120) : "unknown" });
-          }
+          finish = chunk.choices[0]?.finish_reason ?? finish;
+          if (chunk.usage) usage = chunk.usage;
+          if (chunk.service_tier) served = chunk.service_tier;
         }
-        finish = chunk.choices[0]?.finish_reason ?? finish;
-        if (chunk.usage) usage = chunk.usage;
-        if (chunk.service_tier) served = chunk.service_tier;
-      }
+        failed = finish !== "stop";
       } catch (error) {
         // Takılan akış: yazılan kısım korunur, yazım "uzunluk sınırı" gibi kesilmiş sayılır.
         if (!stall.signal.aborted || !text) throw error;
@@ -1045,8 +1057,8 @@ export function createLessonIo(
         finish = "length";
       } finally {
         if (stallTimer) clearTimeout(stallTimer);
+        await options.onUsage(usage, served, response, failed, servedModel);
       }
-      await options.onUsage(usage, served);
       options.onTiming?.({ role: "write", ms: Date.now() - callStarted, firstTokenMs });
       return { text, finish };
     },
@@ -1142,14 +1154,19 @@ async function runTeacherLessonInner(
 
   const started = input.startedAt ?? Date.now();
   const model = contentModel();
-  const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: 120_000, maxRetries: 1 });
+  const openai = (onBackup: (model: string) => void) =>
+    openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: 120_000, maxRetries: 1 }, onBackup);
   let calls = 0;
-  const record = async (usage: OpenAI.CompletionUsage | null | undefined, servedTier: string | null | undefined) => {
+  let usageAttempt = 0;
+  const record = async (usage: OpenAI.CompletionUsage | null | undefined, servedTier: string | null | undefined,
+    response?: string, failed?: boolean, servedModel = model) => {
     // Hızlı işlemin fiyatı ayrı satırda (ai_model_prices: "<model>-fast"); düşürülen istek normal fiyattır.
-    const billed = servedTier === "fast" || servedTier === "priority" ? `${model}-fast` : model;
+    const billed = lessonUsageModel(servedModel, servedTier);
     await recordUsage(service, {
       userId: input.userId,
       actionCode: charge ? input.actionCode : "LESSON_PREFETCH",
+      trace: { operation: reservationId || input.idempotencyKey, stage: "lesson", response,
+        attempt: ++usageAttempt, outcome: failed ? "failed" : "completed" },
       model: billed,
       tokensIn: usage?.prompt_tokens ?? 0,
       tokensOut: usage?.completion_tokens ?? 0,

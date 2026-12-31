@@ -1,0 +1,17 @@
+.paper { color:#282440; background:#fffaf0; border-radius:16px; padding:8px; }
+.diagram { display:block; margin:auto; width:100%; max-height:clamp(180px,32svh,330px); }
+.diagram text {font:600 12px var(--font-ui,sans-serif); text-anchor:middle; pointer-events:none;}
+.diagram g[role=button] { cursor:pointer; }
+.diagram g:focus-visible circle { stroke:#241839; stroke-width:3; }
+.tools { display:flex; align-items:center; flex-wrap:wrap; justify-content:center; gap:4px; }
+.tools button { padding:0 9px; min-height:44px; min-width:44px; font-size:14px; border:1px solid #77659d55; border-radius:16px; }
+.tools button[aria-pressed=true] {background:#413669; color:white;}
+.pulse {transform-origin:140px 104px; animation:cxbeat 1s infinite ease-in-out;}
+.flow {stroke-dasharray:3 13; animation:cxflow .65s linear infinite;}
+@keyframes cxbeat {0%,42%,100%{transform:scale(1);} 16%{transform:scale(.958);} 27%{transform:scale(.99);} }
+@keyframes cxflow {to{stroke-dashoffset:-16;}}
+@media (prefers-reduced-motion: reduce) { .flow,.pulse { animation:none; } }
+.paper .turn {display:flex; align-items:center; gap:8px; justify-content:center; font-size:14px;}
+.turn input {width:54%; min-height:44px; accent-color:#413669;}
+.turn span {min-width:4ch; text-align:end;}
+.diagram polygon {cursor:pointer;}

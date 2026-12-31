@@ -320,7 +320,7 @@ describe("PayTR bildirimi: finalize bir kez, sonuç işlenir (tekillik SQL'de)",
     };
   }
 
-  it("ilk bildirim kesinleştirir; aynı bildirimin tekrarı yan işleri yeniden yapmaz; ikisi de OK", async () => {
+  it("ilk bildirim kesinleştirir, tekrarda yalnız aynı siparişin bekleyen davet ödülü sorgulanır", async () => {
     const db = paytrDb([{ data: { result: "completed", payer_id: UID, beneficiary_id: UID, payment_id: "p1", credits: 200 }, error: null }]);
     h.service = db;
     const { POST } = await import("@/app/api/payments/paytr/callback/route");
@@ -336,8 +336,16 @@ describe("PayTR bildirimi: finalize bir kez, sonuç işlenir (tekillik SQL'de)",
 
     const again = await POST(callback());
     expect(again.status).toBe(200);
-    expect(db.calls).toHaveLength(2);
-    expect(db.calls.every((call) => call.name === "finalize_paytr_payment")).toBe(true);
+    expect(await again.text()).toBe("OK");
+    // Aynı siparişin ikinci doğrulaması yeni hak açamaz. Yalnız fişle
+    // birlikte kaydedilmiş, kesintide bekleyen davet ödülü sorgulanabilir.
+    expect(db.calls).toEqual([
+      { name: "finalize_paytr_payment", args: db.calls[0].args },
+      { name: "finalize_paytr_payment", args: db.calls[0].args },
+      { name: "resume_referral_v2_order", args: {
+        p_order: db.calls[0].args.p_merchant_oid, p_amount: 300, p_monthly_cap: 10,
+      } },
+    ]);
     // Tekrar: ikinci denetim kaydı, ikinci e-posta ya da ikinci kredi yok (SQL `already_processed`).
     expect(h.audit.filter((entry) => entry.action === "payment.completed")).toHaveLength(1);
     expect(h.after).toBe(sideEffects);

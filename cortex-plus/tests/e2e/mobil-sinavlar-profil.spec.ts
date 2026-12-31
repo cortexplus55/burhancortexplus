@@ -269,3 +269,26 @@ test.describe("Hazırlıklar · kısa telefon", () => {
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
   });
 });
+
+test.describe("K071 · profil ve öğretmen hafızası", () => {
+  test.use({ userAgent: APP_ANDROID, hasTouch: true, isMobile: true });
+  for (const width of [320, 360, 390]) {
+    test(`uzun isim ve büyük yazıda ayarlar erişilebilir · ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await prepare(page);
+      await open(page, "/e2e/mobil/profil-mobil?durum=uzun");
+      await page.evaluate(() => document.documentElement.style.setProperty("font-size", "200%", "important"));
+      const profile = page.locator(".cxm-profile");
+      await expect(profile.getByRole("heading", { name: /Deniz Uzunsoy/ })).toBeVisible();
+      await profile.getByRole("searchbox").fill("hafıza");
+      const memory = profile.getByRole("link", { name: /Öğretmen hafızası/ });
+      await expect(memory).toHaveAttribute("href", "/ayarlar#ogretmen-notlari");
+      const settings = page.getByRole("navigation", { name: "Hesap" }).getByRole("link", { name: "Ayarlar" });
+      for (const link of [memory, profile.getByRole("link", { name: "Tüm istatistikler" }), settings]) {
+        await link.tap({ trial: true });
+        await expect(link).toBeInViewport({ ratio: 0.98 });
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    });
+  }
+});

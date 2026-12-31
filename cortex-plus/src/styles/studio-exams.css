@@ -180,8 +180,15 @@
   [data-cp-screen="26"] .osf-alt a { display: inline-flex; align-items: center; min-height: 44px; }
   [data-cp-screen="26"] .osf-card svg { color: var(--v2-accent); }
   [data-cp-screen="26"] .osf-card span { font-size: 13px; }
+  :root [data-cp-screen="26"] .als-secondary { color: var(--v2-accent); background: var(--v2-raised); }
   .apw[data-cp-screen="27"] .exam-orbit { --v2-size: clamp(60px, 13svh, 123px); margin-bottom: 12px; }
   [data-cp-screen="27"] .apw-step h1 { text-align: center; }
+  /* Etiketin gerçek genişliğini ayır. Kalan alan adım sayısına göre dağılır. */
+  [data-cp-screen="27"] .apw-phase { flex-basis: auto; }
+  [data-cp-screen="27"] .apw-phase-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   [data-cp-screen="27"] :is(.apw-tracks,.apw-grid) { gap: 8px; }
   [data-cp-screen="27"] :is(.apw-quick-btn,.apw-search,.apw-tile,.apw-official-entry) {
     min-height: 44px;
@@ -200,10 +207,30 @@
     padding: clamp(12px,3.6vw,18px);
     background: var(--v2-wash) var(--v2-bg);
   }
+  /* Öneri kartının metni ve zemini aynı müfredat ekranından gelsin.
+     Üstteki koyu kurulumun yüzeyleri açık kartın konu adlarını gizliyordu. */
+  [data-cp-screen="28"].apw-card {
+    --apw-s1: var(--v2-surface);
+    --apw-s2: var(--v2-raised);
+    --apw-line: var(--v2-line);
+    --apw-line-2: var(--v2-line);
+    --apw-text: var(--v2-ink);
+    --apw-sel: var(--v2-accent);
+  }
+  [data-cp-screen="28"].apw-card :is(summary, .apw-ghost) { min-block-size: 44px; }
   [data-cp-screen="28"] .ocp-step { padding: 10px; }
   [data-cp-screen="28"] .ocp-submit:disabled { background: var(--v2-raised); color: var(--v2-muted); }
   [data-cp-screen="29"] .ocp-submit:disabled { display: none; }
-  :is([data-cp-screen="28"],[data-cp-screen="29"]) .ocp-missing { min-height: 44px; }
+  /* Koyu uygulamada da açık müfredat kartının kendi renklerini eşleştir. */
+  :is([data-cp-screen="28"], [data-cp-screen="29"]).ocp .ocp-num {
+    background: var(--v2-primary);
+    color: var(--v2-on-primary);
+  }
+  :is([data-cp-screen="28"], [data-cp-screen="29"]).ocp .ocp-missing {
+    min-height: 44px;
+    color: var(--v2-accent);
+    opacity: 1;
+  }
   [data-cp-screen="28"] .ocp-step, [data-cp-screen="28"] .ocp-row {
     background-color: var(--v2-surface);
     border-color: var(--v2-line);
@@ -253,6 +280,10 @@
   html:not(.cx-native) .cp-prep-layout[data-cp-screen="31"] {
     --cx-gradient-brand: inherit;
     --cx-text-on-brand: inherit;
+  }
+  [data-cp-screen="31"] .cp-path-section-copy strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   [data-cp-screen="31"] .cp-path-next-title {
     font: 700 clamp(21px, 6.3vw, 28px)/1.2 var(--v2-head);
@@ -400,7 +431,7 @@
   [data-cp-screen="45"].space-y-4 > .cs-pay-card > p:first-child,
   [data-cp-screen="50"] :is(.cp-node-result-stage[data-stage="next"], .cp-result-lines),
   [data-cp-screen="53"] .cx-result-card,
-  [data-cp-screen="56"] :is(.cp-cram-formula,.cp-cram-item--formula),
+  [data-cp-screen="56"] :is(.cp-cram-formula,.cp-cram-item--formula,.cp-cram-concept),
   [data-cp-screen="60"] .cp-school-item:first-child,
   [data-cp-screen="62"] .cx-v3-quote,
   [data-cp-screen="64"] fieldset legend {
@@ -453,6 +484,24 @@
     background: transparent;
   }
   [data-cp-screen="41"] .mock-exam-card > p { font-size: clamp(17px,4.7vw,20px); }
+  [data-cp-screen="41"][data-cp-design="C"] .mock-exam-save-error { color: #b91c1c; }
+  [data-cp-screen="41"] .mock-exam-topbar {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    height: auto;
+    min-height: 56px;
+  }
+  [data-cp-screen="41"] .mock-exam-topbar :is(.mock-exam-tool, .mock-exam-timer) {
+    gap: 8px;
+    padding-inline: 8px;
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    max-width: 100%;
+  }
+  [data-cp-screen="41"] .mock-exam-topbar svg { max-width: 20px; max-height: 20px; }
+  [data-cp-screen="41"] .mock-exam-count { white-space: nowrap; }
+  [data-cp-screen="41"] .mock-exam-footer svg { max-width: 20px; max-height: 20px; }
   [data-cp-screen="41"] .mock-exam-footer { background: var(--v2-bg); border-color: var(--v2-line); }
   [data-cp-screen="41"] .mock-exam-footer > div { padding-inline: 10px; gap: 6px; }
   [data-cp-screen="41"] .mock-exam-footer :is(.mock-exam-prev, .cp-exam-continue) {
@@ -496,7 +545,7 @@
 
   /* 43–48 · Verisi olmayan konunun ölçüm çubuğu yoktur. */
   [data-cp-screen="43"].mm-panel {
-    background: transparent;
+    background: var(--v2-bg);
     border-radius: var(--v2-radius);
     color: var(--v2-ink);
   }
@@ -576,6 +625,13 @@
   [data-cp-screen="49"] .cp-duel-name input { color: var(--v2-ink); min-height: 48px; background: var(--v2-raised); }
   [data-cp-screen="49"] :is(.cp-duel-muted,.cp-duel-rules) { color: var(--v2-muted); }
   [data-cp-screen="49"] .cp-duel-secondary { color: var(--v2-ink); background: var(--v2-surface); }
+  [data-cp-screen="50"][data-cp-design="C"] .cp-result-hero :is(strong, span) {
+    color: #047857;
+    opacity: 1;
+  }
+  [data-cp-screen="50"][data-cp-design="C"].cp-exam-node-result--work .cp-result-hero :is(strong, span) {
+    color: #92400e;
+  }
   [data-cp-screen="50"] .cp-node-result-stage[data-stage="next"] .cp-node-result-stage-title {
     color: var(--v2-accent);
     font: italic 500 24px/1.2 var(--v2-serif);
@@ -653,6 +709,11 @@
     background: var(--c-surface-1);
     color: var(--c-text);
   }
+  /* Only the concept card is on paper. Its footer and empty state sit on the Studio background. */
+  [data-cp-screen="56"][data-view="dark"]:is([data-filter="concepts"],[data-filter="important"]) .cp-cram-page {
+    --c-text: var(--v2-ink);
+    --c-text-muted: var(--v2-muted);
+  }
   [data-cp-screen="56"][data-view="dark"] .cp-cram-page h2 { color: var(--c-text); }
   [data-cp-screen="56"][data-view="dark"] .cp-cram-page :is(.cp-cram-formula,.cp-cram-item--formula) {
     --c-text: #1e1a39;
@@ -696,6 +757,11 @@
     font: 700 20px/1.35 var(--v2-font);
     letter-spacing: -.025em;
     color: var(--v2-ink);
+  }
+  /* Açık kart zemininde küçük kehribar yazıları iki temada da okunur tut. */
+  [data-cp-screen="57"] .cp-prep-meter .cp-exam-target-label,
+  [data-cp-screen="60"] .cp-school-badge {
+    color: #88400c;
   }
   [data-cp-screen="59"] .cp-school-suggest button {
     display: flex;
@@ -1064,11 +1130,71 @@
     opacity: 1;
   }
   .cp-exam-chat[data-cp-screen="62"] .cp-msg-actions { flex-wrap: wrap; }
-  .cp-exam-chat[data-cp-screen="62"] .cp-sor-composer-tools {
-    scroll-snap-type: x proximity;
-    scrollbar-width: thin;
+  /* Mikrofon ve konuşma düğmesi beş araçla yan yana sığmıyorsa ses grubu alt satıra iner.
+     Araçların tamamı yana kaydırmadan görünür. Menülerin konumlandığı kapsayıcı değişmez. */
+  .cp-exam-chat[data-cp-screen="62"] .cp-sor-composer-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin-top: 4px;
+    padding-top: 0;
   }
-  .cp-exam-chat[data-cp-screen="62"] .cp-sor-tool { scroll-snap-align: start; }
+  .cp-exam-chat[data-cp-screen="62"] .cp-sor-composer-tools {
+    flex: 1 0 220px;
+    max-width: 100%;
+    flex-wrap: wrap;
+    gap: 0;
+    justify-content: space-between;
+    overflow: visible;
+  }
+  .cp-exam-chat[data-cp-screen="62"] .cp-sor-composer-voice {
+    margin-inline-start: auto;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+/* Kısa yatay telefonda modlar ve hızlı komutlar tek satırda, yazma alanı ile
+   araçlar alttaki satırda. Ek dosya ve matematik klavyesi tam genişliği korur. */
+@media screen and (orientation: landscape) and (min-width: 640px) and (max-width: 767px) and (max-height: 420px) {
+  .cp-sor-root:has(.cp-exam-chat[data-cp-screen="62"] .cp-exam-thread) > .cx-home-top {
+    padding-block: calc(6px + env(safe-area-inset-top, 0px)) 6px;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-toolbar { flex-wrap: nowrap; }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-tools { min-width: 232px; }
+  .cp-sor-root .cp-sor-view.cp-exam-chat[data-cp-screen="62"] .cp-exam-thread {
+    padding-block: 4px;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-exam-assistant:last-child {
+    margin-block-end: 4px;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-main {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    align-items: center;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) :is(.cp-tutor-mode, .cp-exam-quick-wrap, .cp-sor-composer-toolbar) {
+    margin: 0;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-exam-quick-wrap { flex: 1; }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-exam-quick { max-height: 36dvh; overflow-y: auto; }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-box {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    flex-basis: 100%;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-box > :not(textarea, .cp-sor-composer-toolbar) {
+    grid-column: 1 / -1;
+  }
+  .cp-exam-chat[data-cp-screen="62"]:has(.cp-exam-thread) .cp-sor-composer-box textarea {
+    min-height: 44px;
+    max-height: 44px;
+  }
 }
 
 /* Sıradaki adım kısayolu, alt menünün üstüne binmeden Araçlar satırının boş tarafını kullanır. */
@@ -2000,6 +2126,7 @@
 
 @media screen and (max-width: 500px) {
   [data-cp-screen="24"]:not(.cxm-prep-page) > .cx-page-head { gap: 6px; }
+  :root [data-cp-screen="24"] .cp-prep-card .cp-prep-card-next-text small { color: var(--v2-muted); }
   [data-cp-screen="24"] .cp-prep-card-next-text { min-width: 0; overflow-wrap: anywhere; }
   [data-cp-screen="24"] .cp-prep-card-next-text strong { display: block; overflow: visible; }
   [data-cp-screen="24"] .cp-prep-card-next-text small {
@@ -2015,9 +2142,10 @@
        screen and (pointer: coarse) and (min-width: 901px) and (max-width: 1024px) and (max-height: 500px) {
   .mock-exam-root[data-cp-screen="41"] {
     padding-top: max(4px, env(safe-area-inset-top, 0px));
-    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    /* Alt çubuğun boşlukları yazıyla büyür. Son seçenek onun üstüne çıkabilsin. */
+    padding-bottom: calc(max(84px, 4.75rem) + env(safe-area-inset-bottom, 0px));
   }
-  [data-cp-screen="41"] .mock-exam-topbar { height: 48px; }
+  [data-cp-screen="41"] .mock-exam-topbar { min-height: 48px; }
   [data-cp-screen="41"] .mock-exam-progress + p { margin-block-start: 2px; }
   [data-cp-screen="41"] .mock-exam-card { margin-block-start: 4px; }
   [data-cp-screen="41"] .mock-exam-card > div:has(.mock-exam-flag) {
@@ -2029,6 +2157,13 @@
   [data-cp-screen="41"] .mock-exam-card > p + div { margin-block-start: 10px; }
   [data-cp-screen="41"] .mock-exam-card button[data-cx-option] { padding-block: 5px; min-block-size: 44px; }
   [data-cp-screen="41"] .mock-exam-card button[data-cx-option] + button[data-cx-option] { margin-top: 6px; }
+}
+
+/* Tanışma testinde açıklamanın son satırı, menünün üstündeki eylem çubuğunun altında kalmasın. */
+@media screen and (max-width: 900px) and (min-height: 641px) {
+  .cp-sor-root:has(.cp-sor-bottomnav) [data-cp-screen="61"] .cp-quiz-feedback {
+    scroll-margin-bottom: calc(28px + 84px);
+  }
 }
 
 /* Kısa pencerede sabit bir ikinci alt çubuk, soruyu ya da seçenekleri kapatmasın. */
@@ -2066,4 +2201,45 @@
     overflow-wrap: anywhere;
   }
   [data-cp-screen="40"] .cp-answer-mode svg { width: 36px; height: 36px; padding: 6px; }
+}
+
+[data-cp-screen="41"] .mock-exam-card .mock-exam-flag {
+  min-width:44px;
+  min-height:44px;
+  justify-content:center;
+}
+
+/* 027: kaydırma tamamlandığında arama ve devam düğmesi alt menünün üstünde kalsın. */
+@media (max-width: 900px) {
+  .apw[data-cp-screen="27"] :is(.apw-search, .apw-subject-form) {
+    scroll-margin-block: 12px calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+  .cx-keyboard-open .apw[data-cp-screen="27"] :is(.apw-search, .apw-subject-form) {
+    scroll-margin-block-end: 12px;
+  }
+}
+@media (max-height: 480px) and (max-width: 900px) {
+  .apw[data-cp-screen="27"] .apw-step .exam-orbit { display: none; }
+}
+
+/* Yatay denemede iki satır şık için yer bırak. Kayıt hatası, sayaç ve dokunma
+   alanları küçülmez. Uzun seçenekler gerektiğinde satırı büyütür. */
+@media screen and (min-width: 560px) and (max-width: 900px) and (max-height: 400px) {
+  .mock-exam-root[data-cp-screen="41"]:has(button[data-cx-option]) {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+  .mock-exam-root[data-cp-screen="41"]:has(button[data-cx-option]) .mock-exam-footer > div {
+    padding-block: 4px;
+  }
+  [data-cp-screen="41"] .mock-exam-card:has(button[data-cx-option]) > div:has(.mock-exam-flag) {
+    margin-block-end: 2px;
+  }
+  [data-cp-screen="41"] .mock-exam-card:has(button[data-cx-option]) > p {
+    padding-block: 2px;
+  }
+  [data-cp-screen="41"] .mock-exam-card > div:has(> button[data-cx-option]) > button[data-cx-option] {
+    margin-block: 0;
+    min-height: 44px;
+    align-items: center;
+  }
 }

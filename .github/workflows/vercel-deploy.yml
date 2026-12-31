@@ -32,6 +32,9 @@ concurrency:
 
 jobs:
   preflight:
+    permissions:
+      contents: read
+      actions: read
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
@@ -56,9 +59,19 @@ jobs:
             echo "::notice::main değişti, eski sürüm atlandı."
             exit 0
           fi
+          # Elle başlatma da son main denetimi başarısızsa veya hâlâ çalışıyorsa bekler.
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs[0] | select(.status=="completed" and .conclusion=="success" and .event=="push" and .head_branch=="main") | .head_sha')"
+          if [[ "$passed" != "$GITHUB_SHA" ]]; then
+            echo "::error::Bu sürümün son ana dal kontrolü tamamlanmadı veya başarısız oldu."
+            exit 1
+          fi
           echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   deploy:
+    permissions:
+      contents: read
+      actions: read
     needs: preflight
     if: needs.preflight.outputs.sha == github.sha
     runs-on: ubuntu-latest
@@ -96,6 +109,12 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: cortex-plus/package-lock.json
+
+      - name: Sürümün kabul kaydı ve elle ilerleyen yüzde 5, 25, 100 dağıtımı
+        env:
+          CP_RELEASE_ACCEPTANCE: ${{ vars.CP_RELEASE_ACCEPTANCE }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: node cortex-plus/scripts/release-acceptance.mjs
 
       - name: Vercel CLI
         run: npm install --global vercel@69.4.0
@@ -144,7 +163,21 @@ jobs:
             echo "::notice::Derleme sırasında main değişti, yayın atlandı."
             exit 0
           fi
+          # Elle başlatma da son main denetimi başarısızsa veya hâlâ çalışıyorsa bekler.
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs[0] | select(.status=="completed" and .conclusion=="success" and .event=="push" and .head_branch=="main") | .head_sha')"
+          if [[ "$passed" != "$GITHUB_SHA" ]]; then
+            echo "::error::Bu sürümün son ana dal kontrolü tamamlanmadı veya başarısız oldu."
+            exit 1
+          fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Yayından hemen önce kabulü ve dağıtım ayarlarını tekrar doğrula
+        if: steps.verify.outputs.ready == 'true'
+        env:
+          CP_RELEASE_ACCEPTANCE: ${{ vars.CP_RELEASE_ACCEPTANCE }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: node cortex-plus/scripts/release-acceptance.mjs
 
       - name: Hazır çıktıyı yayınla
         id: deploy

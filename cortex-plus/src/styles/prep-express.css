@@ -67,3 +67,8 @@
   font: var(--cx-t-body-14);
   color: var(--cx-danger);
 }
+
+.cp-prep-express-go[aria-pressed="true"] {
+  outline: 1px solid var(--cx-focus);
+  outline-offset: 3px;
+}

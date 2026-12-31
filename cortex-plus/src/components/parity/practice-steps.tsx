@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { loadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
 import { teacherCharacter, TEACHER_CHARACTERS, type TeacherCharacterId } from "@/lib/teacher/characters";
-import { methodHint } from "@/lib/learning/response-evidence";
+import { lessonRequest } from "@/lib/learning/turn-intent";
+import { followUp, methodHint } from "@/lib/learning/response-evidence";
 import { LessonDictation } from "./lesson-dictation";
 import { practiceAudio } from "./practice-audio";
 import { Listen } from "./lesson-listen";
@@ -251,6 +252,23 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
     }
   }
 
+  function continueLesson() {
+    if (!step.prompt) return void send("next");
+    if (step.uploaded && (phase === "apply" || phase === "retry")) {
+      // Same saved actions as the buttons, including request identity on connection loss.
+      const request = lessonRequest(draft);
+      if (request === "skip" || request === "listen") return void send("defer");
+      if (request === "hint" && phase === "apply") return void send("help");
+      if (request === "repeat" || request === "pause" || request === "hint") {
+        edit("");
+        setWarning(request === "repeat" ? step.prompt : request === "pause"
+          ? "Düşünebilirsin. Bu adımı puanlamadım." : followUp(step.prompt, "explain"));
+        return;
+      }
+    }
+    void send("submit");
+  }
+
   const spoken = phase === "intro" && intro?.type === "text" ? intro.text :
     phase === "example" && example?.type === "example" ? example.example.prompt + " " + example.example.solution :
     phase === "repair" ? step.feedback : null;
@@ -276,6 +294,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
     {choosing && <fieldset className="als-toolbar" disabled={busy || conflict || talk}>
       <legend>Yalnız bu dersin öğretmeni</legend>
       {step.teacherReason && <p className="als-hint">{step.teacherReason}</p>}
+      {step.alternative && <p className="als-hint">{step.alternative.reason}</p>}
       <button type="button" className="als-brief-reopen !min-h-11" aria-pressed={!step.override}
         onClick={() => void send("teacher", false, "auto")}>Ders tercihine dön · otomatik</button>
       {TEACHER_CHARACTERS.map(person =>
@@ -321,7 +340,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   const actions = <footer className="mt-auto">
     {conflict ? <a className="als-cta" href={path}>Güncel adıma dön</a> : result ? <a className="als-cta" href="/ogretmen">Ana sayfaya dön</a> :
       <button className="als-cta" type="button" disabled={busy || talk || (!!step.prompt && !draft.trim())} aria-busy={busy}
-        onClick={() => void send(step.prompt ? "submit" : "next")}>
+        onClick={continueLesson}>
         {busy ? "Bekle…" : step.prompt ? "Yanıtı kontrol et" : step.skipCheck ? "Ölçmeden bitir" : phase === "repair" ? "Yeni örneği dene" :
           step.uploaded && phase === "intro" ? "Örneği gör" : "Devam et"}
         {!busy && <CtaArrow direction="enter" />}
@@ -348,7 +367,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
   </>;
   return (
     <div ref={panel} className="lp-step" onClickCapture={dismissPendingBoard} onKeyDownCapture={dismissPendingBoard}>
-      <ExamLessonSteps key={phase} lesson={screen} stepMotion live={block ? { autoplay: false } : null}
+      <ExamLessonSteps key={phase} lesson={screen} stepMotion live={block ? { autoplay: false, preferPaper: step.uploaded } : null}
         closeHref={"/deneme-sinavlari/" + prepId}
         toolbar={<>{toolbar}{!step.prompt && !result && !choosing && options}</>}
         guided={{current, total, lead, tools, action: <>
@@ -376,7 +395,7 @@ export default function PracticeSteps({ prepId, nodeId, attemptId, generationId,
           )}
         </>}} />
       {talk && !parts && <p role="status">Görüşme hazırlanıyor…</p>}
-      {talk && parts && step.teacherId && <parts.RealtimeVoiceBar prepId={prepId} confirmStart fullscreen
+      {talk && parts && step.teacherId && <parts.RealtimeVoiceBar prepId={prepId} lessonAttemptId={attemptId} confirmStart fullscreen
         lessonVoice={teacherCharacter(step.teacherId).voice} onEnded={() => setTalk(false)}
         onTranscript={() => { /* Ara soru değerlendirmeye girmez. */ }} onUpgrade={() => setTalk(false)} />}
       {board && <Board interrupt={ask} suspended={talk} teacher={step.teacherName ?? "Bilge"} data={board} href={path} close={close} />}

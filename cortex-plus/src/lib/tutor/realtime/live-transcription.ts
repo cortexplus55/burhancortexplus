@@ -8,6 +8,10 @@ export const LIVE_STT = "gpt-live-transcribe";
 export const PCM_BYTES_PER_SECOND = 48_000;
 const TRANSCRIBE_URL = REALTIME_URL + "?intent=transcription";
 
+export type LiveSttUsage = {
+  response?: string; seconds?: number; reported: boolean; outcome: "completed" | "cancelled" | "failed";
+};
+
 // One upstream session per utterance. Only the server holds a credential.
 // A draft is for the screen only. Never reconstruct a final from deltas.
 export function transcribeLive(
@@ -20,6 +24,7 @@ export function transcribeLive(
     if (!process.env.OPENAI_API_KEY) throw new Error("no_transcriber");
     return new NativeSocket(TRANSCRIBE_URL, { headers: { Authorization: "Bearer " + process.env.OPENAI_API_KEY } });
   },
+  meter?: (usage: LiveSttUsage) => void,
 ) {
   const socket = connect();
   const waiting: Buffer[] = [];
@@ -29,6 +34,8 @@ export function transcribeLive(
   let bytes = 0;
   let draft = "";
   let item: string | undefined;
+  let sent = false;
+  let reported: number | undefined;
   let complete!: (result: SttResult | null) => void;
   const result = new Promise<SttResult | null>(resolve => { complete = resolve; });
   const stop = (value: SttResult | null = null) => {
@@ -36,6 +43,10 @@ export function transcribeLive(
     stopped = true;
     waiting.length = 0;
     signal.removeEventListener("abort", cancel);
+    // Yerel kuyrukta kalmış ses sağlayıcıya gönderilmedi. Yarım bağlantıda
+    // gönderilen bayttan ücret veya başarı sonucu türetme.
+    if (sent) meter?.({ response: item, seconds: reported ?? value?.seconds, reported: reported !== undefined,
+      outcome: value ? "completed" : signal.aborted ? "cancelled" : "failed" });
     complete(value);
     socket.close();
   };
@@ -44,7 +55,10 @@ export function transcribeLive(
     if (stopped) return;
     try { socket.send(JSON.stringify(payload)); } catch { stop(); }
   };
-  const append = (pcm: Buffer) => send({ type: "input_audio_buffer.append", audio: pcm.toString("base64") });
+  const append = (pcm: Buffer) => {
+    send({ type: "input_audio_buffer.append", audio: pcm.toString("base64") });
+    if (!stopped) sent = true;
+  };
   const commit = () => send({ type: "input_audio_buffer.commit" });
   socket.onopen = () => send({
     type: "session.update",
@@ -81,6 +95,8 @@ export function transcribeLive(
           break;
         case "conversation.item.input_audio_transcription.completed": {
           if (!item || item !== event.item_id || typeof event.transcript !== "string") return stop();
+          const seconds = event.usage?.seconds;
+          if (typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0) reported = seconds;
           const text = event.transcript.trim();
           if (!text || text.length > 2000) return stop();
           stop({

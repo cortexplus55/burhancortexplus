@@ -23,6 +23,8 @@ export type ReportSource = "node" | "mock";
 
 export type ReportTarget = {
   question: ReportedQuestion;
+  /** Yalnız sunucudaki havuz bağlantısı. Denetçiye ve öğrenciye gönderilmez. */
+  poolItemId?: string | null;
   prepId: string | null;
   alreadyVoided: boolean;
   /**
@@ -52,13 +54,17 @@ export async function loadReportTarget(
   return input.source === "node" ? loadNodeTarget(service, input) : loadMockTarget(service, input);
 }
 
+/** Denetim sürerken soru değişti. Eski karar yeni soruya uygulanamaz. */
+export class ReportTargetChanged extends Error {}
+
 async function loadNodeTarget(
   service: SupabaseClient,
   input: { userId: string; targetId: string; questionRef: string },
+  retry?: { original: string; remaining: number },
 ): Promise<ReportTarget | { error: TargetError }> {
   const { data: attempt } = await service
     .from("exam_prep_node_attempts")
-    .select("id, user_id, exam_prep_id, status, payload, answers")
+    .select("id, user_id, exam_prep_id, status, payload, answers, score, total, updated_at")
     .eq("id", input.targetId)
     .maybeSingle();
   if (!attempt || attempt.user_id !== input.userId) return { error: "not_found" };
@@ -70,10 +76,12 @@ async function loadNodeTarget(
   const raw = Number.isInteger(index) && index >= 0 ? payload.questions[index] : null;
   const question = raw ? normalizeQuizQuestion(raw as Parameters<typeof normalizeQuizQuestion>[0]) : null;
   if (!raw || !question) return { error: "not_found" };
+  if (retry && JSON.stringify(raw) !== retry.original) throw new ReportTargetChanged();
   const prepId = (attempt.exam_prep_id as string | null) ?? null;
 
   return {
     prepId,
+    poolItemId: (raw as { poolItemId?: string }).poolItemId,
     alreadyVoided: question.voided === true,
     answerShown:
       attempt.status === "completed" ||
@@ -92,18 +100,36 @@ async function loadNodeTarget(
       const questions = [...(payload.questions as unknown[])];
       questions[index] = fixed;
       const nextPayload = { ...payload, questions };
-      const update: Record<string, unknown> = { payload: nextPayload };
+      // Aynı anda iki farklı soru için iptal gelebilir. Önceki görüntüyle
+      // diğer düzeltmeyi veya tamamlama sırasında oluşan puanı ezme.
+      const nextTime = Math.max(Date.now(), Date.parse(attempt.updated_at) + 1);
+      const update: Record<string, unknown> = { payload: nextPayload, updated_at: new Date(nextTime).toISOString() };
       let rescored: { score: number; total: number } | null = null;
       if (attempt.status === "completed") {
         const playable = questions
           .map((row) => normalizeQuizQuestion(row as Parameters<typeof normalizeQuizQuestion>[0]))
           .filter((row): row is QuizQuestion => row !== null);
         rescored = scoreQuizAnswers(playable, (attempt.answers ?? {}) as Record<string, unknown>);
+        // Eski yanıtlarda eksik seçimler olabilir. Eski payda değiştiyse de
+        // öğrencinin kayıtlı puanı ve başarı oranı birlikte korunur.
+        if (typeof attempt.score === "number" && typeof attempt.total === "number" && attempt.total > 0 &&
+            (attempt.score > rescored.score || attempt.score * rescored.total > rescored.score * attempt.total)) {
+          rescored = { score: attempt.score, total: attempt.total };
+        }
         update.score = rescored.score;
         update.total = rescored.total;
       }
-      const { error } = await service.from("exam_prep_node_attempts").update(update).eq("id", attempt.id);
+      const { data: saved, error } = await service.from("exam_prep_node_attempts").update(update)
+        .eq("id", attempt.id).eq("user_id", input.userId).eq("status", attempt.status)
+        .eq("updated_at", attempt.updated_at).select("id").maybeSingle();
       if (error) throw new Error(error.message);
+      if (!saved) {
+        const remaining = retry?.remaining ?? 2;
+        if (!remaining) throw new ReportTargetChanged();
+        const current = await loadNodeTarget(service, input, { original: JSON.stringify(raw), remaining: remaining - 1 });
+        if ("error" in current || current.alreadyVoided) throw new ReportTargetChanged();
+        return current.apply(decision);
+      }
       if (prepId) await retireReviewItem(service, input.userId, prepId, question);
       // 19 Kasım 2026 (Faz 2 denetimi): yol testinin yanlışı defterde `source_ref = "<deneme>:q:<sıra>"` ile durur;
       // bildirim onu güncellemiyordu, bozuk soru defterde eski anahtarla kalıyordu. Deneme sorusuyla aynı kural.
@@ -184,7 +210,7 @@ async function loadMockTarget(
   if (!exam || exam.user_id !== input.userId) return { error: "not_found" };
   const { data: row } = await service
     .from("practice_exam_questions")
-    .select("id, question_text, question_type, options, correct_answer, correct_answers, explanation, model_answer, rubric")
+    .select("id, question_text, question_type, options, correct_answer, correct_answers, explanation, model_answer, rubric, pool_item_id")
     .eq("id", input.questionRef)
     .eq("exam_id", input.targetId)
     .maybeSingle();
@@ -223,6 +249,7 @@ async function loadMockTarget(
 
   return {
     prepId: (exam.exam_prep_id as string | null) ?? null,
+    poolItemId: row.pool_item_id,
     alreadyVoided,
     // Yazılı deneme yalnız notlandıktan sonra bildirilir: cevaplar zaten açık.
     answerShown: true,

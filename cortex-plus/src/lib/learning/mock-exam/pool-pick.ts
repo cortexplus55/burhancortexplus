@@ -5,6 +5,8 @@
  */
 export type PoolExamItem = {
   id: string;
+  program_id?: string;
+  version?: number;
   unit_id: string;
   outcome_id: string;
   difficulty: string | null;

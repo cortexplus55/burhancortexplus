@@ -1,7 +1,7 @@
 import { compactClaims } from "./compact-claims";
 import { provesPolarityPair } from "./meaning-polarity";
 import { statementForms } from "./statement-forms";
-import { requestsSkip } from "./turn-intent";
+import { lessonRequest } from "./turn-intent";
 import { localEquivalent, trendMatches } from "./meaning-local";
 import { safeApproval, provesDerivation } from "./meaning-guard";
 
@@ -26,7 +26,7 @@ export function partialFollowUp(prompt: string, student: string, criteriaCount: 
 }
 
 export function asksForSupport(text: string): boolean {
-  if (requestsSkip(text)) return true;
+  if (lessonRequest(text)) return true;
   const s = normalize(text);
   return /[?？]/u.test(s) ||
     /(?:^|\s)(?:bilmiyorum|anlamadım|anlamıyorum|anlayamadım|anlayamıyorum|tekrar açıkla|bana anlat|açıklar mısın|tekrar anlat|nasıl başlarım|nereden başlayayım|çözemedim|yapamadım|yardımcı olur musun|çözümü söyleme|cevabı verme|cevabı söyleme|anlatır mısın|yardım|ipucu|pas geç|emin değilim|hatırlamıyorum|help|[iı] don't (?:know|understand)|[iı] do not (?:know|understand)|please explain|(?:mı|mi|mu|mü)(?:dır|dir|dur|dür|sın|sin|sun|sün)?)(?=$|[\s.!,:])/u.test(s);
@@ -87,6 +87,8 @@ function words(s: string): string[] {
   return tokens.map((w, i) => {
     // SI prefixes and chemical symbols are case sensitive. Preserve isolated
     // variables too, except Turkish conjunctions and sentence-initial articles.
+    // Cümle başında zamanı belirten "O", oksijen veya bir değişken değildir.
+    if (i === 0 && w === "O" && /^(?:dönem|zaman|tarih|gün|ay|yıl|çağ|sıra|an)(?:da|de|ta|te|dan|den|tan|ten)?$/u.test(tokens[1] ?? "")) return "o";
     const symbol = /^(?:[A-Za-z]\d*|[A-Z]{2,}\d*|[a-z]+[A-Z][a-zA-Z]*|[A-Z].*\d.*)$/u.test(w);
     const unit = i > 0 && /\d/u.test(tokens[i-1]) && /^[A-Za-zµμΩ]{1,4}$/u.test(w);
     return symbol || unit ? w : w.toLocaleLowerCase("tr");
@@ -110,6 +112,12 @@ const hasDenial = (tokens: string[]) => tokens.some(w =>
 export function methodHint(prompt: string, type: "explain" | "numerical" = "explain"): string | undefined {
   const q = prompt.slice(0, 600).normalize("NFC").toLowerCase().replace(/i\u0307/gu, "i")
     .replace(/[’‘]/gu, "'").replace(/\s+/gu, " ");
+  if (/fotosentez/u.test(q) && /ışığ|ışık|lamba/u.test(q) && /görev|ne sağlar|rolü/u.test(q)) {
+    return "İki bitkinin de suyu ve havası var. Yalnız birini karanlıkta bıraktığında ne eksik kalır? Malzeme ile onu dönüştürmek için gerekeni ayır.";
+  }
+  if (/oranı/u.test(q) && /(?:ilk|birinci) (?:sayı|terim)/u.test(q)) {
+    return "Sayıları şimdilik kapat. Sorudaki iki adı okuduğun sırayla yaz. Sonra her adın altına kendi sayısını koy.";
+  }
   if (/(?:gerekli|zorunlu|necessary)/u.test(q) && /(?:yeterli|yeter mi|sufficient)/u.test(q)) {
     return "Her kare dikdörtgendir. Peki her dikdörtgen kare mi? Sen de koşulun iki yönünü ayrı dene.";
   }
@@ -135,6 +143,10 @@ export function methodHint(prompt: string, type: "explain" | "numerical" = "expl
   }
   if (/(?:emin mi|kesinlik|olasılık|ihtimal|certain|uncertain)/u.test(q)) {
     return "Olayın olup olmayacağıyla konuşanın ne kadar emin olduğunu ayır. Sözü hangi kelime yumuşatıyor ya da güçlendiriyor?";
+  }
+  if (/(?:sayım defteri|nüfus kaydı|mektup|günlük|arşiv belgesi|tutanak|birinci el kaynak)/u.test(q) &&
+      /(?:niçin|neden|ne işe|birinci el|hangi kaynak)/u.test(q)) {
+    return "İncelediğin olay ne zaman yaşandı? Elindeki belgeyi kim, ne zaman oluşturdu? Bu ikisi arasındaki bağı düşün.";
   }
   if (/(?:önce|sonra|earlier|later|first|before|after)/u.test(q) && /(?:yıl|tarih|zaman|ilan|kaldırıl|dönem|olay|year|date|event)/u.test(q)) {
     return "Olayları ayrı kartlara yaz. Tarihlerini karşılaştırıp soldan sağa diz. İkinci olay olduğunda ilki gerçekleşmiş miydi?";
@@ -274,6 +286,16 @@ function variants(point: string, explanation: string, prompt: string): string[][
       options.push([clause[0], ...p]);
     }
   }
+  // Hem kaynakta hem soruda ışığın enerji veren taraf olduğu açık olmalı.
+  // "Enerji sağlar" tek başına hangi öznenin kastedildiğini kanıtlamaz.
+  if (p.length === 3 && p[0] === "ışık" && p[1] === "enerji" && /^(?:sağlar|verir)$/u.test(p[2]) &&
+      /^(?:fotosentezde ışığın|(?:güneş )?(?:ışığın|ışığının|lambanın) (?:fotosentezdeki|besin üretimindeki)|ışık fotosentez için) (?:görevi (?:ne|nedir)|rolünü (?:tek cümleyle )?açıkla|ne sağlar)$/u.test(question.join(" "))) {
+    options.push(["enerji", "kaynağı", "ışıktır"]);
+    for (const verb of ["kullanır", "kullanıyor"]) options.push(["bitki", "ışığı", "enerji", "kaynağı", "olarak", verb]);
+    for (const verb of ["verir", "sağlar", "veriyor", "sağlıyor"]) {
+      options.push(["ışık", "bitkiye", "enerji", verb], ["fotosentez", "için", "enerji", verb]);
+    }
+  }
   // "X, Y sağlar" ve "Y'yi X'ten alır" aynı yönlü ilişkiyi anlatır.
   // Kaynakta özne yoksa öğrencinin yazdığı ilk ismi özne sayma.
   for (const form of [...options]) {
@@ -323,6 +345,36 @@ function contradicts(answer: string[], key: string[]): boolean {
   return false;
 }
 
+// Two complete, separately attributed observations. Absolute levels ("yüksek"),
+// incomplete pairs and ambiguous subjects cannot establish a direction.
+function pairedChanges(text: string, points: string[], prompt: string) {
+  if (points.length !== 2 || text.length > 220) return;
+  const question = /^(\p{L}+) ve (\p{L}+) (?:nasıl|hangi yönde) değişir\??$/u.exec(normalize(prompt));
+  if (!question || question[1] === question[2]) return;
+  const direction = (v: string) => /^(?:artar|artıyor|yükselir|yükseliyor)$/u.test(v) ? 1 :
+    /^(?:azalır|azalıyor|düşer|düşüyor)$/u.test(v) ? -1 : 0;
+  const read = (line: string) => {
+    const parts = /^(\p{L}+)(?: d[ae])? (\p{L}+)$/u.exec(normalize(line).replace(/[.!]$/u, ""));
+    if (!parts || !direction(parts[2]) || !question.slice(1).includes(parts[1])) return;
+    return { subject: parts[1], sign: direction(parts[2]) };
+  };
+  const [a, b] = points.map(read);
+  if (!a || !b || a.subject === b.subject) return;
+  const clauses = normalize(text).split(/(?:[,;.] +| ve )/u);
+  if (clauses.length !== 2) return;
+  const [x, y] = clauses.map(read);
+  if (!x || !y || x.subject === y.subject) return;
+  const matched = [a,b].map(key => key.sign === (key.subject === x.subject ? x.sign : y.sign));
+  if (matched.every(Boolean)) return { kind: "correct" as const, matched };
+  const point = matched.indexOf(false);
+  const focus = point === 0 ? a : b;
+  const right = point === 0 ? b : a;
+  const lead = matched.some(Boolean) ? "Bir noktayı ayıralım. " + right.subject + " için söylediğin yön doğru. " :
+    "İki değişimin yönü ters. ";
+  const feedback = lead + "Kaynakta " + focus.subject + (focus.sign > 0 ? " artıyor." : " azalıyor.");
+  return { kind: "incorrect" as const, point, matched, feedback };
+}
+
 /**
  * A phrase consumes the whole claim, not a bag of key words. Up to four independently
  * authored criteria may occur in either order. Every extra assertion must also be
@@ -331,7 +383,10 @@ function contradicts(answer: string[], key: string[]): boolean {
 export function explainEvidence(
   text: string, points: string[], prompt = "", explanation = "", rubric?: AnswerRubric,
 ) {
-  const input = words(text);
+  // Strip only an assertion frame, never a negation, condition or uncertain word.
+  const claim = text.trim().replace(/^(?:[Bb]ence|[Bb]enim cevabım|[Cc]evabım)[,:]? +/u, "")
+    .replace(/ diye (?:düşünüyorum|düşündüm)[.!]?$/u, "");
+  const input = words(claim);
   if (/^(?:seçerim|seçiyorum|seçtim|derim)$/u.test(input.at(-1) ?? "")) input.pop();
   const empty = points.map(() => false);
   const unclear = { kind: "clarify" as const, matched: empty };
@@ -342,6 +397,8 @@ export function explainEvidence(
     }
     return unclear;
   }
+  const pair = pairedChanges(claim, points, prompt);
+  if (pair) return pair;
   const independent = points.length > 1 && input.length <= 48 &&
     !input.some(t => connectors.has(t) && t !== "ve" && t !== "and") ? points.map(words) : null;
   const canonical = points.map((p, i) => {
@@ -370,7 +427,23 @@ export function explainEvidence(
     });
     return [...base, ...alternatives];
   });
-  const wrong = rubric?.misconceptions?.find(m => includesPhrase(input, words(m.phrase)));
+  // Only a complete reviewed misconception can close a turn. Quoting a distractor
+  // in a longer statement (including a correction) is not a confirmed miss.
+  const wrong = rubric?.misconceptions?.find(m => {
+    const phrase = words(m.phrase);
+    const same = (given: string[], form: string[]) => given.length === form.length && isPhrase(given, 0, form);
+    return [phrase, ...equivalentRelations(phrase, prompt)].some(form => {
+      if (same(input, form)) return true;
+      // A rubric may omit the explicit subject used in the source statement.
+      if (form.length > 1 && input[0] === words(explanation)[0] && same(input.slice(1), form)) return true;
+      // A correctly attributed first observation can accompany a second, wrong one.
+      if (points.length !== 2) return false;
+      return candidates[1 - m.point]?.some(other => ["ve", "ama", ""].some(link => {
+        const join = link ? [link] : [];
+        return same(input, [...other, ...join, ...form]) || same(input, [...form, ...join, ...other]);
+      }));
+    });
+  });
   if (wrong) {
     if (hasDenial(input)) return unclear;
     const conflict = candidates[wrong.point]?.some(c => includesPhrase(input, c) && !includesPhrase(words(wrong.phrase), c));

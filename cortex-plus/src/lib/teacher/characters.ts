@@ -147,10 +147,14 @@ export const TEACHER_CHARACTER_VOICES = TEACHER_CHARACTERS.map((character) => ch
 /** Hesaptaki seçimin adı (oturum kaydının kullanıcı bilgisi; göç yok). */
 export const TEACHER_CHARACTER_METADATA_KEY = "teacher_character";
 
-/** Kullanıcı bilgisinden karakter (yoksa varsayılan). */
-export function teacherCharacterFromMetadata(metadata: unknown): TeacherCharacterId {
+/** Açık Bilge tercihi ile hiç seçim yapılmamasını ayır. */
+export function preferredTeacher(metadata: unknown): TeacherCharacterId | null {
   const value = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>)[TEACHER_CHARACTER_METADATA_KEY] : null;
-  return isTeacherCharacterId(value) ? value : DEFAULT_TEACHER_CHARACTER;
+  return isTeacherCharacterId(value) ? value : null;
+}
+
+export function teacherCharacterFromMetadata(metadata: unknown): TeacherCharacterId {
+  return preferredTeacher(metadata) ?? DEFAULT_TEACHER_CHARACTER;
 }
 
 /**

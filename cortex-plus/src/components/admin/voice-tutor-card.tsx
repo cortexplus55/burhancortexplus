@@ -18,8 +18,8 @@ const DEFINITIONS: { term: string; definition: string }[] = [
   },
   { term: "Oturum", definition: "İlk dakikası ödenmiş sesli ders ve bağlantısı kurulmuş ücretsiz deneme." },
   {
-    term: "Gerçek maliyet",
-    definition: "OpenAI'nin ses, metin ve görsel kullanımı; kullanım kayıtları ile model fiyat tablosundan. Öğrenciden düşen kredi değil.",
+    term: "Tahmini maliyet",
+    definition: "Ses, metin ve görsel kullanımı için kayıtlı fiyatlarla hesaplanır. Fatura doğrulaması ayrıca gerekir.",
   },
   {
     term: "Hediyeyi kullanan",
@@ -38,6 +38,7 @@ const DEFINITIONS: { term: string; definition: string }[] = [
 ];
 
 function usd(value: number): string {
+  if (value > 0 && value < 0.0001) return "< $0.0001";
   return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 }
 
@@ -54,7 +55,7 @@ function CountRow({ label, counts }: { label: string; counts: VoiceCount }) {
   );
 }
 
-function MoneyRow({ label, values, minutes }: { label: string; values: VoiceMoney; minutes: VoiceCount }) {
+function MoneyRow({ label, values, minutes, unpriced }: { label: string; values: VoiceMoney; minutes: VoiceCount; unpriced: VoiceCount }) {
   return (
     <tr>
       <td>{label}</td>
@@ -63,7 +64,7 @@ function MoneyRow({ label, values, minutes }: { label: string; values: VoiceMone
         const count = minutes[key];
         return (
           <td key={key} className={value == null ? "adm-num text-[var(--adm-muted)]" : "adm-num"}>
-            {value == null ? "okunamadı" : usd(value)}
+            {value != null ? usd(value) : unpriced[key] == null ? "okunamadı" : unpriced[key] ? "tutar eksik" : "kayıt yok"}
             {value != null && count ? (
               <span className="block text-xs text-[var(--adm-muted)]">dakikası {usd(value / count)}</span>
             ) : null}
@@ -103,14 +104,14 @@ export function VoiceTutorCard({ voice, isFounder = false }: { voice: LoadedVoic
       {unpriced ? (
         <div className="px-5 pt-4">
           <AdminNote tone="warn">
-            {formatNumber(unpriced)} kullanım kaydının modeli fiyat tablosunda yok; gider o kadar eksik. Sesli ders fiyat satırları göçle eklenir.
+            {formatNumber(unpriced)} kullanım kaydının tutarı doğrulanamadı. İlgili dönemlerin toplamı gösterilmiyor.
           </AdminNote>
         </div>
       ) : null}
       <AdminTableFrame columns={["", ...WINDOW_KEYS.map((key) => WINDOW_LABEL[key])]}>
         <CountRow label="Sesli dakika" counts={voice.minutes} />
         <CountRow label="Oturum" counts={voice.sessions} />
-        <MoneyRow label="Gerçek maliyet (OpenAI)" values={voice.costUsd} minutes={voice.minutes} />
+        <MoneyRow label="Tahmini maliyet (OpenAI)" values={voice.costUsd} minutes={voice.minutes} unpriced={voice.unpriced} />
         <CountRow label="Hediyeyi kullanan öğrenci" counts={voice.trialUsers} />
         <CountRow label="Hediyeden sonra kredi harcayan" counts={voice.spentAfterTrial} />
         <CountRow label="Hediyeden sonra paket alan" counts={voice.convertedAfterTrial} />

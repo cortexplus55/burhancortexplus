@@ -6,7 +6,7 @@ import { tutorSpeechStyle } from "@/lib/ai/speech";
 import { teacherCharacterFromMetadata } from "@/lib/teacher/characters";
 import { verbalizeAcademicTextForTurkishSpeech } from "@/lib/speech/academic-to-turkish-speech";
 import { rateLimitBy } from "@/lib/rate-limit";
-import { BOARD_TOKEN_TTL_MS, boardAudioBudget, boardTokenLineCount, verifyBoardLines } from "@/lib/board/token";
+import { BOARD_TOKEN_TTL_MS, boardAudioBudget, boardAudioReservation, boardTokenLineCount, verifyBoardLines } from "@/lib/board/token";
 
 /**
  * Tahtanın sesi (11 Aralık 2026). Ses tahta dersinin kredisine dahildir: ek kredi yok. Bu yüzden yalnız imzalı
@@ -53,6 +53,7 @@ export async function POST(request: Request) {
     service,
     userId,
     lines.map((line) => ({ text: line.text, speaker: "ada" as const, style })),
+    { includedReceipt: boardAudioReservation(token, { userId, boardId }), includedOperation: "board:" + boardId },
   );
   if (!result.ok) return errorResponse(503, "audio_unavailable");
 

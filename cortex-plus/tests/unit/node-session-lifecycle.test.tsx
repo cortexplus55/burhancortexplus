@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
+import { writeFeedbackPrefs } from "@/lib/feedback/prefs";
+import { STARS_CHANGED_EVENT } from "@/lib/stars/events";
 import { ExamNodeSession } from "@/components/parity/exam-node-session";
 
 /*
@@ -148,6 +150,19 @@ describe("açılış", () => {
     await waitFor(() => expect(ready.of("complete")).toHaveLength(1));
   });
 
+  it("başlatma yanıtı kaybolduğunda kayıtlı ders tek sorguyla açılır, yeniden üretim yok", async () => {
+    const lesson = { type: "lesson", title: "Hücre Bölünmesi", contentMd: "Mitoz eş hücre verir." };
+    const net = stubFetch(body => {
+      if (body.action === "start") throw new Error("network");
+      return body.action === "resume" ? started(lesson, { resumed: true }) : { data: {} };
+    });
+    render(<ExamNodeSession {...BASE} kind="lesson" resumeEnabled openAttempt={false} autoStart />);
+    await screen.findByRole("button", { name: "Bitir" });
+    expect(screen.getByText("Mitoz eş hücre verir.")).toBeTruthy();
+    expect(net.actions()).toEqual(["start", "resume"]);
+    expect(net.of("resume")[0]).toMatchObject({ prepId: BASE.prepId, nodeId: BASE.nodeId, lessonFormat: 3 });
+  });
+
   it("yazılı deneme: açık oturum yoksa kayıtlı inceleme sonuç ekranında açılır", async () => {
     const net = stubFetch((body) =>
       body.action === "resume"
@@ -165,6 +180,31 @@ describe("açılış", () => {
 });
 
 describe("bitirme", () => {
+  it("K016 · ilk bitiş yanıtı yenilemeyi beklemeden açık dersi gösterir, yenilenen yol değiştiyse etiketi kaldırır", async () => {
+    const nextHref = "/deneme-sinavlari/prep-1/dugum/node-2";
+    const lesson = { format: 3, title: "Hücre Bölünmesi", screens: [{
+      heading: "Mitoz", concept: "Mitoz",
+      blocks: [{ type: "check", check: { type: "mcq", prompt: "Mitozda kromozom sayısı nasıl değişir?", options: ["Değişmez", "Yarıya iner"] } }],
+    }] };
+    const net = stubFetch(body => {
+      if (body.action === "grade-check") return { data: { ok: true, correct: true, explanation: "Kromozom sayısı korunur." } };
+      if (body.action === "complete") return { data: { ok: true, score: 1, total: 1, readyLessonId: "node-2", nextHref } };
+      return { data: { ok: true } };
+    });
+    const props = { ...BASE, kind: "lesson" as const, resumeEnabled: true, initialResume: {
+      ok: true, resumed: true, attemptId: "attempt-1", generationId: "gen-1", payload: { type: "lesson", lesson },
+    } };
+    const view = render(<ExamNodeSession {...props} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Değişmez/ }));
+    await screen.findByText(/Harika/);
+    fireEvent.click(screen.getByRole("button", { name: /Devam et/ }));
+    expect((await screen.findByRole("link", { name: "Sonraki ders" })).getAttribute("href")).toBe(nextHref);
+    expect(nav.refresh).toHaveBeenCalled();
+    view.rerender(<ExamNodeSession {...props} nodeDone readyLessonId={null} />);
+    expect(screen.getByRole("link", { name: "Sıradaki adıma geç" }).getAttribute("href")).toBe(nextHref);
+    expect(net.of("complete")).toHaveLength(1);
+  });
+
   it("test: sonuç hemen görünür, bitirme isteği arkada; yıldız ve yenileme yanıtla gelir", async () => {
     const net = stubFetch((body) =>
       body.action === "resume"
@@ -298,4 +338,29 @@ describe("parça parça açılan içerik", () => {
     expect(net.of("progress")).toHaveLength(2);
     expect(net.of("progress")[0]).toMatchObject({ action: "progress", attemptId: "attempt-1", lessonFormat: 3 });
   });
+});
+
+it("K063 · kutlama kapatıldığında ders yine bir kez tamamlanır ve yıldız sayacı aynı kazancı alır", async () => {
+  const lesson = { type: "lesson", title: "Hücre Bölünmesi", contentMd: "Mitoz eş hücre verir." };
+  for (const celebrations of [true, false]) {
+    writeFeedbackPrefs({ celebrations });
+    const net = stubFetch(body => body.action === "resume"
+      ? { data: { ok: true, resumed: true, attemptId: "attempt-1", generationId: "gen-1", payload: lesson } }
+      : { data: { ok: true, score: 1, total: 1, stars: 3 } });
+    const earned = vi.fn();
+    window.addEventListener(STARS_CHANGED_EVENT, earned);
+    try {
+      const view = render(<ExamNodeSession {...BASE} kind="lesson" resumeEnabled />);
+      fireEvent.click(await screen.findByRole("button", { name: "Bitir" }));
+      await screen.findByText("Dersin tamamı bu kadar");
+      expect(net.of("complete")).toEqual([expect.objectContaining({
+        prepId: BASE.prepId, nodeId: BASE.nodeId, attemptId: "attempt-1", completeRequestId: expect.any(String),
+      })]);
+      expect(earned).toHaveBeenCalledTimes(1);
+      expect(earned.mock.calls[0]![0].detail).toEqual({ earned: 3 });
+      view.unmount();
+    } finally {
+      window.removeEventListener(STARS_CHANGED_EVENT, earned);
+    }
+  }
 });

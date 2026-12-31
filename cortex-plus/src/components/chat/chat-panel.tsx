@@ -1,10 +1,13 @@
 "use client";
 
+import { useLessonReturn } from "./use-lesson-return";
+import { OfflineReview } from "@/components/chat/offline-review";
+
 import { studioScreen } from "@/lib/studio-screen";
 import { duringChat, INCOMPLETE_REPLY, readChatReply } from "@/lib/chat/read-chat-reply";
 import { dropSourceLabels } from "@/lib/ai/chat-answer-settle";
 import { ONE_MOVE_MAX_CHIPS } from "@/lib/ai/teacher-v2";
-import { useCallback, useContext, useRef, useState, useEffect, type ComponentProps } from "react";
+import { useCallback, useContext, useRef, useState, useEffect, useSyncExternalStore, type ComponentProps } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useLearningTimer } from "@/components/learning/use-learning-timer";
 import { isProblemQuestion, solvedLabel } from "@/lib/learning/solved-card";
@@ -73,6 +76,7 @@ import { StartHub } from "@/components/parity/start-hub";
 import { SubjectModal } from "@/components/parity/subject-modal";
 import { UploadModal } from "@/components/parity/upload-modal";
 import { MathKeyboard } from "@/components/parity/math-keyboard";
+import { takeQuestion } from "@/lib/solve/solve-handoff";
 import { useStudentShellAccount } from "@/lib/student/student-shell-context";
 import { HOME_SEND_EVENT, HOME_START_EVENT, HOME_VOICE_EVENT, TUTOR_HISTORY_EVENT, type HomeSendDetail, type TutorHistoryDetail } from "@/lib/ui/home-events";
 import { MessageActions, type Rating } from "@/components/chat/message-actions";
@@ -101,9 +105,12 @@ import { TeacherV3Welcome } from "@/components/chat/teacher-v3/teacher-v3-welcom
 import { loadRealtimeParts, preloadRealtimeParts, useRealtimeParts } from "@/components/chat/realtime/realtime-lazy";
 import { TeacherDeck } from "@/components/chat/realtime/teacher-deck";
 import { useTeacherDeck } from "@/lib/tutor/use-teacher-deck";
-import { asksForPdfDeck, deckIssue, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, unclearDeckRequest } from "@/lib/tutor/deck-intent";
+import { asksForPdfDeck, deckIssue, declinesStudyOffer, explanationDeckMessage, readPodcastCommand, resolveDeckTopic, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, unclearDeckRequest, unclearPodcastRequest } from "@/lib/tutor/deck-intent";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
+import { PodcastOffer, usePodcastSession } from "./realtime/podcast-offer";
+import { VoiceDeckOffer } from "./realtime/voice-deck-offer";
 import { CREDIT_COSTS } from "@/lib/credits/config";
+import { subscribeCredits, getCreditState } from "@/lib/credits/wallet-store";
 import { asksForExplanation } from "@/lib/tutor/realtime/live-board";
 import { VoiceRecapChips } from "@/components/chat/realtime/voice-recap-chips";
 import {
@@ -126,6 +133,8 @@ import {
   type TeachModeV2,
   type TutorStyle,
 } from "@/lib/learning/tutor-style";
+import { PdfSource } from "./pdf-source";
+import { pdfSourceLabel } from "@/lib/teacher/pdf-intro";
 import { v3PlainText } from "@/lib/teacher/v3-reply";
 import { lessonRecapItems } from "@/lib/teacher/lesson-recap";
 import { AUTO_SPEAK_GATE_NAME, readAutoSpeak, writeAutoSpeak } from "@/lib/teacher/auto-speak";
@@ -163,14 +172,16 @@ import { DailyMoodBubble } from "@/components/companion/daily-mood-bubble";
 import { DAILY_MOOD_EVENT, parseDailyMood, storedFromDailyMood, type DailyMood } from "@/lib/companion/daily-mood";
 import { rememberDailyMood } from "@/lib/companion/daily-mood-store";
 import { V3SequenceOffer } from "@/components/chat/teacher-v3/teacher-v3-cards";
+import { onLessonPrivacy, onVoiceErase } from "@/lib/auth/lesson-privacy";
 import { TeacherV3Messages, type V3LocalCard } from "@/components/chat/teacher-v3/teacher-v3-messages";
 import { TeacherFace, TeacherIdentity } from "@/components/chat/teacher-v3/teacher-face";
+import { englishOpening, lessonRecommendation } from "@/lib/teacher/lesson-recommendation";
 import { teacherCharacter, type TeacherCharacterId } from "@/lib/teacher/characters";
 import { V3_COMPOSER_PLACEHOLDER } from "@/components/chat/teacher-v3/teacher-v3-composer";
 import type { PlusMenuActions } from "@/components/chat/teacher-v3/teacher-v3-plus";
 import { AttachmentLessonDialog } from "./attachment-lesson-dialog";
 import type { PdfAttachment } from "@/components/parity/general-pdf-upload";
-import { lessonPathAction, lessonPathCardText, lessonPathRequested } from "@/lib/teacher/lesson-path";
+import { GENERAL_PDF_PROMPT, noExamRequested, lessonPathAction, lessonPathCardText, lessonPathRequested } from "@/lib/teacher/lesson-path";
 import {
   looksLikeQuestionSet,
   namedQuestionNumber,
@@ -189,6 +200,9 @@ import {
 type TeachStyle = TutorStyle | TeachModeV2;
 
 type Message = {
+  voiceHistory?: boolean;
+  teacherId?: TeacherCharacterId;
+  pdfSource?: string;
   role: "user" | "assistant";
   content: string;
   isError?: boolean;
@@ -426,6 +440,8 @@ function ChatPanelSession({
   initialDocumentsOnly = false,
   initialDocumentUnavailable = false,
   initialMessages = [],
+  initialStudyPrompt = "",
+  initialPdfIntro = false,
   hasDocuments,
   variant = "default",
   greetingLine,
@@ -450,6 +466,8 @@ function ChatPanelSession({
   teacherV2 = false,
   teacherFace = false,
   teacherCharacterId = null,
+  gradeLevel,
+  prepTitle,
   quotaHint,
   starterPrompts,
   feedbackEnabled = false,
@@ -504,6 +522,8 @@ function ChatPanelSession({
   initialDocumentsOnly?: boolean;
   initialDocumentUnavailable?: boolean;
   initialMessages?: Message[];
+  initialStudyPrompt?: string;
+  initialPdfIntro?: boolean;
   hasDocuments: boolean;
   variant?: "default" | "parity";
   greetingLine?: string;
@@ -513,7 +533,7 @@ function ChatPanelSession({
   /** Verilirse "Başla" öğrenci adına mesaj göndermez; öğretmen bu cümleyle ilk sözü söyler (model çağrısı yok). */
   startGreeting?: string;
   startLabel?: string;
-  generalUpload?: boolean;
+  generalUpload?: boolean | "teacher";
   /** Selam ve Başla düğmesinin altında (ana sayfada ilk hazırlık kartı). */
   heroFooter?: React.ReactNode;
   /**
@@ -550,6 +570,8 @@ function ChatPanelSession({
   teacherFace?: boolean;
   /** Hesapta seçili öğretmen karakteri (yoksa varsayılan). Yalnız P5 bayrağıyla çizilir. */
   teacherCharacterId?: TeacherCharacterId | null;
+  gradeLevel?: string | null;
+  prepTitle?: string | null;
   quotaHint?: string | null;
   starterPrompts?: { label: string; prompt: string }[];
   /**
@@ -587,8 +609,14 @@ function ChatPanelSession({
   const allowAdvanced = shellAccount?.audience === "sigma";
   // Kapı aboneyi kabuktan da tanır (CreditGate ile aynı sıra); cümle ona göre seçilir.
   const gatePremium = isPremium ?? shellAccount?.isPremium ?? false;
-  const [messages, setMessages] = useState<Message[]>(initialMessages);
-  const [input, setInput] = useState("");
+  // Onaylı sınavsız PDF, Başla ile açılan aynı yerel karşılamaya gelir.
+  // Boş ana ekran telefonda yazma alanını gizler. Taslağı yalnız öğrenci gönderir.
+  const pdfStudyDraft = Boolean(initialDocumentId && initialPdfIntro && initialStudyPrompt &&
+    !initialConversationId && !initialMessages.length && !prepId && !examChrome);
+  const [messages, setMessages] = useState<Message[]>(() => pdfStudyDraft
+    ? [{ role: "assistant", content: startGreeting ?? "", local: true }]
+    : initialMessages);
+  const [input, setInput] = useState(initialStudyPrompt);
   // Faz 3B: hak bitmişken gönderilen metin silinmez (402 yolunda yazma alanına geri konur; OTONOM §9 karar 7).
   const typedRef = useRef<string | null>(null);
   const openFromRefusal = useOpenFromRefusal();
@@ -617,9 +645,11 @@ function ChatPanelSession({
   };
   const selectedPrepId = prepId ?? resolveContextPrepId(sourceContext);
   const selectedPrepTitle = !selectedPrepId ? null
+    : prepId ? prepTitle
     : selectedPrepId === cockpitPrepId ? cockpitPrepTitle
     : selectedPrepId === fallbackPrep?.id ? fallbackPrep.title : null;
-  const teacherCharacterInfo = teacherCharacter(teacherCharacterId);
+  const [savedTeacher, setSavedTeacher] = useState<TeacherCharacterId | null>(null);
+  const sessionTeacher = useRef<TeacherCharacterId | null>(null);
   const realtimeParts = useRealtimeParts();
   // "İlk 2 dakika hediye" rozeti (11 Aralık 2026, T-3): yalnız öğretmen v3'te sorulur; hak yoksa ya da okunamazsa yok.
   const voiceGiftEligible = useVoiceGiftEligible(v3);
@@ -676,6 +706,9 @@ function ChatPanelSession({
   const liveOn = liveSource !== null;
   const decks = useTeacherDeck();
   const [voiceDeck, setVoiceDeck] = useState(false);
+  const [voiceOffer, setVoiceOffer] = useState<DeckRequest | null>(null);
+  const podcastActive = useRef(false);
+  const podcastSession = usePodcastSession(voiceOffer?.operationId);
   const [deckMinimized, setDeckMinimized] = useState(false);
   const allowDecks = v3 && audience === "student" && !liveTalkSlot;
   /** Canlı sesli dersin üst bilgi şeridinin yuvası (ses çubuğu şeridi buraya çizer). */
@@ -729,7 +762,27 @@ function ChatPanelSession({
   const [status, setStatus] = useState<string | null>(null);
   const conversationId = useRef<string | undefined>(initialConversationId);
   const activeDocumentId = useRef<string | undefined>(initialDocumentId);
+  const resetPdfSource = useRef(false);
+  const introDocumentId = useRef(initialPdfIntro ? initialDocumentId : undefined);
   const activeDocumentTitle = useRef(initialDocumentTitle);
+  const eraseVoice = useCallback(() => {
+    setVoiceRecap(null);
+    setMessages(current => current.filter(row => !row.voiceHistory));
+  }, []);
+  useEffect(() => onVoiceErase(eraseVoice),[eraseVoice]);
+  const restore = useLessonReturn(initialConversationId,
+    initialMessages.find(row => row.voiceHistory && row.id)?.id ?? null,eraseVoice);
+  const firstRequest = messages.find(item => item.role === "user" && !item.local)?.content;
+  const suggestion = useDocuments && activeDocumentId.current || selectedPrepId
+    ? lessonRecommendation(useDocuments && activeDocumentId.current ? activeDocumentTitle.current : selectedPrepTitle, gradeLevel)
+    : englishOpening(firstRequest, gradeLevel);
+  const teacherCharacterInfo = teacherCharacter(savedTeacher ?? teacherCharacterId ?? suggestion?.teacher);
+  function teacherSaved(id: TeacherCharacterId) {
+    // Mevcut mesajları yeni öğretmene mal etme. Görüşmenin kendi sesi oturum sonuna kadar sabittir.
+    if (teacherFace) setMessages(current => current.map(item =>
+      item.role === "assistant" && !item.teacherId ? { ...item, teacherId: teacherCharacterInfo.id } : item));
+    setSavedTeacher(id);
+  }
   /** Yüklenen ek sayısı: yükleme sürerken ekran kararmasın (31 Ekim 2026). */
   const [attaching, setAttaching] = useState(0);
   useScreenAwake(attaching > 0);
@@ -931,9 +984,9 @@ function ChatPanelSession({
   }
 
   useEffect(() => {
-    if (initialMessages.length > 0) return;
+    if (initialMessages.length > 0 || initialStudyPrompt) return;
     try {
-      const pending = sessionStorage.getItem("cortex-entry-prompt");
+      const pending = takeQuestion("teacher", shellAccount?.draftScope)?.text ?? sessionStorage.getItem("cortex-entry-prompt");
       if (pending?.trim()) {
         setInput(pending.trim());
         sessionStorage.removeItem("cortex-entry-prompt");
@@ -954,7 +1007,7 @@ function ChatPanelSession({
     } catch {
       /* ignore */
     }
-  }, [initialMessages.length]);
+  }, [initialMessages.length, initialStudyPrompt, shellAccount?.draftScope]);
 
   const isParity = variant === "parity";
   const isMinimalSor = isParity && composerMode === "minimal";
@@ -1394,7 +1447,9 @@ function ChatPanelSession({
   }
 
   function chooseGeneral() {
+    if (introDocumentId.current) resetPdfSource.current = true;
     activeDocumentId.current = undefined;
+    introDocumentId.current = undefined;
     activeDocumentTitle.current = undefined;
     setUseDocuments(false);
     setDocumentsOnly(false);
@@ -1407,16 +1462,20 @@ function ChatPanelSession({
     abortRef.current?.abort();
     abortRef.current = null;
     chatOperationIds.current = null;
+    resetPdfSource.current = false;
     sequencesRef.current.clear();
     sequenceBusyRef.current = false;
     typedRef.current = null;
     setVoiceRecap(null);
     decks.reset();
+    podcastActive.current = false;
+    setVoiceOffer(null);
     setVoiceDeck(false);
     setLoading(false);
     setSolveStage(null);
     spokenIndexRef.current = -1;
     activeDocumentId.current = undefined;
+    introDocumentId.current = undefined;
     activeDocumentTitle.current = undefined;
     setUseDocuments(Boolean(prepId));
     setDocumentsOnly(false);
@@ -1453,7 +1512,18 @@ function ChatPanelSession({
       if (input) setInput("");
       return;
     }
+    // “Vazgeç” düğmesiyle aynı yerel işlem. Başlamış bir podcast'i iptal etmiş gibi gösterme.
+    if (allowDecks && voiceOffer && !podcastActive.current && declinesStudyOffer(text)) {
+      setVoiceOffer(null);
+      setInput("");
+      return;
+    }
     typedRef.current = text;
+    // Sınavsız PDF'de fiyat onayı öğretmenin görünüm bayrağına bağlı değildir.
+    if (generalUpload && /\.pdf$/i.test(file?.name ?? remote?.fileName ?? "") && noExamRequested(text)) {
+      await attachToPath();
+      return;
+    }
     // Sor ekranı orkestrasyonu (30 Kasım 2026, yalnız öğretmen v3): yazılan istek eklenen dosyayla ne yapılacağını
     // söylüyorsa ilgili yola gider; ek yoksa iki ya da daha çok numaralı soru teklif kartını açar.
     if (v3 && (file || remote) && text) {
@@ -1462,8 +1532,7 @@ function ChatPanelSession({
         toast.info(pdfDeckQuestion(readPdfDeckCommand(text)));
         return;
       }
-      if (lessonPathRequested(text) || (generalUpload && /\.pdf$/i.test(file?.name ?? remote?.fileName ?? "") &&
-        /s[ıi]navs[ıi]z|testsiz|test istemiyorum|no (?:test|quiz)/u.test(text.toLocaleLowerCase("tr")))) {
+      if (lessonPathRequested(text)) {
         await attachToPath();
         return;
       }
@@ -1955,7 +2024,7 @@ function ChatPanelSession({
 
   /** "Ders yoluna dönüştür": dosya bir kez yüklenir, kurulum dosya ekli açılır (model çağrısı yok). */
   async function attachToPath() {
-    if (generalUpload && v3 && /\.pdf$/i.test(pendingFile?.name ?? pendingRemote?.fileName ?? "")) {
+    if (generalUpload && /\.pdf$/i.test(pendingFile?.name ?? pendingRemote?.fileName ?? "")) {
       setLessonAttachment(pendingFile ? { file: pendingFile, fileName: pendingFile.name } : pendingRemote);
       return;
     }
@@ -2107,6 +2176,7 @@ function ChatPanelSession({
     const requestDocumentId = imageDocumentId ?? activeDocumentId.current;
     if (imageDocumentId && !options?.singleImage) {
       activeDocumentId.current = imageDocumentId;
+      introDocumentId.current = undefined;
       activeDocumentTitle.current = pendingRemote?.documentId === imageDocumentId ? pendingRemote.fileName : pendingFile?.name;
       setUseDocuments(true);
       setDocumentsOnly(false);
@@ -2114,7 +2184,7 @@ function ChatPanelSession({
       setDocumentUnavailable(false);
     }
     // Mobil karşılama öğrenme tarzı sormaz. “Fotosentez” gibi yalın konu adını da normal ders isteği olarak gönder.
-    const welcomeAnswer = v3 && (options?.welcomeAnswer ?? (!nativeApp && messages.length > 0 && messages.every((item) => item.local)));
+    const welcomeAnswer = v3 && (options?.welcomeAnswer ?? (!nativeApp && !introDocumentId.current && messages.length > 0 && messages.every((item) => item.local)));
     if (v3) stopSpeaking();
     // Belgeyle konuşurken ders etiketi eklenmez: konu belgeden belli.
     const prefixed =
@@ -2124,8 +2194,13 @@ function ChatPanelSession({
     setLoading(true);
     setStatus(null);
     setInput("");
-    const pdfDeck = allowDecks ? readPdfDeckCommand(text) : null;
-    const deckCommand = pdfDeck ?? (allowDecks ? readDeckCommand(text) : null);
+    if (!podcastActive.current) setVoiceOffer(null);
+    const combined = allowDecks ? explanationDeckMessage(text) : null;
+    const task = combined ?? text;
+    const pdfDeck = allowDecks ? readPdfDeckCommand(task) : null;
+    const podcast = allowDecks ? readPodcastCommand(task) : null;
+    const deckCommand = pdfDeck ?? podcast ?? (allowDecks ? readDeckCommand(task) : null);
+    let afterExplanation: DeckRequest | null = null;
     if (!deckCommand && decks.state?.status !== "loading") decks.dismiss?.();
     setMessages((prev) => [...prev, { role: "user", content: prefixed }]);
 
@@ -2157,13 +2232,16 @@ function ChatPanelSession({
     try {
       const { useDocuments, documentsOnly } = documentMode;
       const request = {
-        message: prefixed,
+        message: combined ? SIMPLIFY_LAST_STEP : prefixed,
         actionCode: advanced && allowAdvanced ? "AI_CHAT_ADVANCED" : "AI_CHAT_STANDARD",
         conversationId: conversationId.current,
         useDocuments,
         documentsOnly: useDocuments ? documentsOnly : false,
         audience,
         imageDocumentId: requestDocumentId,
+        ...(resetPdfSource.current && !useDocuments && !requestDocumentId ? { resetPdfSource: true } : {}),
+        ...(requestDocumentId && requestDocumentId === introDocumentId.current && useDocuments && !documentsOnly &&
+          !prepId && !contextPrepId ? { pdfIntro: true } : {}),
         prepId,
         contextPrepId: prepId ? undefined : (contextPrepId ?? undefined),
         mood: chatMood === DEFAULT_MOOD ? undefined : chatMood,
@@ -2171,7 +2249,7 @@ function ChatPanelSession({
         ...(welcomeAnswer ? { welcomeAnswer: true } : {}),
       };
       // Sunucu iletiyle birlikte belge, hazırlık, konuşma ve kipin tümünü karşılaştırır.
-      const key = JSON.stringify(request);
+      const key = JSON.stringify(combined ? [request, text] : request);
       const pending = chatOperationIds.current;
       const operationId = pending && pending.key === key ? pending.id : crypto.randomUUID();
       chatOperationIds.current = {
@@ -2179,11 +2257,14 @@ function ChatPanelSession({
         advanced: request.actionCode === "AI_CHAT_ADVANCED",
         singleImageId: options?.singleImage ? imageDocumentId : undefined,
       };
-      const pdfId = pdfDeck && useDocuments && !options?.singleImage ? requestDocumentId : undefined;
+      const pdfId = (pdfDeck || podcast?.pdf) && useDocuments && !options?.singleImage &&
+        (!activeDocumentTitle.current || /\.pdf$/iu.test(activeDocumentTitle.current)) ? requestDocumentId : undefined;
       const needsPdf = allowDecks && !pdfId && asksForPdfDeck(text);
-      if (needsPdf || (allowDecks && !deckCommand && unclearDeckRequest(text))) {
+      const unclearPodcast = allowDecks && !deckCommand && unclearPodcastRequest(task);
+      if (unclearPodcast || (podcast?.pdf && !pdfId) || needsPdf || (allowDecks && !deckCommand && unclearDeckRequest(text))) {
         setMessages((prev) => [...prev, { role: "assistant",
-          content: needsPdf ? pdfDeckQuestion(pdfDeck) :
+          content: unclearPodcast ? "Podcast için tek bir PDF seçer misin veya konuyu açıkça yazar mısın?" :
+            podcast?.pdf ? "Podcast için tek bir PDF seçer misin?" : needsPdf ? pdfDeckQuestion(pdfDeck) :
             "Konuyu, kart türünü ve tek bir sayı yazar mısın? Örneğin “Fotosentezden 5 doğru yanlış kartı oluştur”." }]);
         chatOperationIds.current = null;
         completed = true;
@@ -2202,25 +2283,32 @@ function ChatPanelSession({
         const selected = pdfId ? { documentId: pdfId, ...(prepId ? { prepId } : {}) } : null;
         const deckRequest: DeckRequest = original && original.documentId === pdfId && original.prepId === selected?.prepId &&
           (original.operationId === operationId || (messages.at(-1)?.isError && original.message === text.trim()))
-          ? original : { operationId, message: text.trim(), history, ...selected };
+          ? original : { operationId: combined ? crypto.randomUUID() : operationId, message: text.trim(), history, ...selected };
         setVoiceDeck(false);
         if (!pdfId && (imageDocumentId || (useDocuments && documentsOnly))) {
           decks.dismiss?.();
           setMessages((prev) => [...prev, { role: "assistant", isError: true,
-            content: "Dosyaya özel kartlar için belgenin Kartlar aracını aç. Bu istekten kredi düşmedi." }]);
+            content: "Dosyayı kullanmam için “Bu PDF’den” diyerek isteğini tekrar yazar mısın?" }]);
           chatOperationIds.current = null;
           completed = true;
           return;
         }
-        const result = await decks.start(deckRequest, controller.signal);
-        if (!isCurrent()) return;
-        const content = result.status === "ready"
-          ? result.deck.cards.length + (result.deck.kind === "true_false" ? " doğru-yanlış kartın hazır." : " bilgi kartın hazır.")
-          : result.message;
-        setMessages((prev) => [...prev, { role: "assistant", content, deckRequest, isError: result.status === "error" }]);
-        if (result.status === "ready") chatOperationIds.current = null;
-        completed = true;
-        return;
+        const issue = deckCommand.kind === "podcast" ? null : deckIssue(deckCommand);
+        const topic = pdfId ? "Seçili PDF" : resolveDeckTopic(deckCommand, history);
+        if (issue || !topic || podcastActive.current || decks.state?.status === "loading") {
+          const content = issue ?? (!topic ? "Hangi konu için hazırlayayım?" : "İlk isteğini takip edebilirsin. Yeni bir işlem başlatmadım.");
+          setMessages((prev) => [...prev, { role: "assistant", content, local: true }]);
+          chatOperationIds.current = null;
+          completed = true;
+          return;
+        }
+        if (!combined) {
+          setVoiceOffer(deckRequest);
+          chatOperationIds.current = null;
+          completed = true;
+          return;
+        }
+        afterExplanation = deckRequest;
       }
       const res = await duringChat(controller.signal, fetch("/api/ai/chat", {
         method: "POST",
@@ -2291,11 +2379,16 @@ function ChatPanelSession({
         if (maskSourceLabels) assistant = dropSourceLabels(assistant);
         return assistant;
       };
+      // İlk istek ve yeni ek, bu gönderimi başlatan çizimde henüz görünmez.
+      const replySuggestion = requestDocumentId && useDocuments
+        ? lessonRecommendation(activeDocumentTitle.current, gradeLevel)
+        : !firstRequest && !selectedPrepId && !requestDocumentId ? englishOpening(prefixed, gradeLevel) : suggestion;
+      const replyTeacher = teacherCharacter(savedTeacher ?? teacherCharacterId ?? replySuggestion?.teacher).id;
       let thoughtMs: number | undefined;
-      const renderReply = (content: string, id?: string) => {
+      const renderReply = (content: string, id?: string, pdfSource?: string) => {
         if (thoughtMs == null && content.trim()) thoughtMs = Date.now() - startedAt;
-        const fields = v3 ? { streamed: true, ...(thoughtMs != null ? { thoughtMs } : {}) } : {};
-        setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content, id, ...fields }]);
+        const fields = v3 ? { teacherId: replyTeacher, streamed: true, ...(thoughtMs != null ? { thoughtMs } : {}) } : {};
+        setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content, id, pdfSource, ...fields }]);
       };
       const result = await readChatReply(res, controller.signal, (draft) => {
         if (isCurrent()) renderReply(display(draft));
@@ -2314,7 +2407,11 @@ function ChatPanelSession({
       const savedConversation = trailer?.conversationId || newConversation;
       if (savedConversation) conversationId.current = savedConversation;
       const replyId = trailer?.messageId || messageId;
-      renderReply(assistant, replyId);
+      const pdfSource = request.pdfIntro && (trailer?.sources ?? sourceCount) > 0
+        ? pdfSourceLabel(trailer?.sourceDoc ?? sourceDoc, Number(trailer?.sourcePage ?? sourcePage))
+        : undefined;
+      renderReply(assistant, replyId, pdfSource);
+      if (afterExplanation) setVoiceOffer(afterExplanation);
       if (v3) completedReadRef.current = { content: assistant, id: replyId };
       chatOperationIds.current = null;
       completed = true;
@@ -2353,14 +2450,20 @@ function ChatPanelSession({
     abortRef.current?.abort();
   }
 
+  // Onay bekleyen veya iptal edilen görev yanıtsız bir sohbet sorusu değildir.
+  // Eski sesli komutlar da "Tekrar sor" ile yeniden satın alınmamalı.
+  function isStudyTask(content: string) {
+    if (!allowDecks) return false;
+    const text = displayUserText(content);
+    return Boolean(readDeckCommand(text) || asksForPdfDeck(text) || readPodcastCommand(text) || explanationDeckMessage(text));
+  }
+
   function regenerateLast() {
     if (loading || sendLock.held) return;
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     if (!lastUser?.content) return;
     const last = messages.at(-1);
-    // Eski sesli sohbetin yazıya dökülmüş bir komutunu "yenile" ile tekrar satın alma.
-    if (allowDecks && !last?.deckRequest && (readDeckCommand(displayUserText(lastUser.content)) ||
-        asksForPdfDeck(displayUserText(lastUser.content)))) return;
+    if (!last?.deckRequest && isStudyTask(lastUser.content)) return;
     if (last?.deckRequest) {
       if (decks.state?.status === "loading") return;
       // Yenileme ilk isteği ve onun işlem kimliğini taşır. Yeni bir sohbet başlatmaz.
@@ -2686,6 +2789,12 @@ function ChatPanelSession({
     [],
   );
 
+  // A private history check must not tear down an ongoing call, reply or recording.
+  if (!liveOn && !loading && restore.view !== "open") {
+    return restore.view === "checking" ? <p role="status">Geçmiş doğrulanıyor…</p> :
+      <div role="alert">Sohbet doğrulanamadı. <button type="button" className="min-h-11 px-3" onClick={restore.retry}>Tekrar dene</button></div>;
+  }
+
   /** Öğretmenin ilk sözü (model çağrısı yok): v3'te karşılama ekranı açılır. */
   function openWelcome() {
     setMessages([{ role: "assistant", content: startGreeting ?? "", local: true }]);
@@ -2714,13 +2823,16 @@ function ChatPanelSession({
    */
   function startLiveTalk() {
     if (loading || liveOn || sendLock.held || documentUnavailable) return;
+    if (podcastActive.current) { toast.info("Önce açık podcast isteğini tamamla."); return; }
     // Henüz gönderilmemiş ek varken dışarıdan gelen mikrofon olayı eski kaynakla görüşme açmasın.
     if (pendingFile || pendingRemote || attaching > 0) return;
     stopSpeaking();
     // İlk ses hazırlığı açık onay dokunuşunda, useRealtimeTutor.start içinde yapılır.
     void loadRealtimeParts().catch(() => undefined);
+    sessionTeacher.current = teacherCharacterInfo.id;
     liveEntriesRef.current = [];
     setLiveEntries([]);
+    setVoiceOffer(null);
     setVoiceDeck(false);
     setLiveSource(resolveVoiceSource({
       prepId,
@@ -2734,12 +2846,14 @@ function ChatPanelSession({
 
   /** Sesli ders bitti: kaydedilen konuşma sohbetin mesajlarına eklenir, yazma kapsülü geri gelir. */
   function endLiveTalk(result: RealtimeEndResult) {
-    const saved = result.conversationId ? liveEntriesToMessages(liveEntriesRef.current) : [];
+    if (!podcastActive.current) setVoiceOffer(null);
+    const saved = result.conversationId && result.transcriptSaved !== false ? liveEntriesToMessages(liveEntriesRef.current) : [];
     if (result.conversationId) conversationId.current = result.conversationId;
     if (saved.length) {
+      const teacherId = sessionTeacher.current ?? teacherCharacterInfo.id;
       setMessages((current) => [
         ...current.filter((item) => !item.local),
-        ...saved.map((item) => ({ role: item.role, content: item.content })),
+        ...saved.map((item) => ({ role: item.role, content: item.content, teacherId, voiceHistory:true })),
       ]);
     }
     // Görüşme sonu kısayolları: kayıtlı konuşmadan Kartlar ve Konu Testi (tıklanana kadar 0 Kredi).
@@ -3064,7 +3178,11 @@ function ChatPanelSession({
   /** Hata balonunun altındaki tek çıkış: aynı soruyu yeniden gönder. */
   function renderRetry(index: number) {
     if (index !== messages.length - 1 || loading) return null;
+    const prior = messages.slice(0, index).findLast(row => row.role === "assistant" && !row.isError && !row.local &&
+      !row.deckRequest && !row.solve && row.content.trim());
     return (
+      <>
+      <OfflineReview text={prior?.content} />
       <button
         type="button"
         className="mt-2 inline-flex min-h-[2.25rem] items-center rounded-full border border-white/15 px-3 text-xs font-semibold text-[var(--cs-text)] hover:border-amber-400/50"
@@ -3072,6 +3190,7 @@ function ChatPanelSession({
       >
         Tekrar dene
       </button>
+      </>
     );
   }
 
@@ -3081,7 +3200,10 @@ function ChatPanelSession({
    */
   function openBoard(question?: string) {
     primeBoardAudio();
-    router.push(boardHref({ question: (question ?? input).trim() || null, prepId: selectedPrepId ?? null, fromPath: pathname }));
+    router.push(boardHref({
+      question: (question ?? input).trim() || null, prepId: selectedPrepId ?? null, fromPath: pathname,
+      source: !selectedPrepId && introDocumentId.current ? "pdf" : null,
+    }));
   }
   const boardChip =
     !pendingFile && !pendingRemote && input.trim().length >= 2 && !loading ? (
@@ -3095,6 +3217,23 @@ function ChatPanelSession({
 
   /** Öğretmen v3: eklenen dosyanın önizlemesi ve niyet çipleri (ana ekranda ve sohbette aynı). */
   const attachmentChoice = lessonAttachment && <AttachmentLessonDialog attached={lessonAttachment} request={input.trim()}
+    onReady={generalUpload === "teacher" ? documentId => {
+      activeDocumentId.current = documentId;
+      introDocumentId.current = documentId;
+      activeDocumentTitle.current = lessonAttachment.fileName;
+      setContextGeneral(true);
+      setUseDocuments(true);
+      setDocumentsOnly(false);
+      setDocumentUnavailable(false);
+      clearPending();
+      setLessonAttachment(null);
+      // Dosya önizlemesi kapanınca mobil ana ekran taslağı tekrar gizlemesin.
+      // İlk dersin yerel selamı yalnız boş sohbette açılır. Gönderim öğrenciye ait.
+      if (!messages.length && !prepId && !examChrome) openWelcome();
+      typedRef.current = null;
+      setInput(value => !value.trim() ? GENERAL_PDF_PROMPT : noExamRequested(value) ? value : "Sınavsız öğrenmek istiyorum. " + value);
+      requestAnimationFrame(() => composerRef.current?.focus());
+    } : undefined}
     onClose={() => setLessonAttachment(null)} onExam={() => {
       setLessonAttachment(null);
       void runIntent(attachToExam);
@@ -3227,6 +3366,27 @@ function ChatPanelSession({
     const pdfTitle = draftPdf ? pendingFile?.name ?? pendingRemote?.fileName ??
       (useDocuments && activeDocumentId.current ? activeDocumentTitle.current : undefined) : undefined;
     const needsPdf = draftPdf && (pdfTitle ? !/\.pdf$/iu.test(pdfTitle) : !(useDocuments && activeDocumentId.current));
+    const podcast = voiceOffer ? readPodcastCommand(explanationDeckMessage(voiceOffer.message) ?? voiceOffer.message, voiceOffer.history) : null;
+    const offer = allowDecks && voiceOffer ? podcast ? (
+      <PodcastOffer key={voiceOffer.operationId} session={podcastSession} command={podcast} request={voiceOffer}
+        onStart={() => { podcastActive.current = true; }}
+        close={() => { podcastActive.current = false; setVoiceOffer(null); }} />
+    ) : (
+      <ChatDeckOffer key={voiceOffer.operationId} request={voiceOffer} onDecision={(request) => {
+        setVoiceOffer(null);
+        if (!request) return;
+        setVoiceDeck(liveOn);
+        setDeckMinimized(false);
+        const generation = chatGeneration.current;
+        void decks.start(request).then((result) => {
+          if (liveOn || generation !== chatGeneration.current) return;
+          const content = result.status === "ready"
+            ? result.deck.cards.length + (result.deck.kind === "true_false" ? " doğru-yanlış kartın hazır." : " bilgi kartın hazır.")
+            : result.message;
+          setMessages((prev) => [...prev, { role: "assistant", content, deckRequest: request, isError: result.status === "error" }]);
+        });
+      }} />
+    ) : null;
     const deckPanel = decks.state && (decks.state.status !== "error" || voiceDeck) ? (
       <>
         {decks.busyNotice && voiceDeck ? (
@@ -3251,7 +3411,7 @@ function ChatPanelSession({
           />
           {/* Canlı sesli dersin üst bilgi şeridi (geçen süre, kalan süre, durum) buraya çizilir. */}
           {liveOn && !liveTalkSlot ? <div ref={setLiveInfoSlot} className="cx-v3-live-info" /> : null}
-          <div ref={messagesScrollRef} className="cx-v3-thread" role="log" aria-live="off" aria-label="Sohbet">
+          <div ref={messagesScrollRef} className="cx-v3-thread" tabIndex={0} role="log" aria-live="off" aria-label="Sohbet">
             <div className="cx-v3-col">
               {/* Yapay zekâ şeffaflık notu (26 Kasım 2026, mağaza uyumluluğu): konuşmanın başında, sade tek satır. */}
               <AiNotice kind="teacher" className="cx-v3-ai-notice" />
@@ -3325,6 +3485,7 @@ function ChatPanelSession({
                   </article>
                 ),
               )}
+              {!liveOn ? offer : null}
               {!liveOn ? deckPanel : null}
               {!loading && !liveOn && realtimeParts?.LessonNotebook &&
                 (voiceRecap || (initialVoiceLesson && conversationId.current === initialConversationId)) && (
@@ -3336,7 +3497,7 @@ function ChatPanelSession({
                   <VoiceRecapChips conversationId={voiceRecap.conversationId} />
                 </div>
               ) : null}
-              {!loading && !welcomeOpen && messages[lastIndex]?.role === "user" ? (
+              {!loading && !welcomeOpen && messages[lastIndex]?.role === "user" && !isStudyTask(messages[lastIndex].content) ? (
                 <div className="cx-v3-unanswered" role="status">
                   <span>Bu soruya cevap gelmedi.</span>
                   <button type="button" className="cx-v3-chip" onClick={regenerateLast}>
@@ -3404,24 +3565,28 @@ function ChatPanelSession({
                 <realtimeParts.RealtimeVoiceBar
                   confirmStart
                   onDeckRequest={allowDecks ? (request) => {
-                    setVoiceDeck(true);
-                    setDeckMinimized(false);
-                    void decks.start(request);
+                    if (podcastActive.current) toast.info("Önce açık podcast isteğini tamamla.");
+                    else setVoiceOffer(request);
                   } : undefined}
                   deckPanel={voiceDeck ? deckPanel : null}
-                  deckShortcut={voiceDeck && decks.state && deckMinimized ? (
+                  deckShortcut={offer ?? (voiceDeck && decks.state && deckMinimized ? (
                     <button type="button" className="cx-deck-retry" onClick={() => setDeckMinimized(false)}>
                       {decks.state.status === "ready" ? "Kartlara dön" : decks.state.status === "loading"
                         ? "Kartlar hazırlanıyor…" : "Kart isteğini kontrol et"}
                     </button>
-                  ) : null}
+                  ) : null)}
                   previousMessages={messages.filter((message) => !message.local && !message.isError && message.content.trim()).slice(-6)}
                   infoTarget={liveInfoSlot}
                   gift={voiceGiftEligible ? true : null}
                   conversationId={conversationId.current ?? null}
+                  gradeLevel={gradeLevel}
+                  contextSuggestion={suggestion}
+                  onTeacherSaved={teacherSaved}
+                  onSessionTeacher={(id) => { sessionTeacher.current = id; }}
                   {...liveSource}
                   teacherFace={teacherFace}
                   onTranscript={(turn) => {
+                    if (turn.role === "user" && turn.final && !podcastActive.current) setVoiceOffer(null);
                     if (turn.role === "user" && turn.final && asksForExplanation(turn.text)) {
                       setDeckMinimized(true);
                     }
@@ -3670,6 +3835,7 @@ function ChatPanelSession({
                           quickActions={index === messages.length - 1}
                           maxChips={teacherV2 ? ONE_MOVE_MAX_CHIPS : undefined}
                         />
+                        <PdfSource label={message.pdfSource} />
                         <MessageActions
                           content={message.content}
                           messageId={feedbackEnabled ? message.id : undefined}
@@ -4626,6 +4792,7 @@ function ChatPanelSession({
                         quickActions={index === messages.length - 1}
                       />
                     ) : null}
+                    <PdfSource label={message.pdfSource} />
                   </div>
                 ))}
                 {loading &&
@@ -5009,6 +5176,16 @@ function ChatPanelSession({
  * ayrışır. Konuşma kimliği değişince oturum baştan kurulur.
  */
 export function ChatPanel(props: ComponentProps<typeof ChatPanelSession>) {
-  const key = [props.initialConversationId, props.initialDocumentId, props.initialDocumentUnavailable].join(":");
+  const [closed,setClosed] = useState(false);
+  useEffect(() => onLessonPrivacy(change => {
+    if (change === "signout") setClosed(true);
+  }), []);
+  if (closed) return <p role="status">Oturum veya geçmiş değişti. Sayfayı yeniden aç.</p>;
+  const key = [props.initialConversationId, props.initialDocumentId, props.initialDocumentUnavailable, props.initialPdfIntro].join(":");
   return <ChatPanelSession key={key} {...props} />;
+}
+
+function ChatDeckOffer(props: ComponentProps<typeof VoiceDeckOffer>) {
+  const summary = useSyncExternalStore(subscribeCredits, getCreditState, () => null)?.summary;
+  return <VoiceDeckOffer {...props} balance={summary?.unlimited ? undefined : summary?.totalCredits} />;
 }

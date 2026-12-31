@@ -4,9 +4,12 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { makeVoiceClient } from "./helpers/voice-client";
 import { useRealtimeTutor } from "@/lib/tutor/realtime/use-realtime-tutor";
+import { runVoiceTurn, type VoiceTurnDeps } from "@/lib/tutor/realtime/voice-turn";
+import { parseVoiceTurnForm } from "@/lib/tutor/realtime/voice-turn-request";
+import type { VoiceTurnEvent } from "@/lib/tutor/realtime/config";
 import { memoryStore } from "@/lib/tutor/realtime/store";
 import {
-  createVoiceSession, connectRealtimeSession, loadVoiceTurnState, endRealtimeSession, setRealtimeActivity,
+  authorizeVoiceReply, createVoiceSession, connectRealtimeSession, loadVoiceTurnState, endRealtimeSession, setRealtimeActivity,
   type RealtimeDeps,
 } from "@/lib/tutor/realtime/session";
 
@@ -42,20 +45,44 @@ async function lesson(options: { ptt?: boolean; balance?: number; loseAck?: bool
     saveConversation: async () => null,
   };
   const post = client.deps.fetch!;
+  const speech = { text: "Üslü sayıları anlat.", delay: 0, fail: false, renewDelay: 0 };
+  const events: VoiceTurnEvent[] = [];
+  const engine: VoiceTurnDeps = {
+    now: Date.now, log: vi.fn(), usage: vi.fn(), ttsModel: "test",
+    stt: vi.fn(async () => ({text:speech.text, uncertain:[], seconds:1, model:"local", fallback:false})),
+    llm: vi.fn<VoiceTurnDeps["llm"]>(async ({onEvent}) => {
+      if (speech.delay) await new Promise(resolve => setTimeout(resolve, speech.delay));
+      if (speech.fail) throw Error("offline");
+      onEvent({type:"text", text:"Dört tane üçü çarpalım."});
+    }),
+    tts: vi.fn(async () => ({audio:Buffer.alloc(32), chars:20})), filler: async () => null,
+    searchDocuments: async () => [], searchWeb: async () => null,
+  };
   client.deps.now = Date.now;
-  Object.assign(client.sink, { pause:vi.fn(), resume:vi.fn() });
+  const sink = Object.assign(client.sink, { pause:vi.fn(), resume:vi.fn() });
   const ended = vi.fn();
   client.deps.fetch = async (url, init) => {
     const path = String(url);
     if (init?.body instanceof FormData) {
-      const state = await loadVoiceTurnState(server, { userId, sessionId:String(init.body.get("sessionId")),
-        purpose: init.body.get("kind") === "greeting" ? "greeting" : "reply" });
+      const parsed = parseVoiceTurnForm(init.body);
+      if (!parsed.ok) throw new Error(parsed.error);
+      const {sessionId, kind, metered, history, audioParts, priorText} = parsed.value;
+      const state = await loadVoiceTurnState(server, {userId,sessionId,
+        purpose:kind === "greeting" ? "greeting" : metered ? "listen" : "reply" });
       if (!state.ok) return Response.json(state.outcome.body, {status:state.outcome.status});
-      return post(url, init);
+      if (kind === "greeting") return post(url, init);
+      const output: VoiceTurnEvent[] = [];
+      await runVoiceTurn({
+        kind, history, audioParts, priorText, speed:1, voice:"marin", instructions:"", greeting:"", seedHistory:[], imageDataUrl:null,
+      }, { ...engine, authorizeReply:(signal,phase) => authorizeVoiceReply(service,server,userId,sessionId,signal,phase) },
+      event => output.push(event), init.signal!);
+      events.push(...output);
+      return new Response(output.map(event => JSON.stringify(event)).join("\n"));
     }
     const body = JSON.parse(String(init?.body));
     if (path.endsWith("/activity")) {
       activity.push(body);
+      if (speech.renewDelay && charged.length && body.active) await new Promise(resolve => setTimeout(resolve, speech.renewDelay));
       const result = await setRealtimeActivity(service,server,{userId,body});
       if (options.loseAck && activity.length === 1) throw Error("lost acknowledgement");
       return Response.json(result.body, {status:result.status});
@@ -74,8 +101,109 @@ async function lesson(options: { ptt?: boolean; balance?: number; loseAck?: bool
   expect(result.current.status).toBe("speaking");
   const endAudio = async () => { act(() => client.sink.end()); await advance(0); };
   const ask = async () => { act(() => { result.current.sendText("Üslü sayıları anlat."); }); await advance(0); };
-  return {result,client,charged,activity,ended,ask,endAudio};
+  const say = async (text:string) => {
+    speech.text = text;
+    act(() => { client.say(); });
+    await advance(0);
+  };
+  return {result,client,charged,activity,ended,ask,endAudio,speech,engine,say,events,sink,
+    spendElsewhere: () => { balance = 0; }};
 }
+
+it("ilk söz bir komut, sessizlik ya da tanınmayan ses ise dakika açılmaz", async () => {
+  const {result,charged,activity,endAudio,say,engine} = await lesson();
+  await endAudio();
+  for (const word of ["Dur.", "Devam et.", "Son cümleyi tekrar et.", "", "zz"]) await say(word);
+  expect(engine.stt).toHaveBeenCalledTimes(5);
+  expect(engine.llm).not.toHaveBeenCalled();
+  expect(engine.tts).not.toHaveBeenCalled();
+  expect(charged).toEqual([]);
+  expect(activity).toEqual([]);
+  expect(result.current.elapsed).toBe(0);
+});
+
+it("öğretmen yanıt veremezse ilk dakika kesilmez", async () => {
+  const {charged,activity,ask,speech,engine,endAudio,events} = await lesson();
+  await endAudio();
+  speech.fail = true;
+  await ask();
+  expect(engine.llm).toHaveBeenCalledTimes(2);
+  expect(events.at(-1)).toMatchObject({t:"error",code:"llm_failed"});
+  expect(charged).toEqual([]);
+  expect(activity).toEqual([]);
+});
+
+it("üretim sırasında bakiye biterse metin, tahta ve ücretli ses çıkmaz", async () => {
+  const {result,charged,activity,ask,speech,engine,endAudio,events,spendElsewhere} = await lesson();
+  await endAudio();
+  speech.delay = 1_000;
+  await ask();
+  expect(engine.llm).toHaveBeenCalledTimes(1);
+  spendElsewhere();
+  await advance(1_000);
+  expect(engine.tts).not.toHaveBeenCalled();
+  expect(events.some(event => ["sentence","card","prepared","audio"].includes(event.t))).toBe(false);
+  expect(events.at(-1)).toMatchObject({t:"error",code:"quota"});
+  expect(result.current.endReason).toBe("quota");
+  expect(charged).toEqual([]);
+  expect(activity).toEqual([]);
+});
+
+it("yanıt beklemek ve 59. saniyede sesle duraklatmak ücretli süreye eklenmez", async () => {
+  const {result,charged,activity,ask,endAudio,speech,say} = await lesson();
+  await endAudio();
+  speech.delay = 10_000;
+  await ask();
+  await advance(9_900);
+  expect(result.current.elapsed).toBe(0);
+  expect(charged).toHaveLength(0);
+  await advance(100);
+  await advance(59_000);
+  await say("Bilge, dur!");
+  expect(result.current.paused).toBe(true);
+  await advance(120_000);
+  expect(result.current.elapsed).toBe(59);
+  expect(activity.map(a => a.active)).toEqual([true,false]);
+  await say("Devam et");
+  expect(result.current.paused).toBe(false);
+  await endAudio();
+  await ask();
+  await advance(9_900);
+  expect(charged).toHaveLength(1);
+  expect(result.current.elapsed).toBe(59);
+  await advance(1_100);
+  expect(charged).toHaveLength(2);
+});
+
+it("yeni dakika onayı gecikince öğretmen durur, yalnız onaydan sonra sürer", async () => {
+  const {sink,charged,ask,speech,endAudio} = await lesson();
+  await endAudio();
+  await ask();
+  speech.renewDelay = 2_000;
+  await advance(60_000);
+  expect(sink.pause).toHaveBeenCalledTimes(1);
+  await advance(1_999);
+  expect(charged).toHaveLength(1);
+  expect(sink.resume).not.toHaveBeenCalled();
+  await advance(1);
+  expect(charged).toHaveLength(2);
+  expect(sink.resume).toHaveBeenCalledTimes(1);
+});
+
+it("bir cümlenin içindeki ses akışı 59. saniyede takılınca bekleme yeni dakika açmaz", async () => {
+  const {result,sink,charged,ask,endAudio} = await lesson();
+  await endAudio();
+  await ask();
+  await advance(59_000);
+  const playback = sink.plays.at(-1)!.handlers;
+  act(() => { playback.onBuffering!(true); });
+  await advance(10_000);
+  expect(charged).toHaveLength(1);
+  expect(result.current.elapsed).toBe(59);
+  act(() => { playback.onBuffering!(false); });
+  await advance(1_000);
+  expect(charged).toHaveLength(2);
+});
 
 it("karşılama, uzun düşünme, iptal ve sessiz çıkış krediyi değiştirmez", async () => {
   const {result,charged,client,activity,ended,endAudio} = await lesson();
@@ -175,4 +303,33 @@ it("son dakika beklerken tükenmez, gerçekten tükendiğinde bakiyeyi eksiye d�
   await advance(10_000);
   expect(charged).toHaveLength(1);
   expect(result.current.endReason).toBe("quota");
+});
+
+it("K055 · aynı pratikte iki dakika düşünme, hız seçimi ve yerel kelime tekrarı yeni dakika açmaz", async () => {
+  vi.stubEnv("NEXT_PUBLIC_BILGE_LABS","on");
+  try {
+    const {rememberWords, readWords, clearWords} = await import("@/lib/lab/practice-words");
+    const {result,charged,endAudio,engine,events} = await lesson();
+    await endAudio();
+    expect(charged).toHaveLength(0);
+    act(()=>{result.current.sendText("İngilizce havalimanı diyaloğu yapalım");});
+    await advance(2_000);
+    await endAudio();
+    expect(engine.llm).not.toHaveBeenCalled();
+    expect(events).toContainEqual(expect.objectContaining({t:"done",text:"May I see your passport and ticket, please?"}));
+    expect(charged).toHaveLength(1);
+    expect(result.current.credits).toBe(45);
+    const elapsed=result.current.elapsed;
+    act(()=>result.current.setSpeed(0.9));
+    await advance(120_000);
+    expect(result.current.elapsed).toBe(elapsed);
+    const reply="İngilizce “cloud”, Türkçede “bulut” demek. İngilizce “rain”, Türkçede “yağmur” demek.";
+    expect(rememberWords("practice","İngilizce",reply)).toBe(2);
+    expect(rememberWords("practice","İngilizce",reply)).toBe(2);
+    expect(readWords("practice")).toHaveLength(2);
+    expect(readWords("other")).toEqual([]);
+    clearWords("practice");
+    expect(charged).toHaveLength(1);
+    expect(result.current.credits).toBe(45);
+  } finally { vi.unstubAllEnvs(); }
 });

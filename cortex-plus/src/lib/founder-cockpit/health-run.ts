@@ -1,4 +1,5 @@
 import "server-only";
+import { audioEvidence, audioIncidentKey } from "./audio-incident";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { istanbulDayStartIso } from "@/lib/admin/cockpit-math";
 import { readAiSpend } from "@/lib/admin/ops-gauges";
@@ -164,13 +165,18 @@ export async function runFounderHealthCheck(
       breakerJustTriggered,
       spendText,
     });
+    const audio = await audioEvidence(service, now).catch(() => null);
+    if (audio?.candidate) candidates.push(audio.candidate);
     alerts = await dispatchFounderAlerts(
       service,
       candidates,
       settings.alertEmail,
       now,
     );
-    await resolveAlerts(service, resolvedKeysFromChecks(services), now);
+    await resolveAlerts(service, resolvedKeysFromChecks(services), now, settings.alertEmail);
+    if (audio?.successAt) {
+      await resolveAlerts(service, [audioIncidentKey], now, settings.alertEmail, audio.successAt);
+    }
   }
 
   return {

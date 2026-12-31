@@ -8,6 +8,7 @@ export type PendingDocProcess = {
   sizeBytes: number | null;
   startedAt: string;
   surface: PendingDocProcessSurface;
+  owner?: string;
 };
 
 /**
@@ -58,7 +59,7 @@ export function writePendingDocProcess(entry: PendingDocProcess): void {
 }
 
 /** Bir belgenin ya da bir yüzeyin kayıtlarını siler; hiçbiri verilmezse hepsini. */
-export function clearPendingDocProcess(filter?: { documentId?: string; surface?: PendingDocProcessSurface }): void {
+export function clearPendingDocProcess(filter?: { documentId?: string; surface?: PendingDocProcessSurface; owner?: string }): void {
   if (!filter?.documentId && !filter?.surface) {
     writeAll([]);
     return;
@@ -68,7 +69,8 @@ export function clearPendingDocProcess(filter?: { documentId?: string; surface?:
       (item) =>
         !(
           (filter.documentId === undefined || item.documentId === filter.documentId) &&
-          (filter.surface === undefined || item.surface === filter.surface)
+          (filter.surface === undefined || item.surface === filter.surface) &&
+          (filter.owner === undefined || item.owner === filter.owner)
         ),
     ),
   );

@@ -7,6 +7,7 @@ function events() {
   const log: string[] = [];
   return {
     log,
+    onBuffering: vi.fn<(waiting:boolean) => void>(),
     onStart: (ms: number | null) => { log.push("start:" + ms); },
     onEnd: () => { log.push("end"); },
     onError: () => { log.push("error"); },
@@ -92,6 +93,18 @@ async function playback(state = "running", resume = () => Promise.resolve()) {
   const stop = sink.playStream!(stream, handlers);
   return { stream, handlers, stop, sink, sources, buffers, context };
 }
+
+it("akışta son örnek bitince beklemeyi, sonraki örnek gelince yeniden çalmayı bildirir", async () => {
+  const { stream, handlers, sources } = await playback();
+  stream.push(Int16Array.of(512));
+  sources[0]!.onended?.();
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(true);
+  stream.push(Int16Array.of(256));
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(false);
+  stream.end();
+  sources[1]!.onended?.();
+  expect(handlers.log).toEqual(["start:null", "end"]);
+});
 
 it("arka plandan dönünce kesilen çıkışı uyandırır, ilk heceyi yinelemez ve öğrenci konuşurken başlatmaz", async () => {
   const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });
@@ -223,5 +236,81 @@ it("devam izni beklenirken önceki parçanın geç bitişi yeni parçayı düş�
   gate.resolve();
   await Promise.resolve();
   sources[1].onended?.();
+  expect(handlers.log).toEqual(["start:null", "end"]);
+});
+
+it("çalıcı reddettiği son cümleyi yeniden oynatmayı önermez", async () => {
+  const { SentenceAudioQueue } = await import("@/lib/tutor/realtime/voice-playback");
+  const play = vi.fn<import("@/lib/tutor/realtime/voice-playback").PlaybackSink["play"]>();
+  play.mockImplementation((_clip, _rate, handlers) => {
+    handlers.onError();
+    return () => {};
+  });
+  const queue = new SentenceAudioQueue({ play }, { onStart() {}, onEnd() {}, onSkip() {}, onIdle() {} });
+  queue.push(0, "a_1#0", clip);
+  expect(queue.canReplay).toBe(false);
+  expect(queue.replay()).toBe(false);
+  expect(play).toHaveBeenCalledOnce();
+});
+
+it("telefonun durdurduğu medya sesi süreyi durdurur, dokunmak kaydı sessizlikle değiştirmez", async () => {
+  const { elementSink, primeVoiceEngine } = await import("@/lib/tutor/realtime/voice-playback");
+  class Media {
+    duration = 2;
+    paused = true;
+    src = "";
+    onplaying: (() => void) | null = null;
+    onpause: (() => void) | null = null;
+    onended: (() => void) | null = null;
+    play = vi.fn(async () => { this.paused = false; });
+    pause() { this.paused = true; this.onpause?.(); }
+  }
+  const audio = new Media();
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("Audio", class { constructor() { return audio; } });
+  const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+  vi.stubGlobal("document", page);
+  const sink = elementSink();
+  const handlers = events();
+  sink.play(clip, 1, handlers);
+  audio.onplaying?.();
+  const src = audio.src;
+  audio.pause();
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(true);
+  primeVoiceEngine();
+  expect(audio.src).toBe(src);
+  expect(audio.play).toHaveBeenCalledOnce();
+  page.visibilityState = "visible";
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(audio.play).toHaveBeenCalledTimes(2);
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(true);
+  audio.onplaying?.();
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(false);
+  sink.pause!();
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(audio.play).toHaveBeenCalledTimes(2);
+  sink.resume!();
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(true);
+  audio.onplaying?.();
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(false);
+  audio.onended?.();
+  audio.pause();
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(audio.play).toHaveBeenCalledTimes(3);
+  expect(handlers.log).toEqual(["start:2000", "end"]);
+});
+
+it("ses bağlamı henüz uyanmadıysa beklemeyi etkin süre saymaz", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { stream, handlers, sink, sources } = await playback("running", () => gate.promise);
+  stream.push(Int16Array.of(1));
+  sink.pause!();
+  sink.resume!();
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(true);
+  gate.resolve();
+  await Promise.resolve();
+  expect(handlers.onBuffering).toHaveBeenLastCalledWith(false);
+  stream.end();
+  sources[0].onended?.();
   expect(handlers.log).toEqual(["start:null", "end"]);
 });

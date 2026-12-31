@@ -89,25 +89,26 @@ describe("Paket E · bot rakip turu sunucuda, cevaplar istemciye gitmez", () => 
     expect(isBotLevel("x")).toBe(false);
   });
 
-  it("kafa kafaya tablo: kazanan puandan, satırlar soru soru, ortalama süreler", () => {
+  it("kafa kafaya tablo: önce doğru sayısı, eşitlikte puan, satırlar soru soru, ortalama süreler", () => {
     const bot = { score: 60, steps: [
       { ms: 4000, correct: true, points: 14 },
       { ms: 6000, correct: false, points: 0 },
       { ms: 3000, correct: true, points: 28 },
     ] };
     const versus = headToHead({
-      studentScore: 65,
+      studentScore: 65, studentCorrect: 1,
       studentAnswers: [{ choice: 0, ms: 5000 }, { choice: 1, ms: 7000 }, { choice: null, ms: 20000 }],
       correctIndexes: [0, 2, 1],
       bot,
     });
-    expect(versus.winner).toBe("student");
-    expect(versus.headline).toBe("Kazandın! 🏆");
+    expect(versus.winner).toBe("bot");
+    expect(versus.headline).toBe("Bu sefer bot önde");
     expect(versus.rows.map((row) => `${row.student}/${row.bot}`)).toEqual(["right/right", "wrong/wrong", "none/right"]);
     expect(versus.studentAvgMs).toBe(6000);
     expect(versus.botAvgMs).toBe(4333);
-    expect(headToHead({ studentScore: 60, studentAnswers: [], correctIndexes: [], bot }).winner).toBe("tie");
-    expect(headToHead({ studentScore: 10, studentAnswers: [], correctIndexes: [], bot }).headline).toBe("Bu sefer bot önde");
+    expect(headToHead({ studentCorrect: 3, studentScore: 40, studentAnswers: [], correctIndexes: [], bot }).headline).toBe("Kazandın! 🏆");
+    expect(headToHead({ studentCorrect: 2, studentScore: 60, studentAnswers: [], correctIndexes: [], bot }).winner).toBe("tie");
+    expect(headToHead({ studentCorrect: 2, studentScore: 10, studentAnswers: [], correctIndexes: [], bot }).headline).toBe("Bu sefer bot önde");
   });
 
   it("uç cevapları değil zaman çizgisini döner, kayıt yazmaz; sayfa ve hazırlık düğmesi bot düzeyini taşır", () => {

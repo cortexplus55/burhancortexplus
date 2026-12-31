@@ -152,3 +152,81 @@
   .er-focus .er-mine {padding-block:1px;}
   .er-focus .er-actions {padding-top:0;}
 }
+
+@media (max-height:600px) {
+  /* Alttaki gezinme ve Bilge düğmelerinin dokunma alanlarını koru. */
+  .er-focus .er-card {gap:6px;}
+  .er-focus .er-flow {padding-top:6px;}
+  .er-focus .er-reason {gap:1px;}
+  .er-focus .er-solution {padding-block:9px;}
+  .er-focus .er-footer {padding-block:6px;}
+}
+
+.er-focus .er-compare, .er-focus .er-time-button {
+  min-height:44px; padding-inline:10px; border-radius:14px; color:#d4c5ff; font:600 .9rem/1.35 var(--v2-font);
+}
+.er-focus .er-compare:hover,.er-focus .er-time-button:hover {background:var(--v2-surface);}
+.er-focus .er-board {
+  display:grid; gap:14px; padding:clamp(14px,4vw,24px); border:1px solid var(--v2-line); border-radius:22px;
+  background-color:var(--v2-surface);
+  background-image:linear-gradient(#cebaff07 1px,transparent 1px),linear-gradient(90deg,#cebaff07 1px,transparent 1px);
+  background-size:22px 22px; line-height:1.45;
+}
+.er-focus .er-board h3 {font-weight:650; color:#d4c5ff;}
+.er-focus .er-board strong {display:block; font-size:.9rem; color:var(--er-tone); margin-block-end:4px;}
+.er-focus .er-board-note {color:var(--er-dim); margin-block-start:5px;}
+.er-focus .er-numbers button[aria-pressed="true"],.er-focus .er-practice button[aria-pressed="true"] {
+  background:color-mix(in srgb,#a995ff 24%,var(--v2-surface)); color:var(--v2-ink); border:2px solid #cabaff;
+}
+.er-focus .er-proposal {margin-block-start:clamp(12px,8svh,86px);}
+.er-focus .er-proposal p {line-height:1.55; color:var(--er-dim);}
+.er-focus .er-plan,.er-focus .er-practice textarea {
+  background:var(--v2-surface); color:var(--v2-ink); border:1px solid var(--v2-line); border-radius:16px;
+  min-height:48px; padding:12px; font-size:1rem;
+}
+.er-focus .er-practice button.er-option {min-height:48px; text-align:left;}
+.er-focus .er-plan:disabled {opacity:.65;}
+
+/* Completed exam only. Keep the review card and its scroll position beneath the board. */
+.er-focus .er-tools.er-teacher {
+  width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;
+  color:var(--v2-ink);background:var(--v2-bg);overscroll-behavior:contain;
+}
+.er-focus .er-teacher>div:first-child {
+  display:flex;flex-direction:column;gap:10px;max-width:42rem;min-height:100%;margin:auto;
+  padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+}
+.er-focus .er-teacher .er-detail {max-height:28dvh;overflow:auto;line-height:1.5;}
+.er-focus .er-teacher .er-detail ol {list-style:upper-alpha;padding-inline-start:26px;margin:8px 0;}
+.er-focus .er-teacher .er-board {--er-student-ink:var(--v2-ink);flex:1;display:flex;flex-direction:column;padding:14px;gap:10px;}
+.er-focus .er-teacher .cp-exam-coach {flex:1;gap:12px;padding:0;margin:0;border:0;background:none;}
+/* The embedded coach has its own screen tokens. The student's bubble sits on the review board. */
+.er-focus .er-teacher .cp-exam-coach-msg--user .cp-coach-bubble,
+.er-focus .er-teacher .cp-exam-coach > [role="alert"] {color:var(--er-student-ink);}
+.er-focus .er-teacher .cp-exam-coach-msg em {color:var(--er-dim);}
+.er-focus .er-teacher .cp-exam-coach-log {flex:1 1 160px;min-height:138px;max-height:64dvh;}
+.er-focus .er-teacher .cp-coach-asks {margin-top:auto;}
+.er-focus .er-teacher .cp-exam-coach-chip {min-height:44px;}
+.er-focus .er-coach-fee {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.855rem;color:var(--er-dim);}
+.er-focus .er-coach-fee button {display:inline-flex;align-items:center;gap:6px;}
+
+/* Çalışma yolundan açılan ücretsiz soru, koyu inceleme ekranının dışında da gösterilir. */
+.cp-practice-empty .er-focus {
+  --er-dim: var(--cp-text);
+  --v2-ink: var(--cp-text);
+  --v2-surface: var(--cp-surface);
+  --v2-line: var(--cp-border);
+  --v2-accent: var(--cp-action);
+  --v2-font: var(--font-fr-sans, var(--font-ui)), system-ui, sans-serif;
+  color: var(--cp-text);
+  font-family: var(--v2-font);
+}
+.cp-practice-empty .er-focus .er-reason h3 { color: var(--cp-text); }
+.cp-practice-empty .er-focus :is(.er-reason p, .er-notice) {
+  color: var(--cp-muted);
+  padding-inline-start: 0;
+}
+.cp-practice-empty .er-focus .er-practice button[aria-pressed="true"] {
+  background: var(--cp-surface-2);
+  border-color: var(--cp-action);
+}

@@ -22,7 +22,7 @@ export function boardAudioBudget(lines: number): number {
   return Math.min(lines, BOARD_AUDIO_MAX_LINES) * 2 + 6;
 }
 
-type Claims = { uid: string; bid: string; exp: number; h: Record<string, string> };
+type Claims = { uid: string; bid: string; rid?: string; exp: number; h: Record<string, string> };
 
 function key(): string | null {
   return env.APP_SECRET || env.SUPABASE_SECRET_KEY || null;
@@ -43,12 +43,14 @@ export function createBoardToken(
   now = Date.now(),
   /** K1: yeni tarifede (credit_tariff_v2) 40 satır. */
   maxLines: number = BOARD_AUDIO_MAX_LINES,
+  /** Yalnız doğrulanmış tahta kaydının gider bağlantısı. Yetki veya ödeme kararı vermez. */
+  reservationId?: string,
 ): string | null {
   const k = key();
   if (!k) return null;
   const h: Record<string, string> = {};
   for (const line of speech.slice(0, Math.min(maxLines, BOARD_AUDIO_MAX_LINES))) h[line.id] = speechHash(line.text);
-  const payload = Buffer.from(JSON.stringify({ uid: userId, bid: boardId, exp: now + BOARD_TOKEN_TTL_MS, h } satisfies Claims)).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ uid: userId, bid: boardId, rid: reservationId, exp: now + BOARD_TOKEN_TTL_MS, h } satisfies Claims)).toString("base64url");
   return `${payload}.${sign(payload, k)}`;
 }
 
@@ -87,4 +89,8 @@ export function verifyBoardLines(
 export function boardTokenLineCount(token: string, input: { userId: string; boardId: string }, now = Date.now()): number {
   const claims = readClaims(token, input, now);
   return claims ? Object.keys(claims.h).length : 0;
+}
+
+export function boardAudioReservation(token: string, input: { userId: string; boardId: string }): string | undefined {
+  return readClaims(token, input, Date.now())?.rid;
 }

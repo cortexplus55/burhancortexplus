@@ -216,3 +216,138 @@ it("bekleyen ayırmada ne kayıt silinir ne de ikinci üretim başlatılır", as
   expect(db.db.tables.flashcard_sets).toHaveLength(1);
   expect(h.run).toHaveBeenCalledOnce();
 });
+
+function revisions(total: number, changed: number[], previousTotal = total) {
+  const tables = db.db.tables;
+  for (const doc of tables.documents) {
+    doc.source_page_count = doc.id === b ? previousTotal : total;
+    doc.sha256 = doc.id;
+  }
+  tables.document_pages = tables.documents.flatMap(doc => Array.from({ length: doc.source_page_count }, (_, i) => ({
+    document_id: doc.id, page_number: i + 1, extraction_ok: true, page_kind: "content",
+    text_content: sample(i + 1 + (doc.id === a && changed.includes(i + 1) ? 1000 : 0)),
+  })));
+  tables.flashcard_sets = [{ id: "old", document_id: b, user_id: userId, title: "Ölçüm.pdf" }];
+  tables.flashcards = [{ id: "original", set_id: "old", front_text: "Önceki soru", back_text: "48 ml" }];
+  tables.flashcard_reviews = [{ user_id: userId, card_id: "original", repetitions: 4 }];
+  tables.exam_prep_node_attempts = Array.from({ length: previousTotal }, (_, i) => ({
+    user_id: userId, exam_prep_id: prepId, page: i + 1, score: 100 - i,
+  }));
+  return { prepId: undefined, operationId: "ed000000-0000-8000-a000-000000000015",
+    revision: { before: b, pages: changed, credits: 3 } };
+}
+
+it.each([{ total: 10, changed: [7] }, { total: 100, changed: [1, 2, 14, 78, 100] }])(
+  "ek kartlar yalnız değişen sayfalardan hazırlanır, $total sayfanın önceki ilerlemesi korunur", async ({ total, changed }) => {
+    const input = revisions(total, changed);
+    const tables = db.db.tables;
+    const original = structuredClone(tables);
+    const response = await post(input);
+    expect(response.status).toBe(200);
+    const deck = await response.json();
+    expect(deck).toMatchObject({ cards, credits: 3, topic: "Ek kartlar · s. " + changed.join(", ") + " · Ölçüm.pdf" });
+    expect(h.flash.mock.calls[0]![1].pages).toEqual(changed.map(page => ({ page, text: sample(1000 + page).trim() })));
+    expect(h.reserve.mock.calls[0]![5]).toEqual({ approvedCredits: 3 });
+    expect(await (await post(input)).json()).toEqual({ ...deck, credits: 0 });
+    expect(tables.flashcard_sets).toEqual([...original.flashcard_sets, expect.objectContaining({ id: deck.setId, document_id: a })]);
+    expect(tables.flashcards[0]).toEqual(original.flashcards[0]);
+    expect(tables.flashcards).toHaveLength(6);
+    for (const name of ["documents", "document_pages", "exam_prep_node_attempts", "flashcard_reviews"]) {
+      expect(tables[name]).toEqual(original[name]);
+    }
+    expect(h.run).toHaveBeenCalledOnce();
+    expect(db.chargedCredits(userId)).toBe(3);
+  },
+);
+
+it("eklenen sayfa kabul edilir, işlem başka sayfalara veya tüm belgeye taşınamaz", async () => {
+  const input = revisions(10, [5, 10], 9);
+  expect((await post(input)).status).toBe(200);
+  expect((await post({ ...input, revision: { ...input.revision, pages: [5] } })).status).toBe(409);
+  expect((await post({ ...input, revision: undefined })).status).toBe(409);
+  const before = randomUUID();
+  db.db.tables.documents.push({ ...db.db.tables.documents[0], id: before });
+  db.db.tables.document_pages.push({ ...db.db.tables.document_pages[4], document_id: before });
+  expect((await post({ ...input, revision: { ...input.revision, before } })).status).toBe(409);
+  db.db.tables.document_pages.find(r => r.document_id === a && r.page_number === 10)!.text_content = sample(3500);
+  expect((await post(input)).status).toBe(409);
+  expect(h.reserve).toHaveBeenCalledOnce();
+  expect(db.chargedCredits(userId)).toBe(3);
+});
+
+it("bildirilen bedel veya ayırma anındaki tarife değişmişse üretimi durdurur", async () => {
+  const input = revisions(10, [3]);
+  const changed = await post({ ...input, revision: { ...input.revision, credits: 2 } });
+  expect(changed.status).toBe(409);
+  expect(await changed.json()).toMatchObject({ code: "price_changed" });
+  expect(h.reserve).not.toHaveBeenCalled();
+  h.reserve.mockResolvedValueOnce({ ok: false, reason: "price_changed" });
+  expect((await post(input)).status).toBe(409);
+  expect(h.run).not.toHaveBeenCalled();
+  expect(db.chargedCredits(userId)).toBe(0);
+});
+
+it("sırasız, yinelenen veya sınır dışı değişiklik listesi ile farklı görevde kredi ayırmaz", async () => {
+  const input = revisions(10, [3]);
+  for (const pages of [[], [0], [3.5], [3, 3], [3, 2], [1, 2, 3, 4, 5, 6], [1001]]) {
+    expect((await post({ ...input, revision: { ...input.revision, pages } })).status).toBe(400);
+  }
+  for (const patch of [{ message: "Bu PDF’den 6 kart hazırla" }, { message: "Bu konudan 5 kart hazırla" },
+    { documentId: b }, { history: [{ role: "user", text: "Önceki konu" }] }]) {
+    expect((await post({ ...input, ...patch })).status).toBe(400);
+  }
+  expect(h.reserve).not.toHaveBeenCalled();
+  expect(db.db.log).toHaveLength(0);
+});
+
+it("iki sürümün sahipliğini, hazır olmasını ve farklılığını sayfaları okumadan denetler", async () => {
+  const input = revisions(10, [3]);
+  for (const doc of db.db.tables.documents) {
+    const original = { ...doc };
+    for (const patch of [{ user_id: "other" }, { deleted_at: "deleted" }, { status: "processing" },
+      { mime_type: "image/png" }, { sha256: doc.id === a ? b : a }]) {
+      Object.assign(doc, patch);
+      expect((await post(input)).status).toBe(409);
+      Object.assign(doc, original);
+    }
+  }
+  expect(db.db.log.every(log => log.table === "documents")).toBe(true);
+  expect(h.reserve).not.toHaveBeenCalled();
+});
+
+it("tek bir seçili sayfa bile değişmemiş, eksik veya okunamıyorsa başka sayfaya geçmez", async () => {
+  const input = revisions(10, [3, 4]);
+  const rows = db.db.tables.document_pages;
+  expect((await post({ ...input, revision: { ...input.revision, pages: [2, 3] } })).status).toBe(409);
+  for (const row of rows.filter(r => r.page_number === 4)) {
+    const copy = { ...row };
+    for (const patch of [{ extraction_ok: false }, { page_kind: "blank" }, { text_content: "" }, { page_number: 9 }]) {
+      Object.assign(row, patch);
+      expect([409, 422]).toContain((await post(input)).status);
+      Object.assign(row, copy);
+    }
+  }
+  rows.find(r => r.document_id === a && r.page_number === 3)!.text_content = sample(3).repeat(100);
+  expect((await post(input)).status).toBe(422);
+  expect(h.screen).not.toHaveBeenCalled();
+  expect(h.reserve).not.toHaveBeenCalled();
+  expect(h.run).not.toHaveBeenCalled();
+});
+
+it.each([1, 6])("K086 · %i. sayfa eklenince kaymış sayfa için ücret ayırmaz", async number => {
+  const input = revisions(11, [number], 10);
+  const rows = db.db.tables.document_pages.filter(r => r.document_id === a);
+  for (const row of rows) if (row.page_number > number) row.text_content = sample(row.page_number - 1);
+  const shifted = { ...input, revision: { ...input.revision, pages: [number + 1] } };
+  expect((await post(shifted)).status).toBe(409);
+  expect(h.reserve).not.toHaveBeenCalled();
+  const inserted = rows[number - 1];
+  const content = inserted.text_content;
+  inserted.text_content = rows[number].text_content;
+  expect((await post(input)).status).toBe(409);
+  expect(h.reserve).not.toHaveBeenCalled();
+  inserted.text_content = content;
+  expect((await post(input)).status).toBe(200);
+  expect(h.flash.mock.calls[0]![1].pages).toEqual([{ page: number, text: content.trim() }]);
+  expect(db.chargedCredits(userId)).toBe(3);
+});

@@ -207,3 +207,22 @@ it("uzun konuşma başlığını quiz puanlama sınırında tutar, yeniden açar
   expect(await generate({ ...input, topic: input.topic + " değişti" })).toMatchObject({ status: 409 });
   expect(fake.commit).toHaveBeenCalledOnce();
 });
+
+it.each(["flashcards", "true_false"] as const)("K066 · %s için onay tutarı tarifeyi değiştirmez, farklıysa üretim durur", async kind => {
+  const input = command({ kind, approvedCredits: 2 });
+  fake.reserve.mockResolvedValueOnce({ ok: false, reason: "price_changed" });
+  expect(await generate(input)).toMatchObject({ ok: false, status: 409, error: "price_changed" });
+  expect(fake.reserve.mock.calls[0]?.slice(4)).toEqual([1, { approvedCredits: 2 }]);
+  expect(fake.run).not.toHaveBeenCalled();
+  expect(fake.commit).not.toHaveBeenCalled();
+  expect(fake.refund).not.toHaveBeenCalled();
+});
+
+it("ücreti değişse bile kesinleşmiş isteğin tekrarı ikinci onay veya kesinti istemez", async () => {
+  const input = command({ approvedCredits: 3 });
+  const first = await generate(input);
+  expect(first.ok).toBe(true);
+  expect(await generate({ ...input, approvedCredits: 2 })).toMatchObject({ ok: true, deck: { credits: 0, cards: flash(4) } });
+  expect(fake.reserve).toHaveBeenCalledOnce();
+  expect(fake.run).toHaveBeenCalledOnce();
+});

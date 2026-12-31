@@ -204,6 +204,13 @@ describe("sunucu doğrulaması", async () => {
     const ctx = { userId: "u1", service: {}, supabase: { auth: { updateUser } }, userMetadata: { teacher_character: "aras" } };
     mocks.guard.mockResolvedValue({ ok: true, ctx });
     expect(await (await GET(new Request("http://x/api/teacher/character"))).json()).toEqual({ character: "aras" });
+    for (const [userMetadata, expected] of [
+      [{}, { character: "bilge", automatic: true }],
+      [{ teacher_character: "bilge" }, { character: "bilge" }],
+    ]) {
+      mocks.guard.mockResolvedValueOnce({ ok: true, ctx: { ...ctx, userMetadata } });
+      expect(await (await GET(new Request("http://x/api/teacher/character"))).json()).toEqual(expected);
+    }
     const bad = await PATCH(new Request("http://x", { method: "PATCH", body: JSON.stringify({ character: "hoca" }) }));
     expect(bad.status).toBe(400);
     expect(updateUser).not.toHaveBeenCalled();

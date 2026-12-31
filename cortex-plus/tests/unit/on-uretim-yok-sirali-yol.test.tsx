@@ -219,14 +219,15 @@ describe("talep anında tek bekleme kartı ve uzun işler", () => {
     expect(screen.getByText(GENERATION_WAIT_COPY.leaveOk)).toBeTruthy();
   });
 
-  it("köşedeki iş listesi: ekle, bitti (Hazır · Aç (0 Kredi)), düştü (Kredin iade edildi), kaldır", () => {
+  it("köşedeki iş listesi: ekle, bitti (Hazır · Aç (0 Kredi)), düştü (iade garantisi yok), kaldır", () => {
     const poll = { type: "podcast", jobId: "j1" } as const;
     trackRunningJob({ id: "podcast:j1", label: "Podcast", href: "/x", estimate: null, poll });
     expect(readRunningJobs().map((job) => job.state)).toEqual(["running"]);
     settleRunningJob("podcast:j1", "done", "/y");
     expect(readRunningJobs()[0]).toMatchObject({ state: "done", href: "/y" });
     expect(RUNNING_JOB_COPY.ready).toBe(`Hazır · Aç (${creditLabel(0)})`);
-    expect(RUNNING_JOB_COPY.failed).toContain("Kredin iade edildi");
+    expect(RUNNING_JOB_COPY.failed).not.toContain("Kredin iade edildi");
+    expect(RUNNING_JOB_COPY.failed).toContain("İşlem geçmişini kontrol et");
     dropRunningJob("podcast:j1");
     expect(readRunningJobs()).toEqual([]);
   });

@@ -12,15 +12,16 @@ import { PODCAST_SPEAKERS, SPEAKER_ROLE_WORDS } from "@/lib/learning/podcast-spe
  */
 export const PODCAST_LENGTHS = ["diyalog", "ozet", "soru_cevap", "basit", "derin", "standart"] as const;
 export type PodcastLength = (typeof PODCAST_LENGTHS)[number];
+export type SelectablePodcastLength = Exclude<PodcastLength, "standart">;
 
-export const DEFAULT_PODCAST_LENGTH: PodcastLength = "diyalog";
+export const DEFAULT_PODCAST_LENGTH: SelectablePodcastLength = "diyalog";
 
 export function parsePodcastLength(value: unknown): PodcastLength {
   return PODCAST_LENGTHS.includes(value as PodcastLength) ? (value as PodcastLength) : DEFAULT_PODCAST_LENGTH;
 }
 
 export type PodcastFormatOption = {
-  id: PodcastLength;
+  id: SelectablePodcastLength;
   emoji: string;
   label: string;
   minutes: number;
@@ -413,4 +414,22 @@ export function podcastMinutesLabel(length: PodcastLength): string {
   const low = estimatedPodcastMinutes(spec.words.min, spec.speakers);
   const high = estimatedPodcastMinutes(spec.words.max, spec.speakers);
   return low === high ? `~${low} dk` : `~${low}-${high} dk`;
+}
+
+/** Suggestions only. A goal never changes the selected source or authorizes production. */
+export function podcastSuggestion(goal: string, hasMisses: boolean): {length:SelectablePodcastLength;reason:string} {
+  const text = goal.toLocaleLowerCase("tr").normalize("NFC").replace(/[^\p{L}\d]+/gu," ").trim();
+  if (/(?:^| )(?:hızlı tekrar|kısa tekrar|son tekrar|sınavdan önce|bir dakikada|1 dakikada|özet)(?: |$)/u.test(text))
+    return {length:"ozet",reason:"Kısa tekrar için"};
+  if (/(?:^| )(?:sıfırdan|temelden|ilk kez öğren|ilk defa öğren|yeni başlı|basitçe)/u.test(text))
+    return {length:"basit",reason:"İlk kez öğrenmek için"};
+  if (/(?:^| )(?:derinlemesine|ayrıntılı|detaylı|nedenleriyle)(?: |$)/u.test(text))
+    return {length:"derin",reason:"Ayrıntıları anlamak için"};
+  if (/(?:^| )(?:kendimi sına|kendimi dene|hatırlamak|hafıza|soru cevap|aklımda kal)/u.test(text))
+    return {length:"soru_cevap",reason:"Hatırlamayı denemek için"};
+  if (/(?:^| )(?:sohbet|diyalog)(?: |$)/u.test(text))
+    return {length:"diyalog",reason:"Konuşarak öğrenmek için"};
+  return hasMisses
+    ? {length:"soru_cevap",reason:"Bu PDF’de zorlandığın konuları pekiştirmek için"}
+    : {length:DEFAULT_PODCAST_LENGTH,reason:"Konuyu dinleyerek öğrenmek için"};
 }

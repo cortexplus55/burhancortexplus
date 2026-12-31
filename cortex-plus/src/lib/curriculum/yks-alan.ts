@@ -141,3 +141,27 @@ export function subjectKeysForAlan(alan: YksAlan): string[] {
 export function isYksAlan(value: unknown): value is YksAlan {
   return typeof value === "string" && YKS_ALANLAR.some((a) => a.id === value);
 }
+
+// 2026 ÖSYM kılavuzu, Tablo 1C ve 1E. Bu değerler testlerin göreli
+// önceliği içindir. Bir konunun puan katkısını veya soru sayısını vermez.
+// Tarih ve coğrafyada iki test aynı programda toplandığından paylar birleşir.
+type ProgramArea = Extract<YksAlan, "say" | "ea" | "soz">;
+const programTests: Record<ProgramArea, Readonly<Record<string, number>>> = {
+  say: { "ayt-matematik": 30, "ayt-fizik": 10, "ayt-kimya": 10, "ayt-biyoloji": 10 },
+  ea: { "ayt-matematik": 30, "ayt-tde": 18, "ayt-tarih": 7, "ayt-cografya": 5 },
+  soz: { "ayt-tde": 18, "ayt-tarih": 7 + 8, "ayt-cografya": 5 + 8, "ayt-felsefe-grubu": 9, "ayt-dkab": 5 },
+};
+
+export function programTestWeight(area: ProgramArea | "tyt", programId: string, part: string | null): number | null {
+  if (part === "TYT") {
+    const subject = TYT_SUBJECTS.find(s => s.programIds.includes(programId));
+    if (!subject) return null;
+    // Ön lisansta TYT tek başına, lisans puanında %40. Fen ve sosyaldeki alt dersler kendi testlerinin ortak ağırlığını kullanır.
+    const share = subject.key === "tyt-matematik" || subject.key === "tyt-turkce" ? 33 : 17;
+    return (area === "tyt" ? 1 : 0.4) * share / 100;
+  }
+  if (area === "tyt" || part !== "AYT") return null;
+  const subject = AYT_SUBJECTS.find(s => s.programIds.includes(programId));
+  if (!subject) return null;
+  return (programTests[area][subject.key] ?? 0) / 100;
+}

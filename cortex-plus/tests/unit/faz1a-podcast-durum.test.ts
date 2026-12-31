@@ -56,8 +56,8 @@ describe("kalıcı önbellek ve takılan parça", () => {
     expect(podcastCacheKey("Kaldırma kuvveti")).toBe(podcastTopicKey("Kaldırma kuvveti"));
     expect(podcastCacheKey("Kaldırma kuvveti", "plain")).toBe(`${podcastTopicKey("Kaldırma kuvveti")}${PLAIN_PODCAST_KEY_SUFFIX}`);
     const route = readFileSync("src/app/api/learning/exam-prep/podcast/route.ts", "utf8");
-    expect(route).toContain('readPodcastCache(service, prepId, topic.label, length, "plain")');
-    expect(route).toContain('variant: "plain"');
+    expect(route).toContain('readPodcastCache(service, prepId, topic.label, length, "plain", true)');
+    expect(route).toContain('variant: withCheck ? "checked" : "plain"');
     for (const step of ["queued", "generating_script", "synthesizing_audio", "failed"]) expect(route).toContain(`markStatus("${step}"`);
   });
 

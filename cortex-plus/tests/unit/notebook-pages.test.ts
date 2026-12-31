@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { notebookLines, notebookPages } from "@/lib/tutor/realtime/notebook-pages";
+import { spokenSignLine } from "@/lib/tutor/realtime/lesson-point";
 
 it("tam sığan adımı bölmez, önceki sonucun yerini yeni sayfada ayırır", () => {
   expect(notebookPages([60,60,60],200,10)).toEqual([0]);
@@ -10,11 +11,12 @@ it("büyük metni korur, ölçüm gelmeden boş sayfa oluşturmaz", () => {
   expect(notebookPages([0,60,40],70,10)).toEqual([0]);
 });
 
-it("4.3 · tek satırda sayıyla biten işlemleri ayrı adımlara ayırır", () => {
+it("4.3 · tek satırda sayıyla biten işlemleri ayrı adımlara ayırır, yalnız işaret edilen işlemi seçer", () => {
   const rows = Array.from({ length: 16 }, (_, i) => "Toplama adımı " + (i + 1) + ": " + i + " + 1 = " + (i + 1) + ".");
   expect(notebookLines(rows.join(" "))).toEqual(rows);
   expect(notebookLines(rows.join("\n"))).toEqual(rows);
   expect(notebookLines("1+2=3. 3+4=7. 7−5=2.")).toEqual(["1+2=3.", "3+4=7.", "7−5=2."]);
+  expect(spokenSignLine("Buradaki eksi neden geldi?", "1+2=3. 3+4=7. 7−5=2.")).toBe("7−5=2.");
 });
 
 it("4.3 · ondalıkları, tarihleri, sıra sayılarını ve tamamlanmamış ifadeleri ayırmaz", () => {

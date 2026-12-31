@@ -4,6 +4,8 @@
  */
 import { applyAnswerLocks } from "@/lib/learning/answer-lock";
 import "server-only";
+import { deferredReviewRef } from "@/lib/learning/mock-exam/deferred-review";
+
 import { meaningEnabled, withVerifiedMeanings } from "./meaning";
 import { readLessonV2 } from "@/lib/learning/lesson-v3";
 import { NextResponse } from "next/server";
@@ -65,6 +67,9 @@ import { requestDeviceHash } from "@/lib/abuse/device-id";
 
 export async function completeAction(context: NodeContext): Promise<NextResponse> {
   const { userId, service, parsed, prepId, nodeId, teachingV2, prep, node, sessionMeta, topic, kind, topicLabel, lessonReviewCards } = context;
+  // Bu tekrar için kalıcı cevap kanıtı yok. Eski sekmelerden gelen bitir
+  // çağrıları dahil, yolu tamamlama, yıldız ve başarı hesaplarına girmez.
+  if (deferredReviewRef(kind, node.session_meta)) return errorResponse(409, "review_only");
   const attempts = service.from("exam_prep_node_attempts");
   const columns = kind === "lesson" && meaningEnabled(userId)
     ? attempts.select("id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at, answer_meta")
@@ -84,6 +89,9 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
 
   if (attemptError) return errorResponse(503, "attempt_lookup_failed");
   if (!attempt) return errorResponse(409, "active_attempt_required");
+  if (kind === "focused" && attempt.payload?.type === "practice_empty" && attempt.payload.mockReview) {
+    return errorResponse(409, "review_only");
+  }
   // Sıradaki adım (Merkezi Kredi, 3 Aralık 2026: paket kilidi yok, Plus adımı atlanmaz; göç 20261203130000).
   const nextAfter = async () =>
     service
@@ -345,6 +353,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
       ? `/deneme-sinavlari/${prepId}/dugum/${completed.nextId}`
       : `/deneme-sinavlari/${prepId}`;
     let learningTracking: unknown = null;
+    let readyLessonId: string | null = null;
     /** Sonuçtan sonra "+%X kazandın" kartı (19 Ekim 2026); kanıt üreten etkinliklerde dolu. */
     let topicGain: { label: string; before: number; after: number } | null = null;
 
@@ -413,6 +422,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
       // yazılınca o destelerin değerlendirmeleri sessizce düşüyordu (20 Kasım 2026).
       if (TEACHER_CARD_KINDS.has(kind)) {
         await recordNodeCardReviews(service, {
+          examDate: prep.exam_date,
           userId,
           prepId,
           topicLabel: doneTopicLabel ?? topicLabel,
@@ -438,6 +448,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
           restudy,
         });
         learningTracking = tracked.tracking;
+        readyLessonId = tracked.readyLessonId;
         topicGain = tracked.topicGain;
         // Faz 6: konu "Öğrendin" rozetine ulaştıysa çanda (konu başına bir kez).
         const learnedLabel = tracked.topicGain?.badge === "learned" ? tracked.topicGain.label : null;
@@ -634,6 +645,7 @@ export async function completeAction(context: NodeContext): Promise<NextResponse
       stars,
       retried: scored.retried,
       nextHref,
+      ...(readyLessonId ? { readyLessonId } : {}),
       learningTracking,
       topicGain,
       // kıyas ürünü: iki sonuç aynı yönü gösterince "fazla zor / kolay gelebilir" (18 Ekim 2026).

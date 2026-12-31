@@ -192,7 +192,20 @@ for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }
         }, { id, restored });
         const extra: string[] = [];
         await page.route("**/api/**", async (route) => {
-          const path = new URL(route.request().url()).pathname;
+          const url = new URL(route.request().url());
+          const path = url.pathname;
+          if (id === 96 && path === "/api/learning/exam/session" && route.request().method() === "POST") {
+            const action = url.searchParams.get("action");
+            const body = route.request().postDataJSON();
+            expect(body.examId).toBe("00000000-0000-4000-8000-000000000096");
+            if (action === "start") return route.fulfill({ json: {
+              ok: true, lease: "studio96", answers: {}, cursorIndex: 0, untimed: true,
+            } });
+            if (action === "save") {
+              expect(body.lease).toBe("studio96");
+              return route.fulfill({ json: { ok: true } });
+            }
+          }
           if (path in responses) return route.fulfill({ json: responses[path] });
           if (path.startsWith("/api/ai/solve/") || path.startsWith("/api/learning/")) {
             extra.push(path);

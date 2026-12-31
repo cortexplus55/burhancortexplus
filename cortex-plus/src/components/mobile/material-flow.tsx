@@ -447,7 +447,7 @@ export function MaterialFlow({
                 const on = picked.includes(topic.id);
                 const full = multi && !on && picked.length >= FLOW_MAX_TOPICS;
                 return (
-                  <li key={topic.id}>
+                  <li role="none" key={topic.id}>
                     <button
                       type="button"
                       role={multi ? "checkbox" : "radio"}

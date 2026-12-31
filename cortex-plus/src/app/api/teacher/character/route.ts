@@ -4,7 +4,8 @@ import { errorResponse, withUser } from "@/lib/api/guards";
 import {
   TEACHER_CHARACTER_IDS,
   TEACHER_CHARACTER_METADATA_KEY,
-  teacherCharacterFromMetadata,
+  preferredTeacher,
+  DEFAULT_TEACHER_CHARACTER,
 } from "@/lib/teacher/characters";
 
 /**
@@ -19,8 +20,9 @@ const bodySchema = z.object({ character: z.enum(TEACHER_CHARACTER_IDS) });
 export async function GET(request: Request) {
   const guard = await withUser(request, { scope: "teacher-character", limit: 60 });
   if (!guard.ok) return guard.response;
+  const preferred = preferredTeacher(guard.ctx.userMetadata);
   return NextResponse.json(
-    { character: teacherCharacterFromMetadata(guard.ctx.userMetadata) },
+    preferred ? { character: preferred } : { character: DEFAULT_TEACHER_CHARACTER, automatic: true },
     { headers: { "cache-control": "no-store" } },
   );
 }

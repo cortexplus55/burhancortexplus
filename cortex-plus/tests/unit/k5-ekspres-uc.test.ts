@@ -5,7 +5,7 @@ import type { PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 
 /*
   K5 Ekspres mod ucu (`POST /api/learning/exam-prep/express`): sahiplik, bayrak (öğrencinin hesabında), pencere (sınava en
-  çok 2 gün), göçsüz tercih ve sıra. Karar gerçek `loadDecisionFacts` + `decideNext`'ten (sahte veritabanı); uç kararı
+  çok 24 saat), göçsüz tercih ve sıra. Karar gerçek `loadDecisionFacts` + `decideNext`'ten (sahte veritabanı); uç kararı
   kaydetmez ve kredi kesmez.
 */
 
@@ -121,30 +121,43 @@ afterEach(() => {
 
 describe("ekspres uç: kapılar", () => {
   it("geçersiz gövde 400, başkasının hazırlığı 404", async () => {
-    setup("2026-12-20");
+    setup("2026-12-19");
     expect((await post({ prepId: "yok" })).status).toBe(400);
     expect((await post({ prepId: "22222222-2222-4222-8222-222222222222" })).status).toBe(404);
   });
 
   it("bayrak öğrencinin hesabında kapalıysa 404; hiçbir şey yazılmaz", async () => {
-    const fake = setup("2026-12-20");
+    const fake = setup("2026-12-19");
     h.flagOn = false;
     expect((await post()).status).toBe(404);
     expect(fake.db.tables.exam_preps![0]!.learning_preferences).toEqual({ style: "examples" });
     expect(fake.db.tables.exam_prep_nodes).toHaveLength(4);
   });
 
-  it.each([["2026-12-21"], ["2026-12-17"], [null]])("pencere dışı (sınav %s) 409", async (examDate) => {
+  it.each([["2026-12-20"], ["2026-12-21"], ["2026-12-17"], [null]])("pencere dışı (sınav %s) 409", async (examDate) => {
     const fake = setup(examDate);
     const reply = await post();
     expect(reply.status).toBe(409);
     expect(reply.body.code).toBe("express_window_closed");
-    expect(String(reply.body.error)).toContain("2 gün");
+    expect(String(reply.body.error)).toContain("24 saat");
     expect(fake.db.tables.exam_prep_nodes).toHaveLength(4);
   });
 
+  it("K034 · saat kayıtlıysa 25 saat kala yazmaz, 23 saat kala açar, sınav başladıktan sonra yeni adım eklemez", async () => {
+    const fake = setup("2026-12-19", { examTime: "13:00" });
+    expect((await post()).status).toBe(409);
+    expect(fake.db.tables.exam_preps![0]!.learning_preferences).toEqual({ examTime: "13:00" });
+    expect(h.rpcCalls).toHaveLength(0);
+    vi.setSystemTime(new Date("2026-12-18T11:00:00Z"));
+    expect((await post()).status).toBe(200);
+    expect(fake.db.tables.exam_prep_nodes).toHaveLength(5);
+    vi.setSystemTime(new Date("2026-12-19T10:00:00Z"));
+    expect((await post()).status).toBe(409);
+    expect(fake.db.tables.exam_prep_nodes).toHaveLength(5);
+  });
+
   it("adım çözülemezse (okuma düştü) 503 ve tercih yazılmaz (kart 'açık' demesin)", async () => {
-    const fake = setup("2026-12-20");
+    const fake = setup("2026-12-19");
     const from = fake.client.from.bind(fake.client);
     fake.client.from = ((table: string) =>
       table === "exam_prep_topics"
@@ -159,7 +172,7 @@ describe("ekspres uç: kapılar", () => {
 
 describe("ekspres uç: sıra", () => {
   it("kısa ders → aynı ders yeniden → planın konu testi → sıradaki ünite → Sınav Sabahı Kağıdı; bölümler bölünmez", async () => {
-    const fake = setup("2026-12-20", { style: "examples", examTime: "10:00" });
+    const fake = setup("2026-12-19", { style: "examples", examTime: "10:00" });
     expect(sectionTitles(fake)).toEqual(["Hücre", "Bölünme", "🏁 Sınav Finali ve Eksik Kapatma"]);
 
     // 1) En zayıf ünite (puan yok: yol sırası) Hücre: kısa ders, etkin adımın (n2) bölümünün başına (n1'den önce).
@@ -234,7 +247,7 @@ describe("ekspres uç: sıra", () => {
   });
 
   it("konu ortasındaki etkin adım: aynı konu yolda iki kez görünmez", async () => {
-    const fake = setup("2026-12-20");
+    const fake = setup("2026-12-19");
     // Bölünme'nin dersi bitti, testi etkin; en zayıf ünite Hücre (dersi de testi de bitmiş ama ekspres turu yok).
     node(fake, "n2").status = "done";
     node(fake, "n3").status = "done";
@@ -266,7 +279,7 @@ describe("ekspres uç: aynı anda iki istek (bulgu 4)", () => {
     );
 
   it("öbür istek daha önce ekledi: bu isteğin düğümü silinir, öbürünün düğümü döner", async () => {
-    const fake = setup("2026-12-20");
+    const fake = setup("2026-12-19");
     h.twin = "earlier";
     const reply = await post();
     expect(reply.body).toMatchObject({ ok: true, step: "lesson", nodeId: "x1-twin", created: false });
@@ -274,7 +287,7 @@ describe("ekspres uç: aynı anda iki istek (bulgu 4)", () => {
   });
 
   it("öbür istek sonra ekledi: bu isteğin düğümü kalır (öbür istek kendi düğümünü siler)", async () => {
-    const fake = setup("2026-12-20");
+    const fake = setup("2026-12-19");
     h.twin = "later";
     const reply = await post();
     expect(reply.body).toMatchObject({ ok: true, step: "lesson", nodeId: "x1", created: true });
@@ -282,7 +295,7 @@ describe("ekspres uç: aynı anda iki istek (bulgu 4)", () => {
   });
 
   it("iki eşzamanlı istek: tek görünür ekspres düğüm kalır, ikisi de onu döner", async () => {
-    const fake = setup("2026-12-20");
+    const fake = setup("2026-12-19");
     const [a, b] = await Promise.all([post(), post()]);
     expect(a.body.ok && b.body.ok).toBe(true);
     const open = openExpress(fake);

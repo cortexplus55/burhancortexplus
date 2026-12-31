@@ -560,7 +560,7 @@ async function resolvePlanContext(
     const pending = items.filter(
       (item) => item.status === "pending" || item.status === "active",
     );
-    const ordered = pending.length ? pending : items;
+    const ordered = pending.length ? pending : items.filter(item => item.status !== "skipped");
     const planTopicKeys = ordered
       .map((item) => item.topicKey)
       .filter((key): key is string => Boolean(key));
@@ -851,6 +851,8 @@ export async function submitEvidence(
     token: input.evidence.idempotencyKey,
     ctx: {
       ...input.ctx,
+      practiceLevel: input.ctx?.practiceLevel ?? (evidence.activeAnswerMs != null
+        ? { topicKey: key, difficulty: updated.next.currentDifficulty, manual: false } : undefined),
       lastAnswerCorrect: evidence.correct,
       repeatedMisconception: updated.next.repeatedErrorCount >= 2,
       sessionMinutesRemaining: Number(sess?.planned_duration_minutes ?? 45),

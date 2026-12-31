@@ -15,7 +15,7 @@ export type LevelItem = {
 };
 
 export type LevelStartRequest =
-  | { mode: "quick_scan"; units: string[] }
+  | { mode: "quick_scan"; units: string[]; prepId?: string }
   | { mode: "unit_check"; unit: string; prepId: string }
   /** Ünite sonu pekiştirme (Plan PR 4): zayıf kazanım başına havuzdan en çok 2 ek soru. */
   | { mode: "reinforce"; unit: string; prepId: string; peek?: boolean }

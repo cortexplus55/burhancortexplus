@@ -1,3 +1,6 @@
+import { heartLabFor } from "@/lib/lab/heart-atlas";
+import { historyLabFor } from "@/lib/lab/history-lab";
+import { explanationOnly, policyRateTopic, simpleInterestExample } from "@/lib/lab/lesson-experiment";
 import type { VoiceHistoryTurn } from "../realtime-instructions";
 
 /** Apply after echo/noise filtering, to completed speech only. Never reword a
@@ -16,13 +19,26 @@ export function correctLessonTerm(text: string): string {
   return text.replace(phrase, part => (part.startsWith("Ü") ? "Üslü " : "üslü ") + part.slice(part.search(/\s/u)).trim());
 }
 
+// A slider leaves a selected observation. A fresh, explicit activity must
+// release it in both the local notebook and the voice request, without
+// filtering documents or treating a reference to the observation as a switch.
+export function newStudioRequest(text: string) {
+  const cue = text.trim().toLocaleLowerCase("tr").replace(/[.!?…]+$/u, "").trim();
+  if (/^(?:bu |bunu |burayı |burada |şu |şunu )/u.test(cue)) return false;
+  if ((heartLabFor(cue) || historyLabFor(cue, "")) && !/karşılaştır|kıyasla|arasındaki fark|öncekiyle|bir önceki/u.test(cue) &&
+    /(?:^|\s)(?:anlat|göster|öğret|açıkla|geçelim|dön|incele|nasıl|nedir|ne zaman|hangi|neden)\p{L}*(?=\s|$)/u.test(cue)) return true;
+  return explanationOnly(cue) || simpleInterestExample(cue) || policyRateTopic(cue) ||
+    /^(?:(?:bilge|hocam|şimdi|bana)[ ,]+)*(?:fonksiyon|kuvvet|hücre|eğik atış|sarka[çc]|python|javascript|html|css|ingilizce|almanca|fransızca|ispanyolca)\p{L}*(?: [\p{L}]+){0,5} (?:anlat|göster|öğret|çalışalım|yapalım|geçelim|dön)$/u.test(cue);
+}
+
 // High-precision signals only. A subject label is never sent to the model.
 // In particular "kök", "kanun", "alan", "tarih" and "sayı" alone are ambiguous.
 const subjects = {
   arithmetic: /(?:^| )(?:matematik|üslü sayı|üslü ifade|üs alma|kare ?kök|köklü sayı|köklü ifade|kesirler|çarpım tablosu|pisagor|denklem|logaritma|üçgen|hipotenüs|çarpanlara ayır|taban ve üs|(?:üzeri|üssü) (?:\d|iki|üç|dört|beş|altı))|√|\d[⁰¹²³⁴⁵⁶⁷⁸⁹]|\d\s*[\^×÷]\s*\d|\\sqrt(?![a-z])/u,
   law: /(?:^| )(?:anayasa|yasama organ|seçim huku|tbmm|huku[kğ]|milletvekil|salt çoğunlu|oy çoklu|ceza kanun|meclis başkan|kanun teklif|kanun hükmünde)/u,
   life: /(?:^| )(?:mitoz|mayoz|hücre|fotosentez|dna|rna|sitoplazma|mitokondri|kloroplast|ribozom|kromozom|biyoloji|anatomi|nöron|alyuvar|atardamar)/u,
-  mechanics: /(?:^| )(?:eylemsizlik|ivme|newton|sürtünme kuvvet|yer çekimi|kütle çekim|kinetik enerji|fizik ders)/u,
+  mechanics: /(?:^| )(?:eğik atış|sarkaç|eylemsizlik|ivme|newton|sürtünme kuvvet|yer çekimi|kütle çekim|kinetik enerji|fizik ders)/u,
+  computing: /(?:^| )(?:python|javascript|typescript|programlama|algoritma|kodlama|yazılım|program kodu)/u,
   geography: /(?:^| )(?:coğrafya|iklim|karasal iklim|ekvator|enlem|boylam|yağış rejim|muson|topografya)/u,
   history: /(?:^| )(?:osmanlı|tımar sistemi|haçlı sefer|kurtuluş savaş|dünya savaş|coğrafi keşif|macellan|ilk çağ|orta çağ)/u,
   language: /(?:^| )(?:ingilizce|almanca|fransızca|telaffuz|simple past|present (?:continuous|simple|perfect)|past tense|sıfat tamlam|isim tamlam)/u,

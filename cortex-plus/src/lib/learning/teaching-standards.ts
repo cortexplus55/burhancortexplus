@@ -374,6 +374,14 @@ const reviewVariantSchema = z.object({
 const phrasingSchema = z.array(z.array(z.string().trim().min(2).max(200)).max(2)).min(1).max(4);
 
 export const sectionCheckSchema = z.object({
+  /** Ana sorunun yanıtından önce açılmaz. Kaynak veya örnek eksikse ders onsuz oynar. */
+  repairExample: z.object({
+    concept: z.string().trim().min(1).max(120),
+    file: z.string().trim().min(1).max(200),
+    page: z.number().int().min(1).max(9999),
+    prompt: z.string().trim().min(8).max(300),
+    solution: z.string().trim().min(12).max(450),
+  }).optional().catch(undefined),
   type: z.enum(["mcq", "trueFalse", "numerical", "explain", "findError"]),
   prompt: z.string().min(8).max(400),
   // mcq tarihsel olarak 6 şıkka kadar üretiliyordu; yeni tipler (numerical,

@@ -20,6 +20,20 @@ const handoff = (names: string[], files: File[] | null) => {
 beforeEach(() => { vi.stubGlobal("fetch", post); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
+it("okunabilen ama şablonsuz sayfada eksik yapıyı açıklar ve seçimi korur", async () => {
+  const file = new File(["x"], "kuvvet.pdf");
+  handoff([file.name], [file]);
+  await screen.findByText(file.name);
+  post.mockResolvedValueOnce(Response.json({ reason: "insufficient" }, { status: 422 }));
+  fireEvent.click(start());
+  const message = (await screen.findByRole("alert")).textContent;
+  expect(message).toContain("Sayfayı okudum");
+  expect(message).toMatch(/Konu.*Anlatım.*Çözümlü örnek.*Çözüm.*Soru 1.*Soru 2.*Soru 3.*Cevap.*Gerekçe/);
+  expect(message).not.toContain("bulamadım");
+  expect(start().disabled).toBe(false);
+  expect(clearGuestDocuments).not.toHaveBeenCalled();
+});
+
 it.each([{ files: ["a.pdf", "b.pdf"] }, { files: ["a.jpg"] }, { files: [] }])("bekleyen dosya geçersiz veya eksikse otomatik yükleme yapmaz (%s)", async ({ files: names }) => {
   handoff(names.length ? names : ["kayıp.pdf"], names.length ? names.map(name => new File(["x"], name)) : null);
   expect((await screen.findByRole("alert")).textContent).toContain("tek bir PDF seç");

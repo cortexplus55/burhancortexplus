@@ -8,6 +8,7 @@ import { DUEL_NOTE_SHARE_WARNING, duelSignupHref } from "@/lib/learning/duel-sha
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { DUEL_V2_FLAG } from "@/lib/entitlements/config";
 import { appOrigin } from "@/lib/app-url";
+import { duelAudience } from "@/lib/learning/duel-group";
 import { loadDuelBoard } from "@/lib/learning/duel-board";
 import "@/styles/duel.css";
 import "@/styles/ui-v2-duello.css";
@@ -61,9 +62,11 @@ export default async function DuelPage({
   }
 
   // Sıralama görüntüleyene göre süzülür: gizlenen ve süzgece takılan adlar "Oyuncu", engellenenler yok (26 Kasım 2026).
+  const questions = (Array.isArray(duel.questions) ? duel.questions : []) as DuelQuestion[];
+  const audience = await duelAudience(service, duel, userId, questions.length).catch(() => null);
   const [{ data: creator }, board] = await Promise.all([
     service.from("profiles").select("full_name, referral_code").eq("id", duel.creator_id).maybeSingle(),
-    loadDuelBoard(service, { id: duel.id as string, creator_id: duel.creator_id as string }, userId),
+    loadDuelBoard(service, duel, userId, audience),
   ]);
   const [duelloV2, sik] = await Promise.all([uiV2("duello", userId), uiV2("sik", userId)]);
   // Paylaşım uyarısı (15 Kasım 2026, düello 9B, `duel.v2` arkasında): yalnız kurucuya ve düello kendi notundan yazıldıysa.
@@ -78,7 +81,6 @@ export default async function DuelPage({
   }
 
   const creatorName = String(creator?.full_name ?? "").trim().split(/\s+/)[0] || "Bir arkadaşın";
-  const questions = (Array.isArray(duel.questions) ? duel.questions : []) as DuelQuestion[];
 
   return (
     <UiScope keys={[...(duelloV2 ? ["duello"] : []), ...(sik ? ["sik"] : [])]}>
@@ -96,6 +98,8 @@ export default async function DuelPage({
         questions={publicQuestions(questions)}
         initialBoard={board}
         signedIn={signedIn}
+        viewerId={userId}
+        study={userId ? { owner: userId === duel.creator_id, active: !!audience?.entry } : undefined}
         initialBot={initialBot}
         shareUrl={`${appOrigin()}/duello/${code}`}
         signupHref={duelSignupHref((creator as { referral_code?: string | null } | null)?.referral_code)}

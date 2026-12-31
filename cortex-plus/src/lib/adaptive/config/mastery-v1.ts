@@ -7,6 +7,7 @@ import type { DifficultyLevel } from "@/lib/adaptive/types";
 
 export const MASTERY_V1 = {
   maxDelta: 0.12,
+  practiceTimeMs: { minimum: 1000, quick: 20000, slow: 60000 },
   difficultyWeights: {
     foundation: 0.5,
     easy: 0.7,

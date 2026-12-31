@@ -106,3 +106,40 @@ for (const width of WIDTHS) {
     }
   });
 }
+
+test("093 · 15 saniye düğmelerinin rakamları okunur ve okların içinde kalır @public", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/e2e/gorsel-sahne?mod=video&sahne=1");
+  const controls = page.locator('[data-cp-screen="93"] .cp-video-center button[aria-label^="15 saniye"]');
+  await expect(controls).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const [width, height] of [[360,800], [390,844], [430,932]]) {
+      await page.setViewportSize({ width, height });
+      for (const scale of [100,125]) {
+        await page.evaluate(size => document.documentElement.style.setProperty("font-size", size + "%", "important"), scale);
+        await expect(page.locator("html")).toHaveCSS("font-size", scale === 100 ? "16px" : "20px");
+        const measurements = await controls.evaluateAll(nodes => nodes.map(button => {
+          const icon = button.querySelector("svg")!.getBoundingClientRect();
+          const label = button.querySelector("span")!;
+          const text = label.getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          return {
+            font: parseFloat(getComputedStyle(label).fontSize),
+            fits: text.left >= icon.left + 4 && text.right <= icon.right - 4 &&
+              icon.left >= box.left && icon.right <= box.right && icon.top >= box.top && icon.bottom <= box.bottom,
+            target: Math.min(box.width, box.height),
+          };
+        }));
+        for (const m of measurements) {
+          expect(m.font).toBeGreaterThanOrEqual(12);
+          expect(m.fits).toBe(true);
+          expect(m.target).toBeGreaterThanOrEqual(44);
+        }
+      }
+    }
+  }
+});

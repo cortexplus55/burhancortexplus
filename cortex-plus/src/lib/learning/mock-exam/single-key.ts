@@ -40,3 +40,13 @@ export function isUsableExamQuestion(row: ExamKeyRow): boolean {
   if (row.question_type === "true_false" || row.question_type === "mcq" || row.options?.length) return singleExamKey(row) !== null;
   return true;
 }
+
+/** İlk açılıştaki sayı kayıtlı plandan gelir. İptal sonrası devam eden oturumu yeniden başlatma. */
+export function firstExamSize(exam: { started_at?: unknown; blueprint?: unknown }): number | null {
+  if (exam.started_at) return null;
+  const count = (exam.blueprint as { questionCount?: unknown } | null)?.questionCount;
+  if (count == null) return null; // Sayı taahhüdü olmayan eski kayıt.
+  return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : -1;
+}
+
+export const INCOMPLETE_EXAM = "Soruların tamamı doğrulanamadı. Süre başlamadı. Biraz sonra aynı denemeyi yeniden aç.";

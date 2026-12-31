@@ -45,6 +45,15 @@ export type NodeCardReviewRow = {
   last_reviewed_at: string;
 };
 
+/** İstanbul takvimindeki son çalışma gününü geçme. Geçmiş sınavlar SM-2'yi kilitlemez. */
+export function examReviewInterval(now: Date, days: number, date?: string | null) {
+  if (!date || !/^\d{4}-\d{2}-\d{2}/.test(date)) return days;
+  const exam = Date.parse(date.slice(0, 10) + "T00:00:00+03:00");
+  if (!Number.isFinite(exam) || exam <= now.getTime()) return days;
+  const beforeExam = Math.ceil((exam - now.getTime()) / 86_400_000) - 1;
+  return Math.min(days, Math.max(0, beforeExam));
+}
+
 /** Saf: kart + cevap + önceki satır → yazılacak satırlar. */
 export function nodeCardReviewRows(input: {
   userId: string;
@@ -54,6 +63,7 @@ export function nodeCardReviewRows(input: {
   answers: Record<string, unknown>;
   existing: ExistingRow[];
   now: Date;
+  examDate?: string | null;
 }): NodeCardReviewRow[] {
   const prior = new Map(input.existing.map((row) => [row.card_key, row]));
   const rows = new Map<string, NodeCardReviewRow>();
@@ -73,6 +83,7 @@ export function nodeCardReviewRows(input: {
         }
       : { easeFactor: SM2_DEFAULT_EASE, intervalDays: 0, repetitions: 0 };
     const next = applySm2(state, grade.quality);
+    const interval = examReviewInterval(input.now, next.intervalDays, input.examDate);
     rows.set(key, {
       user_id: input.userId,
       exam_prep_id: input.prepId,
@@ -80,10 +91,10 @@ export function nodeCardReviewRows(input: {
       card_source: "node",
       topic_label: input.topicLabel?.trim() || null,
       ease: next.easeFactor,
-      interval_days: next.intervalDays,
+      interval_days: interval,
       reps: next.repetitions,
       lapses: (before?.lapses ?? 0) + (grade.rating === "missed" ? 1 : 0),
-      due_at: new Date(input.now.getTime() + next.intervalDays * 86_400_000).toISOString(),
+      due_at: new Date(input.now.getTime() + interval * 86_400_000).toISOString(),
       last_rating: grade.rating,
       last_reviewed_at: input.now.toISOString(),
     });
@@ -100,6 +111,7 @@ export async function recordNodeCardReviews(
     payload: unknown;
     answers: Record<string, unknown>;
     now?: Date;
+    examDate?: string | null;
   },
 ): Promise<{ ok: true; written: number } | { ok: false; reason: string }> {
   const cards = (input.payload as { cards?: unknown } | null)?.cards;
@@ -129,6 +141,7 @@ export async function recordNodeCardReviews(
     answers: input.answers,
     existing: (data ?? []) as ExistingRow[],
     now: input.now ?? new Date(),
+    examDate: input.examDate,
   });
   if (!rows.length) return { ok: true, written: 0 };
   const { error: writeError } = await service.from("flashcard_reviews").upsert(rows, { onConflict: "user_id,card_key" });

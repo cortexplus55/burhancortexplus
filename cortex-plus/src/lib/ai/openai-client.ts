@@ -10,9 +10,11 @@ import { LIVE_MODELS, liveModel, retiredModel } from "@/lib/ai/model-retirement"
  * credits remaining"). Cevabın gövdesi kopyadan okunur: SDK'nın gördüğü cevap değişmez, uyarı isteği beklemez.
  * Uyarı modülü yalnız o anda yüklenir (sunucuya özel bağımlılıkları sıradan çağrıya girmesin).
  */
-export function openaiClient(options: ClientOptions = {}): OpenAI {
+// SDK'ya iletilmeyen istek ile dönen isteği ayır. İki HTTP hatasında SDK ilkini görür.
+type RetryObserver = (discarded: string, returned: string, request?: string) => void;
+export function openaiClient(options: ClientOptions = {}, onBackup?: (model: string) => void, retry?: RetryObserver): OpenAI {
   alertRetiredEnvSettingsOnce();
-  return new OpenAI({ ...options, fetch: guardedFetch(options.fetch) });
+  return new OpenAI({ ...options, fetch: guardedFetch(options.fetch, undefined, onBackup, retry) });
 }
 
 /*
@@ -46,6 +48,7 @@ export function isQuotaExhaustedError(error: unknown): boolean {
   if (status !== 429) return false;
   const code = (error as { code?: unknown }).code;
   if (code === "insufficient_quota") return true;
+  if (code === "rate_limit_exceeded") return false;
   const message = error instanceof Error ? error.message : "";
   return isQuotaExhaustedText(message);
 }
@@ -341,11 +344,42 @@ export function withLiveModel(
   return { ...init, headers, body: JSON.stringify(next) };
 }
 
+// Yedek yanıtı SDK'ya dönmese bile açık kota hatasını bildir. Hız sınırı fatura uyarısı değildir.
+async function noteQuota(response: Response): Promise<boolean> {
+  if (response.status !== 429) return false;
+  const text = await response.clone().text().catch(() => "");
+  if (!isQuotaExhaustedText(text)) return false;
+  if (!/insufficient_quota/i.test(text) && /rate.limit|(?:requests|tokens) per minute|\b(?:rpm|tpm)\b/i.test(text)) return false;
+  try {
+    const error = JSON.parse(text)?.error;
+    if (error?.code && error.code !== "insufficient_quota") return false;
+    if (error?.type === "rate_limit_exceeded") return false;
+  } catch {
+    // Bazı sağlayıcı yanıtları düz metin.
+  }
+  markProviderQuotaSeen();
+  void import("@/lib/ai/provider-quota")
+    .then(({ noteProviderQuotaExhausted }) => noteProviderQuotaExhausted())
+    .catch(() => undefined);
+  return true;
+}
+
 /** Testler için dışa açık; üretimde `createOpenAIClient` kullanır. */
 export function guardedFetch(
   inner?: ClientOptions["fetch"],
   deadlineMs: number | null = failoverAfterMs(),
+  onBackup?: (model: string) => void,
+  retryObserver?: RetryObserver,
 ): FetchLike {
+  const switching = (from: RequestInit | undefined, to: RequestInit | undefined, request?: string) => {
+    try { retryObserver?.(modelOf(from), modelOf(to), request); } catch { /* Ölçüm ikinci isteği etkilemez. */ }
+  };
+  const observed = (response: Response, init: RequestInit) => {
+    if (response.ok && onBackup) {
+      try { onBackup(modelOf(init)); } catch { /* A notification must not trigger another request. */ }
+    }
+    return response;
+  };
   return async (input, rawInit) => {
     const call = inner ?? globalThis.fetch;
     const init = withoutUnsupportedReasoning(input, withLiveModel(input, rawInit));
@@ -360,27 +394,27 @@ export function guardedFetch(
       if (!retry) throw error;
       const reason = error instanceof PrimaryDeadlineError ? "timeout" : "network";
       console.warn("openai_failover", { from: modelOf(init), to: failoverModel(), reason });
-      return call(input, withLiveModel(input, retry));
+      switching(init, retry);
+      const second = await call(input, withLiveModel(input, retry));
+      await noteQuota(second);
+      return observed(second, retry);
     }
     if (!FAILOVER_STATUS.has(response.status)) return response;
-    let text = "";
-    if (response.status === 429) {
-      text = await response.clone().text().catch(() => "");
-      if (isQuotaExhaustedText(text)) {
-        markProviderQuotaSeen();
-        void import("@/lib/ai/provider-quota")
-          .then(({ noteProviderQuotaExhausted }) => noteProviderQuotaExhausted())
-          .catch(() => undefined);
-        return response;
-      }
-    }
+    if (await noteQuota(response)) return response;
     const retry = failoverInit(input, init);
     if (!retry || init?.signal?.aborted) return response;
     console.warn("openai_failover", { from: modelOf(init), to: failoverModel(), reason: response.status });
     try {
       const second = await call(input, withLiveModel(input, retry));
-      return second.ok ? second : response;
+      await noteQuota(second);
+      if (!second.ok) {
+        switching(retry, init, second.headers?.get("x-request-id") ?? undefined);
+        return response;
+      }
+      switching(init, retry, response.headers?.get("x-request-id") ?? undefined);
+      return observed(second, retry);
     } catch {
+      switching(retry, init);
       return response;
     }
   };

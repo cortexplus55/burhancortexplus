@@ -189,6 +189,10 @@
   color: var(--c-text, #f4f4f5);
   color-scheme: dark;
 }
+.osf-search { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.osf-search input { flex: 1 1 12rem; min-width: 0; min-height: 44px; max-width: none; font-size: 1rem; color: var(--cp-text); }
+.osf-search button { min-height: 44px; padding-inline: 0.75rem; border-radius: 12px; color: var(--cp-action); }
+.osf-search small { flex-basis: 100%; }
 .osf-group-label { margin: 0 0 0.5rem; font-size: 0.9rem; font-weight: 600; }
 .osf-promise { padding: 0.75rem 0.9rem; font-size: 0.86rem; line-height: 1.5; }
 

@@ -20,7 +20,7 @@ export const FIRST_RUN_START_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Saat farkı payı: hesap, seçimin saklandığı andan en çok bu kadar önce açılmış görünebilir. */
 export const FIRST_RUN_START_CLOCK_SKEW_MS = 10 * 60 * 1000;
 
-export type FirstRunStart = { source: SourceId; savedAt: number };
+export type FirstRunStart = { source: SourceId; savedAt: number; cameraRequested?: true };
 
 const SOURCES: readonly SourceId[] = ["foto", "dosya", "hazir"];
 
@@ -36,7 +36,9 @@ export function parseFirstRunStart(raw: string | null | undefined, now: number):
     const savedAt = Number(value.savedAt);
     if (!Number.isFinite(savedAt) || savedAt <= 0) return null;
     if (now - savedAt > FIRST_RUN_START_TTL_MS || savedAt - now > FIRST_RUN_START_CLOCK_SKEW_MS) return null;
-    return { source: value.source, savedAt };
+    return value.source === "foto" && value.cameraRequested === true
+      ? { source: value.source, savedAt, cameraRequested: true }
+      : { source: value.source, savedAt };
   } catch {
     return null;
   }

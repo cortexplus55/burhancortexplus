@@ -55,7 +55,8 @@
 .signup-wizard .signup-choice {
   border: 1px solid var(--mk-border);
   border-radius: 1rem;
-  background: rgba(18, 18, 18, 0.85);
+  background: var(--c-surface-1);
+  color: var(--c-text);
   transition:
     border-color 0.2s ease,
     background 0.2s ease,
@@ -145,7 +146,8 @@
 .signup-wizard .signup-account-panel {
   border: 1px solid rgba(57, 62, 76, 0.22);
   border-radius: 1.25rem;
-  background: rgba(12, 12, 12, 0.92);
+  background: var(--c-surface-1);
+  color: var(--c-text);
   padding: 1.25rem;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
 }

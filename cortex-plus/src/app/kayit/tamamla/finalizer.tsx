@@ -6,6 +6,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { SIGNUP_NEXT_KEY, SIGNUP_STORAGE_KEY, type SignupPayload } from "@/lib/parity/signup";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
+import { planDestination } from "@/lib/platform/guest-plan-transfer";
 import { guestHandoffTarget } from "@/lib/documents/guest-handoff";
 import { completeSignupWithRetry, SIGNUP_SESSION_MISSING } from "@/lib/auth/finish-signup";
 import { StatusScreen } from "@/components/brand/status-screen";
@@ -56,7 +57,7 @@ export function SignupFinalizer() {
           /* ignore */
         }
         if (result.linkWarning) toast.warning(result.linkWarning);
-        router.replace(target);
+        router.replace(planDestination(target));
         router.refresh();
         return;
       }

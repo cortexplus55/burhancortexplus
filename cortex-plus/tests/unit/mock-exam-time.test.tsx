@@ -56,6 +56,43 @@ describe("yazılı deneme süresi", () => {
     return bodies;
   }
 
+  it.each([true, false])("K021 · kısa denemede yalnız çalışılan konu istenir, boş seçimde iş başlamaz · %s", async hasLesson => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") bodies.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ examId: "e1" }), { status: 200 });
+    }));
+    render(<MockExamSetup prepId="p1" topics={[
+      { id: "t1", label: "Oranlar" }, { id: "t2", label: "Üslü sayılar" },
+    ]} shortTopicIds={hasLesson ? ["t2"] : []} formatSummary={null} isAdmin={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ayarlarını incele" }));
+    expect(screen.getByText(/Oranlar ·/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Kısa ·/ }));
+    expect(screen.queryByText(/Oranlar ·/)).toBeNull();
+    const start = screen.getByRole("button", { name: /Sınavı başlat/ }) as HTMLButtonElement;
+    if (!hasLesson) {
+      expect(start.disabled).toBe(true);
+      expect(screen.getByText(/tamamlanmış bir ders bulunamadı/)).toBeTruthy();
+      fireEvent.click(start);
+      expect(bodies).toHaveLength(0);
+      fireEvent.click(screen.getByRole("button", { name: /Standart ·/ }));
+      expect(screen.getByText(/Oranlar ·/)).toBeTruthy();
+      expect(start.disabled).toBe(false);
+      return;
+    }
+    expect(screen.getByText("Üslü sayılar · 10 soru")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Konuları seç" }));
+    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes[0].checked).toBe(false);
+    expect(boxes[0].disabled).toBe(true);
+    fireEvent.click(boxes[1]);
+    expect(start.disabled).toBe(true);
+    fireEvent.click(boxes[1]);
+    fireEvent.click(start);
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ preset: "short", scope: "topics", topicIds: ["t2"] });
+  });
+
   it("seçilen süre isteğe gider; uzunluk değişince önerilen süreye döner", async () => {
     const bodies = renderSetup();
     expect(screen.getByText("40")).toBeTruthy();
@@ -72,7 +109,9 @@ describe("yazılı deneme süresi", () => {
 
   it("süre sınırı yok: 0 gider, otomatik gönderim cümlesi değişir", async () => {
     const bodies = renderSetup();
-    fireEvent.click(screen.getByLabelText("Süre sınırı yok"));
+    expect(screen.getByRole("button", { name: /Gerçek prova/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /Öğretici çalışma/ }));
+    expect(screen.getByRole("button", { name: /Öğretici çalışma/ }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("Süresiz")).toBeTruthy();
     expect(screen.getByText(/bitirdiğinde cevaplarını sen gönderirsin/)).toBeTruthy();
     expect((screen.getByLabelText("Süre (dakika)") as HTMLInputElement).disabled).toBe(true);

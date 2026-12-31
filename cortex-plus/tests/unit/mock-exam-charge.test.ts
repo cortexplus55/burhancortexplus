@@ -1,3 +1,4 @@
+import { examReviewDigest, reviewExamChoices } from "@/lib/learning/mock-exam/independent-review";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -35,9 +36,10 @@ const credits = vi.hoisted(() => {
 const quiz = vi.hoisted(() => ({
   fail: false,
   twoKeysOnce: false,
+  reviewQuestion: false,
   /** İlk denemede boş dönen konular (canlıda Nefroloji). */
   failOnce: new Set<string>(),
-  calls: [] as Array<{ topicLabel?: string; held?: string; multi?: boolean }>,
+  calls: [] as Array<{ topicLabel?: string; held?: string; multi?: boolean; model?: string }>,
   oral: [] as Array<{ topicLabel: string; count: number }>,
 }));
 /** Modelin cevabı; varsayılan "{}" (motor soru çıkaramaz, kredi yolu görünür). */
@@ -90,6 +92,7 @@ vi.mock("@/lib/learning/source-context", () => ({
   loadTopicSpanContext: async (_s: unknown, _u: string, _d: string[], label: string) => ({
     block: `[s. 3] Pediatri: ${label} konusunun kaynak metni, ayırıcı bulgular ve yaklaşım.`,
     documentName: "Pediatri.pdf",
+    pagesByDocument: [{ documentId: _d.includes("revised") ? "revised" : _d[0], pages: [3] }],
   }),
   loadMergedTopicContext: async () => ({ block: "", documentName: null }),
 }));
@@ -102,15 +105,28 @@ vi.mock("@/lib/learning/exam-quiz-generate", () => ({
     heldReservationId?: string;
     count?: number;
     multi?: boolean;
+    model?: string;
     topicLabel?: string;
   }) => {
-    quiz.calls.push({ topicLabel: input.topicLabel, held: input.heldReservationId, multi: input.multi });
+    quiz.calls.push({ topicLabel: input.topicLabel, held: input.heldReservationId, multi: input.multi, model: input.model });
     if (!input.heldReservationId) {
       const claim = await credits.reserveCredits(input.service, input.userId, "PRACTICE_EXAM_GENERATE", input.idempotencyKey ?? "");
       if (!claim.ok) return { ok: false, status: 409, error: claim.reason };
     }
     if (quiz.fail) return { ok: false, status: 503, error: "generation_failed" };
     if (input.topicLabel && quiz.failOnce.delete(input.topicLabel)) return { ok: false, status: 503, error: "generation_failed" };
+    if (quiz.reviewQuestion) {
+      const item = {
+        text: "f(x) = 2x - 3 ve g(x) = x² + 1 ise g(f(5)) kaçtır?",
+        options: ["50", "49", "26", "47"], correct: ["50"], multi: false,
+        explanation: "Önce f(5) = 7, ardından g(7) = 50 bulunur.",
+        optionWhy: ["Önce içteki fonksiyon uygulanır.", "Bir eklenmemiş.", "İç fonksiyon atlanmış.", "Dış fonksiyon yanlış."],
+      };
+      const verdicts = quiz.calls.length === 1 ? "0100" : "1000";
+      const issues = await reviewExamChoices(async () => ({ rows: [{ index: 0, verdicts }] }),
+        { topic: "Bileşke", source: "", questions: [item] });
+      return { ok: true, questions: [{ ...item, examReview: issues.length ? undefined : examReviewDigest(item, "50") }] };
+    }
     const count = input.count ?? 1;
     const twoKeys = quiz.twoKeysOnce;
     quiz.twoKeysOnce = false;
@@ -129,7 +145,7 @@ vi.mock("@/lib/learning/exam-quiz-generate", () => ({
         multi: Boolean(input.multi && i === count - 1),
         explanation: "Kaynaktaki ayırıcı bulgu bu şıkkı gösterir.",
         optionWhy: ["a", "b", "c", "d"],
-      })),
+      })).map(q => ({ ...q, examReview: examReviewDigest(q, q.correct[0]) })),
     };
   },
 }));
@@ -138,6 +154,7 @@ import { defaultSlots } from "@/lib/learning/mock-exam/blueprint";
 import { assembleMockExamQuestions, createMockExam, topUpTargets } from "@/lib/learning/mock-exam/create";
 import { gradeMockExam } from "@/lib/learning/mock-exam/grade-exam";
 import { parseOpenGrade } from "@/lib/learning/mock-exam/open-grade";
+import { env } from "@/lib/env";
 import { runTeacherQuiz } from "@/lib/learning/teacher-quiz-run";
 
 const TOPICS = [
@@ -159,6 +176,12 @@ function fakeService(extra: Record<string, unknown> = {}) {
   };
   return {
     inserted,
+    async rpc(name: string, body: { p_attempt: unknown; p_reviews: unknown }) {
+      if (name !== "commit_exam_submission") return { data: null, error: null };
+      (inserted.practice_exam_attempts ??= []).push(body.p_attempt);
+      (inserted.practice_exam_item_reviews ??= []).push(body.p_reviews);
+      return { data: "a1", error: null };
+    },
     from(table: string) {
       const result = { data: tables[table] ?? null, error: null };
       // "Notlanmış kayıt var mı" sorgusu (`.not("completed_at", "is", null)`, 22 Ekim 2026): bu denemede yok.
@@ -199,6 +222,7 @@ beforeEach(() => {
   credits.recordUsage.mockClear();
   quiz.fail = false;
   quiz.twoKeysOnce = false;
+  quiz.reviewQuestion = false;
   quiz.calls = [];
   quiz.oral = [];
   quiz.failOnce = new Set();
@@ -207,6 +231,19 @@ beforeEach(() => {
 });
 
 describe("yazılı deneme: tek ücret, bütün konular", () => {
+  it("deneme sayfayı aldığı sürümü kaydeder, hazırlığın eski ana belgesine bağlamaz", async () => {
+    const service = fakeService({
+      exam_prep_topics: TOPICS.map(t => ({ ...t, source_refs: [{ documentId: "revised", pages: [3] }] })),
+    });
+    const result = await createMockExam({ service: service as never, userId: "u1", isPremium: true, prepId: "p1", preset: "short" });
+    expect(result.ok).toBe(true);
+    const rows = service.inserted.practice_exam_questions[0] as Array<{source_document_id:string; source_page:number}>;
+    expect(rows.length).toBeGreaterThan(0);
+    expect([...new Set(rows.map(r=>r.source_document_id))]).toEqual(["revised"]);
+    expect([...new Set(rows.map(r=>r.source_page))]).toEqual([3]);
+    expect(credits.commitCredits).toHaveBeenCalledTimes(1);
+  });
+
   it("16 konulu hazırlıkta kısa deneme planlanan bütün sorularla çıkar; kredi bir kez ayrılır ve kesinleşir", async () => {
     const service = fakeService();
     const result = await createMockExam({ service: service as never, userId: "u1", isPremium: true, prepId: "p1", preset: "short" });
@@ -335,6 +372,26 @@ describe("yazılı deneme: eksik kalan konu", () => {
     expect(credits.reserveCredits).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("8.9 · bağımsız çözüm çelişirse yedek model aynı rezervasyonla çağrılır (abone %s)", async isPremium => {
+    const { id: topicId, label: topicLabel } = TOPICS[0];
+    quiz.reviewQuestion = true;
+    const result = await assembleMockExamQuestions({
+      service: fakeService() as never, userId: "u1", isPremium, prepTitle: "Deneme",
+      chargeKey: "key", reservationId: "res:ilk", documentId: null, topics: [TOPICS[0]],
+      blueprint: {
+        preset: "real", questionCount: 1, durationMinutes: 5, slots: [{ type: "mcq", points: 7 }],
+        allocation: [{ topicId, topicLabel, count: 1, weightPercent: null, examHeavy: false }],
+        formatSummary: null, fromSyllabus: true, allowNumeric: false,
+      },
+    });
+    expect(quiz.calls.map(call => call.model)).toEqual([env.OPENAI_CONTENT_MODEL, env.OPENAI_ADVANCED_MODEL]);
+    expect(quiz.calls.every(call => call.held === "res:ilk")).toBe(true);
+    expect(credits.reserveCredits).not.toHaveBeenCalled();
+    expect(result.questions).toHaveLength(1);
+    expect(result.questions[0].text).toContain("g(f(5))");
+    expect(result.questions[0].correctAnswers).toEqual(["50"]);
+  });
+
   it("ilk turda boş dönen konu yeniden denenir; listenin ilk konusu değil", async () => {
     quiz.failOnce = new Set(["Nefroloji"]);
     const service = fakeService();
@@ -405,15 +462,15 @@ describe("yazılı deneme: kıyas ürünü gibi çoktan seçmeli + açık uçlu"
     q1: "Bebeğin kaç aylık olduğuna ve ne kadar hasta göründüğüne bakarım; termometredeki sayı tek başına karar verdirmez.",
     q2: "Ateş ve öksürük olur.",
   };
-  const grade = async () => {
+  const grade = async (given = answers) => {
     const service = fakeService({
       practice_exams: { id: "e1", title: "Pediatri", user_id: "u1", deadline_at: null, blueprint: null },
       practice_exam_questions: questions,
       practice_exam_attempts: { id: "a1" },
     });
-    const result = await gradeMockExam({ service: service as never, userId: "u1", examId: "e1", answers });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() }, service: service as never, userId: "u1", examId: "e1", answers: given });
     const reviews = service.inserted.practice_exam_item_reviews?.[0] as Array<{ question_id: string; verdict: string; points_earned: number }>;
-    return { result, reviews: Object.fromEntries(reviews.map((row) => [row.question_id, row])) };
+    return { result, reviews: Object.fromEntries((reviews ?? []).map((row) => [row.question_id, row])) };
   };
 
   it("açık uçlu cevabı yapay zekâ ölçüt başına alıntıyla notlar; sözcükleri farklı doğru cevap tam puan alır", async () => {
@@ -438,17 +495,74 @@ describe("yazılı deneme: kıyas ürünü gibi çoktan seçmeli + açık uçlu"
     expect(credits.recordUsage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ actionCode: "PRACTICE_EXAM_GRADE" }));
   });
 
-  it("yarısını karşılayan cevap kısmen; model düşerse not yine çıkar (eski yerel yöntem)", async () => {
+  it("yarısını karşılayan cevap kısmen, değerlendirme kesilirse eksik not kesinleşmez", async () => {
     ai.reply = JSON.stringify({
       items: [{ index: 0, criteria: [{ index: 0, met: true, quote: "ne kadar hasta göründüğüne bakarım" }, { index: 1, met: false }] }],
     });
-    const partial = await grade();
+    const partial = await grade({ ...answers, q2: "" });
     expect(partial.reviews.q1).toMatchObject({ verdict: "kismen", points_earned: 5 });
 
-    ai.reply = "bozuk";
-    const fallback = await grade();
-    expect(fallback.result.ok).toBe(true);
-    expect(fallback.reviews.q1?.verdict).toBeDefined();
+    const missing = await grade();
+    expect(missing.result).toMatchObject({ ok: false, status: 503 });
+    expect(missing.reviews).toEqual({});
+    for (const reply of ["bozuk", JSON.stringify({items:[{index:0,criteria:[]}]}),
+      JSON.stringify({items:[{index:0,criteria:[{index:0,met:true,quote:"Ense sertliği"},{index:0,met:false}]}]})]) {
+      ai.reply = reply;
+      const failed = await grade({q1: "", q2: "Ense sertliği"});
+      expect(failed.result).toMatchObject({ok:false, status:503});
+      expect(failed.reviews).toEqual({});
+    }
+  });
+
+  it.each(["18/12 = 3/2 = 1,5", "3/2"])("K028 · eşdeğer iki çözüm tam puan, tek hata tek kayıp, yanıtsız soru sıfır · %s", async modelAnswer => {
+    const answers = {
+      a: "Oran = 18/12 = 1,5",
+      b: "Oran = 3/2 = 1,5",
+      c: "Oran = 18/12 = 1,4",
+      d: "Bilmiyorum.",
+    };
+    const service = fakeService({
+      practice_exams: { id: "e1", title: "Oran", user_id: "u1", deadline_at: null, blueprint: null },
+      practice_exam_questions: Object.keys(answers).map(id => ({
+        id, question_type: "open", question_text: "18'in 12'ye oranını işlemle göster.", points: 10,
+        model_answer: modelAnswer, rubric: [
+          { criterion: "İşlem", points: 6 }, { criterion: "Sonuç", points: 4 },
+        ],
+      })),
+    });
+    // Denetçi son satıra da met:true döndürse cevapsız soru puan kazanamaz.
+    ai.reply = JSON.stringify({ items: Object.values(answers).map((answer, index) => ({
+      index, criteria: [
+        { index: 0, met: true, quote: answer.split(" = ").slice(0, 2).join(" = ") },
+        { index: 1, met: index !== 2, wrong: index === 2, quote: answer.split(" = ").at(-1) },
+      ],
+    })) });
+    const result = await gradeMockExam({
+      service: service as never, userId: "u1", examId: "e1", answers,
+      submission: { token: "t1", submittedAt: Date.now() },
+    });
+    expect(result.ok).toBe(true);
+    const rows = service.inserted.practice_exam_item_reviews[0] as Array<{ question_id: string; points_earned: number; is_correct: boolean }>;
+    expect(rows.map(row => [row.question_id, row.points_earned, row.is_correct])).toEqual([
+      ["a", 10, true], ["b", 10, true], ["c", 6, false], ["d", 0, false],
+    ]);
+  });
+
+  it("K028 · örnek yanıttaki Bilmiyorum çevirisi gerçek bir cevaptır", async () => {
+    const service = fakeService({
+      practice_exams: { id: "e1", title: "Dil", user_id: "u1", deadline_at: null, blueprint: null },
+      practice_exam_questions: [{
+        id: "a", question_type: "short_answer", question_text: "I don't know ifadesini Türkçeye çevir.",
+        model_answer: "Bilmiyorum.", points: 5, rubric: [{ criterion: "Anlamı korur", points: 5 }],
+      }],
+    });
+    ai.reply = JSON.stringify({ items: [{ index: 0, criteria: [{ index: 0, met: true, quote: "Bilmiyorum" }] }] });
+    const result = await gradeMockExam({
+      service: service as never, userId: "u1", examId: "e1", answers: { a: "Bilmiyorum." },
+      submission: { token: "t1", submittedAt: Date.now() },
+    });
+    expect(result).toMatchObject({ ok: true, correct: 1 });
+    expect(ai.calls).toBe(1);
   });
 
   it("ayrıştırıcı: bilinmeyen soru ve ölçüt dizini, alıntısız 'met' düşer", () => {
@@ -507,13 +621,80 @@ describe("etkin denemede tek doğru şık", () => {
     { ...valid, id: "missing", correct_answer: null },
   ];
 
+  it("K032 · yalnız teslim edilen seçime ulaşan gerçek değişimi saklar, puan değişmez", async () => {
+    const service = fakeService({
+      practice_exams: { ...exam, duration_minutes: 40 },
+      practice_exam_questions: [valid, { ...valid, id: "other" }],
+      practice_exam_attempts: { id: "a1" },
+    });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() },
+      service: service as never, userId: "u1", examId: "e1", answers: { ok: "|x|", other: "|x|" },
+      choiceHistory: { ok: [1, 0], other: [0, 1], unknown: [2, 1] }, flaggedIds: ["ok"], uncertainIds: ["ok"],
+    });
+    expect(result).toMatchObject({ ok: true, score: 100 });
+    const attempt = service.inserted.practice_exam_attempts[0] as { analysis: string };
+    expect(JSON.parse(attempt.analysis)).toMatchObject({ choiceHistory: { ok: [1, 0] }, uncertainIds: ["ok"] });
+    expect(Object.keys(JSON.parse(attempt.analysis).choiceHistory)).toEqual(["ok"]);
+  });
+
+  it.each([0, 40])("K023 · yalnız öğretici çalışmanın notunu konu ölçümünden ayırır (%s dk)", async duration => {
+    const service = fakeService({
+      practice_exams: { ...exam, duration_minutes: duration },
+      practice_exam_questions: [{ ...valid, topic_label: "Matematik" }],
+      practice_exam_attempts: { id: "a1" },
+    });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() },
+      service: service as never, userId: "u1", examId: "e1", answers: { ok: "x" },
+    });
+    expect(result).toMatchObject({ ok: true, score: 0, wrong: 1 });
+    const attempt = service.inserted.practice_exam_attempts[0] as { analysis: string };
+    expect(JSON.parse(attempt.analysis).practiceOnly === true).toBe(duration === 0);
+    expect(Boolean(service.inserted.weak_topics)).toBe(duration > 0);
+    expect(service.inserted.practice_exam_item_reviews[0]).toEqual([expect.objectContaining({ verdict: "yanlis" })]);
+  });
+
+  it("K044 · teslim sırasında iptal edilen sorunun puanı, yanıtı, tereddüdü ve yan etkileri geri gelemez", async () => {
+    const service = fakeService({
+      practice_exams: exam, practice_exam_questions: [valid, { ...valid, id: "gone", topic_label: "İptal" }],
+      question_void_settlements: [{ question_ref: "gone" }],
+    });
+    const rpc = vi.fn(service.rpc).mockImplementationOnce(async () =>
+      ({ data: null, error: { code: "P0440" } }) as never);
+    const result = await gradeMockExam({ submission: { token: "same", submittedAt: Date.now() },
+      service: { ...service, rpc } as never, userId: "u1", examId: "e1",
+      answers: { gone: "x", ok: "|x|" }, flaggedIds: ["gone"], uncertainIds: ["gone"], choiceHistory: { gone: [1] },
+    });
+    expect(result).toMatchObject({ ok: true, score: 100, correct: 1, wrong: 0, blank: 0 });
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls.map(c => c[1])).toMatchObject([{ p_token: "same" }, { p_token: "same" }]);
+    expect(service.inserted.practice_exam_attempts).toMatchObject([{ score: 100, answers: { ok: "|x|" }, flagged_ids: [] }]);
+    expect(service.inserted.practice_exam_item_reviews).toEqual([[expect.objectContaining({ question_id:"ok" })]]);
+    expect(JSON.stringify(service.inserted)).not.toContain("gone");
+    expect(service.inserted.weak_topics).toBeUndefined();
+    expect(ai.calls).toBe(0);
+  });
+
+  it.each([true,false])("K044 · son geçerli soru teslimden önce veya teslimde iptal edilir, sıfır puan üretilmez · %s", async before => {
+    const service = fakeService({
+      practice_exams: exam, practice_exam_questions: [before ? { ...valid, correct_answer: null } : valid],
+      question_void_settlements: [{ question_ref: "ok" }],
+    });
+    const rpc = vi.fn(async () => ({ data: null, error: { code: "P0440" } }));
+    const result = await gradeMockExam({ submission: { token:"same", submittedAt: Date.now() },
+      service: { ...service, rpc } as never, userId:"u1", examId:"e1", answers:{ ok:"x" } });
+    expect(result).toEqual({ ok:false, status:409, error:"exam_voided" });
+    expect(rpc).toHaveBeenCalledTimes(before ? 0 : 1);
+    expect(service.inserted).toEqual({});
+    expect(ai.calls).toBe(0);
+  });
+
   it("çıkarılan soruları puandan, kaydedilen cevaplardan, işaretlerden ve incelemeden ayırır", async () => {
     const service = fakeService({
       practice_exams: exam,
       practice_exam_questions: [invalid[0], valid, ...invalid.slice(1)],
       practice_exam_attempts: { id: "a1" },
     });
-    const result = await gradeMockExam({
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() },
       service: service as never, userId: "u1", examId: "e1",
       answers: { multiple: ["x", "|x|"], conflict: "x", two: "x", missing: "x", ok: "|x|" },
       flaggedIds: ["multiple", "ok"],
@@ -528,14 +709,14 @@ describe("etkin denemede tek doğru şık", () => {
 
   it("geçerli tek şıklı soruya iki işaret verilirse birini seçmez", async () => {
     const service = fakeService({ practice_exams: exam, practice_exam_questions: [valid], practice_exam_attempts: { id: "a1" } });
-    const result = await gradeMockExam({ service: service as never, userId: "u1", examId: "e1", answers: { ok: ["x", "|x|"] } });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() }, service: service as never, userId: "u1", examId: "e1", answers: { ok: ["x", "|x|"] } });
     expect(result).toMatchObject({ ok: true, score: 0, correct: 0, blank: 1 });
     expect(service.inserted.practice_exam_attempts[0]).toMatchObject({ answers: { ok: "" } });
   });
 
   it("geçerli soru yoksa hiçbir not, kullanım veya kredi işlemi yazmaz", async () => {
     const service = fakeService({ practice_exams: exam, practice_exam_questions: invalid });
-    const result = await gradeMockExam({ service: service as never, userId: "u1", examId: "e1", answers: { conflict: "|x|" } });
+    const result = await gradeMockExam({ submission: { token: "t1", submittedAt: Date.now() }, service: service as never, userId: "u1", examId: "e1", answers: { conflict: "|x|" } });
     expect(result).toMatchObject({ ok: false, status: 422 });
     expect(service.inserted).toEqual({});
     expect(ai.calls).toBe(0);

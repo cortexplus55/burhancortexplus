@@ -155,3 +155,29 @@
   gap: .45em;
 }
 .cx-call-topic[data-expanded="true"] .cx-lv .cx-lv-diagram { width: 100%; max-height: none; }
+
+.cx-lab-experiment {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:clamp(7px,1.5svh,14px);
+  margin-top:12px; font:500 16px/1.4 var(--font-ui,sans-serif);
+}
+.cx-lab-experiment label { display:grid; gap:4px; }
+.cx-lab-experiment :is(select,input) {
+  width:100%; min-width:0; min-height:44px; accent-color:var(--call-ink-blue,#7160ca);
+}
+.cx-lab-experiment select { color:inherit; background:transparent; border:1px solid currentColor; border-radius:14px; padding:4px 10px; font:inherit; }
+.cx-lab-experiment option { color: CanvasText; background: Canvas; }
+.cx-experiment-bars { display:grid; gap:12px; }
+.cx-experiment-bars > div { display:grid; grid-template-columns:1fr auto; align-items:center; gap:4px; }
+.cx-experiment-bars i { grid-column:1/-1; grid-row:2; height:10px; border-radius:12px; background:currentColor; opacity:.42; }
+.cx-experiment-bars div + div i { background:var(--call-ink-blue,#7160ca); opacity:1; }
+
+/* The studio shares the voice board's scroll area. Keep captions and the
+   push-to-talk row outside that area, in both orientations. */
+.cx-call[data-board="true"] .cx-call-board[data-studio="true"] {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+}
+.cx-call-board[data-studio="true"] .cx-call-board-title {
+  font-size: 1.35em; margin: 0 0 .25em;
+}
+.cx-call-board[data-studio="true"] .cx-call-question {font-size: 1em;}
+.cx-call-board[data-studio="true"] .cx-lab-experiment {margin-top:6px;gap:8px;}

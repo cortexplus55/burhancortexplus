@@ -74,7 +74,7 @@ export type RealtimeTutorProblem =
   | "gift_unavailable"
   | "failed";
 
-export type RealtimeEndResult = { conversationId: string | null; seconds: number; reason: string };
+export type RealtimeEndResult = { transcriptSaved?: boolean; conversationId: string | null; seconds: number; reason: string };
 
 export type CaptureFactory = (input: {
   context: AudioContext | null;
@@ -114,6 +114,7 @@ export type UseRealtimeTutorOptions = {
   endpoint?: string;
   onTranscript?: (turn: TranscriptUpdate) => void;
   onBoardCard?: (card: BoardCard) => void;
+  onSpeechCheck?: (check: import("@/lib/learning/speech-confirmation").SpeechCheck) => void;
   onDeckRequest?: (request: DeckRequest) => void;
   onEnded?: (result: RealtimeEndResult) => void;
   /** Tur ölçümleri (söz bitişi → ilk ses; sunucu aşamaları). */
@@ -131,6 +132,7 @@ export type UseRealtimeTutorOptions = {
    * hediye istenmiyor (hediye bittikten sonraki "Devam et"). Verilmezse sunucu karar verir.
    */
   gift?: boolean | null;
+  maxPaidMinutes?: number;
 };
 
 /** Görselin gönderim sonucu: gönderildi, görüşmenin fotoğraf sınırı doldu ya da gönderilemedi. */
@@ -144,6 +146,7 @@ export type RealtimeTutorController = {
   access: RealtimeAccess | null;
   muted: boolean;
   activeBilling?: boolean;
+  budgetReached?: boolean;
   billingPaused?: boolean;
   /** Etkin görüşmede yalnız ücretlendirilen süre (sn). */
   elapsed: number;
@@ -211,7 +214,7 @@ export type RealtimeTutorController = {
   canReplay?: boolean;
   replay?: () => boolean;
   /** Çip cümlesi öğrencinin sözü olarak gider ("Daha basit anlat", "Örnek ver", "Beni yokla"). */
-  sendText: (text: string) => boolean;
+  sendText: (text: string, quotedStep?: string) => boolean;
 };
 
 export const DEFAULT_REALTIME_ENDPOINT = "/api/tutor/realtime-session";
@@ -388,6 +391,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const [message, setMessage] = useState<string | null>(null);
   const [access, setAccess] = useState<RealtimeAccess | null>(null);
   const [muted, setMuted] = useState(false);
+  const [budgetReached, setBudgetReached] = useState(false);
   const [activeBilling, setActiveBilling] = useState(false);
   const [billingPaused, setBillingPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -419,6 +423,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const lastActivityRef = useRef(0);
   const statusRef = useRef<RealtimeTutorStatus>("idle");
 
+  const repeatedStep = useRef<string | undefined>(undefined);
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const depsRef = useRef<RealtimeClientDeps | null>(null);
@@ -437,6 +442,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
   const conversationRef = useRef<VoiceConversation | null>(null);
   const frameRef = useRef<number | null>(null);
   const sessionRef = useRef<{
+    retention?: import("./retention").Retention;
     id: string;
     /** Bağlantının sunucuya bildirildiği an (saat ve dakikalar buradan sayılır); bildirilmeden null. */
     connectedAt: number | null;
@@ -849,6 +855,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setEndReason(reason);
     if (reason === "user" || reason === "replaced") {
       setLiveStatus("ended");
+    } else if (opts.code === "spend_limit") {
+      setLiveStatus("ended");
+      setMessage(REFUSAL_MESSAGE.spend_limit);
     } else if (reason === "gift") {
       // Hediye süresi bitti (ya da hak bu arada gitti): temiz bitiş, konuşma kaydedilir; ekran "Devam et"i sorar.
       if (opts.code === "gift_unavailable") {
@@ -870,6 +879,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         next === "network" ? NETWORK_MESSAGE : REFUSAL_MESSAGE[endMessageCode(reason, opts.code)]);
       setLiveStatus("error");
     }
+    let transcriptSaved = false;
     let conversationId: string | null = optionsRef.current.conversationId ?? null;
     if (session) {
       const transcript = conversation?.transcriptForEnd() ?? { turns: [], cards: [] };
@@ -877,8 +887,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         sessionId: session.id,
         reason,
         connected: connectedRef.current || Boolean(conversation?.heard),
-        turns: transcript.turns,
-        cards: transcript.cards,
+        turns: session.retention?.transcript === false ? [] : transcript.turns,
+        cards: session.retention?.board === false ? [] : transcript.cards,
       });
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
@@ -891,6 +901,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           const data = (await response.json().catch(() => null)) as RealtimeEndResponse | null;
           if (data?.ok) {
             conversationId = data.conversationId ?? conversationId;
+            transcriptSaved = data.saved && session.retention?.transcript === true;
             if (session.meter && Number.isFinite(data.seconds)) seconds = data.seconds;
             break;
           }
@@ -901,7 +912,10 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       }
     }
     // A delayed /end from the old session must not close its replacement.
-    if (runRef.current === closingRun) optionsRef.current.onEnded?.({ conversationId, seconds, reason });
+    if (runRef.current === closingRun) {
+      optionsRef.current.onEnded?.({ conversationId, seconds, reason, ...(session?.retention ? { transcriptSaved } : {}) });
+      if (opts.code === "spend_limit") setBudgetReached(true);
+    }
   };
   finishRef.current = finish;
 
@@ -941,6 +955,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     setCanReplay(false);
     setCards([]);
     setElapsed(0);
+    setBudgetReached(false);
     setActiveBilling(false);
     setBillingPaused(false);
     setMuted(false);
@@ -1042,6 +1057,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...(endpoint === DEFAULT_REALTIME_ENDPOINT ? { activeBilling: true } : {}),
+          ...(endpoint === DEFAULT_REALTIME_ENDPOINT && optionsRef.current.maxPaidMinutes
+            ? { maxPaidMinutes: optionsRef.current.maxPaidMinutes } : {}),
           conversationId: conversationId ?? null,
           prepId: prepId ?? null,
           ...(documentId ? { documentId } : {}),
@@ -1096,6 +1113,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     if (answer.voice) optionsRef.current.onSessionVoice?.(answer.voice);
     sessionRef.current = {
       id: answer.sessionId,
+      retention: answer.retention,
       connectedAt: null,
       minuteSeconds: answer.minuteSeconds,
       tickLead: answer.tickLeadSeconds,
@@ -1111,6 +1129,9 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       setBillingPaused(true);
       currentSession.meter = new ActiveVoiceClock({
         endpoint, sessionId: answer.sessionId, now: d.now, fetch: d.fetch,
+        onRenewal: waiting => {
+          if (sessionRef.current === currentSession && !finishingRef.current) conversationRef.current?.waitForCredit(waiting);
+        },
         onSnapshot: (snapshot) => {
           if (sessionRef.current !== currentSession || finishingRef.current) return;
           currentSession.paidMinutes = snapshot.minute;
@@ -1122,7 +1143,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         onFailure: (code) => {
           if (sessionRef.current !== currentSession || finishingRef.current) return;
           const reason = creditCode(code) || code === "quota" ? "quota" :
-            code === "max_duration" ? "max_duration" : code === "session_gone" ? "watchdog" : "error";
+            code === "max_duration" || code === "spend_limit" ? "max_duration" : code === "session_gone" ? "watchdog" : "error";
           void finishRef.current(reason, { code });
         },
       });
@@ -1138,11 +1159,10 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
       streamAudio: true,
       liveInput: endpoint === DEFAULT_REALTIME_ENDPOINT,
       speed: () => speedRef.current,
-      pointedStep: () => optionsRef.current.pointedStep,
+      pointedStep: () => repeatedStep.current ?? optionsRef.current.pointedStep,
       boardCardMax: answer.boardCardMax,
-      beforeTurn: currentSession.meter ? async () => {
-        if (sessionRef.current !== currentSession || finishingRef.current) return false;
-        return await currentSession.meter!.setActive(true);
+      onPrepared: currentSession.meter ? snapshot => {
+        if (sessionRef.current === currentSession && !finishingRef.current) currentSession.meter?.prepared(snapshot);
       } : undefined,
       sleep: d.sleep,
       callbacks: {
@@ -1160,6 +1180,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
           setCards((current) => [...current, card]);
           optionsRef.current.onBoardCard?.(card);
         },
+        speechCheck: optionsRef.current.onSpeechCheck ? check => optionsRef.current.onSpeechCheck?.(check) : undefined,
         deckRequest: optionsRef.current.onDeckRequest
           ? (request) => optionsRef.current.onDeckRequest?.(request)
           : undefined,
@@ -1173,7 +1194,8 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
         },
         notice: (text) => setNotice(text),
         fatal: (code) => {
-          void finishRef.current(code === "quota" ? "quota" : code === "max_duration" ? "max_duration" : "watchdog", { code });
+          void finishRef.current(code === "quota" ? "quota" : code === "max_duration" || code === "spend_limit"
+            ? "max_duration" : "watchdog", { code });
         },
         echo: (on) => captureRef.current?.core.setEcho(on),
         falseTrigger: () => {
@@ -1341,11 +1363,16 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     return true;
   };
 
-  const sendText = (text: string): boolean => {
+  const sendText = (text: string, quotedStep?: string): boolean => {
     const conversation = conversationRef.current;
     if (!conversation || finishingRef.current || !connectedRef.current) return false;
     deps().prime();
-    const sent = conversation.sendText(text);
+    // sendText takes its selection snapshot synchronously, before recording
+    // the user turn. A retry must not leak its quote into a future voice turn.
+    repeatedStep.current = quotedStep;
+    let sent: boolean;
+    try { sent = conversation.sendText(text); }
+    finally { repeatedStep.current = undefined; }
     if (sent) {
       // Çip veya yazılı soru bekleyen mikrofon sözünün yerine geçti.
       if (captureRef.current?.core.speaking) resetCapture();
@@ -1405,6 +1432,7 @@ export function useRealtimeTutor(options: UseRealtimeTutorOptions): RealtimeTuto
     access,
     muted,
     activeBilling,
+    budgetReached,
     billingPaused,
     elapsed,
     lowCredit,

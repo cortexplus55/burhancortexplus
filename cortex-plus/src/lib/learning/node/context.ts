@@ -59,7 +59,7 @@ export async function loadNodeContext(ctx: NodeCaller, rawBody: unknown, options
   const { data: prep } = await service
     .from("exam_preps")
     .select(
-      "id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self",
+      "id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date",
     )
     .eq("id", prepId)
     .eq("user_id", userId)

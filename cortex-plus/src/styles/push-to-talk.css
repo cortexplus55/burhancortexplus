@@ -101,3 +101,16 @@
   .cx-call[data-board="true"] .cx-ptt .cx-call-action { width: 82px; }
   .cx-call[data-board="true"] .cx-ptt .cx-call-action-label { font-size: .72rem; }
 }
+
+/* Only the active studio. Let the two-line label grow inside its target. */
+.cx-call[data-board="true"]:has(.cx-call-board[data-studio="true"]) .cx-ptt .cx-call-action {
+  width: clamp(clamp(82px, 26vw, 104px), 36px + 3.15rem, 90vw - 194px);
+}
+.cx-call[data-board="true"]:has(.cx-call-board[data-studio="true"]) .cx-ptt .cx-call-action--mic .cx-call-action-btn {
+  min-height: 1.9rem;
+}
+@media (max-width: 340px) {
+  .cx-call[data-board="true"]:has(.cx-call-board[data-studio="true"]) .cx-ptt .cx-call-action {
+    width: clamp(82px, 32px + 3rem, 100vw - 212px);
+  }
+}

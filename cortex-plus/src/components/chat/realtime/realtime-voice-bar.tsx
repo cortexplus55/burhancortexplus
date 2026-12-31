@@ -4,7 +4,7 @@ import { OfflineReview } from "@/components/chat/offline-review";
 
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Camera, Maximize2, Mic, MicOff, Plus, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
 import { receiveBoardCard } from "@/lib/tutor/realtime/board-pages";
@@ -41,9 +41,11 @@ import {
   type VoiceSourceMode,
 } from "@/lib/tutor/realtime/config";
 import type { TranscriptUpdate } from "@/lib/tutor/realtime/voice-types";
-import { readVoicePrefs, writeVoicePrefs, type VoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
+import { languagePractice } from "@/lib/tutor/realtime/language-practice";
+import { readVoicePrefs, VOICE_PREFS_KEY, writeVoicePrefs, type VoicePrefs } from "@/lib/tutor/realtime/voice-prefs";
+import { lessonRecommendation } from "@/lib/teacher/lesson-recommendation";
 import { loadTeacherCharacter, saveTeacherCharacter, TEACHER_CHARACTER_EVENT } from "@/lib/teacher/character-client";
-import { teacherCharacter, teacherCharacterByVoice } from "@/lib/teacher/characters";
+import { teacherCharacter, teacherCharacterByVoice, type TeacherCharacterId } from "@/lib/teacher/characters";
 import {
   SESSION_BADGE,
   formatElapsed,
@@ -97,9 +99,14 @@ export type RealtimeVoiceBarProps = {
   previousMessages?: readonly { role: "assistant" | "user"; content: string }[];
   conversationId?: string | null;
   prepId?: string | null;
+  lessonAttemptId?: string;
   documentId?: string | null;
   sourceMode?: VoiceSourceMode;
   sourceLabel?: string | null;
+  gradeLevel?: string | null;
+  contextSuggestion?: ReturnType<typeof lessonRecommendation>;
+  onTeacherSaved?: (id: TeacherCharacterId) => void;
+  onSessionTeacher?: (id: TeacherCharacterId) => void;
   teacherFace?: boolean;
   onTranscript: (turn: TranscriptUpdate) => void;
   onEnded: (result: RealtimeEndResult) => void;
@@ -165,7 +172,7 @@ export const IDLE_CONTINUE_LABEL = "Devam et";
 export const IMAGE_LIMIT_TEXT = `Bu görüşmede en çok ${REALTIME_IMAGE_MAX} fotoğraf gönderebilirsin.`;
 export const IMAGE_FAILED_TEXT = "Görsel gönderilemedi. Daha küçük bir fotoğrafla yeniden dene.";
 export const CREDIT_INVITE_TITLE = "Sesli ders için kredin yetmiyor";
-export const CREDIT_INVITE_BODY = `Dakikası ${REALTIME_MINUTE_CREDITS} Kredi; söylediklerin sohbetine kaydedilir.`;
+export const CREDIT_INVITE_BODY = `Dakikası ${REALTIME_MINUTE_CREDITS} Kredi. Metin izninle saklanır.`;
 
 const PAY_HREF = "/pay";
 
@@ -251,6 +258,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [notice, setNotice] = useState<string | null>(null);
   // Ses ayarları bu tarayıcıda (4 Aralık 2026); ses bir sonraki görüşmede, hız ve bas-konuş hemen geçerli.
   const [prefs, setPrefs] = useState<VoicePrefs>(() => readVoicePrefs());
+  const [suggestion] = useState(() => {
+    if (!props.confirmStart) return undefined;
+    return props.contextSuggestion?.teacher ?? (props.sourceMode === "general" ? undefined
+      : lessonRecommendation(props.sourceLabel, props.gradeLevel)?.teacher);
+  });
   const choiceRequest = useRef(0);
   const [selection, setSelection] = useState<"pending" | "ready" | "failed">("pending");
   const [selectionNote, setSelectionNote] = useState<string | null>(null);
@@ -258,7 +270,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [sessionVoice, setSessionVoice] = useState<RealtimeVoiceId>(() => chosenVoice);
   const savePrefs = (next: VoicePrefs) => {
     setPrefs(next);
-    writeVoicePrefs(next);
+    writeVoicePrefs({ ...next, voice: readVoicePrefs().voice });
   };
   // Öğretmen karakteri (10 Aralık 2026): hesaptaki seçim tek kaynak; bu cihazdaki ses ayarı onun yansısı. Açılışta
   // hesaptan tazelenir; Ayarlar'dan ya da başka bir yerden değişince olayla gelir.
@@ -274,14 +286,16 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     window.addEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
     let active = true;
     const request = ++choiceRequest.current;
-    void loadTeacherCharacter().then((id) => {
-      if (active && request === choiceRequest.current) setSelection(id ? "ready" : "failed");
+    void loadTeacherCharacter(suggestion).then((id) => {
+      if (!active || request !== choiceRequest.current) return;
+      if (id) setPrefs(current => ({ ...current, voice: teacherCharacter(id).voice }));
+      setSelection(id ? "ready" : "failed");
     });
     return () => {
       active = false;
       window.removeEventListener(TEACHER_CHARACTER_EVENT, onCharacter);
     };
-  }, [props.lessonVoice]);
+  }, [props.lessonVoice, suggestion]);
 
   const report = (result: RealtimeEndResult, finish = onEnded) => {
     if (reportedRef.current) return;
@@ -293,11 +307,13 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const [call, setCall] = useState<{ lines: CallLines; userIds: string[] }>({ lines: EMPTY_CALL_LINES, userIds: [] });
   // Hediye bittikten sonraki "Devam et" aynı sohbette sürer (kaydedilen konuşmanın kimliği).
   const [continuedConversation, setContinuedConversation] = useState<string | null>(null);
+  const [maxPaidMinutes, setMaxPaidMinutes] = useState(2);
   const [paidContinuation, setPaidContinuation] = useState(false);
   const gift = paidContinuation ? false : (props.gift ?? null);
 
   const [pointedStep, setPointedStep] = useState<string | null>(null);
   const tutor = useRealtimeTutor({
+    maxPaidMinutes: props.confirmStart && !props.lessonVoice ? maxPaidMinutes : undefined,
     pointedStep,
     onDeckRequest: props.onDeckRequest,
     conversationId: continuedConversation ?? props.conversationId ?? null,
@@ -306,9 +322,17 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     sourceMode: props.sourceMode,
     endpoint: props.endpoint,
     deps: props.deps,
+    onSpeechCheck: check => {
+      setSpeechReview(check);
+      setExpanded(false);
+      setTyping(false);
+    },
     onTranscript: (turn) => {
-      if (turn.role === "user" && turn.final && turn.text.trim()) setPointedStep(null);
-      setCall((current) => applyCallUpdate(current.lines, turn, current.userIds));
+      if (turn.final && turn.role === "user" && turn.text.trim()) {
+        setSpeechReview(null);
+        if (!turn.uncertain) setPointedStep(null);
+      }
+      setCall(current => applyCallUpdate(current.lines, turn, current.userIds, pointedStep));
       props.onTranscript(turn);
     },
     onBoardCard: (card) => {
@@ -322,7 +346,10 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       setSelection("ready");
       setSelectionNote("Öğretmen seçimin değişti. Sesi kontrol edip tekrar başla. Kredi düşmedi.");
     } : undefined,
-    onSessionVoice: setSessionVoice,
+    onSessionVoice: (voice) => {
+      setSessionVoice(voice);
+      props.onSessionTeacher?.(teacherCharacterByVoice(voice).id);
+    },
     speed: prefs.speed,
     pushToTalk: prefs.pushToTalk,
     gift,
@@ -335,12 +362,42 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     },
   });
 
+  // Only adapt an unconfigured default. A stored normal speed is also a choice.
+  // Keep this override local to the call and release it when the exercise ends.
+  const automaticSpeed = useRef<number | null>(1);
+  const slowPractice = useMemo(() => {
+    if (process.env.NEXT_PUBLIC_BILGE_LABS !== "on") return false;
+    const practice = languagePractice(call.lines.recent ?? []);
+    return practice?.active && practice.level === "A1";
+  }, [call.lines.recent]);
+  const { speed, setSpeed } = tutor;
+  useEffect(() => {
+    const target = slowPractice ? 0.9 : 1;
+    if (automaticSpeed.current === null || target === automaticSpeed.current) return;
+    if (speed !== automaticSpeed.current) {
+      automaticSpeed.current = null;
+      return;
+    }
+    if (slowPractice) {
+      try {
+        if (window.localStorage.getItem(VOICE_PREFS_KEY) !== null) return;
+      } catch { return; }
+    }
+    automaticSpeed.current = target;
+    setSpeed(target);
+  }, [slowPractice, speed, setSpeed]);
+  const selectSpeed = (value: number) => {
+    automaticSpeed.current = null;
+    setSpeed(value);
+  };
+
   const nativeApp = useNativeApp();
   const narrow = useNarrowScreen();
   const fullscreenCapable = props.fullscreen ?? (nativeApp || narrow);
   const [expanded, setExpanded] = useState(true);
   const [closedBoard, setClosedBoard] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
+  const [speechReview, setSpeechReview] = useState<import("@/lib/learning/speech-confirmation").SpeechCheck | null>(null);
   const [typed, setTyped] = useState("");
   const typeRef = useRef<HTMLInputElement>(null);
 
@@ -376,6 +433,9 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
 
   const settings = props.lessonVoice ? null : (
     <RealtimeVoiceSettings
+      gradeLevel={props.gradeLevel}
+      contextSuggestion={props.contextSuggestion}
+      lessonTitle={props.sourceMode === "general" ? null : props.sourceLabel}
       voice={prefs.voice}
       sessionVoice={tutor.status === "idle" ? prefs.voice : sessionVoice}
       speed={tutor.speed}
@@ -385,12 +445,15 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         savePrefs({ ...prefs, voice });
         setSelection("pending");
         const request = ++choiceRequest.current;
-        void saveTeacherCharacter(teacherCharacterByVoice(voice).id).then((ok) => {
-          if (request === choiceRequest.current) setSelection(ok ? "ready" : "failed");
+        const teacher = teacherCharacterByVoice(voice).id;
+        void saveTeacherCharacter(teacher).then((ok) => {
+          if (request !== choiceRequest.current) return;
+          if (ok) props.onTeacherSaved?.(teacher);
+          setSelection(ok ? "ready" : "failed");
         });
       }}
       onSpeed={(speed) => {
-        tutor.setSpeed(speed);
+        selectSpeed(speed);
         savePrefs({ ...prefs, speed });
       }}
       onPushToTalk={(on) => {
@@ -417,6 +480,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   }, props.onContinueWriting) : undefined;
 
   const restart = (startOptions?: { gift?: boolean | null; conversationId?: string }) => {
+    setSpeechReview(null);
     reportedRef.current = false;
     lastResultRef.current = null;
     setNotice(null);
@@ -501,15 +565,15 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   // Kalan süre: bağlanmadan cüzdanın toplamı, bağlandıktan sonra sunucunun her dakika bildirdiği bakiye.
   const wallet = useSyncExternalStore(subscribeCredits, getCreditState, getCreditState).summary;
   const unlimited = tutor.access === "founder" || wallet?.unlimited === true;
-  const remaining = remainingTalkLabel(
-    remainingTalk({
-      unlimited,
-      credits: tutor.paidMinutes > 0 ? tutor.credits : (tutor.credits ?? wallet?.totalCredits ?? null),
-      paidMinutes: tutor.paidMinutes,
-      elapsedSeconds: tutor.elapsed,
-      minuteSeconds: tutor.minuteSeconds,
-    }),
-  );
+  const timeLeft = remainingTalk({
+    unlimited,
+    credits: tutor.paidMinutes > 0 ? tutor.credits : (tutor.credits ?? wallet?.totalCredits ?? null),
+    paidMinutes: tutor.paidMinutes,
+    elapsedSeconds: tutor.elapsed,
+    minuteSeconds: tutor.minuteSeconds,
+    maxPaidMinutes: props.confirmStart && !props.lessonVoice && tutor.activeBilling ? maxPaidMinutes : undefined,
+  });
+  const remaining = remainingTalkLabel(timeLeft);
   const infoStatus: SessionBadgeStatus | null = tutor.reconnecting
     ? "reconnecting"
     : tutor.researching && tutor.status === "thinking"
@@ -532,14 +596,15 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
   const giftUnavailable = tutor.status === "error" && tutor.problem === "gift_unavailable";
   const balanceForNext = tutor.credits ?? wallet?.totalCredits ?? null;
   const canContinue = unlimited || (balanceForNext !== null && balanceForNext >= REALTIME_MINUTE_CREDITS);
+  const budgetReached = tutor.budgetReached === true;
   const giftPanel =
-    giftEnded || giftUnavailable ? (
-      <div className="cx-call-sheet" role="dialog" aria-modal="true" aria-label={VOICE_GIFT_END_COPY.title} data-gift-end="">
+    giftEnded || giftUnavailable || budgetReached ? (
+      <div className="cx-call-sheet" role="dialog" aria-modal="true" aria-label={budgetReached ? "Kredi sınırı" : VOICE_GIFT_END_COPY.title} data-gift-end="">
         <p className="cx-call-sheet-title">{giftEnded ? VOICE_GIFT_END_COPY.title : (tutor.message ?? "")}</p>
-        <p className="cx-call-sheet-body">{giftEnded ? VOICE_GIFT_END_COPY.body : CREDIT_INVITE_BODY}</p>
+        <p className="cx-call-sheet-body">{budgetReached ? `Devam edersen en fazla ${maxPaidMinutes * REALTIME_MINUTE_CREDITS} kredi daha kullanılır.` : giftEnded ? VOICE_GIFT_END_COPY.body : CREDIT_INVITE_BODY}</p>
         {canContinue ? (
           <button type="button" className="cx-call-sheet-primary" onClick={continuePaid}>
-            {VOICE_GIFT_END_COPY.continueLabel(REALTIME_MINUTE_CREDITS)}
+            {budgetReached ? "Derse devam et" : VOICE_GIFT_END_COPY.continueLabel(REALTIME_MINUTE_CREDITS)}
           </button>
         ) : onUpgrade ? (
           <button type="button" className="cx-call-sheet-primary" onClick={upgrade}>
@@ -561,16 +626,7 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
     tutor.giftEnding ? VOICE_GIFT_ENDING_NOTICE : tutor.lowCredit ? LOW_CREDIT_WARNING : null,
     tutor.idleWarning ? REALTIME_IDLE_WARNING : null,
   ].filter(Boolean).join(" ") || notice || tutor.notice;
-  const remainingMinutes = (() => {
-    const value = remainingTalk({
-      unlimited,
-      credits: tutor.paidMinutes > 0 ? tutor.credits : (tutor.credits ?? wallet?.totalCredits ?? null),
-      paidMinutes: tutor.paidMinutes,
-      elapsedSeconds: tutor.elapsed,
-      minuteSeconds: tutor.minuteSeconds,
-    });
-    return value.kind === "minutes" ? value.minutes : null;
-  })();
+  const remainingMinutes = timeLeft.kind === "minutes" ? timeLeft.minutes : null;
   const clockLine = callClockLine({ elapsed: tutor.elapsed, unlimited, remainingMinutes, giftSeconds: tutor.giftSeconds });
   const callActive =
     tutor.status === "connecting" || tutor.status === "listening" || tutor.status === "thinking" || tutor.status === "speaking";
@@ -596,8 +652,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
         preview={{
           cost: gift ? VOICE_GIFT_BADGE : unlimited ? "Sınırsız" : REALTIME_MINUTE_CREDITS + " kredi / dk",
           detail: props.lessonVoice ? "Yerel prova. Mikrofon yalnız onayınla açılır." :
-            (gift ? "Bittiğinde sana sorulur." : unlimited ? "Kredi düşmez." : "Ücret ilk soruyu gönderince başlar. Düşünürken süre işlemez.") +
+            (gift ? "Bittiğinde sana sorulur." : unlimited ? "Kredi düşmez." : "İlk yanıt hazır olunca ücret başlar. Düşünürken ve beklerken süre işlemez.") +
             (props.onDeckRequest && !unlimited ? ` İstediğin her kart seti ayrıca ${CREDIT_COSTS.flashcards} Kredi.` : ""),
+          budget: gift || unlimited || props.lessonVoice ? undefined : {
+            minutes: maxPaidMinutes, credits: REALTIME_MINUTE_CREDITS, onChange: setMaxPaidMinutes,
+          },
           selection,
           selectionNote,
           onStart: () => restart({ gift }),
@@ -605,10 +664,11 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
       />
     );
   }
-  const showCall = fullscreenCapable && expanded && (callActive || giftEnded || giftUnavailable);
+  const showCall = fullscreenCapable && expanded && (callActive || giftEnded || giftUnavailable || budgetReached);
   const callScreen = showCall ? (
     <RealtimeCallScreen
-      tutor={tutor}
+      prepId={props.prepId} lessonAttemptId={props.lessonAttemptId}
+      tutor={{...tutor, setSpeed:selectSpeed}}
       characterName={teacherCharacterByVoice(sessionVoice).name}
       sourceLabel={props.sourceLabel}
       teacherFace={props.teacherFace}
@@ -659,6 +719,23 @@ export function RealtimeVoiceBar(props: RealtimeVoiceBarProps) {
 
       <div className="cx-rv-panel">
         {giftPanel && !showCall ? giftPanel : null}
+        {speechReview && live && !typing ? (
+          <>
+            <p className="cx-rv-notice" role="status">Bunu mu söyledin?</p>
+            <form className="cx-rv-type" onSubmit={event => {
+              event.preventDefault();
+              const part = speechReview.fragment.trim();
+              if (part && tutor.sendText(speechReview.before + part + speechReview.after)) setSpeechReview(null);
+            }}>
+              <input className="cx-rv-type-input" aria-label="Duyduğum kısmı düzelt" value={speechReview.fragment}
+                onChange={event => setSpeechReview({ ...speechReview, fragment: event.target.value })}
+                onFocus={event => event.target.select()} maxLength={1200} enterKeyHint="send" />
+              <button type="submit" className="cx-rv-icon cx-glass" aria-label="Onayla" disabled={!speechReview.fragment.trim()}>
+                <SendHorizontal aria-hidden="true" />
+              </button>
+            </form>
+          </>
+        ) : null}
         {typing && live ? (
           <form
             className="cx-rv-type"

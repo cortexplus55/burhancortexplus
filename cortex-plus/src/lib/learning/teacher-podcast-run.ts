@@ -14,7 +14,8 @@ import {
   withStudentProfile,
   type OptionCount,
 } from "@/lib/learning/student-pedagogy";
-import { commitCredits, creditShortfallExtras, recordUsage, type CreditShortfall, type UsageCode, refundCredits, refusalCode, reserveCredits } from "@/lib/credits/service";
+import { releasePodcastCredits, type PodcastSettlement } from "@/lib/learning/podcast-settlement";
+import { commitCredits, creditShortfallExtras, type CreditShortfall, type UsageCode, refusalCode, reserveCredits } from "@/lib/credits/service";
 import {
   balanceKerem,
   keremShare,
@@ -40,7 +41,8 @@ import {
   podcastCheckSource,
 } from "@/lib/learning/podcast-check";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
-import { billedModel, fastTier } from "@/lib/learning/teacher-tier";
+import { teacherCompletion } from "./teacher-usage";
+import { fastTier } from "@/lib/learning/teacher-tier";
 import { QUIZ_FIX_DEADLINE_MS, teacherQuizLoop } from "@/lib/learning/teacher-quiz-run";
 import { balanceQuizQuestions } from "@/lib/learning/option-balance";
 import { dropTemplateClones } from "@/lib/learning/anti-clone";
@@ -392,7 +394,7 @@ export type TeacherPodcastOutcome =
        */
       checkLater?: () => Promise<QuizQuestion[]>;
     }
-  | { ok: false; status: number; error: string; reasons: string[]; credit?: Partial<CreditShortfall> };
+  | { ok: false; status: number; error: string; reasons: string[]; settlement?: PodcastSettlement; credit?: Partial<CreditShortfall> };
 
 /** Kredi bir kez ayrılır; podcast sorunsuz çıkarsa kesinleşir, çıkmazsa iade. */
 async function runTeacherPodcastInner(
@@ -401,6 +403,9 @@ async function runTeacherPodcastInner(
     userId: string;
     actionCode: ActionCode;
     idempotencyKey: string;
+    /** Arka plan işini bu üretimin kesintisine bağlar. Ücret anahtarı değişmez. */
+    creditAttempt?: string;
+    approvedCredits?: number;
     startedAt?: number;
     /** false: önceden yazım (18 Ekim 2026); kredi ayrılmaz, öğrenci açınca düşer. */
     charge?: boolean;
@@ -419,6 +424,8 @@ async function runTeacherPodcastInner(
      * bitince gösteriyor; yayımı beklettiği 13-15 sn (canlı model, dört konu) boşa bekleme. Sonuç `checkLater`.
      */
     deferListeningCheck?: boolean;
+    /** Persist the listenable episode before committing. A failed write must release the reservation. */
+    saveEpisode?: (episode: PodcastEpisode) => Promise<void>;
   },
 ): Promise<TeacherPodcastOutcome> {
   if (!env.OPENAI_API_KEY) return { ok: false, status: 503, error: "generation_failed", reasons: ["no_api_key"] };
@@ -429,56 +436,55 @@ async function runTeacherPodcastInner(
   const free = input.charge === false || shared !== null;
   const reservation = free
     ? ({ ok: true, reservationId: null } as const)
-    : await reserveCredits(service, input.userId, input.actionCode, input.idempotencyKey);
+    : await reserveCredits(service, input.userId, input.actionCode, input.idempotencyKey, 1, {
+        ...(input.approvedCredits !== undefined ? { approvedCredits: input.approvedCredits } : {}),
+        metadata: input.creditAttempt ? { podcast_attempt: input.creditAttempt } : undefined,
+      });
   if (!reservation.ok) {
     return {
       ok: false,
       status: reservation.reason === "insufficient_credits" ? 402 : 409,
       error: refusalCode(reservation),
+      settlement: reservation.reason === "insufficient_credits" || reservation.reason === "price_changed" ? "not_charged" : "pending",
       reasons: [],
       credit: creditShortfallExtras(reservation),
     };
   }
-  const started = input.startedAt ?? Date.now();
-  const model = contentModel();
-  const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: 120_000, maxRetries: 1 });
   let calls = 0;
-  // Öğrenci bekliyor (önceden hazır podcast yok): hızlı işlem.
-  // Hızlı işlem yalnız Plus/Sigma ve kurucuya (19 Ekim 2026, `fast-access.ts`).
-  const profileLoad = studentPedagogyBlock(service, input.userId, "podcast", { prepTitle: input.prepTitle ?? null, subject: [input.prepTitle, input.topicLabel].filter(Boolean).join(" ") || null });
-  const optionCountLoad = studentOptionCount(service, input.userId, input.prepTitle);
-  const tier = fastTier(!free && (await fastAllowedFor(service, input.userId)));
-  const profile = shared ? "" : await profileLoad;
-  const makeAsk = (served: ReturnType<typeof fastTier>): AskJson => async (system, user, role) => {
-    calls += 1;
-    const response = await openai.chat.completions.create({
-      model,
-      response_format: { type: "json_object" },
-      ...served,
-      // 19 Ekim 2026: özet podcast 126 sn sürdü. Testteki gibi yazar ve düzeltme düşük düşünmeyle;
-      // her satırı kaynağa karşı okuyan denetçi varsayılanda kalır.
-      // Senarist taslağı orta düşünmeyle (23 Ekim 2026, yirmi beşinci ölçüm: öğrenci gözü 63,5 → 65; yoğun sıralar azaldı).
-      ...(role === "verify" ? {} : reasoningEffortFor(model, role === "script" ? "medium" : "low")),
-      messages: [
-        { role: "system", content: withStudentProfile(system, profile) },
-        { role: "user", content: user },
-      ],
-    });
-    await recordUsage(service, {
-      userId: input.userId,
-      actionCode: shared ?? (free ? "CONTENT_PREFETCH" : input.actionCode),
-      model: billedModel(model, response.service_tier),
-      tokensIn: response.usage?.prompt_tokens ?? 0,
-      tokensOut: response.usage?.completion_tokens ?? 0,
-      reservationId: reservation.reservationId,
-    }).catch(() => undefined);
-    return parseModelJson(response.choices[0]?.message?.content ?? "");
-  };
-  const ask = makeAsk(tier);
-  // Öğrenci bekliyor (önceden yazım değil): düzeltmeden sonraki denetim yalnız değişen satırlara.
-  const loopOptions = { urgent: !free };
-
   try {
+    const started = input.startedAt ?? Date.now();
+    const model = contentModel();
+    const openai = openaiClient({ apiKey: env.OPENAI_API_KEY, timeout: 120_000, maxRetries: 1 });
+    // Öğrenci bekliyor (önceden hazır podcast yok): hızlı işlem.
+    // Hızlı işlem yalnız Plus/Sigma ve kurucuya (19 Ekim 2026, `fast-access.ts`).
+    const profileLoad = studentPedagogyBlock(service, input.userId, "podcast", { prepTitle: input.prepTitle ?? null, subject: [input.prepTitle, input.topicLabel].filter(Boolean).join(" ") || null });
+    const optionCountLoad = studentOptionCount(service, input.userId, input.prepTitle);
+    const tier = fastTier(!free && (await fastAllowedFor(service, input.userId)));
+    const profile = shared ? "" : await profileLoad;
+    const makeAsk = (served: ReturnType<typeof fastTier>): AskJson => async (system, user, role) => {
+      calls += 1;
+      const response = await teacherCompletion(service, {
+        userId: input.userId, actionCode: shared ?? (free ? "CONTENT_PREFETCH" : input.actionCode),
+        operation: input.idempotencyKey, model, reservationId: reservation.reservationId, attempt: calls,
+      }, openai.chat.completions.create({
+        model,
+        response_format: { type: "json_object" },
+        ...served,
+        // 19 Ekim 2026: özet podcast 126 sn sürdü. Testteki gibi yazar ve düzeltme düşük düşünmeyle;
+        // her satırı kaynağa karşı okuyan denetçi varsayılanda kalır.
+        // Senarist taslağı orta düşünmeyle (23 Ekim 2026, yirmi beşinci ölçüm: öğrenci gözü 63,5 → 65; yoğun sıralar azaldı).
+        ...(role === "verify" ? {} : reasoningEffortFor(model, role === "script" ? "medium" : "low")),
+        messages: [
+          { role: "system", content: withStudentProfile(system, profile) },
+          { role: "user", content: user },
+        ],
+      }));
+      return parseModelJson(response.choices[0]?.message?.content ?? "");
+    };
+    const ask = makeAsk(tier);
+    // Öğrenci bekliyor (önceden yazım değil): düzeltmeden sonraki denetim yalnız değişen satırlara.
+    const loopOptions = { urgent: !free };
+
     let loop: PodcastLoopResult;
     try {
       loop = await teacherPodcastLoop(ask, input, started, loopOptions);
@@ -511,8 +517,8 @@ async function runTeacherPodcastInner(
       ms: Date.now() - started,
     });
     if (!loop.episode || loop.problems.length) {
-      if (reservation.reservationId) await refundCredits(service, reservation.reservationId).catch(() => undefined);
       return {
+        settlement: await releasePodcastCredits(service, input.userId, reservation.reservationId, input.creditAttempt),
         ok: false,
         status: 503,
         error: "generation_failed",
@@ -531,6 +537,7 @@ async function runTeacherPodcastInner(
       });
     }
     const checkInput = { ...input, optionCount: await optionCountLoad };
+    if (input.saveEpisode) await input.saveEpisode(episode);
     if (input.deferListeningCheck && input.listeningCheck === true) {
       // Yayımdan sonra, normal işlemde (öğrenci artık dinliyor, beklemiyor); kullanım yine bu ayrılışa yazılır.
       if (reservation.reservationId) await commitCredits(service, reservation.reservationId);
@@ -544,13 +551,13 @@ async function runTeacherPodcastInner(
     if (reservation.reservationId) await commitCredits(service, reservation.reservationId);
     return { ok: true, episode, check, calls, ms: Date.now() - started };
   } catch (error) {
-    if (reservation.reservationId) await refundCredits(service, reservation.reservationId).catch(() => undefined);
+    const settlement = await releasePodcastCredits(service, input.userId, reservation.reservationId, input.creditAttempt);
     console.error("teacher_podcast_failed", {
       topic: logTopic(input.topicLabel),
       calls,
       cause: error instanceof Error ? error.message.slice(0, 200) : "unknown",
     });
-    return { ok: false, status: 503, error: "generation_failed", reasons: ["model_error"] };
+    return { ok: false, status: 503, error: "generation_failed", settlement, reasons: ["model_error"] };
   }
 }
 

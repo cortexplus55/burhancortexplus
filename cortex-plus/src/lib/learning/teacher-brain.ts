@@ -1758,7 +1758,7 @@ export function reviewItemProblems(check: ReviewCheck & { review?: StoredReview 
   // Açıklamanın vardığı değer anahtarın şıkkında değil (29 Ekim 2026, Paket H): çalışma anı kabulü de bu listeyi
   // okur; anahtarı açıklamasıyla çelişen ikinci soru reddedilir, yedek zincir çalışır.
   if (check.type === "mcq") {
-    const mismatch = explanationAnswerMismatch({ options, keyed: [review.answerIndex], explanation: review.explanation });
+    const mismatch = explanationAnswerMismatch({ prompt: review.prompt, options, keyed: [review.answerIndex], explanation: review.explanation });
     if (mismatch) {
       const evidence =
         mismatch.reason === "rationale"

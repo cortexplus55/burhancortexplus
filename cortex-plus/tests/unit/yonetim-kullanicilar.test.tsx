@@ -102,7 +102,7 @@ describe("kalıcı silme ekranı", () => {
     render(<UserContentDelete userId={USER} preps={preps} documents={documents} canDelete />);
     fireEvent.click(screen.getByLabelText("notlar.pdf seç"));
     fireEvent.click(screen.getByText("Seçilen 1 belgeyi sil"));
-    expect(screen.getByRole("alertdialog").textContent).toContain("Bu belgelerle kurulmuş şu hazırlıklar da silinir: Fizik Vize");
+    expect(screen.getByRole("alertdialog").textContent).toContain("Şu hazırlıklar korunur: Fizik Vize");
   });
 });
 

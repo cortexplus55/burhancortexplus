@@ -99,3 +99,22 @@ describe("Ders defteri ve hafıza", () => {
     expect(request.mock.calls.at(-1)?.[1].body).toBe("null");
   });
 });
+
+it.each([
+  ["Kısa anlatma", ""],
+  ["Adım adım anlatma.", ""],
+  ["Çizerek anlatmadan açıkla.", ""],
+  ["Örnek verme.", ""],
+  ["Örnek istemiyorum.", ""],
+  ["Kısa cevap istemiyorum.", ""],
+  ["Kesirleri kısaca anlat.", "kısa"],
+  ["Kesirleri özetle.", "kısa"],
+  ["Kısa anlatma, örnek ver.", "somut bir örnek"],
+  ["Örnek verme, adım adım anlat.", "adım adım"],
+  ["Adım adım değil, çizerek anlat.", "şekillere"],
+  ["Örnek ver, yok vazgeçtim, örnek verme.", ""],
+])("K061 · son anlatım isteği önceki tercihten önceliklidir · %s", (line, expected) => {
+  const hint = styleHint({ style: "auto", resume: true }, ["Örnek ver.", line]);
+  if (expected) expect(hint).toContain(expected);
+  else expect(hint).toBe("");
+});

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { PencilLine } from "lucide-react";
 
-type Pen = "white" | "blue" | "red" | "erase";
+import { MAX_SKETCH, pens, pointCode, sketchLines, type Pen } from "@/lib/learning/mock-exam/sketch";
 
 const COLORS: Record<Exclude<Pen, "erase">, string> = {
   white: "#f5f5f5",
@@ -11,80 +11,111 @@ const COLORS: Record<Exclude<Pen, "erase">, string> = {
   red: "#ff6b6b",
 };
 
-/** Soru sırasında karalama. Sunucuya gitmez, kredi düşmez. */
-export function ScratchPad({ aside = null }: { aside?: ReactNode } = {}) {
+function ink(ctx: CanvasRenderingContext2D, pen: Pen) {
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.globalCompositeOperation = pen === "erase" ? "destination-out" : "source-over";
+  ctx.lineWidth = pen === "erase" ? 18 : 2.5;
+  if (pen !== "erase") ctx.strokeStyle = COLORS[pen];
+}
+
+function redraw(canvas: HTMLCanvasElement, drawing: string) {
+  const width = canvas.clientWidth || 320;
+  const height = 160;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.floor(width * ratio);
+  canvas.height = Math.floor(height * ratio);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  for (const line of sketchLines(drawing, width, height)) {
+    ink(ctx, line.pen);
+    ctx.beginPath();
+    for (const [i, point] of line.points.entries()) {
+      if (i === 0) ctx.moveTo(point.x, point.y);
+      ctx.lineTo(point.x, point.y);
+    }
+    ctx.stroke();
+  }
+}
+
+/** Yalnız deneme ekranı kendi taslağına taşır. Puanlama ve model girdisine gönderilmez. */
+export function ScratchPad({ aside = null, value, onDrawing }: {
+  aside?: ReactNode;
+  value?: string;
+  onDrawing?: (next: string) => boolean;
+} = {}) {
   const [open, setOpen] = useState(false);
   const [pen, setPen] = useState<Pen>("white");
+  const [local, setLocal] = useState("");
+  const [full, setFull] = useState(false);
+  const saved = value ?? local;
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const drawing = useRef(false);
+  const active = useRef<{ id: number; line: string } | null>(null);
 
   useEffect(() => {
-    if (!open) return;
     const canvas = canvasRef.current;
-    if (!canvas || canvas.dataset.ready === "1") return;
-    const width = canvas.clientWidth || 320;
-    const height = 160;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.floor(width * ratio);
-    canvas.height = Math.floor(height * ratio);
-    canvas.dataset.ready = "1";
-    const ctx = canvas.getContext("2d");
-    if (ctx) ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  }, [open]);
+    if (!open || !canvas) return;
+    const paint = () => {
+      if (!active.current) redraw(canvas, saved);
+    };
+    paint();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(paint);
+      observer.observe(canvas);
+      return () => observer.disconnect();
+    }
+  }, [open, saved]);
 
   function point(event: ReactPointerEvent<HTMLCanvasElement>) {
-    const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    return { x, y, code: pointCode(x, y, rect.width, rect.height) };
   }
 
   function down(event: ReactPointerEvent<HTMLCanvasElement>) {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    drawing.current = true;
+    const canvas = event.currentTarget;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || active.current) return;
     canvas.setPointerCapture(event.pointerId);
     const start = point(event);
+    active.current = { id: event.pointerId, line: String(pens.indexOf(pen)) + start.code };
+    ink(ctx, pen);
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
+    ctx.lineTo(start.x, start.y);
+    ctx.stroke();
   }
 
   function move(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (!drawing.current) return;
-    const ctx = canvasRef.current?.getContext("2d");
-    if (!ctx) return;
+    if (active.current?.id !== event.pointerId) return;
+    const ctx = event.currentTarget.getContext("2d");
+    if (!ctx || active.current.line.length > MAX_SKETCH) return;
     const next = point(event);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    if (pen === "erase") {
-      ctx.globalCompositeOperation = "destination-out";
-      ctx.lineWidth = 18;
-    } else {
-      ctx.globalCompositeOperation = "source-over";
-      ctx.strokeStyle = COLORS[pen];
-      ctx.lineWidth = 2.5;
-    }
+    if (active.current.line.endsWith(next.code)) return;
+    active.current.line += next.code;
     ctx.lineTo(next.x, next.y);
     ctx.stroke();
   }
 
-  function up(event: ReactPointerEvent<HTMLCanvasElement>) {
-    drawing.current = false;
-    const canvas = canvasRef.current;
-    if (canvas?.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  function change(next: string) {
+    if (next.length > MAX_SKETCH || onDrawing?.(next) === false) {
+      setFull(true);
+      if (canvasRef.current) redraw(canvasRef.current, saved);
+      return;
+    }
+    setFull(false);
+    if (!onDrawing) setLocal(next);
   }
 
-  function clear() {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const ratio = window.devicePixelRatio || 1;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.restore();
+  function up(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (active.current?.id !== event.pointerId) return;
+    const line = active.current.line;
+    active.current = null;
+    const canvas = event.currentTarget;
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    change(saved ? saved + "." + line : line);
   }
 
   return (
@@ -120,10 +151,11 @@ export function ScratchPad({ aside = null }: { aside?: ReactNode } = {}) {
                 {label}
               </button>
             ))}
-            <button type="button" className="cp-scratch-tool" onClick={clear}>
+            <button type="button" className="cp-scratch-tool" onClick={() => change("")}>
               Temizle
             </button>
           </div>
+          {full && <p role="status" className="mb-2 text-sm">Tahta doldu. Çizime devam etmek için tahtayı temizle.</p>}
           <canvas
             ref={canvasRef}
             aria-label="İşlem tahtası"
@@ -134,6 +166,7 @@ export function ScratchPad({ aside = null }: { aside?: ReactNode } = {}) {
             onPointerUp={up}
             onPointerCancel={up}
           />
+          {onDrawing && <p className="mt-2 text-xs text-[color:var(--cp-muted)]">Çizimlerin deneme bitene kadar yanıtlarınla kaydedilir.</p>}
         </div>
       ) : null}
     </div>

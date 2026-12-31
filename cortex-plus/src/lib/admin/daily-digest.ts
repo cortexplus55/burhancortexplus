@@ -1,4 +1,6 @@
+import { marginLabel } from "@/lib/admin/margin-label";
 import "server-only";
+import { readDailyBalance, type DailyBalance } from "@/lib/admin/daily-operations";
 import { SUPPORT_SLA } from "@/lib/support/sla";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { auditLog } from "@/lib/audit";
@@ -22,9 +24,9 @@ import {
   ödeme, üretim hatası, takılı üretim. Vercel Hobby iki cron'a izin verdiği için ayrı bir
   cron yok; özet 06:00 UTC'deki (09:00 TRT) `subscription-renewal` turunun sonunda gider.
 
-  Aynı gün iki kez gitmesin diye gönderim `audit_logs`'a yazılır (`ops.daily_digest`,
-  entity_id = TRT günü); cron yeniden tetiklense bile ikinci posta çıkmaz. Yönetici
-  panelindeki "Özeti şimdi gönder" `force` ile bu kilidi aşar.
+  Cron, gönderimden önce TRT günü için tek bir hak ayırır. Başarılı gönderim ayrıca
+  `ops.daily_digest` olarak kaydedilir. Yanıt kaybolursa otomatik tekrar yapılmaz.
+  Yönetici panelindeki "Özeti şimdi gönder" `force` ile bu kilidi aşar.
 
   Alıcı tek operasyon adresi; `ADMIN_DIGEST_EMAIL` ile değişir, `off` yazılırsa gönderilmez.
   Posta ne öğrenci adı ne e-posta taşır — yalnız sayılar.
@@ -56,6 +58,7 @@ export type DailyDigest = {
   database?: DatabaseSize | null;
   /** Penceredeki OpenAI gideri (31 Ekim 2026); ölçülemezse null. */
   aiSpend?: AiSpend | null;
+  balance?: DailyBalance;
 };
 
 /** TRT gününün anahtarı: `2026-10-18`. */
@@ -99,16 +102,17 @@ export async function collectDailyDigest(
   options: { now?: Date; windowMs?: number } = {},
 ): Promise<DailyDigest> {
   const now = options.now ?? new Date();
+  const until = now.toISOString();
   const since = new Date(now.getTime() - (options.windowMs ?? DIGEST_WINDOW_MS)).toISOString();
 
   // Destek sözü (plan 4.9, 24 saat): pencerede gelen talepler ve süresi geçmiş açık talepler.
   const slaCutoff = new Date(now.getTime() - SUPPORT_SLA.hours * 3_600_000).toISOString();
   const [signups, payments, failures, stuck, supportOpened, supportOverdue] = await Promise.all([
-    service.from("profiles").select("id", { count: "exact", head: true }).gte("created_at", since),
-    service.from("payments").select("amount_try, status").gte("created_at", since).limit(2000),
-    service.from("lesson_generation_failures").select("reason").gte("created_at", since).limit(5000),
+    service.from("profiles").select("id", { count: "exact", head: true }).gte("created_at", since).lte("created_at", until),
+    service.from("payments").select("amount_try, status").gte("created_at", since).lte("created_at", until).limit(2000),
+    service.from("lesson_generation_failures").select("reason").gte("created_at", since).lte("created_at", until).limit(5000),
     listStuckGenerations(service, { now: now.getTime(), limit: 50 }),
-    service.from("support_requests").select("id", { count: "exact", head: true }).gte("created_at", since),
+    service.from("support_requests").select("id", { count: "exact", head: true }).gte("created_at", since).lte("created_at", until),
     service
       .from("support_requests")
       .select("id", { count: "exact", head: true })
@@ -116,7 +120,8 @@ export async function collectDailyDigest(
       .lt("created_at", slaCutoff),
   ]);
   // Göstergeler göçten önce de özeti düşürmesin (ops-gauges.ts).
-  const [database, aiSpend] = await Promise.all([
+  const [balance, database, aiSpend] = await Promise.all([
+    readDailyBalance(service, now),
     readDatabaseSize(service).catch(() => null),
     readAiSpend(service, since).catch(() => null),
   ]);
@@ -155,11 +160,13 @@ export async function collectDailyDigest(
     support: { opened: supportOpened.count ?? 0, overdue: supportOverdue.count ?? 0 },
     database,
     aiSpend,
+    balance,
   };
 }
 
 export function digestNeedsAttention(digest: DailyDigest): boolean {
   return (
+    digest.balance?.low === true ||
     digest.failures.total > 0 ||
     digest.stuck > 0 ||
     digest.payments.failed > 0 ||
@@ -186,6 +193,14 @@ export function renderDailyDigest(
   const window = `${timeLabel(digest.from)} – ${timeLabel(digest.to)} (TRT)`;
 
   const lines: { label: string; value: string }[] = [
+    ...(digest.balance ? [{
+      label: "Bugün 00.00’dan itibaren (TRT)",
+      value: digest.balance.profit == null || digest.balance.cost == null
+        ? "Tahsilat veya onaylı toplam gider eksik. Net marj hesaplanmadı."
+        : `Gider ${formatTry(digest.balance.cost)} · Net kâr ${formatTry(digest.balance.profit)}` +
+          (digest.balance.margin == null ? "" : ` · Net marj ${marginLabel(digest.balance.margin)}`) +
+          (digest.balance.low ? " · %25 altında. Gider dağılımını /admin/maliyetler üzerinden incele." : ""),
+    }] : []),
     { label: "Yeni kayıt", value: String(digest.signups) },
     {
       label: "Ödeme",
@@ -298,7 +313,7 @@ export function renderDailyDigest(
 
 export type DigestSendResult =
   | { ok: true; to: string; digest: DailyDigest }
-  | { ok: false; reason: "disabled" | "already_sent" | "send_failed"; detail?: string };
+  | { ok: false; reason: "disabled" | "already_sent" | "already_claimed" | "send_failed"; detail?: string };
 
 export async function sendDailyDigest(
   service: SupabaseClient,
@@ -316,20 +331,19 @@ export async function sendDailyDigest(
   if (!to) return { ok: false, reason: "disabled" };
 
   const dayKey = digestDayKey(now);
-  if (!options.force) {
-    const { data: sentBefore } = await service
-      .from("audit_logs")
-      .select("id")
-      .eq("action", DIGEST_AUDIT_ACTION)
-      .eq("entity_id", dayKey)
-      .limit(1)
-      .maybeSingle();
-    if (sentBefore) return { ok: false, reason: "already_sent" };
-  }
-
   const digest = await collectDailyDigest(service, { now });
   const mail = renderDailyDigest(digest);
-  const result = await (options.send ?? sendEmail)({ to, ...mail });
+  if (!options.force) {
+    // Hazırlık hatası hakkı tüketmesin. Doğrulanamayan hakla e-posta çıkarma.
+    const { data, error } = await service.rpc("claim_daily_digest", { p_day: dayKey });
+    if (!error && (data === "already_sent" || data === "already_claimed")) return { ok: false, reason: data };
+    if (error || data !== "claimed") return { ok: false, reason: "send_failed", detail: "digest_claim_failed" };
+  }
+
+  const result = await (options.send ?? sendEmail)({
+    to, ...mail,
+    ...(options.force ? {} : { idempotencyKey: `ops-daily-digest-${dayKey}`, singleProvider: true }),
+  });
   if (!result.ok) return { ok: false, reason: "send_failed", detail: result.reason };
 
   await auditLog(service, {

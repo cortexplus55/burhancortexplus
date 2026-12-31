@@ -1,5 +1,6 @@
 "use client";
 
+import { forgetInterruptedLesson, interruptedLesson, watchLessonCredits } from "@/lib/learning/interrupted-lesson";
 import { studioScreen } from "@/lib/studio-screen";
 import { splitTargetTime, stripOptionLetters } from "@/lib/learning/option-text";
 import { feedback } from "@/lib/feedback/feedback";
@@ -68,6 +69,7 @@ import type {
   LessonCheckAnswer,
   PublicSectionCheck,
 } from "@/lib/learning/lesson-play";
+import { lessonRequest } from "@/lib/learning/turn-intent";
 import { gradeSectionCheck, planLine, publicLessonV2Schema } from "@/lib/learning/lesson-play";
 import type { PublicLessonBlock, PublicLessonV3 } from "@/lib/learning/lesson-play-v3";
 import {
@@ -900,6 +902,7 @@ function progressLabel(
 
 /** Yol dersinin önsöz ve kapanış ayarı (`lesson.tsx` verir). */
 export type LessonBriefOptions = {
+  opener?: ReactNode;
   /** true: önsöz ilk ekran. false: ders daha önce başlanmış; önsöz yalnız "Ders özeti" ile açılır. */
   autoOpen: boolean;
   /** Etkin anlatım düzeyi ("Temel"); yoksa rozet çizilmez. */
@@ -914,6 +917,8 @@ export type LessonBriefOptions = {
 export type LiveNotebookOptions = {
   /** true: adım bu oturumda ilk girişte kendiliğinden yazılır. false: ders başlanmış; metin tam açık gelir. */
   autoplay: boolean;
+  /** Sınavsız PDF, yazımı oynatmadan da yeni mobil dersin kâğıdını kullanır. */
+  preferPaper?: boolean;
 };
 
 /**
@@ -1228,7 +1233,7 @@ export function ExamLessonSteps({
   const view = useMemo(() => v3ToV2(play as LessonV3), [play]);
   // Konu başı ve sonu (28 Kasım 2026): dersin kendi verisinden; yazım sürerken gelecek kavramların adı hedef olur.
   const briefOn = Boolean(brief);
-  const [position] = useState(() => building ? null : readPosition(positionKey));
+  const [position] = useState<LessonPosition | null>(() => building || !positionKey ? null : readPosition(positionKey) ?? interruptedLesson(positionKey));
   const briefAuto = position?.preface ?? brief?.autoOpen ?? false;
   const briefData = useMemo((): LessonBrief | null => {
     if (!briefOn) return null;
@@ -1352,7 +1357,7 @@ export function ExamLessonSteps({
   const reduceMotion = useReducedMotion();
   // Canlı Defter (28 Kasım 2026): tercihler hep okunur (kanca sırası sabit), yalnız canlı modda kullanılır.
   const liveOn = Boolean(live);
-  const livePrefs = useLivePrefs(live?.autoplay);
+  const livePrefs = useLivePrefs(live?.preferPaper ?? live?.autoplay);
   const night = liveOn && livePrefs.look === "gece";
   const liveScopeRef = useRef<HTMLDivElement | null>(null);
   useStepEnter(() => [liveScopeRef.current], index, stepMotion);
@@ -1436,7 +1441,7 @@ export function ExamLessonSteps({
   }, [base, missed, view, language, serverRetries, waitingStep, upcoming]);
 
   useEffect(() => {
-    if (!positionKey || grading || !steps.length) return;
+    if (!positionKey || !steps.length) return;
     if (building) {
       // Önizlemenin sıra numarası son sürümde değişebilir. Yanıt veya not taşıma.
       try {
@@ -1451,13 +1456,16 @@ export function ExamLessonSteps({
     }
     const snapshot: LessonPosition = {
       index, readingOpener, preface: briefAuto, revisit, missed, lessonAnswers, retryAnswers, serverRetries, picked, written, solutionShown,
-      gradeResult: revealed && !ungradable ? gradeResult : null,
+      gradeResult: revealed && !grading && !ungradable ? gradeResult : null,
     };
     try {
       sessionStorage.setItem(positionKey, JSON.stringify(snapshot));
       sessionStorage.removeItem(positionKey + ":opener");
     } catch { /* Gizli sekmede depolama kapalı olabilir. */ }
-  }, [positionKey, building, grading, steps.length, index, readingOpener, briefAuto, revisit, missed, lessonAnswers, retryAnswers,
+    // Üretilen tekrar sorusunun şıkları ana sorunun şıklarıyla aynı sırada olmayabilir.
+    if (index >= base.length) return forgetInterruptedLesson(positionKey);
+    return watchLessonCredits(positionKey, snapshot);
+  }, [positionKey, building, grading, steps.length, base.length, index, readingOpener, briefAuto, revisit, missed, lessonAnswers, retryAnswers,
       serverRetries, picked, written, solutionShown, revealed, ungradable, gradeResult]);
 
   const counter = lessonStepCounter({ index, writtenSteps: base.length, building, lockedTotal: lockedTotalRef.current });
@@ -1473,6 +1481,12 @@ export function ExamLessonSteps({
     () => onRevisit && !guided && !building ? lessonRevisit(play, revisit) : [],
     [onRevisit, guided, building, play, revisit],
   );
+  function markUncertain(sectionIndex: number) {
+    setRevisit(previous => {
+      const mark = previous[sectionIndex];
+      return mark?.status === "correct" ? { ...previous, [sectionIndex]: { ...mark, uncertain: true } } : previous;
+    });
+  }
   // Canlı Defter: anlatım ve kapanış adımları yazılır; önsöz, tekrar kapısı ve bekleme kartı yazılmaz.
   const liveTypeable = liveOn && (step.kind === "section" || step.kind === "summary");
   // Yeni sayfayı yazım kancasından önce hizala. Bekleme kartı aynı sıra numarasında
@@ -1573,6 +1587,11 @@ export function ExamLessonSteps({
         : picked != null && answerIndex != null && picked === answerIndex),
   );
   const hasVerdict = Boolean(check && revealed && !ungradable && (gradeResult || answerIndex != null));
+  const repair = step.kind === "section" && hasVerdict && !correct && !gradeResult?.unmeasured
+    ? gradeResult?.repairExample : undefined;
+  const canSkip = mustAnswer && !guided && !building && !!onFinish && !!onRevisit && !grading && !advancing &&
+    ((step.kind === "section" && !lessonAnswers[step.sectionIndex]) ||
+      (step.kind === "retry" && !retryAnswers[step.sectionIndex]));
 
   function resetAnswer() {
     pendingGrade.current = null;
@@ -1587,6 +1606,7 @@ export function ExamLessonSteps({
   }
 
   function go(nextIndex: number) {
+    if (positionKey) forgetInterruptedLesson(positionKey);
     setReadingOpener(false);
     setIndex(nextIndex);
     resetAnswer();
@@ -1711,6 +1731,10 @@ export function ExamLessonSteps({
 
   async function submitCheck(answer: LessonCheckAnswer) {
     if (!check || revealed || grading || pendingGrade.current) return;
+    if (canSkip && answer.text) {
+      const request = lessonRequest(answer.text);
+      if (request === "skip" || request === "listen") return next();
+    }
     const sectionIndex =
       step.kind === "section"
         ? step.sectionIndex
@@ -1734,6 +1758,9 @@ export function ExamLessonSteps({
     if (gradeCheck && sectionIndex >= 0) {
       const request = Symbol();
       pendingGrade.current = request;
+      // Yanıt gelmeden kredi penceresine geçilebilir. Seçim yalnız bu oturumun taslağıdır.
+      // Not, yanlış ve bitirme kaydı ancak sunucu değerlendirdikten sonra yazılır.
+      if (typeof answer.pick === "number") setPicked(answer.pick);
       setGrading(true);
       setUngradable(false);
       setGradeResult(null);
@@ -1751,7 +1778,6 @@ export function ExamLessonSteps({
         if (result.correct) feedback("correct");
         else if (!result.half) feedback("wrong");
         setRevealed(true);
-        if (typeof answer.pick === "number") setPicked(answer.pick);
         if (result.retryCheck && step.kind === "section") {
           setServerRetries((prev) => ({ ...prev, [String(sectionIndex)]: result.retryCheck! }));
         }
@@ -1813,7 +1839,8 @@ export function ExamLessonSteps({
     <a className="als-icon" href={closeHref} aria-label="Dersi kapat"><X className="h-4 w-4" aria-hidden /></a>
   ) :
     onClose || closeHref ? (
-      <button type="button" className="als-icon" onClick={requestClose} aria-label="Dersi kapat">
+      <button type="button" className="als-icon" onClick={requestClose} aria-label="Dersi kapat"
+        title={canSkip ? "Soruyu geç veya dersten çık" : undefined} aria-haspopup="dialog">
         <X className="h-4 w-4" aria-hidden />
       </button>
     ) : null;
@@ -1888,6 +1915,7 @@ export function ExamLessonSteps({
           {voice.controls}
           {!guided && <p
             className="als-stars"
+            role="img"
             title={`Dersi bitirince ${lessonStars} yıldız kazanırsın`}
             aria-label={`Dersi bitirince ${lessonStars} yıldız kazanırsın`}
           >
@@ -1958,7 +1986,7 @@ export function ExamLessonSteps({
                 headingLevel={2}
                 live={liveOn}
               />
-              {recap.length > 0 && (!check || hasVerdict) ? <LessonRevisit items={recap} language={language} /> : null}
+              {recap.length > 0 && (!check || hasVerdict) ? <LessonRevisit items={recap} language={language} onUncertain={markUncertain} /> : null}
             </div>
             <div className="als-dialog-foot">
               <button type="button" className="als-cta" onClick={() => setBriefOpen(false)}>
@@ -1989,6 +2017,14 @@ export function ExamLessonSteps({
               <button type="button" className="als-cta" onClick={() => setCloseConfirmOpen(false)}>
                 Derse dön
               </button>
+              {canSkip && (
+                <button type="button" className="als-secondary" onClick={() => {
+                  setCloseConfirmOpen(false);
+                  void next();
+                }}>
+                  Soruyu geç · ölçülmez
+                </button>
+              )}
               <button type="button" className="als-secondary als-secondary--danger" onClick={confirmClose}>
                 Çık
               </button>
@@ -2063,6 +2099,7 @@ export function ExamLessonSteps({
               <RichBody text={step.part.concept} topicHint={mathTopicHint} inline /> · {step.part.index}/{step.part.total}
             </p>
           ) : null}
+          {index === 0 && brief?.autoOpen ? brief.opener : null}
           {step.kind === "overview" && prefaceOn && briefData ? (
             <LessonPreface
               title={step.heading}
@@ -2389,10 +2426,12 @@ export function ExamLessonSteps({
             <div className="als-tf">
               {tf ? (
                 <>
-                  <button type="button" className="als-tf-btn" onClick={() => pick(tf.wrong)} disabled={grading}>
+                  <button type="button" className="als-tf-btn aria-pressed:ring-2" aria-pressed={picked === tf.wrong}
+                    onClick={() => pick(tf.wrong)} disabled={grading}>
                     👈 Yanlış
                   </button>
-                  <button type="button" className="als-tf-btn" onClick={() => pick(tf.right)} disabled={grading}>
+                  <button type="button" className="als-tf-btn aria-pressed:ring-2" aria-pressed={picked === tf.right}
+                    onClick={() => pick(tf.right)} disabled={grading}>
                     Doğru 👉
                   </button>
                 </>
@@ -2401,7 +2440,8 @@ export function ExamLessonSteps({
                   <button
                     key={option}
                     type="button"
-                    className="als-tf-btn"
+                    className="als-tf-btn aria-pressed:ring-2"
+                    aria-pressed={picked === optionIndex}
                     disabled={grading}
                     onClick={() => pick(optionIndex)}
                   >
@@ -2520,6 +2560,13 @@ export function ExamLessonSteps({
                 />
               </div>
             ) : null}
+            {repair && (
+              <section className="als-explain" aria-label="Farklı örnek">
+                <p className="als-explain-kicker">{language === "en" ? "Another example" : "Farklı örnek"}</p>
+                <p><RichBody text={repair.prompt} topicHint={mathTopicHint} inline /></p>
+                <RichBody text={repair.solution} topicHint={mathTopicHint} />
+              </section>
+            )}
             {/* Kalem ucu: kapsamın son çocuğu (adımın ilk-çocuk kuralları bozulmasın); süs, birim sayılmaz. */}
             {liveOn ? <LivePen key={stepKey} ref={livePenRef} /> : null}
           </div>
@@ -2539,7 +2586,7 @@ export function ExamLessonSteps({
       ) : null}
 
       {recap.length > 0 && (step.kind === "review-gate" || (step.kind === "summary" && !missed.length)) ? (
-        <LessonRevisit items={recap} language={language} />
+        <LessonRevisit items={recap} language={language} onUncertain={markUncertain} />
       ) : null}
       {guided?.tools}
       {guided ? guided.action : check && (gradeResult?.unmeasured || (revealed && ungradable)) ? (

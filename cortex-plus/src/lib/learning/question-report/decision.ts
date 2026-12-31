@@ -24,6 +24,8 @@ export type ReportedQuestion = {
 export type ReportIssueKind = "key" | "ambiguous" | "broken" | "typo" | "none";
 
 export type ReportDecision = {
+  /** Model kararsızsa ne ret ne de iptal uygulanır. */
+  needsReview?: true;
   valid: boolean;
   kind: ReportIssueKind;
   /** "fix": anahtar düzeltildi (ve soru tam puan), "void": soru geçersiz (tam puan), "none": hata yok. */
@@ -40,9 +42,9 @@ export const REPORT_CHECK_SYSTEM =
   "- broken: kök eksik, çelişkili ya da çözmek için gereken bilgi soruda yok (ekranda olmayan şekle/tabloya atıf).\n" +
   "- typo: sayıyı, birimi ya da anlamı bozan yazım hatası.\n" +
   "Hata DEĞİL: sorunun zor olması, öğrencinin yanlış cevabı, ders notuna özgü bir tanım ya da sınıflandırma, anlamı " +
-  "bozmayan küçük yazım hatası. Emin değilsen valid=false de; yanlış bir 'hatalı' kararı doğru soruyu siler.\n" +
+  "bozmayan küçük yazım hatası. Emin değilsen valid=false ve kind=uncertain döndür. Kesin hata yoksa ve sorunun doğruluğu açıksa valid=false ve kind=none döndür.\n" +
   "Yalnız JSON döndür: {\"solved\": \"kendi çözümün, tek cümle\", \"valid\": true|false, " +
-  "\"kind\": \"key\"|\"ambiguous\"|\"broken\"|\"typo\"|\"none\", \"correctOptions\": [\"doğru şıkkın metni, şıklardan " +
+  "\"kind\": \"key\"|\"ambiguous\"|\"broken\"|\"typo\"|\"uncertain\"|\"none\", \"correctOptions\": [\"doğru şıkkın metni, şıklardan " +
   "BİREBİR\"] (yalnız kind key ise), \"explanation\": \"öğrenciye bir-iki sade Türkçe cümle: neden hatalı ya da neden " +
   "doğru\"}.";
 
@@ -71,7 +73,7 @@ export function reportCheckUserPrompt(question: ReportedQuestion, reason: Report
   return lines.join("\n");
 }
 
-const KINDS = new Set<ReportIssueKind>(["key", "ambiguous", "broken", "typo", "none"]);
+const KINDS = new Set<string>(["key", "ambiguous", "broken", "typo", "none"]);
 
 /** Modelin cevabını okur; tutarsız karar güvenli yana (hata yok) düşer. */
 export function readReportDecision(raw: unknown, question: ReportedQuestion): ReportDecision | null {
@@ -79,8 +81,12 @@ export function readReportDecision(raw: unknown, question: ReportedQuestion): Re
   const data = raw as Record<string, unknown>;
   if (typeof data.valid !== "boolean") return null;
   const explanation = typeof data.explanation === "string" ? data.explanation.replace(/\s+/g, " ").trim().slice(0, 420) : "";
-  const kindRaw = typeof data.kind === "string" ? (data.kind.trim().toLowerCase() as ReportIssueKind) : "none";
-  const kind: ReportIssueKind = KINDS.has(kindRaw) ? kindRaw : "none";
+  const kindRaw = typeof data.kind === "string" ? data.kind.trim().toLowerCase() : "none";
+  // Belirsizlik diğer alanlardan önce gelir. Kararsız denetçinin olası cevabı öğrenciye gösterilmez.
+  if (kindRaw === "uncertain") {
+    return { valid: false, needsReview: true, kind: "none", action: "none", correctedKey: null, explanation: "" };
+  }
+  const kind: ReportIssueKind = KINDS.has(kindRaw) ? kindRaw as ReportIssueKind : "none";
   if (!data.valid || kind === "none") return { valid: false, kind: "none", action: "none", correctedKey: null, explanation };
 
   if (kind === "key" && question.type === "choice") {

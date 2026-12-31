@@ -1,7 +1,7 @@
 /*
   "Öğretmenin seni nasıl tanıyor" (öğretmen v3, Ayarlar, 21 Kasım 2026, ürün sahibinin onayı): ekranın metinleri ve uç
   sözleşmesi tek yerde. Sunucuya bağlı değil (istemci de okur). Notları öğretmen yazar (`memory-notes.ts`); öğrenci
-  burada görür, tek tek ya da hepsini siler.
+  burada izin verir, düzenler, tek tek ya da hepsini siler.
 */
 
 export const TUTOR_MEMORY_ENDPOINT = "/api/teacher/memory-notes";
@@ -19,11 +19,11 @@ export const TUTOR_NOTE_KIND_LABEL: Record<TutorMemoryNoteKind, string> = {
 export const TUTOR_MEMORY_COPY = {
   title: "Öğretmenin seni nasıl tanıyor",
   description:
-    "Öğretmenin, sohbetlerinden bir sonraki derse yarayacak kısa öğrenme notları alır: takıldığın kural, sevdiğin " +
-    "anlatım, güçlendiğin yer. İstediğin notu silebilirsin.",
+    "İzin verirsen öğretmenler sohbetlerinden kısa öğrenme notları alır ve ilgili konuda kullanır. " +
+    "İzni kapatınca yeni not alınmaz ve eskileri tekrar izin verene kadar kullanılmaz. Notlarını düzenleyebilir veya silebilirsin.",
   emptyTitle: "Öğretmenin henüz bir not almadı",
   emptyText:
-    "Sohbet ettikçe öğretmenin, takıldığın noktaları ve sevdiğin anlatımı kısa notlar olarak buraya yazar. Ad, aile, " +
+    "İzin verirsen zorlandığın konular burada görünür. Ad, aile, " +
     "sağlık ya da iletişim gibi kişisel bilgiler not edilmez.",
   loadError: "Notlar şu an yüklenemedi.",
   retry: "Tekrar dene",

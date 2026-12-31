@@ -225,7 +225,16 @@ function sentencesOf(text: string): { text: string; start: number }[] {
   return out;
 }
 
+// Yalnız birimsiz sayı şıkları ve açıkça sorulan, basit SI birimleri.
+// Birim çevirmiyoruz. Bileşik ifadeler ve belirsiz kökler eski denetimde kalır.
+export function requestedQuantityUnit(prompt: string, options: readonly string[]) {
+  if (!options.every(o => /^[-+−]?\d+(?:[.,]\d+)?$/u.test(o.trim()))) return null;
+  const match = /(?:^|\s)kaç\s+(kg|N|J|W|Pa)(?:\s+(?:olur|eder|bulunur))?\s*[?.!]*$/u.exec(prompt.trim());
+  return match?.[1] ?? null;
+}
+
 export type KeyedChoice = {
+  prompt?: string;
   options: readonly string[];
   answerIndex: number;
   explanation?: string;
@@ -255,8 +264,15 @@ export function computedOption(question: KeyedChoice): number | null {
     return true;
   });
   // Hesaplanan her nitelikli sonuç aynı tek şıkka varmalı; iki farklı şıkka varan açıklama kesin değildir.
+  // “48 N ... 6 kg” iki şıkla eşleşse de yalnız kökte sorulan
+  // birime ait hesap sonucu bir anahtarı destekleyebilir.
+  const target = requestedQuantityUnit(question.prompt ?? "", question.options);
+  const relevant = target ? results.filter(item => {
+    const rest = text.slice(item.index + item.text.length).trimStart();
+    return rest.startsWith(target) && /^(?!\s*[/*^])(?:$|[.,;!?]|\s)/u.test(rest.slice(target.length));
+  }) : [];
   const hits = new Set<number>();
-  for (const item of results) {
+  for (const item of relevant.length ? relevant : results) {
     const matches = values.flatMap((value, index) => (value && close(value.value, item.result) ? [index] : []));
     if (matches.length === 1) hits.add(matches[0]!);
   }

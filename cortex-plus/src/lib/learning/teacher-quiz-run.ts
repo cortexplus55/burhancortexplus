@@ -13,15 +13,18 @@ import {
   studentPedagogyBlock,
   withStudentProfile,
 } from "@/lib/learning/student-pedagogy";
-import { commitCredits, creditShortfallExtras, recordUsage, refundCredits, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
+import { commitCredits, creditShortfallExtras, refundCredits, refusalCode, reserveCredits, type CreditShortfall } from "@/lib/credits/service";
 import type { QuizQuestion } from "@/lib/learning/exam-quiz";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
-import { billedModel, fastTier } from "@/lib/learning/teacher-tier";
+import { teacherCompletion } from "./teacher-usage";
+import { fastTier } from "@/lib/learning/teacher-tier";
 import { dropNearDuplicates } from "@/lib/learning/item-dedup";
 import { dropTemplateClones } from "@/lib/learning/anti-clone";
 import { runTopicTestShards } from "@/lib/learning/quiz-shards";
 import { alignToPublished, playableQuestions, type QuizStageMs } from "@/lib/learning/quiz-delivery";
-import { runQuizSanity } from "@/lib/learning/quiz-sanity";
+import { examReviewDigest, reviewExamChoices } from "@/lib/learning/mock-exam/independent-review";
+import { polishMockCopy } from "@/lib/learning/mock-exam/labels";
+import { QUIZ_SANITY_TIMEOUT_MS, runQuizSanity } from "@/lib/learning/quiz-sanity";
 import {
   QUIZ_OPTION_CHECK_FLAG,
   QUIZ_OPTION_ENFORCE_FLAG,
@@ -118,6 +121,11 @@ export type TeacherQuizLoopHooks = {
 const byIndex = (left: Slot, right: Slot) => left.index - right.index;
 const allSoft = (row: Pending) => row.problems.every((problem) => problem.soft);
 
+// Yerel üretim döngüsünde işlem kodu bulunmayabilir. Gerçek denemede kaynak
+// serbestliği ayarı değişse de bağımsız denetim ve kurtarma yasağı korunur.
+const requiresExamReview = (input: TeacherQuizInput & { actionCode?: ActionCode }) =>
+  input.actionCode === "PRACTICE_EXAM_GENERATE" || input.rephrase === true;
+
 /**
  * Taslak → yapı + bağımsız çözüm denetimi → sorunlu sorular modelin
  * düzeltmesine. Krediye dokunmaz; `runTeacherQuiz` krediyi sarar, yerel
@@ -131,11 +139,12 @@ const allSoft = (row: Pending) => row.problems.every((problem) => problem.soft);
  */
 export async function teacherQuizLoop(
   ask: AskJson,
-  input: TeacherQuizInput,
+  input: TeacherQuizInput & { actionCode?: ActionCode },
   started = Date.now(),
   hooks?: TeacherQuizLoopHooks,
 ): Promise<TeacherQuizLoopResult> {
   const mode = input.mode ?? "document";
+  const exam = requiresExamReview(input);
   const scope = input.scope;
   const scoped = scope === "topic_test";
   const count = input.count;
@@ -188,8 +197,15 @@ export async function teacherQuizLoop(
         if (kinds.reordered || kinds.neitherNor) optionFlagged += 1;
       }
     }
-    // Tek geçiş (26 Ekim 2026): ikinci denetçi ve kör çözücü yok. Kapı deterministik.
-    const factual: QuizIssue[] = [];
+    // Deneme, hafif düzenleme çağrısını aynı bütçeyle bağımsız çözüme ayırır.
+    // İsteme anahtar, yazarın açıklaması ve şık gerekçeleri konmaz.
+    const factual = exam
+      ? await reviewExamChoices((system, user) => ask(system, user, "verify"), {
+          topic: input.topicLabel,
+          source: [sourceCorrectionPromptBlock(input.sourceCorrection), context].filter(Boolean).join("\n\n"),
+          questions: candidates.map(({ question }) => question),
+        })
+      : [];
     const rows: Pending[] = candidates.map((slot, position) => ({
       ...slot,
       problems: [
@@ -243,7 +259,14 @@ export async function teacherQuizLoop(
 
   // Hafif doğrulayıcı (30 Ekim 2026): tek hızlı çağrı; uydurma terim, türü uymayan şık, anahtar. Soru silmez; süre
   // aşılırsa taslak aynen kalır. Kod denetimleri ve öğrenciye gösterim bundan SONRA (`quiz-sanity.ts`).
-  if (input.sanity !== false) {
+  if (exam) {
+    // Öğrenciye gidecek son kök denetlenir. Denetim sonrasında yeniden yazılmaz.
+    draft = draft.map((question) => ({
+      ...question,
+      text: polishMockCopy(question.text),
+      explanation: polishMockCopy(question.explanation ?? ""),
+    }));
+  } else if (input.sanity !== false) {
     const sanity = await runQuizSanity((system, user) => ask(system, user, "fix"), {
       mode: mode === "topic" ? "topic" : "document",
       topicLabel: input.topicLabel,
@@ -280,7 +303,9 @@ export async function teacherQuizLoop(
   const settle = (rows: Pending[]) => {
     for (const row of rows) {
       if (row.problems.length) bad.push(row);
-      else slots[row.index] = row.question;
+      else slots[row.index] = exam
+        ? { ...row.question, examReview: examReviewDigest(row.question, row.question.correct[0]) }
+        : row.question;
     }
     bad.sort(byIndex);
   };
@@ -558,28 +583,24 @@ async function runTeacherQuizInner(
     ...(optionCheck ? { optionCheck: true } : {}),
     ...(optionCheck && optionCheckEnforce ? { optionCheckEnforce: true } : {}),
   };
+  const exam = requiresExamReview(input);
   const ask: AskJson = async (system, user, role) => {
     calls += 1;
-    const response = await openai.chat.completions.create({
+    const blind = exam && role === "verify";
+    const response = await teacherCompletion(service, {
+      userId: input.userId, actionCode: free ? "CONTENT_PREFETCH" : input.actionCode,
+      operation: input.idempotencyKey, model, reservationId: reservation.reservationId, attempt: calls,
+    }, openai.chat.completions.create({
       model,
       response_format: { type: "json_object" },
       ...tier,
-      // 19 Ekim 2026: soğuk test 30 sn sürüyordu (kıyas ürünü ~15). Ders yazarındaki gibi taslak ve
-      // düzeltme düşük düşünmeyle; her soruyu kendisi çözen denetçi varsayılanda kalır.
-      ...(role === "verify" ? {} : reasoningEffortFor(model, "low")),
+      // Deneme denetimi önceki hafif düzenleme çağrısının modeli ve bütçesiyle sınırlı.
+      ...(role === "verify" && !blind ? {} : reasoningEffortFor(model, "low")),
       messages: [
-        { role: "system", content: withStudentProfile(system, profile) },
+        { role: "system", content: blind ? system : withStudentProfile(system, profile) },
         { role: "user", content: user },
       ],
-    });
-    await recordUsage(service, {
-      userId: input.userId,
-      actionCode: free ? "CONTENT_PREFETCH" : input.actionCode,
-      model: billedModel(model, response.service_tier),
-      tokensIn: response.usage?.prompt_tokens ?? 0,
-      tokensOut: response.usage?.completion_tokens ?? 0,
-      reservationId: reservation.reservationId,
-    }).catch(() => undefined);
+    }, blind ? { timeout: QUIZ_SANITY_TIMEOUT_MS, maxRetries: 0 } : undefined));
     return parseModelJson(response.choices[0]?.message?.content ?? "");
   };
 
@@ -677,7 +698,7 @@ async function runTeacherQuizInner(
       rejected.push(...again.rejected);
       for (const [code, n] of Object.entries(again.codes)) loop.codes[code] = (loop.codes[code] ?? 0) + n;
     }
-    if (questions.length < input.count) {
+    if (!exam && questions.length < input.count) {
       /*
         Sayı eksikse elenen sorular geri konur (26 Ekim 2026, "soru silinmez"). 30 Ekim 2026 canlı turda kökü cevabı
         veren yazılı deneme sorusu ("tarımsal verimsizlik sürerken" → "Tarımsal verimsizliğin … sürmesi") yapı kapısına
@@ -691,7 +712,7 @@ async function runTeacherQuizInner(
       );
     }
     let lastResort = 0;
-    if (questions.length < input.count) {
+    if (!exam && questions.length < input.count) {
       // Son çare (istek düşmez, 19 Ekim 2026): kökü doğru şıkkın ifadesini kuran soru, testi hiç vermemekten iyidir.
       const before = questions.length;
       questions = withOneMultiLast(

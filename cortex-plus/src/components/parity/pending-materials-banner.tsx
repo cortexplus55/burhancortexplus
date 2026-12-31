@@ -111,11 +111,12 @@ export function PendingMaterialsBanner({ prepId, initialPending }: { prepId: str
       const res = await fetch(`/api/learning/exam-prep/pending-materials?prepId=${prepId}`, { cache: "no-store" });
       if (!res.ok) return null;
       const payload = (await res.json().catch(() => ({}))) as { materials?: Pending[]; topicCount?: number };
+      if (!Array.isArray(payload?.materials)) return null;
       if (typeof payload.topicCount === "number") {
         topicCount.current = payload.topicCount;
         if (firstTopicCount.current == null) firstTopicCount.current = payload.topicCount;
       }
-      return Array.isArray(payload.materials) ? payload.materials : [];
+      return payload.materials;
     } catch {
       return null;
     }
@@ -185,13 +186,25 @@ export function PendingMaterialsBanner({ prepId, initialPending }: { prepId: str
   useEffect(() => {
     alive.current = true;
     if (!watching) return;
+    // Yavaş ağda üst üste başlatılan yoklamalar aynı bitişi iki kez bildirmesin.
+    let reading = false;
+    let stopped = false;
     let timer: ReturnType<typeof setInterval> | null = null;
     const tick = async (first: boolean) => {
+      if (reading || stopped) return;
+      reading = true;
       const fresh = await load();
-      if (!alive.current || fresh == null) return;
+      reading = false;
+      if (stopped || !alive.current || fresh == null) return;
       setItems(fresh);
       if (!fresh.length) {
+        stopped = true;
         if (hadItems.current) finish();
+        hadItems.current = false;
+        lastAttached.current = null;
+        firstTopicCount.current = null;
+        topicsAtAttach.current = null;
+        setWatching(false);
         if (timer) clearInterval(timer);
         timer = null;
         return;
@@ -216,6 +229,7 @@ export function PendingMaterialsBanner({ prepId, initialPending }: { prepId: str
     void tick(true);
     timer = setInterval(() => void tick(false), POLL_MS);
     return () => {
+      stopped = true;
       alive.current = false;
       if (timer) clearInterval(timer);
     };
@@ -229,7 +243,6 @@ export function PendingMaterialsBanner({ prepId, initialPending }: { prepId: str
       setPhase("idle");
       setDoneTitle(null);
       setLine(null);
-      hadItems.current = false;
     }, PENDING_DONE_VISIBLE_MS);
     return () => clearTimeout(timer);
   }, [phase]);
@@ -255,15 +268,27 @@ export function PendingMaterialsBanner({ prepId, initialPending }: { prepId: str
     setBusy(true);
     try {
       const list = items.filter((item) => failedNames.includes(item.fileName));
+      // Son bekleyeni öğrenci kaldırırsa boş liste artık teslim kanıtı değildir.
+      if (list.length === items.length) hadItems.current = false;
       for (const item of list) {
-        await fetch("/api/learning/exam-prep/pending-materials", {
+        const result = await fetch("/api/learning/exam-prep/pending-materials", {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prepId, documentId: item.documentId }),
         }).catch(() => undefined);
+        if (!result?.ok) {
+          setLine("Kaldırma işlemini doğrulayamadım. Tekrar deneyebilirsin.");
+          return;
+        }
       }
+      const remaining = await load();
+      if (!remaining || !alive.current) return;
       setFailedNames([]);
-      setItems((await load()) ?? []);
+      setItems(remaining);
+      if (!remaining.length) {
+        setPhase("idle");
+        return;
+      }
       setPhase("working");
       void kick();
     } finally {

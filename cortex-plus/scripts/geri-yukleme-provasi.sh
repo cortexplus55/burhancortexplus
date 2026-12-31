@@ -141,6 +141,9 @@ sql <<'SQL'
 SET client_min_messages = error;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+-- --no-privileges kaynağın bu istisnasını taşımaz. 20261211170000_tahta_dersleri
+-- uyarınca kişisel tahta ve defter satırlarına yalnız sunucu erişebilir.
+REVOKE ALL ON public.board_lessons FROM PUBLIC, anon, authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.is_admin(uuid) FROM PUBLIC, anon;
@@ -153,9 +156,16 @@ CREATE TABLE IF NOT EXISTS prova.sabit (ad text PRIMARY KEY, deger text);
 INSERT INTO prova.sabit VALUES ('canli_yazi_once',
   (SELECT to_jsonb(p)::text FROM public.ai_model_prices p WHERE model = 'gpt-live-transcribe'))
 ON CONFLICT (ad) DO UPDATE SET deger = EXCLUDED.deger;
+-- Her aday fiyatı ayrı ayrı sakla. Eski bir özel fiyatın korunması da sınanır.
+INSERT INTO prova.sabit (ad, deger)
+SELECT m.model, (SELECT to_jsonb(p)::text FROM public.ai_model_prices p WHERE p.model=m.model)
+FROM (VALUES ('gpt-realtime-2.1'),('gpt-realtime-2.1-audio')) m(model)
+ON CONFLICT (ad) DO UPDATE SET deger = EXCLUDED.deger;
 -- Her kimlik × satır güvenliği açık her tablo: görünen satır sayısı ya da hata kodu. Kimlik etiketi kişisel veri taşımaz.
 CREATE OR REPLACE FUNCTION prova.cek(p_asama text) RETURNS void LANGUAGE plpgsql AS $fn$
-DECLARE u record; t record; n text;
+DECLARE u record; t record; n text; oturum uuid;
+  yeni_ses text[] := ARRAY(SELECT ad FROM prova.sabit WHERE deger IS NULL
+    AND ad IN ('gpt-realtime-2.1','gpt-realtime-2.1-audio') AND p_asama = 'sonra');
   yeni_fiyat boolean := p_asama = 'sonra' AND EXISTS
     (SELECT 1 FROM prova.sabit WHERE ad = 'canli_yazi_once' AND deger IS NULL);
 BEGIN
@@ -170,12 +180,27 @@ BEGIN
             (SELECT au.id, au.created_at FROM auth.users au JOIN public.user_roles ur ON ur.user_id = au.id
               WHERE ur.role IN ('admin', 'founder') AND ur.revoked_at IS NULL ORDER BY au.created_at LIMIT 1)) x
   LOOP
+    -- Yalnız yerel provada, bu işlem bitmeden silinen ve belirteç üretmeyen
+    -- oturum. Yedekteki gerçek oturum veya anahtarlar kullanılmaz.
+    oturum := NULL;
+    IF u.rol = 'authenticated' THEN
+      IF p_asama IN ('sonra','geri') THEN
+        PERFORM set_config('request.jwt.claims', json_build_object('sub', u.id, 'role', u.rol)::text, true);
+        PERFORM set_config('request.jwt.claim.sub', u.id::text, true);
+        SET LOCAL ROLE authenticated;
+        IF EXISTS (SELECT 1 FROM public.conversations) OR EXISTS (SELECT 1 FROM public.messages) THEN
+          RAISE EXCEPTION 'Oturumsuz kimliğe sohbet açıldı';
+        END IF;
+        RESET ROLE;
+      END IF;
+      INSERT INTO auth.sessions(id,user_id) VALUES (gen_random_uuid(),u.id) RETURNING id INTO oturum;
+    END IF;
     FOR t IN
       SELECT c.relname FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
        WHERE ns.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity ORDER BY 1
     LOOP
       BEGIN
-        PERFORM set_config('request.jwt.claims', json_build_object('sub', u.id, 'role', u.rol)::text, true);
+        PERFORM set_config('request.jwt.claims', json_build_object('sub', u.id, 'role', u.rol, 'session_id', oturum)::text, true);
         PERFORM set_config('request.jwt.claim.sub', coalesce(u.id::text, ''), true);
         EXECUTE format('SET LOCAL ROLE %I', u.rol);
         EXECUTE format('SELECT count(*)::text FROM public.%I', t.relname) INTO n;
@@ -186,6 +211,13 @@ BEGIN
           THEN RAISE EXCEPTION 'Yeni model fiyatı görünmüyor'; END IF;
           n := (n::bigint - 1)::text;
         END IF;
+        IF t.relname = 'ai_model_prices' AND cardinality(yeni_ses) > 0 THEN
+          IF (SELECT count(*) FROM public.ai_model_prices WHERE model=ANY(yeni_ses)
+               AND (model,input_per_1k,output_per_1k) IN (('gpt-realtime-2.1',0.004,0.024),
+                                                         ('gpt-realtime-2.1-audio',0.032,0.064))) <> cardinality(yeni_ses)
+          THEN RAISE EXCEPTION 'Yedek ses modeli için yeni fiyat görünmüyor'; END IF;
+          n := (n::bigint - cardinality(yeni_ses))::text;
+        END IF;
         RESET ROLE;
       EXCEPTION WHEN OTHERS THEN
         RESET ROLE;
@@ -193,12 +225,18 @@ BEGIN
       END;
       INSERT INTO prova.olcum VALUES (p_asama, u.kim, t.relname, n);
     END LOOP;
+    IF oturum IS NOT NULL THEN
+      DELETE FROM auth.sessions WHERE id=oturum AND user_id=u.id;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Geçici prova oturumu kayıp'; END IF;
+    END IF;
   END LOOP;
 END $fn$;
 DO $$ BEGIN PERFORM prova.cek('once'); END $$;
 INSERT INTO prova.sabit VALUES
   ('vektor', (SELECT count(*)::text FROM public.document_embeddings)),
   ('vektor_ozet', (SELECT md5(string_agg(id::text, ',' ORDER BY id)) FROM public.document_embeddings)),
+  ('ders_politika', (SELECT count(*)::text FROM pg_policies WHERE schemaname='public'
+    AND tablename IN ('messages','conversations') AND policyname='active_lesson_reader')),
   ('politika', (SELECT count(*)::text FROM pg_policies WHERE schemaname = 'public'))
 ON CONFLICT (ad) DO UPDATE SET deger = EXCLUDED.deger;
 SQL
@@ -206,10 +244,21 @@ ziyaretci_once="$(say "BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.p
 echo "Ziyaretçinin gördüğü etkin plan (göçten önce): $ziyaretci_once"
 
 adim "5/7 Bekleyen göçleri sırayla uygula"
+# Ayrı tahta düzeltmesi, daha eski tarihli aday göçlerden önce yayımlandı.
+# Yalnız tam olarak tanınan bu başlangıçta 17 ara göçü gözden kaçırma.
+esik="$PROVA_SON_GOC"
+tahta_korumasi="$(say "SELECT count(*) FROM supabase_migrations.schema_migrations m WHERE to_jsonb(m)->>'name' = 'board_retry_guard'")"
+if [ "$tahta_korumasi" = "1" ]; then
+  # Farklı başlangıçlarda veya kısmi yayınlarda dosyaları körlemesine tekrar uygulama.
+  onceki="$(say "SELECT max(version) FROM supabase_migrations.schema_migrations m WHERE coalesce(to_jsonb(m)->>'name','') <> 'board_retry_guard'")"
+  [ "$onceki" = "20261221150421" ] || { echo "::error::Tahta koruması öncesi sürüm farklı. Ara göçleri doğrulayın."; exit 1; }
+  esik="$onceki"
+fi
 uygulanan=0
 for dosya in $(ls supabase/migrations/*.sql | sort); do
   surum="$(basename "$dosya" | cut -d_ -f1)"
-  [ "$surum" \> "$PROVA_SON_GOC" ] || continue
+  [ "$surum" \> "$esik" ] || continue
+  if [ "$tahta_korumasi" = "1" ] && [ "$surum" = "20261230021500" ]; then continue; fi
   if [ "$surum" = "20261221143000" ] && [ "${PROVA_GERI_AL:-0}" = "1" ]; then
     # Günlük kredi işlevi 5. göçte oluştu. İki işlevi de değişmeden hemen önce kaydet.
     sql <<'SQL'
@@ -239,6 +288,10 @@ BEGIN
                                          WHERE model = 'gpt-live-transcribe')) THEN
     RAISE EXCEPTION 'Önceden kayıtlı canlı yazı fiyatı değişti';
   END IF;
+  IF EXISTS (SELECT 1 FROM prova.sabit s WHERE ad IN ('gpt-realtime-2.1','gpt-realtime-2.1-audio')
+             AND deger IS NOT NULL AND deger IS DISTINCT FROM
+             (SELECT to_jsonb(p)::text FROM public.ai_model_prices p WHERE p.model=s.ad))
+  THEN RAISE EXCEPTION 'Önceden kayıtlı yedek model fiyatı değişti'; END IF;
   -- a) Erişim: göçten önce var olan her tablo × kimlik için görünen satır sayısı aynı.
   SELECT count(*) INTO n FROM prova.olcum a JOIN prova.olcum b ON b.kim = a.kim AND b.tablo = a.tablo
    WHERE a.asama = 'once' AND b.asama = 'sonra' AND a.sonuc IS DISTINCT FROM b.sonuc;
@@ -318,7 +371,75 @@ echo "Göç sonrası doğrulama dosyası: bütün satırlar tamam."
 
 if [ "${PROVA_GERI_AL:-0}" = "1" ]; then
   adim "Geri alma provası (bekleyen göçler sondan başa)"
+  sql -f supabase/rollback/20261230183100_prep_podcast_position.sql
+  sql -f supabase/rollback/20261230172000_study_position.sql
+  sql -f supabase/rollback/20261230121000_podcast_legacy_writer.sql
+  if [ "$(say "SELECT to_regprocedure('public.reject_legacy_studio_podcast()') IS NULL")" != "t" ]; then
+    echo "::error::Eski podcast yazıcı koruması prova kopyasında geri alınamadı."; exit 1
+  fi
+  sql -f supabase/rollback/20261230073000_podcast_closed_request.sql
+  sql -f supabase/rollback/20261229094100_store_pending_amount.sql
+  sql -f supabase/rollback/20261229094000_stale_board_refund.sql
+  sql -f supabase/rollback/20261228235000_question_report_reward.sql
+  sql -f supabase/rollback/20261228234000_daily_digest_claim.sql
+  sql -f supabase/rollback/20261228232000_weekly_daily_plan.sql
+  sql -f supabase/rollback/20261228231000_education_notice_limit.sql
   sql <<'SQL'
+DO $$ BEGIN
+  IF to_regprocedure('public.refund_stale_board_reservation(uuid,uuid)') IS NOT NULL
+    OR to_regprocedure('public.check_pending_store_amount()') IS NOT NULL
+    OR EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.payments'::regclass
+      AND tgname='check_pending_store_amount' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'Tahta iadesi veya mağaza tutarı denetimi geri alınamadı.';
+  END IF;
+  IF to_regprocedure('public.settle_question_report_reward(uuid,uuid,integer,integer,integer)') IS NOT NULL
+    OR to_regprocedure('public.claim_question_report_reward(uuid,text,integer)') IS NULL THEN
+    RAISE EXCEPTION 'İtiraz ödülünün önceki işlevi geri yüklenemedi.';
+  END IF;
+  IF to_regprocedure('public.claim_daily_digest(date)') IS NOT NULL
+    OR to_regclass('public.audit_daily_digest_claim_day') IS NOT NULL THEN
+    RAISE EXCEPTION 'Günlük özet gönderim sınırı geri alınamadı.';
+  END IF;
+  IF to_regprocedure('public.refresh_study_day(uuid,uuid,uuid,date,jsonb,integer,text,jsonb)') IS NOT NULL
+    OR to_regprocedure('public.invalidate_study_day()') IS NOT NULL
+    OR to_regprocedure('public.guard_education_notice()') IS NOT NULL THEN
+    RAISE EXCEPTION 'Günlük plan veya bildirim sınırı geri alınamadı.';
+  END IF;
+END $$;
+SQL
+  sql -f supabase/rollback/20261228220000_referral_payment_guard.sql
+  sql -f supabase/rollback/20261228210000_unique_exam_review.sql
+  sql -f supabase/rollback/20261228200000_credit_reservation_scope.sql
+  sql <<'SQL'
+DO $$ BEGIN
+  IF to_regprocedure('public.credit_reserve_board_v2(uuid,integer,text)') IS NOT NULL
+    OR NOT EXISTS (SELECT 1 FROM pg_proc
+    WHERE oid = 'public.credit_reserve_amount(uuid,text,integer,text,jsonb)'::regprocedure
+      AND strpos(prosrc, 'board_update_required') > 0
+      AND strpos(prosrc, '''mk:'' || p_idempotency_key') > 0
+      AND strpos(prosrc, 'mk2:') = 0) THEN
+    RAISE EXCEPTION 'Önceki kredi ayırma işlevi geri yüklenmedi.';
+  END IF;
+END $$;
+SQL
+  sql -f supabase/rollback/20261228162000_payment_delivery.sql
+  sql <<'SQL'
+DO $$ BEGIN
+  IF to_regprocedure('public.reserve_store_purchase(uuid,uuid,text,text,jsonb)') IS NOT NULL
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid='public.finalize_paytr_payment(text,text,text,jsonb)'::regprocedure
+        AND strpos(prosrc, 'r.parent_id = v_payment.user_id') > 0 AND strpos(prosrc, 'payment_grant_unconfirmed') = 0)
+  THEN RAISE EXCEPTION 'Önceki ödeme işlevi geri yüklenmedi.'; END IF;
+END $$;
+SQL
+  sql <<'SQL'
+DELETE FROM public.ai_model_prices p USING prova.sabit s
+ WHERE s.ad=p.model AND s.deger IS NULL AND (p.model,p.input_per_1k,p.output_per_1k)
+   IN (('gpt-realtime-2.1',0.004,0.024),('gpt-realtime-2.1-audio',0.032,0.064));
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM prova.sabit s WHERE ad IN ('gpt-realtime-2.1','gpt-realtime-2.1-audio')
+             AND deger IS DISTINCT FROM (SELECT to_jsonb(p)::text FROM public.ai_model_prices p WHERE p.model=s.ad))
+  THEN RAISE EXCEPTION 'Yedek ses modeli fiyatları eski durumuna dönmedi'; END IF;
+END $$;
 DELETE FROM public.ai_model_prices
  WHERE model = 'gpt-live-transcribe' AND input_per_1k = 0.094444 AND output_per_1k = 0
    AND EXISTS (SELECT 1 FROM prova.sabit WHERE ad = 'canli_yazi_once' AND deger IS NULL);
@@ -369,9 +490,18 @@ BEGIN
     END LOOP;
     RAISE EXCEPTION 'geri almadan sonra % tablo × kimlik için görünen satır sayısı baştakinden farklı', n;
   END IF;
+  -- İki zorunlu kısıt geri dönüşte yerinde kalır. Diğer politikaların
+  -- sayısı ve bütün kimliklerin gördüğü kayıtlar eskisiyle aynı olmalı.
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='public'
+      AND tablename IN ('messages','conversations') AND policyname='active_lesson_reader'
+      AND permissive='RESTRICTIVE' AND roles=ARRAY['authenticated']::name[] AND cmd='SELECT'
+      AND qual LIKE '%lesson_session_active()%') <> 2 THEN
+    RAISE EXCEPTION 'Geri dönüşte ders gizliliği koruması eksik';
+  END IF;
   SELECT count(*) INTO n FROM pg_policies WHERE schemaname = 'public';
-  IF n::text IS DISTINCT FROM (SELECT deger FROM prova.sabit WHERE ad = 'politika') THEN
-    RAISE EXCEPTION 'geri almadan sonra politika sayısı % (baştaki %)', n, (SELECT deger FROM prova.sabit WHERE ad = 'politika');
+  IF n - 2 IS DISTINCT FROM (SELECT deger::bigint FROM prova.sabit WHERE ad = 'politika')
+                          - (SELECT deger::bigint FROM prova.sabit WHERE ad = 'ders_politika') THEN
+    RAISE EXCEPTION 'Geri dönüşte diğer politikaların sayısı değişti';
   END IF;
   SELECT count(*) INTO n FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
    WHERE ns.nspname = 'public' AND c.relkind = 'r'
@@ -401,7 +531,7 @@ BEGIN
   IF n < 1 THEN RAISE EXCEPTION 'geri almadan sonra belge araması sonuç döndürmedi'; END IF;
 END $$;
 SQL
-  echo "Geri alma geçti: erişim, politika sayısı, eklentiler, yol ekleme işlevi ve belge araması baştaki durumda."
+  echo "Geri alma geçti: iki ders koruması tutuldu, erişim, diğer politika sayısı, eklentiler, yol ekleme işlevi ve belge araması baştaki durumda."
 fi
 
 adim "7/7 Özet"

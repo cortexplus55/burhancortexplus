@@ -17,7 +17,11 @@
   --v2-head: var(--v2-font);
   --v2-button-radius: 999px;
 }
-[data-cp-design="A"] {
+/* K073: reuse the existing dark and light colours for the first run.
+   The chosen layout, headline, radii and artwork still belong to the screen. */
+[data-cp-design="A"],
+html.dark .cpfr[data-cp-design="C"],
+html.dark .cpfr .fr-preview[data-cp-design="C"] {
   --v2-ink: #fbfaff;
   --v2-muted: #c0bdcf;
   --v2-accent: #c3b4ff;
@@ -48,7 +52,10 @@
   --v2-button-radius: 17px;
   --v2-head: "Studio Grotesk", var(--v2-font);
 }
-[data-cp-design="C"] {
+[data-cp-design="C"],
+html.light .cpfr .sheet[data-sheet="save"][data-cp-design="A"],
+html.light .cpfr .sheet[data-sheet="save"] .fr2-docs[data-cp-design="A"],
+html.light .cpfr .fr-preview[data-cp-design="A"] {
   --v2-ink: #201d39;
   --v2-muted: #5e5974;
   --v2-accent: #5940ba;
@@ -61,6 +68,8 @@
   --v2-on-primary: #fff;
   --v2-cta: linear-gradient(110deg,#241e3f,#322857);
   --v2-shine: linear-gradient(118deg,#5639c8,#7049ac 48%,#a34778);
+}
+[data-cp-design="C"] {
   --v2-radius: 26px;
 }
 .v2-gem { display: none; }

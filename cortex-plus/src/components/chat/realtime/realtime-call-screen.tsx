@@ -1,5 +1,7 @@
 "use client";
 
+import { PracticeTools } from "./practice-tools";
+import { languagePractice } from "@/lib/tutor/realtime/language-practice";
 import { studioScreen } from "@/lib/studio-screen";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -9,6 +11,7 @@ import { MicBars, PushToTalk } from "./push-to-talk";
 import { RealtimeCallBoard } from "@/components/chat/realtime/realtime-call-board";
 import { GENERAL_CONTEXT_LABEL } from "@/lib/mobile/teacher-context";
 import { TEACHER_CHARACTERS } from "@/lib/teacher/characters";
+import { REPHRASE_LINE, RESUME_SOLUTION } from "@/lib/tutor/realtime/lesson-point";
 import { currentPhrase, visibleLesson } from "@/lib/tutor/realtime/board-pages";
 import type { BoardCard } from "@/lib/tutor/realtime/config";
 import {
@@ -33,6 +36,8 @@ import "@/styles/lesson-visual.css";
 */
 
 export type CallScreenProps = {
+  prepId?: string | null;
+  lessonAttemptId?: string;
   deckPanel?: ReactNode;
   deckShortcut?: ReactNode;
   preview?: {
@@ -40,6 +45,7 @@ export type CallScreenProps = {
     detail: string;
     selection: "pending" | "ready" | "failed";
     selectionNote?: string | null;
+    budget?: { minutes: number; credits: number; onChange: (minutes: number) => void };
     onStart: () => void;
   };
   tutor: RealtimeTutorController;
@@ -107,7 +113,10 @@ function trapFocus(event: KeyboardEvent<HTMLDivElement>) {
 
 export function RealtimeCallScreen(props: CallScreenProps) {
   const { tutor, lines, preview, card } = props;
-  const board = props.deckPanel && !props.deckShortcut ? null : visibleLesson(lines, card);
+  const practice = languagePractice((lines.recent ?? []).filter(row => row.final && !row.uncertain && !row.interrupted));
+  const chips = practice?.chips.length ? practice.chips : CALL_CHIPS;
+  const practicing = process.env.NEXT_PUBLIC_BILGE_LABS === "on" && practice?.active && !props.deckPanel;
+  const board = practicing || (props.deckPanel && !props.deckShortcut) ? null : visibleLesson(lines, card);
   const [more, setMore] = useState(false);
   const [captions, setCaptions] = useState(true);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -133,6 +142,11 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const lastBottom = useRef<number | null>(null);
+  function followTranscript(node: HTMLDivElement) {
+    node.scrollTop = node.scrollHeight;
+    lastBottom.current = node.scrollTop;
+  }
   // Altyazı ile döküm aynı sözleri gösterir. İkisinin kaydırma konumu bağımsızdır.
   const savedScroll = useRef(0);
   const toggleBoard = () => {
@@ -145,13 +159,14 @@ export function RealtimeCallScreen(props: CallScreenProps) {
   useLayoutEffect(() => {
     const node = transcript.current;
     if (!node) return;
-    node.scrollTop = open || following.current ? node.scrollHeight : savedScroll.current;
-  }, [lines, open, card, sound, tutor.answerPreview, tutor.hearingPreview]);
+    if (open || following.current) followTranscript(node);
+    else node.scrollTop = savedScroll.current;
+  }, [lines, open, away, card, sound, tutor.answerPreview, tutor.hearingPreview]);
   useEffect(() => {
     const node = transcript.current;
     if (!node || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (open || following.current) node.scrollTop = node.scrollHeight;
+      if (open || following.current) followTranscript(node);
     });
     observer.observe(node);
     return () => observer.disconnect();
@@ -205,7 +220,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           <span className="cx-call-who cx-call-name">Sesli öğretmen</span>
           <div className="cx-call-settings">{props.settings}</div>
         </header>
-        <div className="cx-call-preview">
+        <div className="cx-call-preview" role="region" aria-label="Görüşme bilgileri" tabIndex={0}>
           {character && preview.selection !== "pending" ? <TeacherFace character={character} size="lg" /> : <span className="cx-call-emblem" aria-hidden="true"><AudioLines size={28} /><span className="v2-gem v2-gem-11" /></span>}
           <p className="cx-call-tag">Mikrofon kapalı</p>
           <h2>{preview.selection === "pending" ? "Öğretmen seçimi yükleniyor" : props.characterName + " ile konuş"}</h2>
@@ -226,8 +241,19 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             <div><strong>Görüşme ücreti</strong><small>{preview.detail}</small></div>
             <span>{preview.cost}</span>
           </div>
+          {preview.budget ? (
+            <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              Süre hedefi ve kredi sınırı
+              <select className="min-h-11 rounded-xl border bg-transparent px-2" value={preview.budget.minutes}
+                onChange={(event) => preview.budget?.onChange(Number(event.currentTarget.value))}>
+                {[1, 2, 3, 5, 10, 15, 30].map(minutes => (
+                  <option key={minutes} value={minutes}>{minutes} dk · en çok {minutes * preview.budget!.credits} kredi</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <small>{tutor.pushToTalk ? "Basılı tutarak konuş. Bırakınca gönderilir." : "Eller serbest açık. Mikrofon görüşme boyunca dinler."}</small>
-          <small>Söylediklerin yazıya çevrilip sohbetine kaydedilir.</small>
+          <small>Sesin yazıya çevrilir. Metin izninle saklanır.</small>
           <button type="button" disabled={preview.selection === "pending"} onClick={preview.onStart}>
             <AudioLines size={18} aria-hidden="true" /> Konuşmaya başla
           </button>
@@ -297,6 +323,13 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           onScroll={(event) => {
             if (open) return;
             const node = event.currentTarget;
+            // Practice controls change the available height before ResizeObserver.
+            // The same scrollTop at the old bottom is layout, not a student scrolling up.
+            if (following.current && node.scrollTop === lastBottom.current &&
+              node.scrollHeight - node.clientHeight > node.scrollTop + 1) {
+              followTranscript(node);
+              return;
+            }
             savedScroll.current = node.scrollTop;
             following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 12;
             setAway(!following.current);
@@ -342,7 +375,8 @@ export function RealtimeCallScreen(props: CallScreenProps) {
           )}
         </div>
   );
-  const hasSelection = open && !!props.pointedStep;
+  const followUp = !props.pointedStep && lines.focus?.answered && tutor.status === "listening" && !tutor.reconnecting;
+  const hasSelection = open && !!(props.pointedStep || followUp);
   const showTools = open && more;
   const screen = (
     <div {...studioScreen(open ? (hasSelection ? 18 : 17) : unavailable ? 10 : 8)} className="cx-call" role="dialog" aria-modal="true" aria-label={CALL_COPY.dialog} data-board={open} data-state={mode} onKeyDown={onKeyDown}>
@@ -383,9 +417,11 @@ export function RealtimeCallScreen(props: CallScreenProps) {
         ) : null}
         {board ? (
           <RealtimeCallBoard
-            key={board.key}
+            key={(props.prepId ?? "") + ":" + board.key}
+            prepId={props.prepId} lessonAttemptId={props.lessonAttemptId}
+            onLeaveStudio={()=>props.onPoint?.(null)}
             board={board}
-            selected={props.pointedStep}
+            selected={props.pointedStep ?? lines.focus?.step}
             onPoint={props.onPoint && live ? (step) => {
               props.onPoint?.(step.trim().slice(0, 160));
               if (canInterrupt && !tutor.paused) tutor.togglePause?.();
@@ -394,7 +430,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             open={open}
             onToggle={toggleBoard}
             toggleRef={toggleRef}
-            waiting={mode === "thinking" || mode === "speaking"}
+            waiting={!lines.focus && (mode === "thinking" || mode === "speaking")}
           />
         ) : null}
         {dialogue}
@@ -403,20 +439,28 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             savedScroll.current = 0;
             following.current = true;
             setAway(false);
-            if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+            if (transcript.current) followTranscript(transcript.current);
           }}>Son mesaja dön</button>
         ) : !open && !welcome && live && mode !== "thinking" && lines.teacher?.text ? (
           <div className="cx-call-chips" role="group" aria-label="Hızlı istekler">
-            {CALL_CHIPS.map((chip) => (
+            {chips.map((chip) => (
               <button key={chip} type="button" className="cx-call-chip" onClick={() => tutor.sendText(chip)}>
                 {chip}
               </button>
             ))}
+            {practicing && practice && <PracticeTools practice={practice} lines={lines.recent ?? []}
+              playback={props.settings ? undefined : tutor} send={text=>tutor.sendText(text)} />}
           </div>
         ) : null}
       </div>
 
-      {hasSelection && (
+      {hasSelection && followUp ? (
+        <div className="cx-lesson-point" role="group" aria-label="Açıklanan adım">
+          <span><small>Bu satır</small><b>{lines.focus?.step}</b></span>
+          <button type="button" onClick={() => tutor.sendText(RESUME_SOLUTION)}>Devam et</button>
+          <button type="button" onClick={() => tutor.sendText(REPHRASE_LINE, lines.focus?.step)}>Farklı anlat</button>
+        </div>
+      ) : hasSelection && (
         <div className="cx-lesson-point" role="group" aria-label="Seçilen adım">
           <span><small>Bu adımı sorabilirsin</small><b>{props.pointedStep}</b></span>
           <button type="button" disabled={!live} onClick={() => tutor.sendText("Bu adımı anlamadım.")}>Burayı anlat</button>
@@ -440,7 +484,7 @@ export function RealtimeCallScreen(props: CallScreenProps) {
             <button type="button" aria-pressed={captions} onClick={() => { setCaptions(!captions); closeTools(); }}>
               <Captions size={18} /> Altyazı {captions ? "açık" : "kapalı"}
             </button>
-            {CALL_CHIPS.map((chip) => <button key={chip} type="button" disabled={!live} onClick={() => { closeTools(); tutor.sendText(chip); }}>{chip}</button>)}
+            {chips.map((chip) => <button key={chip} type="button" disabled={!live} onClick={() => { closeTools(); tutor.sendText(chip); }}>{chip}</button>)}
           </div>
         </div>
       )}

@@ -120,6 +120,7 @@ export async function sendEmail({
   text,
   headers,
   idempotencyKey,
+  singleProvider = false,
 }: {
   to: string;
   subject: string;
@@ -128,19 +129,21 @@ export async function sendEmail({
   /** Alıcıya özel başlıklar (tek tıkla abonelikten çıkış). Verilmezse işlem e-postasının ortak başlıkları. */
   headers?: Record<string, string>;
   idempotencyKey?: string;
+  /** Otomatik günlük özet için yanıt kaybında ikinci sağlayıcıya teslimi önler. */
+  singleProvider?: boolean;
 }): Promise<SendResult> {
   const config = getSmtpConfig();
   const order = deliveryOrder({ resend: resendConfigured(), smtp: Boolean(config) });
   let lastReason = "email_not_configured";
   const tried: ("resend" | "smtp")[] = [];
-  for (const via of order) {
+  for (const via of singleProvider ? order.slice(0, 1) : order) {
     tried.push(via);
     if (via === "resend") {
       const result = await sendViaResend({ to, subject, html, text, headers, idempotencyKey });
       if (result.ok) return { ok: true, via: "resend" };
       lastReason = result.reason;
       // Resend düşünce sessizce yedeğe geçmek sorunu saklıyordu (8 Kasım 2026): sebep günlüğe yazılır.
-      console.warn("email_resend_failed", { reason: result.reason.slice(0, 200), fallbackSmtp: Boolean(config) });
+      console.warn("email_resend_failed", { reason: result.reason.slice(0, 200), fallbackSmtp: !singleProvider && Boolean(config) });
       continue;
     }
     if (!config) continue;

@@ -1,3 +1,6 @@
+import { supportGroups } from "@/lib/support/context";
+import { readEvidence } from "@/lib/support/evidence";
+import { MaskedLayout } from "@/components/support/masked-layout";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AdminBadge, AdminCard, AdminEmpty, AdminNote, AdminTableFrame } from "@/components/admin/admin-ui";
@@ -47,6 +50,7 @@ export default async function AdminDestekPage() {
 
   const rows = (data ?? []) as unknown as Row[];
   const open = rows.filter((row) => !row.answered_at && row.status === "open");
+  const groups = supportGroups(open);
   const overdue = open.filter((row) => hoursBetween(row.created_at, now) > SUPPORT_SLA.hours);
 
   return (
@@ -58,10 +62,15 @@ export default async function AdminDestekPage() {
         gönderdikten sonra &quot;Cevaplandı&quot;ya bas; süre buradan ölçülür.
       </AdminNote>
 
+      {groups.length ? <AdminCard title="Benzer açık talepler" desc="Son 100 kayıtta aynı başlığı taşıyanlar">
+        <ul>{groups.map(([key, count]) => <li key={key} className="wrap-anywhere">{key} · {count} talep</li>)}</ul>
+      </AdminCard> : null}
+
       <AdminCard title="Talepler" desc="En yeni üstte. Kişi adı öğrencinin destek görünümünü açar (e-posta orada)." bodyless>
         {rows.length ? (
           <AdminTableFrame columns={["Zaman", "Kimden", "Konu", "Mesaj", "Durum", "İşlem"]}>
             {rows.map((row) => {
+              const evidence = readEvidence(row.message);
               const late = !row.answered_at && hoursBetween(row.created_at, now) > SUPPORT_SLA.hours;
               return (
                 <tr key={row.id}>
@@ -76,7 +85,12 @@ export default async function AdminDestekPage() {
                     )}
                   </td>
                   <td className="text-xs">{row.subject}</td>
-                  <td className="text-xs">{row.message.slice(0, 300)}</td>
+                  <td className="text-xs">
+                    {evidence.message.slice(0, 300)}
+                    {evidence.message.length > 300 && <details><summary>Devamını göster</summary>{evidence.message.slice(300)}</details>}
+                    {evidence.diagnostic && <p>{evidence.diagnostic.size} · {evidence.diagnostic.online ? "çevrimiçi" : "çevrimdışı"}</p>}
+                    {evidence.layout && <details><summary>Maskelenmiş yerleşim</summary><MaskedLayout cells={evidence.layout} /></details>}
+                  </td>
                   <td>
                     {row.answered_at ? (
                       <AdminBadge tone={hoursBetween(row.created_at, new Date(row.answered_at).getTime()) > SUPPORT_SLA.hours ? "warn" : "ok"}>

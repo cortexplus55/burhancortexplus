@@ -173,16 +173,56 @@ const orders = () => vi.mocked(globalThis.fetch).mock.calls
   .filter(([path]) => path === "/api/tutor/study-deck")
   .map(([, init]) => JSON.parse(String(init?.body)));
 
+it.each([
+  ["Mitozdan 5 kart hazırla", "Kart üretimi onayı", "Vazgeçtim."],
+  ["Mitozdan 5 kart hazırla", "Kart üretimi onayı", "İptal"],
+  ["Mitozdan podcast hazırla", "Podcast isteği", "Hayır, teşekkürler."],
+])("bekleyen tekliften yazıyla vazgeçmek sohbet veya üretim başlatmaz · %s / %s / %s", async (message, group, refusal) => {
+  render(panel());
+  await act(async () => orderCards(message));
+  expect(screen.getByRole("group", { name: group })).toBeTruthy();
+  await act(async () => orderCards(refusal));
+  expect(screen.queryByRole("group", { name: group })).toBeNull();
+  expect(typed).toHaveLength(0);
+  expect(orders()).toHaveLength(0);
+  expect(vi.mocked(globalThis.fetch).mock.calls.some(([path, init]) =>
+    path === "/api/learning/podcast/generate" && init?.method === "POST")).toBe(false);
+  await sendText();
+  expect(typed).toHaveLength(1);
+});
+
+it("açık yeni talebi veya teklif yokken yazılan sözü iptal saymaz", async () => {
+  render(panel());
+  await act(async () => orderCards("İptal"));
+  await screen.findByText("Birlikte bakalım.");
+  expect(typed).toHaveLength(1);
+  await act(async () => orderCards("Mayozdan 5 kart hazırla"));
+  await act(async () => orderCards("Boş ver, mitozdan beş kart hazırla"));
+  expect(screen.getByRole("group", { name: "Kart üretimi onayı" }).textContent).toContain("mitoz");
+  expect(typed).toHaveLength(1);
+  expect(orders()).toHaveLength(0);
+});
+
+async function confirmOrder() {
+  const before = orders().length;
+  const button = await screen.findByRole("button", { name: /5 kart hazırla · 3 Kredi/ });
+  expect(orders()).toHaveLength(before);
+  fireEvent.click(button);
+  fireEvent.click(button);
+}
+
 it.each([true, false])("seçili PDF'den kart isteği ayrı bir sohbet ücreti veya eski bağlam taşımaz · yalnız %s", async only => {
   render(panel({ initialDocumentId: PDF, initialDocumentsOnly: only }));
   orderCards();
+  await confirmOrder();
   await waitFor(() => expect(orders()).toHaveLength(1));
   expect(orders()[0]).toEqual({
-    message: "Bu PDF’den 5 kart hazırla", history: [], documentId: PDF, operationId: expect.any(String),
+    message: "Bu PDF’den 5 kart hazırla", history: [], documentId: PDF, operationId: expect.any(String), approvedCredits: 3,
   });
   expect(typed).toHaveLength(0);
   await screen.findByText(/Sonuç doğrulanamadı/);
   orderCards();
+  await confirmOrder();
   await waitFor(() => expect(orders()).toHaveLength(2));
   expect(orders()[1]).toEqual(orders()[0]);
 });
@@ -190,9 +230,11 @@ it.each([true, false])("seçili PDF'den kart isteği ayrı bir sohbet ücreti ve
 it("aynı mesaj yeni ekle gönderilince eski PDF ve işlem kullanılmaz", async () => {
   render(panel({ initialDocumentId: PDF }));
   orderCards();
+  await confirmOrder();
   await screen.findByText(/Sonuç doğrulanamadı/);
   act(() => dispatchComposerAttach({ type: "remote", doc: { documentId: NEW, fileName: "Yeni.pdf" } }));
   orderCards();
+  await confirmOrder();
   await waitFor(() => expect(orders()).toHaveLength(2));
   expect(orders()[1]).toMatchObject({ documentId: NEW, history: [] });
   expect(orders()[1].operationId).not.toBe(orders()[0].operationId);
@@ -213,10 +255,11 @@ it("hazırlığın seçili PDF'si ile çift Enter tek istek ve ekranda beş kart
   expect(screen.getByText(/5 kartlık set/).textContent).toContain("Ders.pdf · 5 kartlık set");
   fireEvent.keyDown(box, { key: "Enter" });
   fireEvent.keyDown(box, { key: "Enter" });
+  await confirmOrder();
   await screen.findByText("5 bilgi kartın hazır.");
   expect(screen.getByText("Deney 1")).toBeTruthy();
   expect(orders()).toEqual([{ message: "Bu PDF’den 5 kart hazırla", documentId: PDF, prepId: PREP,
-    operationId: expect.any(String), history: [] }]);
+    operationId: expect.any(String), history: [], approvedCredits: 3 }]);
   expect(typed).toHaveLength(0);
 });
 
@@ -229,3 +272,94 @@ it.each(["Bu PDF’den 5 kart hazırla", "Bu PDF’den 5 veya 7 kart hazırla", 
     expect(orders()).toHaveLength(0);
   },
 );
+
+it.each([true, false])("K051 · telefonda PDF onayı doğrudan düzenlenebilir öğretmen taslağını açar · v2 %s", async teacherV2 => {
+  native = true;
+  const initialStudyPrompt = "Bu PDF’yi sınavsız öğrenmek istiyorum.";
+  const { container } = render(panel({
+    teacherV2, initialConversationId: undefined, initialMessages: [],
+    initialDocumentId: PDF, initialDocumentTitle: "Ders.pdf", initialPdfIntro: true, initialStudyPrompt,
+    mobileHome: <div>İlk notunu yükle</div>, homeCockpit: <div>Başka bir hazırlık</div>,
+  }));
+  expect(container.querySelector(".cxm-home-stage, .cx-home-stage")).toBeNull();
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(initialStudyPrompt);
+  if (teacherV2) expect(screen.getByRole("button", { name: /Bağlam: Ders.pdf/ })).toBeTruthy();
+  expect(typed).toHaveLength(0);
+  expect(client.deps.getUserMedia).not.toHaveBeenCalled();
+  await sendText();
+  expect(typed).toHaveLength(1);
+  expect(typed[0]).toMatchObject({ message: "Konuyu açıkla.", imageDocumentId: PDF, pdfIntro: true, useDocuments: true });
+  expect(typed[0]).not.toHaveProperty("contextPrepId");
+  expect(typed[0]).not.toHaveProperty("welcomeAnswer");
+});
+
+it("K005/K008 · ilk plandan eklenen hazır PDF onaylanınca taslak gizlenmez, diğer sınava bağlanmaz", async () => {
+  native = true;
+  const { samplePrompt } = await import("@/lib/platform/guest-plan-transfer");
+  const request = samplePrompt("sample-v1:genel::rank");
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+  const previous = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation((url, options) =>
+    String(url) === "/api/documents/preflight" ? Promise.resolve(Response.json({completedPdf:true})) : previous(url, options));
+  const {container} = render(panel({
+    generalUpload:"teacher", initialMessages:[], initialConversationId:undefined, initialStudyPrompt:request,
+    mobileHome:<div>Önceki sınav</div>, homeCockpit:<div>Başka bir hazırlık</div>,
+  }));
+  await act(async () => dispatchComposerAttach({type:"remote",doc:{documentId:PDF,fileName:"Matris.pdf"}}));
+  const box = container.querySelector("textarea")!;
+  expect(box.value).toBe(request);
+  fireEvent.keyDown(box,{key:"Enter"});
+  fireEvent.click(await screen.findByText("Sınavsız öğren"));
+  fireEvent.click(await screen.findByText("PDF’yi kontrol et"));
+  await waitFor(() => expect(screen.queryByRole("dialog",{name:"Ders yolunu seç"})).toBeNull());
+  expect(container.querySelector(".cxm-home-stage, .cx-home-stage")).toBeNull();
+  expect(typed).toHaveLength(0);
+  const draft = screen.getByRole("textbox") as HTMLTextAreaElement;
+  expect(draft.value).toBe(request);
+  await act(async () => { fireEvent.keyDown(draft,{key:"Enter"}); });
+  expect(typed).toHaveLength(1);
+  expect(typed[0]).toMatchObject({message:request,imageDocumentId:PDF,pdfIntro:true,useDocuments:true});
+  expect(typed[0]).not.toHaveProperty("contextPrepId");
+  expect(typed[0]).not.toHaveProperty("welcomeAnswer");
+});
+
+it("9.6 · tarayıcı geri dönüşünde silinen sesli satır geri gelmez, yazılı not ve taslak kalır",async () => {
+  const check = vi.fn();
+  vi.mocked(fetch).mockImplementation(async (url,init) => {
+    if (String(url).endsWith("/lesson-memory/history")) {
+      check(JSON.parse(String(init?.body)));
+      return Response.json({voice:false});
+    }
+    return new Response(null,{status:404});
+  });
+  render(panel({initialMessages:[
+    {role:"user",content:"Yazılı not"},
+    {role:"assistant",content:"Silinmiş sesli satır",voiceHistory:true,id:NEW},
+  ]}));
+  fireEvent.change(screen.getByRole("textbox"),{target:{value:"Göndermediğim taslak"}});
+  expect(screen.getByText("Silinmiş sesli satır")).toBeTruthy();
+  fireEvent(window,new PageTransitionEvent("pagehide",{persisted:true}));
+  expect(screen.queryByText("Silinmiş sesli satır")).toBeNull();
+  fireEvent(window,new PageTransitionEvent("pageshow",{persisted:true}));
+  await screen.findByText("Yazılı not");
+  expect(check).toHaveBeenCalledExactlyOnceWith({conversation:CHAT,voice:NEW});
+  expect(screen.queryByText("Silinmiş sesli satır")).toBeNull();
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Göndermediğim taslak");
+  expect(typed).toHaveLength(0);
+});
+
+it("K082 · çevrimdışı ve kapatılan oturum eski metni göstermez",async () => {
+  const response = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValue(new Response(null,{status:403}));
+  vi.mocked(fetch).mockImplementation(async (url) => String(url).endsWith("/lesson-memory/history")
+    ? response() : new Response(null,{status:404}));
+  render(panel());
+  fireEvent(window,new PageTransitionEvent("pageshow",{persisted:true}));
+  await screen.findByText(/Sohbet doğrulanamadı/);
+  expect(screen.queryByText("Önceki soru")).toBeNull();
+  fireEvent.click(screen.getByText("Tekrar dene"));
+  await waitFor(() => expect(response).toHaveBeenCalledTimes(2));
+  await screen.findByText(/Sohbet doğrulanamadı/);
+  expect(screen.queryByText("Önceki yanıt")).toBeNull();
+  expect(typed).toHaveLength(0);
+});

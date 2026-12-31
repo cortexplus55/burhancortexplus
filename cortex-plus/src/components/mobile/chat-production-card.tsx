@@ -7,11 +7,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { estimateLabel } from "@/lib/credits/config";
 import { DEFAULT_PODCAST_LENGTH } from "@/lib/learning/podcast-formats";
-import {
-  dropRunningJob,
-  settleRunningJob,
-  trackRunningJob,
-} from "@/lib/learning/running-jobs";
+import { useRunningJobs } from "@/components/learning/use-running-jobs";
 import {
   announceInsufficientCredits,
   insufficientCreditsDetail,
@@ -54,6 +50,7 @@ export function ChatProductionCard({
   target: ProductionTarget;
   context: string;
 }) {
+  const { dropRunningJob, settleRunningJob, trackRunningJob } = useRunningJobs();
   const [state, setState] = useState<State>({ kind: "idle" });
   const alive = useRef(true);
   useEffect(() => {

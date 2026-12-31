@@ -9,6 +9,7 @@ import { getNativePlatform, triggerHaptic } from "@/lib/platform/native";
 import { SocialSignInButtons } from "@/components/auth/social-sign-in-buttons";
 import { signInProviders, type SocialProvider } from "@/lib/auth/sign-in-providers";
 import { setNativeBackHandler } from "@/lib/platform/native-back-intercept";
+import { createClient } from "@/lib/supabase/client";
 import { usePasswordSignIn } from "@/lib/auth/use-password-sign-in";
 import { guestHandoffTarget } from "@/lib/documents/guest-handoff";
 import { createEmailAccount } from "@/lib/auth/email-signup";
@@ -89,6 +90,12 @@ import {
 } from "@/lib/platform/first-run-storage";
 import { FIRST_RUN_FONT_CLASS } from "@/components/native/first-run/first-run-fonts";
 import { CheckDot, DIAL_TICKS_MAJOR, DIAL_TICKS_MINOR, Icon, type IconName } from "@/components/native/first-run/first-run-icons";
+import { GuestLesson } from "./guest-lesson";
+import { GuestGoalInput } from "./guest-goal-input";
+import { parseGuestGoal, type GuestTarget } from "@/lib/platform/guest-goal";
+import { notePreview } from "@/lib/platform/sample-continuity";
+import { approvePlanTransfer, finishPlanTransfer, planDestination, planTransfer, PLAN_TRANSFER_PATH } from "@/lib/platform/guest-plan-transfer";
+import { rememberGuest, resumeGuest, SAMPLES, type GuestDraft } from "@/lib/platform/guest-lesson";
 import { FirstLessonPreview } from "@/components/native/first-run/first-lesson-preview";
 import { CharacterRibbon, FirstRunRibbon } from "@/components/native/first-run/ribbon";
 import { useCharacterSample } from "@/components/teacher/use-character-sample";
@@ -225,7 +232,7 @@ function Typed({ text, count }: { text: string; count: number }) {
   );
 }
 
-export function NativeFirstRun({ onClose }: { onClose: () => void }) {
+export function NativeFirstRun({ onClose, initialGuest = false }: { onClose: () => void; initialGuest?: boolean }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/";
   const [answers, setAnswers] = useState<FirstRunAnswers>(EMPTY_ANSWERS);
@@ -234,6 +241,16 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const [oauthProviders, setOauthProviders] = useState<SocialProvider[]>([]);
   const [appleNative, setAppleNative] = useState(false);
   // U1 (bayrak ui.v2.ilkdeneyim, genel): beş adım; sonra doğrudan "Planını kaydet". Yapılandırma gelmeden 12 adım.
+  const [guided, setGuided] = useState(initialGuest);
+  const [examBranch, setExamBranch] = useState<"exam" | "school" | "central">("exam");
+  const [unmatchedTopic, setUnmatchedTopic] = useState(false);
+  const [preferred, setPreferred] = useState<GuestTarget["sample"]>();
+  const [moreSignup, setMoreSignup] = useState(false);
+  const [draft, setDraft] = useState<GuestDraft | null>(() => initialGuest ? resumeGuest() : null);
+  const [resume, setResume] = useState(false);
+  const [saveApproved, setSaveApproved] = useState(false);
+  const savingPlan = useRef<symbol | null>(null);
+  const [checkingAccount, setCheckingAccount] = useState(false);
   const [shortFlow, setShortFlow] = useState(false);
   const shortFlowRef = useRef(false);
   shortFlowRef.current = shortFlow;
@@ -298,6 +315,10 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       setAppleNative(Boolean(config?.appleNative));
       // Geç gelen ayar, uzun akışta sınav adımını geçmiş öğrenciyi birden kayda atmasın.
       const current = latest.current.ui.step;
+      if (current === STEP.welcome && !busy.current && !latest.current.ui.sheet && config?.guestLesson) {
+        setGuided(true);
+        setDraft(resumeGuest());
+      }
       if (current < STEP.focus || (current === STEP.focus && !busy.current)) {
         setShortFlow(Boolean(config?.firstRunShort));
       }
@@ -312,6 +333,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     });
     return () => {
       active = false;
+      savingPlan.current = null;
       window.removeEventListener("resize", measure);
       pending.forEach(clearTimeout);
       if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -438,6 +460,8 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const closeSheet = useCallback(() => {
     const { sheet, sheetOut } = latest.current.ui;
     if (!sheet || sheetOut) return;
+    savingPlan.current = null;
+    setCheckingAccount(false);
     restoreFocus.current = true;
     if (reducedMotion()) {
       patch({ sheet: "", sheetOut: false });
@@ -449,13 +473,34 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
 
   const forward = useCallback((event?: { currentTarget: EventTarget | null }) => {
     const { step } = latest.current.ui;
+    if (guided) {
+      if (step === STEP.welcome) {
+        setExamBranch("exam");
+        setPreferred(undefined);
+        setResume(false);
+        setDraft(null);
+        setSaveApproved(false);
+        notePreview(null, false);
+        finishPlanTransfer();
+        setAnswers(EMPTY_ANSWERS);
+        rememberGuest(null);
+      } else if (step === STEP.goal && latest.current.answers.goal !== "genel") {
+        go(STEP.detail, "f");
+      } else if (step === STEP.name) {
+        openSheet("save");
+      } else {
+        setResume(false);
+        openSheet("preview");
+      }
+      return;
+    }
     const following = nextStep(step, latest.current.answers.goal, shortFlowRef.current);
     if (following === null) {
       openSheet("save", event?.currentTarget instanceof HTMLElement ? event.currentTarget : null);
       return;
     }
     go(following, "f", WIPE_INTO.includes(following));
-  }, [go, openSheet]);
+  }, [go, guided, openSheet]);
 
   const back = useCallback((): boolean => {
     const { step, sheet, phase } = latest.current.ui;
@@ -477,11 +522,20 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       if (phase === "plan") openSheet("exit");
       return true;
     }
-    const previous = previousStep(step, latest.current.answers.goal);
+    if (guided && step === STEP.name && draft) {
+      setResume(true);
+      openSheet("preview");
+      return true;
+    }
+    if (guided && step === STEP.goal && examBranch !== "exam") {
+      setExamBranch("exam");
+      return true;
+    }
+    const previous = guided && step === STEP.goal ? STEP.welcome : previousStep(step, latest.current.answers.goal);
     if (previous === null) return false;
     go(previous, "b");
     return true;
-  }, [closeSheet, go, login.loading, openSheet, patch, signupBusy]);
+  }, [closeSheet, go, guided, draft, examBranch, login.loading, openSheet, patch, signupBusy]);
 
   useEffect(() => {
     setNativeBackHandler(back);
@@ -541,7 +595,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   }, [ui.sheet]);
 
   // Klavye açılınca sayfa klavyenin üstünde kalır (iOS görünür alanı küçültür; Android'de sayfa zaten küçülür).
-  const watchKeyboard = sheetOpen || ui.step === STEP.name;
+  const watchKeyboard = sheetOpen || ui.step === STEP.name || (guided && ui.step === STEP.goal);
   useEffect(() => {
     const root = rootRef.current;
     const viewport = typeof window !== "undefined" ? window.visualViewport : null;
@@ -583,6 +637,66 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     [patch],
   );
 
+  // An existing session can return while the guest is doing the sample.
+  // Only check it at save time. No profile name is read from shared storage.
+  const saveGuestPlan = async (next: GuestDraft) => {
+    if (savingPlan.current) return;
+    const request = Symbol();
+    savingPlan.current = request;
+    setCheckingAccount(true);
+    const retry = () => {
+      if (savingPlan.current !== request) return;
+      savingPlan.current = null;
+      setCheckingAccount(false);
+      say("Oturumunu doğrulayamadım. Planın burada, tekrar deneyebilirsin.");
+    };
+    later(retry, 10_000);
+    try {
+      const { auth } = createClient();
+      const local = await auth.getSession();
+      if (savingPlan.current !== request) return;
+      if (local.error) return retry();
+      const candidate = local.data.session?.user;
+      if (candidate && !candidate.is_anonymous) {
+        // The cached session alone cannot authorize a handoff. Verify against
+        // Auth, then bind the draft to the same account before navigation.
+        const verified = await auth.getUser();
+        if (savingPlan.current !== request) return;
+        const user = verified.data.user;
+        if (verified.error || !user?.id || user.id !== candidate.id || user.is_anonymous) return retry();
+        const current = await auth.getSession();
+        if (savingPlan.current !== request) return;
+        if (current.error || current.data.session?.user.id !== user.id) return retry();
+        const target = guestHandoffTarget(invite ?? "/ogretmen", {explicitNext:Boolean(invite)});
+        if (target === "/ogretmen") {
+          if (!approvePlanTransfer(next) || !planTransfer(user.id)) {
+            finishPlanTransfer();
+            say("Planını bu cihazda saklayamadım. Tekrar deneyebilirsin.");
+            return;
+          }
+        } else finishPlanTransfer();
+        markFirstRunSeen();
+        announceFirstRunDone();
+        onClose();
+        router.replace(target === "/ogretmen" ? PLAN_TRANSFER_PATH : target);
+        router.refresh();
+        return;
+      }
+      setDraft(next);
+      setSaveApproved(approvePlanTransfer(next));
+      answer({ goal: next.goal, detail: next.detail, subjects: [SAMPLES[next.sample].subject] });
+      patch({ sheet: "" });
+      go(STEP.name, "f");
+    } catch {
+      retry();
+    } finally {
+      if (savingPlan.current === request) {
+        savingPlan.current = null;
+        setCheckingAccount(false);
+      }
+    }
+  };
+
   /**
    * Kayıt sayfası hazır mı (10 Aralık 2026, PR-2): cevaplardan çıkmayan tek soru (sınıf) ve üç onay. Eksik varsa düğme
    * çalışmaz, eksik satır vurgulanır ve oraya kaydırılır (düğme sebepsiz soluk bekletilmez).
@@ -617,6 +731,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     else clearFirstRunStart();
     const payload = firstRunSignupPayload(saved, { age: ageDeclarationOf(age), kvkk, terms }, { referralCode: readReferralCode() });
     createdEmail.current = null;
+    if (!saveApproved || invite) finishPlanTransfer();
     stashSignupPayload(payload, invite);
     return payload;
   };
@@ -660,12 +775,13 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
     }
     const done = await completeSignupWithRetry(payload);
     void triggerHaptic("success");
+    if (saveApproved && invite) finishPlanTransfer();
     markFirstRunSeen();
     announceFirstRunDone();
     onClose();
     if (done.ok) {
       clearSignupPayload();
-      router.replace(guestHandoffTarget(invite ?? done.redirectTo, { explicitNext: Boolean(invite) }));
+      router.replace(planDestination(guestHandoffTarget(invite ?? done.redirectTo, { explicitNext: Boolean(invite) })));
       router.refresh();
       return;
     }
@@ -674,6 +790,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   };
 
   const prepareLogin = () => {
+    if (!saveApproved || invite) finishPlanTransfer();
     createdEmail.current = null;
     clearSignupPayload();
     if (invite) clearFirstRunStart();
@@ -691,6 +808,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       return;
     }
     void triggerHaptic("success");
+    if (saveApproved && invite) finishPlanTransfer();
     markFirstRunSeen();
     announceFirstRunDone();
     onClose();
@@ -700,7 +818,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
       return;
     }
     prepareLogin();
-    router.push(guestHandoffTarget(invite ?? "/ogretmen", { explicitNext: Boolean(invite) }));
+    router.push(planDestination(guestHandoffTarget(invite ?? "/ogretmen", { explicitNext: Boolean(invite) })));
     router.refresh();
   };
 
@@ -827,13 +945,25 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const building = step === STEP.ready && ui.phase === "build";
   const scene = step === STEP.welcome ? "a-hero" : building ? "a-ring" : step === STEP.ready ? "a-low" : "a-q";
   const general = answers.goal === "genel";
-  const steps = firstRunSteps(shortFlow, answers.goal);
+  const steps = guided
+    ? [STEP.welcome, STEP.goal, ...(general ? [] : [STEP.detail]), STEP.name]
+    : firstRunSteps(shortFlow, answers.goal);
   const stepIndex = Math.max(0, steps.indexOf(step));
-  const segments = shortFlow ? shortSegmentFill(step, answers.goal) : segmentFill(step, answers.goal);
+  const segments = guided ? {
+    name: step === STEP.name ? "Kaydet" : "Hedef",
+    fills: steps.map((_, i) => i <= stepIndex ? 100 : 0),
+  } : shortFlow ? shortSegmentFill(step, answers.goal) : segmentFill(step, answers.goal);
   const progressLabel = `adım ${stepIndex + 1} / ${steps.length}`;
   const progress = Math.round(segments.fills.reduce((sum, fill) => sum + fill, 0) / segments.fills.length);
   const showTop = step >= STEP.name && !building;
-  const showBottom = step !== STEP.commit && !building;
+  const pickingGoal = guided && (step === STEP.goal || (step === STEP.welcome && !draft));
+  const showBottom = step !== STEP.commit && !building && !pickingGoal;
+  const groupedSignup = guided && ui.sheet === "save" && platform === "ios" && oauthProviders.includes("apple");
+  const collapsedSignup = groupedSignup && !moreSignup;
+  const displayedProviders = !guided || ui.sheet !== "save" ? oauthProviders
+    : collapsedSignup ? oauthProviders.filter(provider => provider === "apple")
+    : platform === "android" && oauthProviders.includes("google") ? oauthProviders.filter(provider => provider === "google")
+    : oauthProviders;
   const blocked = nextBlocked(step, answers);
   const moment = step === STEP.welcome || step === STEP.ready;
   const slots = daySlots(answers.goal);
@@ -845,7 +975,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
   const liveGap = gap ? signupGapFor(answers) : null;
   const ctaLabel =
     step === STEP.welcome
-      ? COPY.start
+      ? guided && draft ? "Yeni hedef seç" : COPY.start
       : step === STEP.focus
         ? focusCtaLabel(answers)
         : step === STEP.source
@@ -862,7 +992,63 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
 
   let screen: ReactNode = null;
 
-  if (step === STEP.welcome) {
+  function chooseTarget({ goal, detail, sample }: GuestTarget, fromText = false) {
+    if (busy.current) return;
+    void triggerHaptic("light");
+    finishPlanTransfer();
+    notePreview(null, false);
+    setResume(false);
+    setSaveApproved(false);
+    setMoreSignup(false);
+    setUnmatchedTopic(fromText && !sample);
+    setPreferred(sample);
+    setAnswers({ ...EMPTY_ANSWERS, goal, detail });
+    if (goal === "genel" || detail) openSheet("preview");
+    else go(STEP.detail, "f");
+  }
+
+  if (pickingGoal) {
+    const start = step === STEP.welcome;
+    const choice = (title: string, icon: GoalId, action: () => void) => (
+      <button type="button" className="opt big e" onClick={action}>
+        <span className="tl" data-hue={GOALS.find(g => g.id === icon)?.hue}><Icon name={GOAL_ICON[icon]} /></span>
+        <span className="tx"><b>{title}</b></span>
+        <Icon name="arrow" size={18} />
+      </button>
+    );
+    screen = <div className="scr goal-screen" key={examBranch}>
+      <Headline source={start ? "~Hedefini seç./Bilge ile *dene.*" : examBranch === "exam"
+        ? "~Hangi sınava/*hazırlanıyorsun?*" : examBranch === "school" ? "~Hangi/*ders sınavı?*" : "~Hangi/*merkezî sınav?*"} id="cpfr-title" />
+      {start && <p className="sub e">Hedefine uygun 30 saniyelik ücretsiz örnekle başla.</p>}
+      <div className="goal-options">
+        {start ? <>
+          {choice("Bir sınava hazırlanıyorum", "yks", () => go(STEP.goal, "f"))}
+          {choice("Bir konuyu öğrenmek istiyorum", "genel", () => chooseTarget({goal:"genel", detail:""}))}
+          <button type="button" className="lk" onClick={event => openSheet("login", event.currentTarget)}>
+            {COPY.haveAccount} <b>{COPY.login}</b>
+          </button>
+        </> : examBranch === "exam" ? <>
+          {choice("Okul veya üniversite sınavı", "okul", () => setExamBranch("school"))}
+          {choice("Merkezî sınav", "yks", () => setExamBranch("central"))}
+          {!sheetOpen && <GuestGoalInput onChoose={text => {
+            const target = parseGuestGoal(text);
+            if (!target) return false;
+            chooseTarget(target, true);
+            return true;
+          }} />}
+        </> : examBranch === "school" ? <>
+          {choice("Yazılı", "okul", () => chooseTarget({goal:"okul",detail:""}))}
+          {choice("Vize veya final", "uni", () => chooseTarget({goal:"uni",detail:""}))}
+        </> : <div className="fr2-directory grid grid-cols-2 gap-2">
+          {[{id:"yks",title:"YKS"}, {id:"lgs",title:"LGS"}, ...DETAILS.akad].map(item =>
+            <button key={item.id} type="button" className="opt tile tall e" onClick={() =>
+              chooseTarget({goal:item.id === "yks" || item.id === "lgs" ? "yks" : "akad",detail:item.id})}>
+              <span className="tx"><b>{item.title}</b></span>
+            </button>)}
+        </div>}
+      </div>
+    </div>;
+  } else if (step === STEP.welcome) {
     screen = (
       <div className="scr" style={{ paddingTop: 6 }}>
         <div className="e" style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -877,18 +1063,22 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             <span>Bu örnekte g = 10 m/s²</span>
           </div>
           <div>
-            <Headline source={headlineFor(step, answers)} size={36} id="cpfr-title" />
-            <p className="sub e" style={delay(280)}>Bilge, defterinden bir sayfayı adım adım anlatsın.</p>
+            <Headline source={guided ? draft ? "~Tekrar/*hoş geldin.*" : "~Hedefini seç./Bilge ile *dene.*" : headlineFor(step, answers)} size={36} id="cpfr-title" />
+            <p className="sub e" style={delay(280)}>{guided ? draft ? "Ayrıntılarını görmek için planını aç." : "Hedefini seç, Bilge ile 30 saniyelik örneğe başla." : "Bilge, defterinden bir sayfayı adım adım anlatsın."}</p>
           </div>
           <button
             type="button"
             className="fr-preview-link fr2-sample"
-            aria-haspopup="dialog"
-            aria-label="Örnek ders · 30 saniye"
-            onClick={event => openSheet("preview", event.currentTarget)}
+            aria-haspopup={guided && !draft ? undefined : "dialog"}
+            aria-label={guided && draft ? "Kaldığım yerden devam et" : "Örnek ders · 30 saniye"}
+            onClick={event => {
+              if (guided && !draft) return forward(event);
+              setResume(guided && Boolean(draft));
+              openSheet("preview", event.currentTarget);
+            }}
           >
             <span className="fr2-sample-label">
-              <strong>Örnek ders</strong><span className="mono">30 sn</span>
+              {guided && draft ? <strong>Kaldığım yerden devam et</strong> : <><strong>Örnek ders</strong><span className="mono">30 sn</span></>}
             </span>
             <span className="fr2-sound" aria-hidden>
               <Icon name="play" size={18} />
@@ -898,7 +1088,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 )}
               </svg>
             </span>
-            <span>Kütleyi yer çekimi ivmesiyle çarpalım.</span>
+            <span>{guided ? draft ? "Planın bu cihazda saklı." : "Dersini sen seç." : "Kütleyi yer çekimi ivmesiyle çarpalım."}</span>
           </button>
         </div>
       </div>
@@ -1074,9 +1264,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             <span className="mono" id="cpfr-subjects">
               {COPY.subjectsLabel}
             </span>
-            <span className="mono" style={{ color: "#6F6F79" }}>
-              {COPY.subjectsHint}
-            </span>
+            <span className="mono">{COPY.subjectsHint}</span>
           </div>
           <div className="pills">
             {subjectsFor(answers.goal, answers.detail).map((item) => {
@@ -1657,7 +1845,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
               <Icon name="arrow" size={18} width={2.2} />
             </button>
           </div>
-          {step === STEP.welcome ? (
+          {step === STEP.welcome || (guided && step === STEP.name && saveApproved) ? (
             <button type="button" className="lk" onClick={(event) => openSheet("login", event.currentTarget)}>
               {COPY.haveAccount} <b>{COPY.login}</b>
             </button>
@@ -1698,7 +1886,7 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
             role="dialog"
             aria-modal="true"
             aria-label={ui.sheet === "preview" ? "Örnek ders" : ui.sheet === "exit" ? COPY.exitLabel : ui.sheet === "login" || ui.sheet === "email" ? COPY.login : general ? COPY.generalSaveLabel : COPY.saveLabel}
-            aria-busy={signupBusy || undefined}
+            aria-busy={signupBusy || checkingAccount || undefined}
           >
             <div className="grip" />
             {ui.sheet === "preview" ? (
@@ -1706,10 +1894,11 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                 <button type="button" className="ib sx" aria-label={COPY.close} onClick={closeSheet}>
                   <Icon name="cross" size={16} width={2.4} />
                 </button>
-                <FirstLessonPreview closing={ui.sheetOut || ui.leaving} onContinue={() => {
+                {guided ? <GuestLesson answers={answers} preferred={preferred} unmatchedTopic={unmatchedTopic} closing={ui.sheetOut || ui.leaving || checkingAccount} resume={resume ? draft : null}
+                  onSave={next => void saveGuestPlan(next)} /> : <FirstLessonPreview closing={ui.sheetOut || ui.leaving} onContinue={() => {
                   patch({ sheet: "" });
                   forward();
-                }} />
+                }} />}
               </>
             ) : ui.sheet === "exit" ? (
               <>
@@ -1970,21 +2159,25 @@ export function NativeFirstRun({ onClose }: { onClose: () => void }) {
                       `/kayit/tamamla` (web'deki kayıtla aynı yol). */}
                   <SocialSignInButtons
                     variant="first-run"
-                    providers={oauthProviders}
+                    providers={displayedProviders}
                     appleNative={appleNative}
-                    next={ui.sheet === "login" ? invite ?? "/ogretmen" : "/kayit/tamamla"}
+                    next={ui.sheet === "login" ? invite ?? (saveApproved ? PLAN_TRANSFER_PATH : "/ogretmen") : "/kayit/tamamla"}
                     prepare={ui.sheet === "login" ? prepareLogin : () => prepareSignup() !== null}
                     onBusyChange={setAuthBusy}
                     onStart={() => void triggerHaptic("light")}
                   />
-                  <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => {
+                  {groupedSignup && <button type="button" className="gh" aria-expanded={moreSignup}
+                    disabled={authBusy} onClick={() => setMoreSignup(value => !value)}>
+                    {moreSignup ? "Diğer seçenekleri gizle" : "Diğer kayıt seçenekleri"}
+                  </button>}
+                  {!collapsedSignup && <button type="button" className={`sb ${platform === "ios" ? "k" : "d"}`} disabled={authBusy} onClick={() => {
                       if (ui.sheet === "login") patch({ sheet: "email" });
                       else if (requireSignupReady()) patch({ sheet: "signup" });
                     }}
                   >
                     <Icon name="mail" size={18} width={1.8} />
                     {COPY.withEmail}
-                  </button>
+                  </button>}
                 </div>
                 {/* Kayıtta onay açık ve okumalı (yukarıdaki kutular); bu satır yalnız girişte. */}
                 {ui.sheet === "login" ? (

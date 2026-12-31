@@ -249,7 +249,10 @@ describe("C1 kurulumun materyal adımı", () => {
     const wizard = read("src/components/parity/exam-create-wizard.tsx");
     const take = wizard.slice(wizard.indexOf("async function takeFiles("), wizard.indexOf("Telefondan gelen dosyalar"));
     expect(take.indexOf("scan.play()")).toBeGreaterThan(0);
-    expect(take.indexOf("scan.play()")).toBeLessThan(take.indexOf("await upload.run(batch)"));
+    // Normal seçimde yalnız batch, PDF onarımında ayrıca belge kimliğini izleyen seçenek verilir.
+    const uploadStart = take.search(/\bawait\s+upload\.run\(\s*batch\s*[,)]/);
+    expect(uploadStart).toBeGreaterThan(0);
+    expect(take.indexOf("scan.play()")).toBeLessThan(uploadStart);
     expect(take).not.toMatch(/await[^\n]*scan/);
     expect(wizard).toContain('className={dragOver ? "apw-drop apw-drop--over" : "apw-drop"}');
     // Kendiliğinden devam kalktı (29 Kasım 2026): öğrenci "Devam et"e kendisi basar.

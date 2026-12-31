@@ -22,7 +22,7 @@ export default async function OdemeBasarisizPage() {
       <ResultCard
         icon={XCircle}
         tone="error"
-        detail="Siparişin oluşmadı, hesabında bir değişiklik yok. Kartını veya bakiyeni kontrol edip fiyatlandırmadan tekrar deneyebilirsin."
+        detail="Hesabında bekleyen veya tamamlanmış bir ödeme varsa yeniden ödeme yapma. Destek ekibine ulaş."
         primaryHref="/fiyatlandirma"
         primaryLabel="Paketlere dön"
         secondaryHref="/iletisim"

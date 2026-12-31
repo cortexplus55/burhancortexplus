@@ -76,6 +76,20 @@ describe("İlerleme: Denemeler, Deneme Performansı ve tahmin", () => {
     questionCounts: new Map([["e1", 20]]),
   });
 
+  it("K023 · ipuçlu sonuç inceleme listesinde kalır, tahminin puanını ve güvenini değiştirmez", () => {
+    const practice = mockResultsFromRows({
+      prepId: "prep-1",
+      exams: [{ id: "study", title: "Matematik" }],
+      attempts: [{ exam_id: "study", score: 100, completed_at: "2026-11-11T10:00:00+03:00", analysis: '{"practiceOnly":true}' }],
+      questionCounts: new Map([["study", 120]]),
+    });
+    const baseline = buildPrepProgressView({ ...common, attempts: [], mockResults });
+    const view = buildPrepProgressView({ ...common, attempts: [], mockResults: [...practice, ...mockResults] });
+    expect(view.mocks[0]).toMatchObject({ title: "Öğretici çalışma", pct: 100, href: "/deneme-sinavlari/prep-1/deneme/study/incele" });
+    expect(view.forecast).toEqual(baseline.forecast);
+    expect(buildPrepProgressView({ ...common, attempts: [], mockResults: practice }).forecast.kind).toBe("waiting");
+  });
+
   it("yol adımı kilitliyken çözülen deneme listede; tahmin kartı ölçümü güven düzeyiyle yazar", () => {
     const view = buildPrepProgressView({
       ...common,

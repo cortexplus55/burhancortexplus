@@ -30,6 +30,7 @@ export async function GET(
   return NextResponse.json({
     jobId: row.id,
     state: row.state,
+    ...(row.state === "failed" && progress.refundPending === true ? { code: "refund_pending" } : {}),
     progress: { ready, promised },
     examId: row.state === "done" ? row.result_ref : null,
   });

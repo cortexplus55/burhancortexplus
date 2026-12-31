@@ -209,6 +209,30 @@ describe("kutlama katmanı", () => {
     );
   }
 
+  it("K063 · kutlamayı kapatınca kazanım işlenir, pencere, ses ve titreşim gelmez", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stubStars({ all: 120, today: 30 });
+    render(<><FeedbackSettings /><GamificationHost /></>);
+    const toggle = screen.getByRole("switch", { name: /Başarı kutlamaları/ });
+    fireEvent.click(toggle);
+    expect(readFeedbackPrefs()).toMatchObject({ celebrations: false, sound: true, haptics: true });
+    await act(async () => {
+      announceStarsEarned(40);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(FakeAudioContext.oscillators).toBe(0);
+    expect(vibrate).not.toHaveBeenCalled();
+    expect(localStorage.getItem("cp:kutlama")).toBeTruthy();
+    fireEvent.click(toggle);
+    resetMyStarsCacheForTests();
+    await act(async () => {
+      announceStarsEarned(5);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.queryByText(CELEBRATION_COPY.levelUpTitle(2))).toBeNull();
+  });
+
   it("seviye atlanınca küçük kart ve seviye tonu; kart kendiliğinden kalkar; aynı seviye yeniden çıkmaz", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stubStars({ all: 120, today: 30 });
@@ -218,6 +242,8 @@ describe("kutlama katmanı", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.getByText(CELEBRATION_COPY.levelUpTitle(2))).toBeTruthy();
+    const close = screen.getByRole("button", { name: /Seviye 2.*Kutlamayı kapat/ });
+    expect(screen.getByRole("status").contains(close)).toBe(true);
     expect(FakeAudioContext.oscillators).toBe(FEEDBACK_TONES.levelUp.length);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000);

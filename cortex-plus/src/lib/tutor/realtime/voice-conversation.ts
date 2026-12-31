@@ -16,6 +16,7 @@ import {
 } from "@/lib/tutor/realtime/config";
 import type { DeckRequest } from "@/lib/tutor/deck-types";
 import { voiceCommand } from "./voice-command";
+import { practiceHistory } from "./language-practice";
 import { SpeechPacer } from "@/lib/tutor/realtime/speech-pacer";
 import type { CapturedSegment } from "@/lib/tutor/realtime/voice-capture";
 import {
@@ -58,7 +59,7 @@ import { IMAGE_TURN_TEXT, type ConversationStatus, type TranscriptUpdate } from 
       metin yazıya döküm yerine geçer); süren cevap varsa önce kesilir.
 */
 
-type Turn = { id: string; role: "user" | "assistant"; text: string; final: boolean; image?: boolean };
+type Turn = { id: string; role: "user" | "assistant"; text: string; final: boolean; image?: boolean; uncertain?: boolean };
 
 type Reply = {
   id: string;
@@ -86,7 +87,8 @@ type Active = {
   kind: VoiceTurnKind;
   reply: Reply;
   userTurnId: string | null;
-  deckMessage?: string;
+  /** İlk sesle söz birleştirme biter. Teklif, anlatımın sonuna kadar bu tura bağlı kalır. */
+  deckIntent?: Pick<DeckRequest, "operationId" | "message">;
   audioStarted: boolean;
   lastStartedKey?: string;
   done: boolean;
@@ -110,12 +112,13 @@ export type VoiceConversationCallbacks = {
   /** Öğrencinin satırı (öğretmeninki `drain` ile, sesle eşzamanlı). */
   transcript: (update: TranscriptUpdate) => void;
   card: (card: BoardCard) => void;
+  speechCheck?: (check: import("@/lib/learning/speech-confirmation").SpeechCheck) => void;
   deckRequest?: (request: DeckRequest) => void;
   researching: (on: boolean) => void;
   retrying: (on: boolean) => void;
   notice: (text: string | null) => void;
   /** Oturum sunucuda bitti ya da kredi yetmedi: kanca görüşmeyi kapatır. */
-  fatal: (code: "session_gone" | "quota" | "max_duration") => void;
+  fatal: (code: "session_gone" | "quota" | "max_duration" | "spend_limit") => void;
   /** Öğretmenin sesi çalıyor mu (yakalama eşiği yükselir). */
   echo: (active: boolean) => void;
   /** Öğretmen boşuna bekletildi (yankı ya da gürültü): yakalama yankı eşiğini yükseltsin. */
@@ -144,8 +147,8 @@ export type VoiceConversationOptions = {
   streamAudio?: boolean;
   liveInput?: boolean;
   pointedStep?: () => string | null | undefined;
-  /** Wait for the server to approve this active interval before requesting a paid answer. */
-  beforeTurn?: () => Promise<boolean>;
+  /** Server authorizes actual answers after recognition. Playback drives elapsed time. */
+  onPrepared?: (snapshot: Extract<VoiceTurnEvent, { t: "prepared" }>["snapshot"]) => void;
   boardCardMax?: number;
   sleep?: (ms: number) => Promise<void>;
   callbacks: VoiceConversationCallbacks;
@@ -166,6 +169,7 @@ export class VoiceConversation {
   /** Öğretmen bekletiliyor (ses durdu, kesilmedi). */
   private held: { at: number; duringPlayback: boolean } | null = null;
   private pausedByUser = false;
+  private waitingForCredit = false;
   private generatedSpeed = 1;
   private deferredCards: { card: BoardCard; replyId: string }[] = [];
   private pending: Pending | null = null;
@@ -185,6 +189,7 @@ export class VoiceConversation {
 
   constructor(private readonly options: VoiceConversationOptions) {
     this.queue = new SentenceAudioQueue(options.sink, {
+      onBuffering: () => this.options.callbacks.wake(),
       onStart: (key, durationMs) => this.audioStarted(key, durationMs),
       onEnd: (key) => {
         const now = this.options.now();
@@ -215,10 +220,23 @@ export class VoiceConversation {
     return this.userSpeaking || this.probe !== null || (!this.pausedByUser && this.responding);
   }
 
-  /** Local replay, greeting, waiting for the learner and holding an answer are free. */
+  /** Recognition, retries, model latency and gaps between sentences are free. */
   get billable(): boolean {
-    return !this.closed && (this.probe !== null ||
-      (!this.held && !this.queue.replaying && !!this.active && this.active.kind !== "greeting"));
+    return !this.closed && (!this.held || this.waitingForCredit) && !this.pausedByUser &&
+      !this.userSpeaking && !this.probe && !this.queue.replaying && !this.queue.buffering && !!this.active &&
+      this.active.kind !== "greeting" && this.active.audioStarted && this.queue.playingKey === this.active.lastStartedKey;
+  }
+
+  /** Stop sound and text at the paid boundary until the ledger approves more. */
+  waitForCredit(waiting: boolean): void {
+    if (this.closed || this.waitingForCredit === waiting) return;
+    this.waitingForCredit = waiting;
+    if (waiting) {
+      if (!this.options.sink.pause || !this.options.sink.resume) this.interruptNow();
+      else if (!this.held) this.hold(true);
+    } else if (!this.probe && !this.userSpeaking) {
+      this.releaseHold();
+    }
   }
 
   get paused(): boolean {
@@ -358,6 +376,7 @@ export class VoiceConversation {
       this.listener = null;
       if (!peer) return;
       this.hearing = beginListening(peer, {
+        metered: Boolean(this.options.onPrepared),
         sessionId: this.options.sessionId, history: this.historyFor([]), pointedStep: this.selectedStep(), speed: this.options.speed(),
         draft: text => this.options.callbacks.hearing?.(text),
       });
@@ -388,7 +407,7 @@ export class VoiceConversation {
   }
 
   private releaseHold(): void {
-    if (!this.held) return;
+    if (!this.held || this.waitingForCredit) return;
     if (this.pausedByUser || (this.pushToTalk && this.userSpeaking)) {
       this.setStatus("listening");
       return;
@@ -553,6 +572,7 @@ export class VoiceConversation {
     this.userSpeaking = false;
     const command = voiceCommand(clean);
     if (command && this.localCommand(command)) return true;
+    if (command && this.options.onPrepared) return true;
     const pointedStep = this.selectedStep();
     if (this.active || this.probe || this.held || this.queue.playing) this.cut("barge");
     const id = this.nextId("u");
@@ -588,6 +608,7 @@ export class VoiceConversation {
     this.dropProbe();
     this.held = null;
     this.pausedByUser = false;
+    this.waitingForCredit = false;
     this.deferredCards = [];
     this.queue.clear();
     const now = this.options.now();
@@ -604,13 +625,12 @@ export class VoiceConversation {
 
   private historyFor(excludeIds: (string | null)[]): RealtimeTranscriptTurn[] {
     const skip = new Set(excludeIds.filter(Boolean));
-    return this.turns
-      .filter((turn) => !skip.has(turn.id) && turn.text.trim())
+    const turns = this.turns.filter((turn) => !skip.has(turn.id) && !turn.uncertain && turn.text.trim());
+    return practiceHistory(turns, VOICE_HISTORY_TURNS)
       .map((turn) => ({
         role: turn.role,
         text: turn.image ? "(Öğrenci bu noktada bir fotoğraf paylaştı.)" : turn.text.trim(),
       }))
-      .slice(-VOICE_HISTORY_TURNS)
       .map((turn) => ({
         role: turn.role,
         text:
@@ -672,7 +692,9 @@ export class VoiceConversation {
       const form = new FormData();
       form.set("sessionId", this.options.sessionId);
       form.set("kind", kind);
+      if (kind !== "greeting" && this.options.onPrepared) form.set("metered", "1");
       form.set("speed", String(speed));
+      if (!attach && this.options.callbacks.speechCheck) form.set("supportsSpeechCheck", "1");
       if (!attach && pending?.deckOperationId) {
         form.set("deckOperationId", pending.deckOperationId);
         if (pending.deckUncertain) form.set("priorDeckUncertain", "1");
@@ -703,18 +725,13 @@ export class VoiceConversation {
         else this.failTurn(active, VOICE_TURN_ERROR_MESSAGE.busy);
       }, 62_000);
       try {
-        if (kind !== "greeting" && this.options.beforeTurn) {
+        if (kind !== "greeting" && this.options.onPrepared) {
           // A press or pause can overtake an upload. A delayed retry must not
           // restart the credit clock while the learner is still thinking.
           while (this.active === active && this.held && !active.controller.signal.aborted) {
             await defaultSleep(100);
           }
           if (!this.owns(active) || active.controller.signal.aborted) return;
-          const approved = await this.options.beforeTurn();
-          if (!approved || !this.owns(active) || active.controller.signal.aborted) {
-            hearing?.cancel();
-            return;
-          }
         }
         const prepared = attempt === 1 && hearing ? await hearing.response(active.controller.signal) : null;
         if (!this.owns(active) || active.controller.signal.aborted) return;
@@ -892,6 +909,11 @@ export class VoiceConversation {
     if (event.t === "stt" && !event.ignored && !event.uncertain?.length && !event.deckUncertain && !active.audioStarted && active.kind === "speech") {
       const command = voiceCommand(event.text);
       if (command && this.localCommand(command, active)) return;
+      if (command && this.options.onPrepared) {
+        if (this.probe === active) this.resumeAfterProbe(active, "noise");
+        else this.ignoreTurn(active);
+        return;
+      }
     }
     if (this.probe === active) {
       if (event.t === "done") return this.resumeAfterProbe(active, "noise");
@@ -911,7 +933,11 @@ export class VoiceConversation {
     if (this.active !== active) return;
     const now = this.options.now();
     switch (event.t) {
+      case "prepared":
+        this.options.onPrepared?.(event.snapshot);
+        break;
       case "stt": {
+        active.deckIntent = undefined;
         if (event.ignored) {
           this.ignoreTurn(active);
           return;
@@ -920,26 +946,45 @@ export class VoiceConversation {
         const turn = this.turns.find((entry) => entry.id === active.userTurnId);
         if (turn) {
           turn.text = event.text.trim();
+          // Belirsiz dökümü o anda göster, onaylanmış bir ders veya yeni bir görev sayma.
+          turn.uncertain ||= Boolean(event.uncertain?.length || event.deckUncertain ||
+            (this.pending?.userTurnId === turn.id && this.pending.deckUncertain));
           turn.final = true;
           this.options.callbacks.transcript({
             id: turn.id, role: "user", text: turn.text, final: true,
-            ...(event.uncertain?.length || event.deckUncertain ? { uncertain: true } : {}),
+            ...(turn.uncertain ? { uncertain: true } : {}),
           });
         }
         // Birleşen sözlerin metni artık biliniyor: sonraki birleşmede ses yeniden gönderilmez.
         if (this.pending && this.pending.userTurnId === active.userTurnId) {
           this.pending.parts = event.text.trim() ? [{ text: event.text.trim(), wav: null }] : [];
           this.pending.deckUncertain ||= Boolean(event.deckUncertain || event.uncertain.length);
-          if (this.pending.deckOperationId && !this.pending.deckUncertain) active.deckMessage = event.text.trim();
+          if (this.pending.deckOperationId && !this.pending.deckUncertain && event.text.trim()) {
+            active.deckIntent = { operationId: this.pending.deckOperationId, message: event.text.trim() };
+          }
         }
         break;
       }
+      case "speech_check": {
+        active.deckIntent = undefined;
+        if (!active.userTurnId || !this.options.callbacks.speechCheck) break;
+        const draft = this.turns.find(turn => turn.id === active.userTurnId);
+        if (draft) draft.text = "";
+        this.dropEmptyUserTurn(active.userTurnId);
+        this.pending = null;
+        this.options.callbacks.speechCheck(event.check);
+        break;
+      }
       case "deck_request": {
-        const pending = this.pending;
-        if (!pending?.deckOperationId || pending.userTurnId !== active.userTurnId || pending.deckUncertain ||
-            event.request?.operationId !== pending.deckOperationId || !active.deckMessage ||
-            event.request.message !== active.deckMessage || !Array.isArray(event.request.history)) break;
+        const intent = active.deckIntent;
+        if (!intent || event.request?.operationId !== intent.operationId ||
+            event.request.message !== intent.message || !Array.isArray(event.request.history)) break;
+        // Ses başladıktan sonra pending boşalır. Yeni bir söze geçen öğrencinin
+        // bekleyen turunu eski açıklamanın sonundaki teklif kapatmamalı.
+        if (this.pending ? this.pending.userTurnId !== active.userTurnId || this.pending.deckUncertain
+          : !active.audioStarted || this.held || this.userSpeaking) break;
         // İşlemi devretmeden sözü kapat. Yinelenen olay ya da hemen sonraki söz aynı isteği tekrar etmez.
+        active.deckIntent = undefined;
         this.pending = null;
         this.options.callbacks.deckRequest?.(event.request);
         break;
@@ -999,6 +1044,7 @@ export class VoiceConversation {
         this.options.callbacks.timing?.(this.lastTiming);
         break;
       case "done":
+        if (event.backup) this.options.callbacks.notice("Yanıt için yedek modele geçildi. Öğretmenin ve dersin aynı kaldı.");
         this.finishAudio(active);
         active.done = true;
         active.reply.done = true;
@@ -1008,7 +1054,8 @@ export class VoiceConversation {
         break;
       case "error": {
         this.options.callbacks.researching(false);
-        if (event.code === "session_gone" || event.code === "quota") {
+        if (event.code === "session_gone" || event.code === "quota" ||
+            event.code === "spend_limit" || event.code === "max_duration") {
           this.options.callbacks.fatal(event.code);
           return;
         }
@@ -1135,7 +1182,7 @@ export class VoiceConversation {
     turns: RealtimeTranscriptTurn[];
     cards: { kind: BoardCard["kind"]; title: string; body: string; afterTurn?: number }[];
   } {
-    const kept = this.turns.filter((turn) => turn.text.trim());
+    const kept = this.turns.filter((turn) => !turn.uncertain && turn.text.trim());
     const indexOf = new Map(kept.map((turn, index) => [turn.id, index] as const));
     return {
       turns: kept.map((turn) => ({ role: turn.role, text: turn.text.trim() })),

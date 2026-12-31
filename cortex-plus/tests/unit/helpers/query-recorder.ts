@@ -38,7 +38,7 @@ export function fakeSupabase(handler: (call: FakeCall) => FakeResult | undefined
         call.filters.push([name, ...args]);
         return builder;
       };
-    for (const name of ["eq", "neq", "is", "in", "gte", "gt", "lt", "lte", "not", "or", "order", "limit", "match"]) {
+    for (const name of ["eq", "neq", "is", "in", "gte", "gt", "lt", "lte", "not", "or", "order", "limit", "match", "like"]) {
       builder[name] = chain(name);
     }
     builder.select = (columns?: string, options?: unknown) => {

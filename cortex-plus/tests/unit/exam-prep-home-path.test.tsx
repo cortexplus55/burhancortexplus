@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ExamPrepHome, type HomeNode } from "@/components/parity/exam-prep-home";
 import { creditLabel } from "@/lib/credits/config";
+import { buildExamScheduleV2, scheduleSessionsToNodeDrafts } from "@/lib/learning/exam-schedule-v2";
+import { mergeStudyPathTemplate } from "@/lib/learning/exam-prep-plan";
+import { daysBetween } from "@/lib/learning/path-dates";
+import { readProgramGoal } from "@/lib/learning/target-plan";
 import { PATH_STEP_COPY, openStepLabel, stepChargeNow, stepCreditChip, stepCreditCost } from "@/lib/learning/path-step-access";
 import { PrepDueReviewCard } from "@/components/parity/prep-review-card";
 
@@ -66,6 +70,183 @@ function renderHome(overrides: Partial<Parameters<typeof ExamPrepHome>[0]> = {})
 function openOptions() {
   fireEvent.click(screen.getByRole("button", { name: "Araçlar" }));
 }
+
+describe("K039 · YKS bölüm hedefi", () => {
+  const preferences = {
+    examTrack: "yks", officialPlan: { exam: "yks", alan: "say", singleSubject: false },
+    programGoal: { programId: "buu-2026-tip", targetRank: 8000 },
+  };
+  const programGoal = readProgramGoal(preferences);
+  // İstanbul'da 28 Aralık Pazartesi. Bu haftanın son üç günü yeni yılda.
+  const props = { programGoal, examType: "YKS", renderedAt: Date.parse("2026-12-27T21:05:00Z") };
+  const scheduled = (index: number, calendarDate: string, extra: Partial<HomeNode> = {}): HomeNode => ({
+    ...lesson, id: "scheduled-" + index, sortOrder: index, sessionMeta: { calendarDate }, ...extra,
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("öğrencinin sırasını resmî yıldan ayırır ve haftayı ay sonunda kesmez", () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    renderHome({ ...props, nodes: [
+      scheduled(0, "2026-12-27"), scheduled(1, "2026-12-28"), scheduled(2, "2026-12-31", { status: "locked" }),
+      scheduled(3, "2027-01-03"), scheduled(4, "2027-01-04"),
+      scheduled(5, "2026-12-28", { status: "done" }), scheduled(6, "2026-12-29", { status: "skipped" }),
+      scheduled(7, "2026-12-30", { kind: "readiness" }), scheduled(8, "2026-12-31", { planLocked: true }),
+      scheduled(9, "2026-12-31", { sessionMeta: { calendarDate: "2026-12-31", outsideWindow: true } }),
+    ] });
+    const goal = screen.getByRole("region", { name: "YKS bölüm hedefin" });
+    expect(goal.textContent).toContain("Bursa Uludağ Üniversitesi · Tıp");
+    expect(goal.textContent).toContain("Hedefin ilk 8.000");
+    expect(screen.getByRole("link", { name: /2026 taban sırası 8.920/ }).getAttribute("href")).toBe(programGoal?.url);
+    expect(goal.textContent).toContain("Bu hafta 3 adım");
+    expect(goal.textContent).toContain("Bu ay 2 adım");
+    expect(goal.textContent).not.toMatch(/yerleşirsin|tahmin|garanti|%/);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("ayın sonraki haftalarını sayar, şubatın geçersiz gününü ve kapsam dışı adımı saymaz", () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    renderHome({ ...props, renderedAt: Date.parse("2027-02-01T08:00:00Z"), pathSkipKinds: ["podcast"], nodes: [
+      scheduled(0, "2027-02-07"), scheduled(1, "2027-02-08"), scheduled(2, "2027-02-28"),
+      scheduled(3, "2027-02-29"), scheduled(4, "2027-02-06", { kind: "podcast" }),
+    ] });
+    expect(screen.getByRole("region", { name: "YKS bölüm hedefin" }).textContent)
+      .toContain("Bu hafta 1 adım · Bu ay 3 adım");
+  });
+
+  it("takvimsiz adımlardan ya da sınavdan sonraki günlerden iş türetmez", () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    renderHome({ ...props, examDate: "2026-12-30", nodes: [lesson, scheduled(1, "2026-12-31")] });
+    const goal = screen.getByRole("region", { name: "YKS bölüm hedefin" });
+    expect(goal.textContent).toContain("Hedefin ilk 8.000");
+    expect(goal.textContent).not.toMatch(/Bu hafta|Bu ay/);
+  });
+
+  it("bayrak kapalıyken veya doğrulanmış seçim yokken mevcut görünümü korur", () => {
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "0");
+    renderHome(props);
+    expect(screen.queryByRole("region", { name: "YKS bölüm hedefin" })).toBeNull();
+    cleanup();
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+    renderHome({ ...props, programGoal: readProgramGoal({ ...preferences, examTrack: "lgs" }) });
+    expect(screen.queryByRole("region", { name: "YKS bölüm hedefin" })).toBeNull();
+  });
+});
+
+describe("K011 · kayıtlı planın ilk görünümü", () => {
+  const initialPlan = { requiredMinutes: 125, dailyMinutes: 35, daysLeft: 9 };
+  const first = { ...lesson, title: "Isı ve sıcaklık", firstLessonCredits: 5 };
+  const later = { ...lesson, id: "lesson-2", sortOrder: 2, title: "Denge", status: "locked" as const };
+  const fresh = { initialPlan, uiV2: true, topicCount: 1, nodes: [later, podcast, first] };
+
+  it("K011 · ilk ders açılışında doğru düğüm bir kez istenir ve dönen ders ekrana gelir", async () => {
+    const { ExamNodeSession } = await import("@/components/parity/exam-node-session");
+    const starts: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.action !== "start") return Response.json({ ok: true });
+      starts.push(body);
+      return Response.json({ ok: true, attemptId: "a1", generationId: "g1", contentVersion: 1,
+        payload: { type: "lesson", title: first.title, contentMd: "Isı, sıcaklık farkı nedeniyle aktarılan enerjidir." } });
+    }));
+    try {
+      const view = renderHome(fresh);
+      fireEvent.click(screen.getByRole("button", { name: "İlk derse başla" }));
+      const launch = screen.getByTestId("path-open-step") as HTMLAnchorElement;
+      expect(starts).toHaveLength(0);
+      const url = new URL(launch.href);
+      const [, , prepId, , nodeId] = url.pathname.split("/");
+      expect([prepId, nodeId]).toEqual(["prep-1", first.id]);
+      view.unmount();
+      render(<ExamNodeSession prepId={prepId!} nodeId={nodeId!} kind="lesson"
+        prepTitle="Termodinamik" topicLabel={first.title} todayMood="ready" initialFamiliarity="basics"
+        openAttempt={false} resumeEnabled autoStart={url.searchParams.get("ac") === "1"} />);
+      expect(await screen.findByText(/Isı, sıcaklık farkı nedeniyle aktarılan enerjidir/)).toBeTruthy();
+      expect(starts).toEqual([expect.objectContaining({ prepId: "prep-1", nodeId: "lesson-1", lessonFormat: 3 })]);
+    } finally {
+      vi.unstubAllGlobals();
+      sessionStorage.clear();
+    }
+  });
+
+  it("kayıtlı süreyi, ders sayısını ve ilk etkin dersi gösterir, Aç onayını atlamaz", () => {
+    renderHome(fresh);
+    const summary = screen.getByTestId("saved-plan-overview");
+    expect(summary.textContent).toContain("1 konu");
+    expect(summary.textContent).toContain("2 ders");
+    expect(summary.textContent).toContain("İlk dersin · Isı ve sıcaklık");
+    expect(summary.textContent).toContain("2 saat 5 dakika");
+    expect(summary.textContent).toContain("Günde 35 dakika");
+    expect(summary.textContent).toContain("9 gün kaldı");
+    expect(screen.queryByTestId("path-open-step")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "İlk derse başla" }));
+    const open = screen.getByTestId("path-open-step");
+    expect(document.activeElement).toBe(open);
+    expect(open.textContent).toBe(openStepLabel("lesson"));
+    expect(open.getAttribute("href")).toBe("/deneme-sinavlari/prep-1/dugum/lesson-1?ac=1");
+    expect(screen.getByTestId("path-skip-step")).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("üretilen takvimde şablonun eklediği testleri ders, kullanılabilir bütçeyi çalışma süresi saymaz", () => {
+    const daysLeft = daysBetween("2026-11-02", "2026-11-11");
+    const dailyMinutes = 45;
+    const schedule = buildExamScheduleV2({
+      daysToExam: daysLeft, fromDate: new Date("2026-11-02T09:00:00Z"), dailyMinutes,
+      topics: [{ id: "t1", title: "Isı ve sıcaklık" }, { id: "t2", title: "Basınç" }],
+      studyDays: [1, 2, 3, 4, 5, 6, 7],
+    });
+    const steps = mergeStudyPathTemplate(scheduleSessionsToNodeDrafts(schedule.sessions));
+    const nodes = steps.map((step, i): HomeNode => ({
+      id: `step-${i}`, firstLessonCredits: i === 0 ? 5 : undefined, kind: step.kind, title: step.title, sortOrder: step.sortOrder,
+      dayIndex: step.dayIndex, status: i === 0 ? "ready" : "locked", sessionMeta: step.meta,
+    }));
+    const { requiredMinutes } = schedule;
+    expect(requiredMinutes).not.toBe(schedule.availableMinutes);
+    expect(steps.length).toBeGreaterThan(2);
+    renderHome({ nodes, uiV2: true, initialPlan: { requiredMinutes, daysLeft, dailyMinutes } });
+    const summary = screen.getByTestId("saved-plan-overview").textContent;
+    expect(summary).toContain("2 ders");
+    expect(summary).toContain("İlk dersin · Isı ve sıcaklık");
+    expect(summary).toContain("9 gün kaldı");
+    expect(summary).toContain(`${Math.floor(requiredMinutes / 60)} saat`);
+    if (requiredMinutes % 60) expect(summary).toContain(`${requiredMinutes % 60} dakika`);
+  });
+
+  it.each([0, 6])("ilk dersin sunucu fiyatı hem özette hem açılış onayında %i kredidir", firstLessonCredits => {
+    renderHome({ ...fresh, nodes: [{ ...first, firstLessonCredits }, later] });
+    expect(screen.getByTestId("saved-plan-overview").textContent).toContain(creditLabel(firstLessonCredits));
+    fireEvent.click(screen.getByRole("button", { name: "İlk derse başla" }));
+    expect(screen.getByTestId("path-open-step").textContent).toBe(`Aç (${creditLabel(firstLessonCredits)})`);
+  });
+
+  it("bugün sınav varsa yarın demez ve Planımı gör tam çalışma yoluna odaklanır", () => {
+    const { container } = renderHome({ ...fresh, initialPlan: { ...initialPlan, requiredMinutes: 60, daysLeft: 0 } });
+    const summary = screen.getByTestId("saved-plan-overview");
+    expect(summary.textContent).toContain("1 saat.");
+    expect(summary.textContent).toContain("Sınav bugün.");
+    fireEvent.click(screen.getByRole("button", { name: "Planımı gör" }));
+    expect(screen.queryByTestId("saved-plan-overview")).toBeNull();
+    const sections = container.querySelector(".cp-path-sections");
+    expect(sections?.querySelectorAll("button").length).toBeGreaterThan(1);
+    expect(sections?.contains(document.activeElement)).toBe(true);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("eski veya eksik takvim, devam eden çalışma ve kilitli derste yolu değiştirmez", () => {
+    for (const overrides of [
+      { nodes: [lesson] }, { uiV2: false }, { initialPlan: null }, { initialPlan: { ...initialPlan, requiredMinutes: 0 } },
+      { initialPlan: { ...initialPlan, dailyMinutes: Number.NaN } }, { openedNodeIds: [first.id] },
+      { nodes: [podcast, later] }, { nodes: [{ ...first, planLocked: true }, later] },
+      { nodes: [{ ...first, status: "skipped" as const }, later] }, { pendingMaterials: 1 },
+      { lockedPickId: later.id },
+    ]) {
+      const { container } = renderHome({ ...fresh, ...overrides });
+      expect(screen.queryByTestId("saved-plan-overview")).toBeNull();
+      expect(container.querySelector(".cp-path-sections")).toBeTruthy();
+      cleanup();
+    }
+  });
+});
 
 describe("exam prep home path (kıyas ürünü düzeni, 29 Eylül 2026)", () => {
   it("draws the path and the next-activity card before any progress", () => {
@@ -353,6 +534,44 @@ describe("path labels like kıyas ürünü", () => {
     expect(screen.getByRole("button", { name: "Başka birini seç" })).toBeTruthy();
   });
 
+  it("K030 · yeni ve eski ücretsiz adımlarda Atla açık kalır, yıldız veya 4 Kredi gösterilmez", () => {
+    const review: HomeNode = { ...podcast, kind: "focused", title: "Odaklı pratik · İvme",
+      sessionMeta: { adaptiveReason: "mock", mockReview: { examId: "e", firstQuestionId: "q" } } };
+    for (const openedNodeIds of [[], [review.id]]) {
+      const { container } = renderHome({ nodes: [{ ...lesson, status: "done" }, { ...review, status: "ready" }], openedNodeIds });
+      expect(screen.getByTestId("path-open-step").textContent).toContain(creditLabel(0));
+      expect(screen.getByTestId("path-skip-step")).toBeTruthy();
+      expect(container.querySelector(".cp-path-current-meta")?.textContent).toContain(creditLabel(0));
+      expect(container.querySelector(".cp-path-current-meta")?.textContent).not.toContain("YILDIZ");
+      expect(container.querySelector(".cp-path-next-meta")?.textContent).toContain("Puanlanmaz");
+      cleanup();
+    }
+    renderHome({ nodes: [lesson, review], lockedPickId: review.id });
+    expect(screen.getByTestId("path-locked-credit").textContent).toContain(creditLabel(0));
+    cleanup();
+    renderHome({ nodes: [lesson, { ...review, sessionMeta: null }], lockedPickId: review.id });
+    expect(screen.getByTestId("path-locked-credit").textContent).toContain(creditLabel(stepCreditCost("focused")));
+  });
+
+  it("K030 · açık tekrarı atladığında sıradaki etkinlik açılır ve tekrar ücretsiz ulaşılabilir kalır", async () => {
+    const review: HomeNode = { ...lesson, kind: "focused", title: "Deneme tekrarı",
+      sessionMeta: { adaptiveReason: "mock", mockReview: { examId: "e", firstQuestionId: "q" } } };
+    const post = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", post);
+    try {
+      renderHome({ nodes: [review, podcast], openedNodeIds: [review.id] });
+      fireEvent.click(screen.getByTestId("path-skip-step"));
+      await waitFor(() => expect(screen.getByTestId("path-skip-step").hasAttribute("disabled")).toBe(false));
+      expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ action: "skip", prepId: "prep-1", nodeId: review.id });
+      cleanup();
+      renderHome({ nodes: [{ ...review, status: "skipped" }, { ...podcast, status: "ready" }] });
+      expect(screen.getByTestId("path-open-step").getAttribute("href")).toContain(podcast.id);
+      fireEvent.click(screen.getByRole("button", { name: /Bilgi boşluklarını kapat/ }));
+      fireEvent.click(screen.getByRole("button", { name: /atlandı/i }));
+      expect(screen.getByTestId("path-open-skipped").textContent).toContain(creditLabel(0));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("shows the lock card when a locked node's address was opened", () => {
     renderHome({ lockedPickId: "pod-1" });
     expect(screen.getByTestId("path-locked-credit").textContent).toBe(stepCreditChip("Podcast Dinle", "podcast"));
@@ -426,4 +645,94 @@ describe("kompakt yol ve bitmiş adım (25 Ekim 2026)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tüm Konuları Göster (10 konu)" }));
     expect(screen.getByRole("button", { name: "Konu 10 için ders oluştur" })).toBeTruthy();
   });
+});
+
+it("K039 · aynı tarihte ilerlemeye göre haftalık ve aylık konu gerekçesi değişir, hedef şartı yok", () => {
+  vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+  try {
+    const nodes: HomeNode[] = ["Enerji", "Sistemler", "Isı"].map((topicTitle, index) => ({
+      ...lesson, id: String(index), sortOrder: index, status: index === 2 ? "done" : "ready",
+      sessionMeta: { topicTitle, calendarDate: "2026-12-29" },
+    }));
+    const props = { nodes, examType: "YKS", examDate: "2027-06-01", renderedAt: Date.parse("2026-12-28T09:00Z") };
+    const programGoal = readProgramGoal({ examTrack: "yks", officialPlan: { exam: "yks", alan: "say", singleSubject: false },
+      programGoal: { programId: "buu-2026-tip", targetRank: 8000 } });
+    const snapshot = JSON.stringify(nodes);
+    for (const weak of ["Enerji", "Sistemler"]) {
+      renderHome({ ...props, programGoal, topicBadges: {
+        enerji: weak === "Enerji" ? "weak" : "learned", sistemler: weak === "Sistemler" ? "weak" : "learned", ısı: "weak",
+      } });
+      const plan = screen.getByRole("region", { name: "YKS bölüm hedefin" }).textContent;
+      expect(plan).toContain("Haftanın önceliği " + weak);
+      expect(plan).toContain("Ayın önceliği " + weak);
+      expect(plan).toContain("zorlandığın");
+      expect(plan).not.toMatch(/Isı|%|yerleşirsin/u);
+      cleanup();
+    }
+    renderHome({ ...props, programGoal: null, topicBadges: { enerji: "weak" } });
+    expect(screen.getByText(/Haftanın önceliği Enerji/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "YKS bölüm hedefin" })).toBeNull();
+    expect(JSON.stringify(nodes)).toBe(snapshot);
+  } finally { vi.unstubAllEnvs(); }
+});
+
+it("K039 · konu neti ve kalan gerçek tarihler iki dönem için ayrı çalışmaya dönüşür", () => {
+  vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+  try {
+    const programGoal = readProgramGoal({ examTrack: "yks", officialPlan: { exam: "yks", alan: "ea", singleSubject: false },
+      programGoal: { programId: "bilkent-2026-hukuk-tam", targetRank: 8000 } });
+    const nodes: HomeNode[] = ["Üslü sayılar", "Tarih", "Tarih", "Eski"].map((topicTitle, i) => ({
+      ...lesson, id: String(i), sortOrder: i, status: i === 3 ? "done" : "ready",
+      sessionMeta: { topicTitle, calendarDate: ["2027-02-02", "2027-02-03", "2027-02-18", "2027-02-01"][i] },
+    }));
+    const props = { programGoal, nodes, examDate: "2027-03-12", renderedAt: Date.parse("2027-02-01T08:00Z"),
+      topicBadges: { "üslü sayılar": "weak", tarih: "weak", eski: "weak" } as const };
+    const practice = [
+      { topic: "Üslü sayılar", wrong: 2, net: 2.5, answered: 5, priority: 0.066, focus: "reference" as const },
+      { topic: "Tarih", wrong: 3, net: 1.25, answered: 5, priority: 0.0525, focus: "reference" as const },
+    ];
+    const plan = () => screen.getByRole("region", { name: "YKS bölüm hedefin" }).textContent;
+    renderHome({ ...props, programPractice: practice });
+    expect(plan()).toContain("Haftanın önceliği Üslü sayılar");
+    expect(plan()).toContain("5 alıştırmada 2,5 net");
+    expect(plan()).toContain("Test ağırlığını");
+    expect(plan()).not.toContain("Eski");
+    cleanup();
+    renderHome({ ...props, programPractice: practice.slice(1), topicBadges: { tarih: "weak", "üslü sayılar": "learned" } });
+    expect(plan()).toContain("3 Şubat gününe kadar 3 yanlışını yeniden çöz");
+    expect(plan()).toContain("18 Şubat gününe kadar aynı konuda");
+    cleanup();
+    renderHome(props);
+    expect(plan()).toContain("gereken net bilinmiyor");
+    expect(plan()).not.toContain("alıştırmada");
+  } finally { vi.unstubAllEnvs(); }
+});
+
+it.each([
+  ["LGS", "puan", 454.25, "454,25 puan"],
+  ["TUS", "sıralama", 1500, "ilk 1.500"],
+] as const)("K039 · %s kişisel hedefiyle kendi takvimini sunar, puanı ustalık veya nete dönüştürmez", (examType, kind, value, copy) => {
+  vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "1");
+  try {
+    const props = {
+      examType, examGoal: { exam: examType === "LGS" ? "lgs" as const : "tus" as const, kind, value },
+      renderedAt: Date.parse("2027-02-01T08:00Z"), examDate: "2027-03-01",
+      nodes: ["2027-02-03", "2027-02-20"].map((calendarDate, i) => ({
+        ...lesson, id: "ders" + i, sortOrder: i, sessionMeta: { calendarDate, topicTitle: "Enerji" },
+      })),
+    };
+    const first = renderHome(props);
+    const goal = screen.getByRole("region", { name: examType + " hedefin" });
+    expect(goal.textContent).toContain(copy);
+    expect(goal.textContent).toContain("Bu hafta 1 adım · Bu ay 2 adım");
+    expect(goal.textContent).toContain("Haftanın önceliği Enerji");
+    expect(goal.textContent).not.toMatch(/net|%|taban|garanti/);
+    first.unmount();
+    const stale = renderHome({ ...props, examType: "DUS" });
+    expect(screen.queryByText(new RegExp(copy))).toBeNull();
+    stale.unmount();
+    vi.stubEnv("NEXT_PUBLIC_YKS_PROGRAM_GOAL", "0");
+    renderHome(props);
+    expect(screen.queryByText(new RegExp(copy))).toBeNull();
+  } finally { vi.unstubAllEnvs(); }
 });

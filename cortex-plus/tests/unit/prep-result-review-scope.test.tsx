@@ -98,6 +98,26 @@ async function repeat(hedef?: string) {
 }
 
 describe("Deneme sonucu ve tekrar yalnız ilgili öğrenci ile hazırlığa aittir", () => {
+  it.each([false, true])("K026 · dört sonuç türü, iki yol ve kapalı ayrıntılar (v2=%s)", async v2 => {
+    const { db } = setup(v2);
+    const verdicts = ["dogru", "kismen", "yanlis", "bos"];
+    db.tables.practice_exam_questions = verdicts.map((id, sort_order) => ({ id, exam_id: "a2", question_type: "open", sort_order }));
+    db.tables.practice_exam_item_reviews = verdicts.map(verdict => ({
+      question_id: verdict, attempt_id: "a260", verdict, is_correct: verdict === "dogru", user_answer: verdict === "bos" ? "" : "Örnek",
+    }));
+    const html = await result("a", "a2");
+    expect(html).toContain('href="/deneme-sinavlari/a/deneme/a2/incele"');
+    expect(html).toContain('href="/deneme-sinavlari/a/deneme/a2/incele?filtre=yanlis"');
+    expect(html).toContain("Sonuç ayrıntıları");
+    expect(html).not.toContain("<details open");
+    if (v2) {
+      expect(html).toContain('aria-valuenow="60"');
+      expect(html).toContain("1 doğru, 1 kısmen, 1 yanlış, 1 boş");
+    } else {
+      expect(html.match(/class="exam-result-stat-value[^>]*>1</g)).toHaveLength(4);
+    }
+  });
+
   it.each([false, true])("B daha yeni olsa da A'nın son tamamlanan denemesini bulur (v2=%s)", async (v2) => {
     const { select } = setup(v2);
     const a = await result("a");

@@ -75,7 +75,11 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
           reason === "no_text" ? "Sayfada okunabilir metin yok. Tarama için metin katmanı gerekiyor." :
           reason === "too_dense" ? "Bu sayfa çok yoğun. Daha kısa bir bölüm seç." :
           "Yeterli açıklama ve doğrulanabilir örnek bulamadım. Başka bir sayfa seçebilirsin.";
-        setError("Bu PDF henüz desteklenmiyor. " + detail);
+        setError(reason === "insufficient"
+          ? "Sayfayı okudum. Bu pilotta doğrulanabilir örnek ve üç gerekçeli soru aynı sayfada olmalı. " +
+            "Başka bir sayfa seç veya şu başlıkları sırayla yazıp her birinin sonuna iki nokta koy. " +
+            "Konu, Anlatım, Çözümlü örnek, Çözüm. Soru 1, Soru 2 ve Soru 3 için ayrı ayrı Cevap ve Gerekçe ekle."
+          : "Bu PDF henüz desteklenmiyor. " + detail);
       } else if (response.status === 404 && attached) {
         setError("Bu belge hazır değil veya erişilemiyor. Sohbete dönüp tek bir PDF seçebilirsin.");
       } else if (response.status === 409) {
@@ -142,11 +146,10 @@ export function GeneralPdfUpload({ attached, request = "", close, onBusy }: {
         Örnekten sonra soru sorma
       </label>
       {error && <p role="alert" className="mt-3">{error}</p>}
-      <div>
-        <button type="button" className="apw-cta" disabled={!selection || busy || !Number.isInteger(+page) || +page < 1 || +page > 100} onClick={start}>
-          {busy ? "Dosya doğrulanıyor…" : "PDF ile öğren"}
-        </button>
-      </div>
+      {/* Alt menünün üzerindeki ortak yapışkan düğme kuralı yalnız doğrudan çocukta çalışır. */}
+      <button type="button" className="apw-cta" disabled={!selection || busy || !Number.isInteger(+page) || +page < 1 || +page > 100} onClick={start}>
+        {busy ? "Dosya doğrulanıyor…" : "PDF ile öğren"}
+      </button>
       {!busy && (close ? <button type="button" className="min-h-11 w-full" onClick={close}>Sohbete dön</button> : <Link className="apw-back min-h-11" href="/deneme-sinavlari/olustur"><CtaArrow direction="back" />Geri dön</Link>)}
     </section>
   );

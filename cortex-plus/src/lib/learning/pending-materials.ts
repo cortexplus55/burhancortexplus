@@ -9,6 +9,8 @@ import { missingRelation } from "@/lib/learning/missing-column";
  */
 
 export type PendingMaterial = {
+  /** Yalnız göç öncesi tablo ayrı, en iyi çaba bildirimini kullanır. */
+  legacyQueue: boolean;
   documentId: string;
   fileName: string;
   /** documents.status: pending (yükleme yarım), processing, completed, failed. */
@@ -23,6 +25,7 @@ export type PendingMaterial = {
 export async function recordPendingMaterials(
   service: SupabaseClient,
   input: { prepId: string; userId: string; documentIds: string[] },
+  origin: "setup" | "addition" = "setup",
 ): Promise<number> {
   const ids = [...new Set(input.documentIds)];
   if (!ids.length) return 0;
@@ -39,9 +42,15 @@ export async function recordPendingMaterials(
     user_id: input.userId,
   }));
   if (!rows.length) return 0;
-  const { error } = await service
-    .from("exam_prep_pending_materials")
-    .upsert(rows, { onConflict: "prep_id,document_id", ignoreDuplicates: true });
+  // K010: sahipliği doğrulanamayan bir kısmı sessizce tamamlanmış sayma.
+  // Ek kaynaklar ve göç öncesinde kuyruğa girenler ilk hazırlığı başlatmaz.
+  const initial = origin === "setup" && rows.length === ids.length;
+  const write = (batch: typeof rows) => service.from("exam_prep_pending_materials")
+    .upsert(batch, { onConflict: "prep_id,document_id", ignoreDuplicates: true });
+  let { error } = await write(rows.map(row => ({ ...row, initial_batch: initial })));
+  if (error?.code === "PGRST204" || error?.code === "42703") {
+    ({ error } = await write(rows));
+  }
   if (error) {
     if (!missingRelation(error)) console.error("pending_materials_record_failed", { code: error.code });
     return 0;
@@ -66,16 +75,20 @@ export async function countPendingMaterials(
 export async function listPendingMaterials(
   service: SupabaseClient,
   input: { prepId: string; userId: string },
-): Promise<PendingMaterial[]> {
+): Promise<PendingMaterial[] | null> {
   const { data: rows, error } = await service
     .from("exam_prep_pending_materials")
-    .select("document_id, created_at")
+    // Aynı okuma hem eski hem initial_batch içeren şemada çalışır.
+    .select("*")
     .eq("prep_id", input.prepId)
     .eq("user_id", input.userId)
     .order("created_at");
-  if (error || !rows?.length) return [];
+  // Boş dizi şeritte "tamamlandı" demektir. Okuma hatasında bunu doğrulayamayız.
+  if (error) return missingRelation(error) ? [] : null;
+  if (!rows?.length) return [];
+  const legacyQueue = rows.every(row => !("initial_batch" in row));
   const ids = rows.map((row) => row.document_id as string);
-  const [{ data: docs }, { data: states }] = await Promise.all([
+  const [{ data: docs, error: docsError }, { data: states }] = await Promise.all([
     service
       .from("documents")
       .select("id, file_name, status, error_message, page_count, deleted_at")
@@ -83,6 +96,7 @@ export async function listPendingMaterials(
       .eq("user_id", input.userId),
     service.from("document_ingestion_state").select("document_id, next_page, total_pages").in("document_id", ids),
   ]);
+  if (docsError) return null;
   const docById = new Map((docs ?? []).map((row) => [row.id as string, row]));
   const stateById = new Map((states ?? []).map((row) => [row.document_id as string, row]));
   return ids.flatMap((id) => {
@@ -93,6 +107,7 @@ export async function listPendingMaterials(
     const next = typeof state?.next_page === "number" ? state.next_page : null;
     const done = doc.status === "completed" && total != null ? total : next != null ? Math.max(0, next - 1) : null;
     return [{
+      legacyQueue,
       documentId: id,
       fileName: String(doc.file_name ?? "Belge"),
       status: String(doc.status ?? "processing"),
@@ -103,8 +118,38 @@ export async function listPendingMaterials(
   });
 }
 
-/** Eklenen ya da öğrencinin vazgeçtiği belgeler bekleyen listeden çıkar. */
+export class PendingFinishError extends Error {}
+
+/** Yalnız başarılı eklemede. Vazgeçme ve silinme bu yolu kullanmaz. */
 export async function clearPendingMaterials(
+  service: SupabaseClient,
+  input: { prepId: string; userId: string; documentIds: string[] },
+): Promise<void> {
+  if (!input.documentIds.length) return;
+  const read = () => service.from("exam_prep_pending_materials")
+    .select("*").eq("prep_id", input.prepId).eq("user_id", input.userId).in("document_id", input.documentIds);
+  const { data, error } = await read();
+  if (error) {
+    if (missingRelation(error)) return;
+    throw new PendingFinishError("pending_materials_read_failed");
+  }
+  if (!data?.length) return;
+  if (data.every(row => !("initial_batch" in row))) return discardPendingMaterials(service, input);
+  // Bir hata veya kayıp yanıt, doğrudan silme izni değildir. Başarılı işlemde
+  // satır artık yoktur, geri alınmış işlemde aynı kaynak yeniden okunmadan kapanır.
+  const completed = await service.rpc("finish_pending_materials", {
+    p_prep: input.prepId, p_user: input.userId, p_documents: input.documentIds,
+  });
+  if (completed.error || completed.data !== true) {
+    // Yanıt kaybolduysa yalnızca işin hâlâ kuyrukta olup olmadığını denetle.
+    // Boş kuyruktan bildirim kararı çıkarılmaz.
+    const remaining = await read();
+    if (remaining.error || remaining.data?.length !== 0) throw new PendingFinishError("pending_materials_finish_failed");
+  }
+}
+
+/** Öğrencinin çıkardığı veya silinmiş belge için hazır bildirimi yok. */
+export async function discardPendingMaterials(
   service: SupabaseClient,
   input: { prepId: string; userId: string; documentIds: string[] },
 ): Promise<void> {

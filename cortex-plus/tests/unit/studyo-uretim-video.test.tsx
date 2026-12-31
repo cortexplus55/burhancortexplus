@@ -100,6 +100,31 @@ describe("1. stüdyo bekleme ekranı", () => {
     expect(screen.getByRole("button", { name: STUDIO_WAIT_COPY.back })).toBeTruthy();
   });
 
+  it("podcast 503 sonrası aynı iptal sinyali ve kimlikle yalnız durumu sorar", async () => {
+    const { postStudio } = await import("@/components/learning/studio/studio-shared");
+    const { signal } = new AbortController();
+    const calls: RequestInit[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      calls.push(init);
+      return calls.length === 1
+        ? Response.json({ code: "generation_failed" }, { status: 503 })
+        : Response.json({ code: "operation_pending" }, { status: 409 });
+    }));
+    try {
+      const body = { topic: "Basınç", clientRequestId: crypto.randomUUID() };
+      const result = postStudio("/api/learning/podcast/generate", body, { signal });
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(await result).toMatchObject({ ok: false, code: "operation_pending", refunded: false });
+      expect(calls.map(call => new Headers(call.headers).get("X-Podcast-Check"))).toEqual([null, "1"]);
+      for (const call of calls) {
+        expect(call.signal).toBe(signal);
+        expect(JSON.parse(String(call.body))).toEqual(body);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("sunucu hatası Türkçe cümleye çevrilir", () => {
     expect(studioFailureMessage("document_not_ready")).toBe(STUDIO_WAIT_COPY.notReady);
     expect(studioFailureMessage("Bağlantı hatası.")).toBe(STUDIO_WAIT_COPY.connection);
@@ -116,7 +141,8 @@ describe("1. stüdyo bekleme ekranı", () => {
       expect(source, file).toContain("wait.fail(studioFailureMessage(");
     }
     const shared = read("src/components/learning/studio/studio-shared.tsx");
-    expect(shared).toContain("options: { signal?: AbortSignal } = {}");
+    expect(shared).toContain("options: { signal?: AbortSignal; checkOnly?: boolean } = {}");
+    expect(shared).toContain("signal: options.signal,");
     expect(shared).toContain('if (options.signal?.aborted) return { ok: false, error: "aborted" };');
     expect(read("src/lib/learning/generation-retry.ts")).toContain("...(options.signal ? { signal: options.signal } : {})");
   });

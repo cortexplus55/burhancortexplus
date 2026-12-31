@@ -82,15 +82,33 @@ export type UsageRow = { label: string; count: number; credits: number };
  */
 export function usageBreakdown(rows: readonly LedgerRow[] | null | undefined): UsageRow[] {
   const groups = new Map<string, UsageRow>();
+  // İade önceki dönemdeki bir işlem için gelebilir. Anahtarı bilinen iadeyi yalnız kendi harcamasına uygula.
+  const refunds = new Map<string, number>();
+  const unpaired = [];
   for (const row of rows ?? []) {
+    const original = row.metadata?.original_key;
+    const key = typeof original === "string" && original ? original :
+      row.idempotency_key?.startsWith("refund:") ? row.idempotency_key.slice(7) : null;
+    if (row.entry_type === "refund" && key) {
+      const amount = Math.trunc(Number(row.delta));
+      if (Number.isSafeInteger(amount) && amount > 0) refunds.set(key, (refunds.get(key) ?? 0) + amount);
+    } else {
+      unpaired.push(row);
+    }
+  }
+  // Eski, anahtarsız satırlarda önce harcamayı sonra iadeyi uygula.
+  for (const row of unpaired.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) ||
+    Number(a.entry_type === "refund") - Number(b.entry_type === "refund"))) {
     if (row.entry_type !== "debit" && row.entry_type !== "refund") continue;
     const delta = Math.trunc(Number(row.delta ?? 0)) || 0;
     if (delta === 0) continue;
     const label = ledgerFeatureLabel(row) ?? "Diğer";
     const group = groups.get(label) ?? { label, count: 0, credits: 0 };
     if (row.entry_type === "debit") {
+      const net = Math.abs(delta) - (row.idempotency_key ? refunds.get(row.idempotency_key) ?? 0 : 0);
+      if (net <= 0) continue;
       group.count += 1;
-      group.credits += Math.abs(delta);
+      group.credits += net;
     } else {
       group.count = Math.max(0, group.count - 1);
       group.credits = Math.max(0, group.credits - Math.abs(delta));

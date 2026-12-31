@@ -1,17 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { restoreAccountPurchases, restoreMessage, type RestoreOutcome } from "@/lib/billing/store-billing";
+import { isNativeApp } from "@/lib/platform/native";
+import {
+  attemptClosed, claimAttempt, closeAttempt, finishStoreIntent, loadStoreIntent, loadStoreReturn,
+  pendingAttempt, saveStoreIntent, storeReturnPath,
+} from "@/lib/billing/pending-store";
 import { GO_PASS } from "@/lib/billing/store-products";
 import { refreshCredits } from "@/lib/credits/wallet-store";
 import {
-  buyStoreProduct, ensureStorePurchases, restoreStorePurchases, STORE_PURCHASE_COPY,
+  buyStoreProduct, ensureStorePurchases, recoverStoreTransaction, restoreStorePurchases, STORE_PURCHASE_COPY,
   type StorePurchaseKind,
 } from "@/lib/platform/native-purchases";
 
-type Order = { userId: string; productId: string; kind: StorePurchaseKind; transactionId: string | null };
+type Order = { attemptId?: string; startedAt?: number; userId: string; productId: string; kind: StorePurchaseKind; transactionId: string | null; returnTo: string | null };
 type Confirmation = "pass" | "credits" | "subscription" | "trial" | "refunded" | "pending";
 const POLL_MS = 2500;
 const TRIES = 8;
@@ -59,7 +64,7 @@ async function restorePlan(apiKey: string | null, userId: string | null, signal:
     if (!restored || signal.aborted) return { kind: "failed" };
     if (typeof restored === "object") {
       const state = await confirm({
-        productId: GO_PASS.productId, kind: "pass", transactionId: restored.passTransaction, userId,
+        productId: GO_PASS.productId, kind: "pass", transactionId: restored.passTransaction, userId, returnTo: null,
       }, signal, 1);
       if (state === "pass") return { kind: "active", plan: "Go" };
       return state === "refunded" ? { kind: "none" } : { kind: "failed" };
@@ -82,7 +87,14 @@ function subscribe(listener: () => void) {
 }
 
 function current(userId: string | null) {
-  return sessions.get(userId) ?? idle;
+  if (!userId || typeof window === "undefined") return idle;
+  const active = sessions.get(userId);
+  if (active) return active;
+  const intent = loadStoreIntent(userId);
+  if (!intent) return idle;
+  const resumed = { ...idle, pending: { ...intent, userId, transactionId: null } };
+  sessions.set(userId, resumed);
+  return resumed;
 }
 
 function update(userId: string | null, checkout: Checkout) {
@@ -91,32 +103,83 @@ function update(userId: string | null, checkout: Checkout) {
   for (const notify of listeners) notify();
 }
 
-export function useStoreCheckout(apiKey: string | null, userId: string | null) {
+export function useStoreCheckout(apiKey: string | null, userId: string | null, returnTo: string | null = null) {
   const router = useRouter();
   const lock = useRef<AbortController | null>(null);
   const checkout = useSyncExternalStore(subscribe, () => current(userId), () => idle);
   const { buying, restoring, pending } = checkout;
+  const [readUser, setReadUser] = useState<string | null>(null);
+  const checking = useSyncExternalStore(subscribe, () =>
+    !!apiKey && !!userId && readUser !== userId && (!pending || !!pending.attemptId && !pending.transactionId) && !buying &&
+    typeof indexedDB !== "undefined" && isNativeApp(), () => false);
+  const savedReturn = useSyncExternalStore(subscribe, () => userId ? loadStoreReturn(userId) : null, () => null);
+  function clearReturn() {
+    if (userId && savedReturn && loadStoreReturn(userId) === savedReturn) {
+      saveStoreIntent(userId, null);
+      for (const notify of listeners) notify();
+    }
+  }
   // Eski bir "Tekrar kontrol et" olayı, başka ekranda sonuçlanan işlemden sonra satın alma başlatamaz.
   function occupied() {
-    return checkout !== current(userId) || !!buying || restoring;
+    return checking || checkout !== current(userId) || !!buying || restoring;
   }
   useEffect(() => () => {
     lock.current?.abort();
     lock.current = null;
   }, [userId]);
 
+  useEffect(() => {
+    if (!userId || !checking) return;
+    let disposed = false;
+    void pendingAttempt(userId).then(async intent => {
+      if (disposed || current(userId) !== checkout) return;
+      if (!intent) {
+        if (pending?.attemptId && await attemptClosed(userId, pending.attemptId) &&
+            !disposed && current(userId) === checkout) {
+          saveStoreIntent(userId, null);
+          update(userId, idle);
+        }
+        return;
+      }
+      if (pending?.attemptId === intent.attemptId) return;
+      saveStoreIntent(userId, intent);
+      update(userId, { ...idle, pending: { ...intent, userId, transactionId: null } });
+    }).catch(() => { /* Alım öncesinde aynı kontrol zorunlu. */ })
+      .finally(() => { if (!disposed) setReadUser(userId); });
+    return () => { disposed = true; };
+  }, [userId, checking, checkout, pending]);
+
   async function buy(productId: string, kind: StorePurchaseKind): Promise<boolean> {
     if (!apiKey || !userId || occupied()) return false;
-    if (pending && (pending.productId !== productId || pending.kind !== kind || !pending.transactionId)) return false;
+    if (pending && (pending.productId !== productId || pending.kind !== kind || (!pending.transactionId && !pending.startedAt))) return false;
     const task = new AbortController();
     lock.current = task;
     update(userId, { ...checkout, buying: productId });
     let order = pending;
+    let confirmedReturn: string | null = null;
+    let attemptId = pending?.attemptId;
     try {
+      if (!order && isNativeApp()) {
+        try {
+          const claim = await claimAttempt(userId, { productId, kind, returnTo, startedAt: Date.now() });
+          attemptId = claim.intent.attemptId;
+          if (!claim.created) {
+            // Başka sekme veya ani kapanış. İlk dokunuş da ikinci bir alım açamaz.
+            order = { ...claim.intent, userId, transactionId: null };
+          }
+          if (saveStoreIntent(userId, claim.intent) === false) throw new Error("Depolama kapalı.");
+          if (order && (order.productId !== productId || order.kind !== kind)) return false;
+        } catch {
+          toast.error("Siparişi güvenle kaydedemedik. Ödeme başlatılmadı. Cihazın depolama iznini kontrol et.");
+          return false;
+        }
+      }
+      if (task.signal.aborted) return false;
       if (!order) {
         const ready = await ensureStorePurchases(apiKey, userId);
         if (task.signal.aborted) return false;
-        const outcome = ready ? await buyStoreProduct(productId, kind) : "unavailable";
+        // Mağaza çağrısındaki beklenmedik kesilmeyi kesin ret sayıp kaydı silme.
+        const outcome = ready ? await buyStoreProduct(productId, kind).catch(() => ({ transactionId: null })) : "unavailable";
         if (typeof outcome === "string") {
           if (task.signal.aborted) return false;
           if (outcome === "cancelled" || outcome === "owned") toast(STORE_PURCHASE_COPY[outcome]);
@@ -124,8 +187,19 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
           return false;
         }
         // Kapanmış ekranın mesajını bastır ama mağazanın sonradan döndürdüğü işlemi koru.
-        order = { productId, kind, userId, transactionId: outcome.transactionId };
+        order = { productId, kind, userId, attemptId, transactionId: outcome.transactionId, returnTo: storeReturnPath(returnTo),
+          startedAt: loadStoreIntent(userId)?.startedAt };
         if (task.signal.aborted) return false;
+      } else if (!order.transactionId && order.startedAt) {
+        const ready = await ensureStorePurchases(apiKey, userId);
+        if (!ready || task.signal.aborted) return false;
+        const transactionId = await recoverStoreTransaction(userId, productId, kind, order.startedAt);
+        if (task.signal.aborted) return false;
+        if (!transactionId) {
+          toast("Mağazada doğrulanabilir bir işlem henüz bulunamadı. Ödemeyi tekrarlama.");
+          return false;
+        }
+        order = { ...order, transactionId };
       }
       toast(STORE_PURCHASE_COPY.processing);
       const state = await confirm(order, task.signal);
@@ -134,6 +208,7 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
         toast(order.transactionId ? STORE_PURCHASE_COPY.pending : "Mağaza işlem numarası alınamadı.");
         return false;
       }
+      if (state !== "refunded") confirmedReturn = order.returnTo;
       order = null;
       if (state === "refunded") {
         toast("Bu işlem iade edilmiş.");
@@ -146,6 +221,9 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
       return true;
     } finally {
       if (lock.current === task) lock.current = null;
+      if (!order && (!attemptId || await closeAttempt(userId, attemptId).catch(() => false))) {
+        finishStoreIntent(userId, confirmedReturn);
+      }
       update(userId, { ...idle, pending: order });
     }
   }
@@ -174,5 +252,5 @@ export function useStoreCheckout(apiKey: string | null, userId: string | null) {
       update(userId, checkout);
     }
   }
-  return { buy, restore, buying, restoring, pending };
+  return { buy, restore, buying, restoring: restoring || checking, pending, savedReturn, clearReturn };
 }

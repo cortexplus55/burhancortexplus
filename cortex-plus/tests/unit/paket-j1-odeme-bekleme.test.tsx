@@ -10,6 +10,7 @@ const celebrate = vi.fn();
 vi.mock("@/lib/ui/confetti", () => ({ celebrate: (...args: unknown[]) => celebrate(...args) }));
 
 import { PaymentActivation, PAYMENT_STATUS_URL } from "@/components/billing/payment-activation";
+import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
 import {
   ACTIVATION_POLL_INTERVAL_MS,
   ACTIVATION_POLL_WINDOW_MS,
@@ -159,6 +160,16 @@ describe("ödeme dönüşü: Plus tanımlanana kadar yoklama", () => {
     expect(celebrate).toHaveBeenCalledTimes(1);
     await advance(ACTIVATION_REDIRECT_MS);
     expect(replace).toHaveBeenCalledWith(APP_HOME_PATH);
+  });
+
+  it("ders ödemesi doğrulanınca seçimi bekler, süre dolunca ders veya harcama başlamaz", async () => {
+    const href = examPrepNodeHref("prep", "node");
+    mockStatus(() => ({ status: 200, body: paid }));
+    render(<PaymentActivation orderId={orderId} signedIn homeHref={href} />);
+    await advance(ACTIVATION_REDIRECT_MS * 2);
+    expect(screen.getByRole("link", { name: "Derse devam et" }).getAttribute("href")).toBe(href);
+    expect(replace).not.toHaveBeenCalled();
+    expect(celebrate).toHaveBeenCalledTimes(1);
   });
 
   it("hesabın Plus rozetinden bağımsız olarak siparişin Sigma etiketi yazılır", async () => {

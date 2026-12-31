@@ -1,7 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { multiPartialPercent, sameOptionSet, selectedOptions, type PublicQuizQuestion } from "@/lib/learning/exam-quiz";
@@ -38,7 +38,9 @@ export function ExamQuizPlay({
   mood = null,
   serverCheck = false,
   checkError = null,
+  finishError,
   eliminated,
+  instantReveal = false,
   stepMotion = false,
 }: {
   questions: PublicQuizQuestion[];
@@ -85,16 +87,33 @@ export function ExamQuizPlay({
   serverCheck?: boolean;
   /** Sunucu kontrolü düştüyse öğrenciye kısa cümle. */
   checkError?: string | null;
+  /** Son kaydın yanıtı alınamadıysa aynı düğme aynı cevapları yeniden gönderir. */
+  finishError?: string | null;
   /** "İki Şık Arasında Kaldım" ile elenen çeldiriciler (Faz 5 §3.1): üstü çizili, seçilemez. */
   eliminated?: readonly string[];
+  /** Tanışma testinde şık ve açıklama açılınca eylem çubuğu dokunuş sırasında kaymasın. */
+  instantReveal?: boolean;
   /** Sinematik soru geçişi (5 Aralık 2026): yeni soru sağdan kayarak gelir. Yalnız yol testinde verilir. */
   stepMotion?: boolean;
 }) {
   const [revealed, setRevealed] = useState(locked);
   const [acting, setActing] = useState(false);
   const question = questions[index];
+  const retryMessage = disabled ? null : finishError;
+  const busy = disabled || (acting && !retryMessage);
+  const errorId = useId();
+  const actionBar = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!retryMessage) return;
+    // Kısa ekranlarda eylem çubuğu sabit değil. Mesaj ve düğme birlikte görünsün.
+    actionBar.current?.scrollIntoView?.({ block: "center", behavior: "instant" });
+    actionBar.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [retryMessage]);
+
+  // Soru değişimini ilk etkileşimden önce uygula. Geciken bir sıfırlama,
+  // geri yüklenen yanıttaki ilk “Kontrol et” dokunuşunu geri almamalı.
+  useLayoutEffect(() => {
     setRevealed(locked);
   }, [index, locked]);
 
@@ -116,8 +135,8 @@ export function ExamQuizPlay({
     const seen = seenSelection.current;
     seenSelection.current = { index, key: selectedKey };
     if (seen.index !== index || seen.key === selectedKey || !selectedKey || revealed) return;
-    revealInView(twoSlotRef.current ?? optionsRef.current);
-  }, [index, selectedKey, revealed]);
+    revealInView(twoSlotRef.current ?? optionsRef.current, instantReveal);
+  }, [index, selectedKey, revealed, instantReveal]);
   const feedbackRef = useRef<HTMLDivElement | null>(null);
   const feedbackOpen = !examMode && revealed && Array.isArray(question?.correct) && question.correct.length > 0;
   /*
@@ -131,8 +150,8 @@ export function ExamQuizPlay({
     const before = wasOpen.current;
     wasOpen.current = { index, open: feedbackOpen };
     // Başka soruya geçişte (kilitli soruya geri dönüş dahil) kaydırma yok; yalnız bu soruda kart yeni açıldıysa.
-    if (feedbackOpen && !before.open && before.index === index) revealInView(feedbackRef.current);
-  }, [feedbackOpen, index]);
+    if (feedbackOpen && !before.open && before.index === index) revealInView(feedbackRef.current, instantReveal);
+  }, [feedbackOpen, index, instantReveal]);
 
   /*
     Ses ve titreşim (5 Aralık 2026, oyunlaştırma): yalnız bu oturumda "Kontrol et"e basılan soru için, sonuç belli olunca
@@ -179,7 +198,7 @@ export function ExamQuizPlay({
 
   const finishing = index + 1 >= questions.length && (examMode || revealed);
   function handleAction() {
-    if (disabled || acting) return;
+    if (busy) return;
     if (!examMode && (hasCorrect || serverCheck) && !revealed) {
       setRevealed(true);
       onReveal?.();
@@ -216,6 +235,7 @@ export function ExamQuizPlay({
       <div
         className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--cp-surface-2)]"
         role="progressbar"
+        aria-label="Soru ilerlemesi"
         aria-valuenow={Math.round(progress)}
         aria-valuemin={0}
         aria-valuemax={100}
@@ -409,17 +429,24 @@ export function ExamQuizPlay({
         </div>
       ) : null}
 
-      <div className="cp-quiz-action-bar">
+      <div ref={actionBar} className="cp-quiz-action-bar">
+      {retryMessage ? (
+        <p role="alert" id={errorId} className="mb-2 text-center text-sm text-[var(--cp-text)]">
+          {retryMessage}
+        </p>
+      ) : null}
       <button
         type="button"
-        disabled={disabled || acting || shownSelected.length === 0}
-        aria-busy={disabled || acting || undefined}
+        disabled={busy || shownSelected.length === 0}
+        aria-describedby={retryMessage ? errorId : undefined}
+        aria-busy={busy || undefined}
         onClick={handleAction}
         className="cp-exam-continue cp-exam-continue--primary w-full inline-flex items-center justify-center gap-2 min-h-11"
       >
         <span>
-          {disabled || acting
+          {busy
             ? "Kaydediliyor…"
+            : retryMessage ? "Tekrar dene"
             : // Anahtarı sunucuda tutulan testte de düğme "Kontrol et" der (28 Kasım 2026): önce "Sonraki soru" /
               // "Testi bitir" yazıyor, basınca yalnız cevabı kontrol ediyordu.
               !examMode && (hasCorrect || serverCheck) && !revealed
@@ -443,13 +470,13 @@ export function answeredBeforeLine(letters: string[]): string {
 }
 
 /** Öğeyi yalnız gerekirse görünür alana kaydırır; hareket azaltma açıksa sıçrayarak. */
-function revealInView(node: HTMLElement | null) {
+function revealInView(node: HTMLElement | null, instant: boolean) {
   if (!node || typeof node.scrollIntoView !== "function") return;
   const reduce =
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  node.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  node.scrollIntoView({ block: "nearest", behavior: instant ? "instant" : reduce ? "auto" : "smooth" });
 }
 
 /** Quiz sonuç özeti — soru bazında inceleme ve zayıf konular. */

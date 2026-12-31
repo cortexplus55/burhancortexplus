@@ -6,6 +6,7 @@ import { parseRevenueCatBody, planRevenueCatEvent, type RevenueCatEvent } from "
 import { applyRevenueCatEvent } from "@/lib/billing/revenuecat-apply";
 import {
   TRIAL_CTA,
+  TRIAL_END_WINDOW_HOURS,
   continueWithCreditsLabel,
   offersStoreTrial,
   storeTrialEndedNotice,
@@ -14,11 +15,14 @@ import {
   trialEndNotice,
   trialOfferAccountState,
   trialOfferPathAllowed,
+  trialPriceCard,
   trialPriceLine,
   trialTimeline,
 } from "@/lib/billing/store-trial";
 import { matchStoreTrials } from "@/lib/billing/store-trial-server";
-import { trialSubscriptionFor } from "@/lib/notifications/jobs/store-trial";
+import { trialReminderWindow, trialSubscriptionFor } from "@/lib/notifications/jobs/store-trial";
+import { istanbulClock } from "@/lib/notifications/schedule";
+import { dedupeKeys } from "@/lib/notifications/dispatch-guard";
 import { jobsForSlot } from "@/lib/notifications/jobs/plan";
 import { storeTrialCounts } from "@/lib/admin/store-trial-cockpit";
 import { cockpitWindows } from "@/lib/admin/cockpit-math";
@@ -278,8 +282,8 @@ describe("'ücretsiz' yalnız sunulan denemede", () => {
     expect(trialPriceLine(59900)).toBe("Sonra ₺599 / ay. Deneme bitmeden en az 24 saat önce mağazadan iptal edersen ücret alınmaz.");
     const stops = trialTimeline(new Date("2026-12-11T09:00:00+03:00"), 59900);
     expect(stops.map((stop) => [stop.label, stop.date])).toEqual([
-      ["BUGÜN", "11 Ara"],
-      ["2. GÜN", "13 Ara"],
+      ["BAŞLANGIÇ", "11 Ara"],
+      ["HATIRLATMA", "12 Ara – 13 Ara"],
       ["3. GÜN", "14 Ara"],
     ]);
     expect(stops[0]!.body).toContain("60 Paket Kredisi");
@@ -288,6 +292,17 @@ describe("'ücretsiz' yalnız sunulan denemede", () => {
     expect(all).not.toMatch(/son \d+ (saat|dakika)|acele|kaçırma|sınırlı süre/i);
     expect(continueWithCreditsLabel(25)).toBe("25 Kredi ile devam et");
     expect(continueWithCreditsLabel(null)).toBe("Şimdi değil");
+  });
+
+  it("takvim, fiyat kartı, abonelik ve hatırlatma aynı 24 saatlik iptal koşulunu gösterir", () => {
+    const endsAt = "2026-12-14T06:00:00.000Z";
+    const end = trialTimeline(new Date("2026-12-11T06:00:00.000Z"), 59900).find((stop) => stop.key === "end");
+    const rule = trialPriceCard(59900).body;
+    expect(rule).toContain("en az 24 saat önce");
+    for (const text of [end?.body, trialPriceLine(59900), trialEndNotice(endsAt).body]) {
+      expect(text).toContain(rule);
+      expect(text).not.toMatch(/o güne kadar|bugün mağaza/i);
+    }
   });
 
   it("teklif kapısı: kurucu ve planı olan hesap yok; yeni hesap ve deneme almamış hesap kendiliğinden; yalnız ana sekmeler", () => {
@@ -313,6 +328,32 @@ describe("hatırlatma, bitiş ve kokpit", () => {
     expect(jobsForSlot({ hour: 7, minute: 30, weekday: 3 })).toEqual([]);
   });
 
+  it("1.440 farklı bitiş dakikasının her birinde sessiz saatler dışında 24 saatten erken bir tur vardır", () => {
+    const { from, to } = TRIAL_END_WINDOW_HOURS;
+    expect({ from, to }).toEqual({ from: 18, to: 37 });
+    const minute = 60_000;
+    const midnight = Date.parse("2026-12-15T00:00:00+03:00");
+    const slots: ReturnType<typeof trialReminderWindow>[] = [];
+    for (let offset = -48 * 60; offset < 24 * 60; offset += 30) {
+      const clock = istanbulClock(new Date(midnight + offset * minute));
+      if (jobsForSlot(clock).some((job) => job.kind === "trial_end")) {
+        expect(clock.hour).toBeGreaterThanOrEqual(8);
+        expect(clock.hour).toBeLessThan(22);
+        const window = trialReminderWindow(new Date(midnight + offset * minute));
+        expect(window.ascending).toBe(clock.minute === 30);
+        slots.push(window);
+      }
+    }
+    for (let end = 0; end < 1440; end++) {
+      const endsAt = midnight + end * minute;
+      const first = slots.find((slot) => endsAt >= slot.from && endsAt <= slot.to);
+      const firstRun = first ? first.to - to * 60 * minute : endsAt;
+      expect((endsAt - firstRun) / minute, `Bitiş dakikası ${end}`).toBeGreaterThan(24 * 60);
+    }
+    // Önceden gönderilen ve geciken bildirimler için aynı kayıt kullanılmalı.
+    expect(dedupeKeys.trialEnd("sub-1")).toBe("trial_end_24h:sub-1");
+  });
+
   it("hatırlatma yalnız aynı anda biten deneme aboneliğine; kodla açılan denemeyle karışmaz", () => {
     const trial = { order_id: "RC1", user_id: USER, ends_at: "2026-12-14T06:00:00.000Z" };
     const subs = [
@@ -321,10 +362,11 @@ describe("hatırlatma, bitiş ve kokpit", () => {
     ];
     expect(trialSubscriptionFor(trial, subs)?.id).toBe("s-trial");
     expect(trialSubscriptionFor(trial, [{ ...subs[1]!, trial_until: null }])).toBeNull();
-    const notice = trialEndNotice("2026-12-14T06:00:00.000Z", 59900);
-    expect(notice.title).toBe("Plus denemen yarın bitiyor");
-    expect(notice.body).toContain("₺599 / ay");
-    expect(notice.body).toContain("iptal et, ücret alınmaz");
+    const notice = trialEndNotice("2026-12-14T06:00:00.000Z");
+    expect(notice.title).toBe("Plus denemen bitiyor");
+    expect(notice.body).toMatch(/14 Aralık 2026.*09:00 .*Türkiye saati/);
+    expect(notice.body).not.toMatch(/yarın|bugün|₺/i);
+    expect(notice.body).toContain("en az 24 saat önce mağazadan iptal edersen ücret alınmaz");
   });
 
   it("yenileme turu mağaza denemesine 'ücretsize dönersin' demez; iptal edilende 'ücret alınmadı'", () => {
@@ -351,11 +393,13 @@ describe("hatırlatma, bitiş ve kokpit", () => {
     expect(counts.cancelled).toEqual({ today: 0, week: 0, month: 1 });
   });
 
-  it("e-posta hizmet bildirimi: iptal yolu ve fiyat; çıkış bağlantısı yok", () => {
-    const mail = renderStoreTrialEnding({ firstName: "Elif", endsAt: "2026-12-14T06:00:00.000Z", priceKurus: 59900, origin: "https://cortexplus.app" });
-    expect(mail.subject).toBe("Plus denemen yarın bitiyor");
-    expect(mail.text).toContain("₺599 / ay");
+  it("e-posta hizmet bildirimi: iptal yolu ve gerçek bitiş saati; çıkış bağlantısı yok", () => {
+    const mail = renderStoreTrialEnding({ firstName: "Elif", endsAt: "2026-12-14T06:00:00.000Z", origin: "https://cortexplus.app" });
+    expect(mail.subject).toBe("Plus denemen bitiyor");
+    expect(mail.text).toMatch(/14 Aralık 2026.*09:00 .*Türkiye saati/);
+    expect(mail.html).not.toMatch(/yarın|bugün|₺/i);
     expect(mail.text).toContain("abonelik ayarlarından");
+    expect(mail.text).toContain("en az 24 saat önce");
     expect(mail.html).not.toMatch(/bildirim-tercihleri/);
   });
 });

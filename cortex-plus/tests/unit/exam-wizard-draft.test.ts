@@ -152,7 +152,7 @@ describe("exam-wizard-draft", () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const fetchOk = (async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      return new Response(JSON.stringify({ draft: sampleDraft({ subject: "Kimya", step: "building" }) }), {
+      return new Response(JSON.stringify({ stored: true, draft: sampleDraft({ subject: "Kimya", step: "building" }) }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -186,4 +186,36 @@ describe("exam-wizard-draft", () => {
     expect(await pushExamWizardDraft(sampleDraft(), fetchDown)).toBe(false);
     await expect(dropExamWizardDraft(fetchDown)).resolves.toBeUndefined();
   });
+});
+
+it("resmî yazılı kaynağı, sınav türü, saat ve yer kayıttan döner", () => {
+  const choices = {
+    examTrack: "tyt", studyBand: "sinav", examOccasion: "vize",
+    examTime: "12:30", examPlace: "Amfi 2", dailyMinutes: 90,
+    curriculumRef: {programId: "meb-10-fizik", examKey: "serbest", scenario: "karma", part: "TYT"},
+  };
+  expect(parseExamWizardDraft({...sampleDraft(), ...choices})).toMatchObject(choices);
+  const corrupt = parseExamWizardDraft({...sampleDraft(), examTrack:"x", examTime:"29:48",
+    curriculumRef:{...choices.curriculumRef, scenario: 500}});
+  expect(corrupt?.curriculumRef).toBeUndefined();
+  expect(corrupt?.examTrack).toBeUndefined();
+  expect(corrupt?.examTime).toBeUndefined();
+});
+
+it("aynı sekmede silme bekleyen son PUT bittikten sonra çalışır", async () => {
+  const order: string[] = [];
+  let release = () => {};
+  const pause = new Promise<void>(resolve => { release = resolve; });
+  const network = vi.fn(async (_: RequestInfo | URL, init?: RequestInit) => {
+    order.push(init!.method!);
+    expect(new Headers(init?.headers).get("x-exam-draft-owner")).toBe("u-test");
+    if (init!.method === "PUT") await pause;
+    return Response.json({stored:true});
+  });
+  const save = pushExamWizardDraft(sampleDraft(),network);
+  const remove = dropExamWizardDraft(network);
+  expect(order).toEqual(["PUT"]);
+  release();
+  await Promise.all([save, remove]);
+  expect(order).toEqual(["PUT","DELETE"]);
 });

@@ -75,6 +75,15 @@ for (const size of WIDTHS) {
       await expect(dialog.getByTestId("credit-shortfall")).toContainText("Bakiyen");
       await expect(dialog.getByTestId("credit-shortfall")).toContainText("Gereken");
       await expect(dialog.getByTestId("credit-shortfall")).toContainText("Eksik");
+      const free = dialog.getByText("Ücretsiz çalışmaya devam et", { exact: true });
+      const buy = dialog.getByText("Kredi al", { exact: true });
+      await expect(dialog.getByRole("link", { name: /200 Ek Kredi/ })).toBeHidden();
+      await free.click();
+      await expect(dialog.getByRole("link", { name: "Yanlış defterim", exact: true })).toBeVisible();
+      await expect(dialog.getByRole("link", { name: "Yanlış defterim", exact: true })).toHaveAttribute("href", "/yanlislarim");
+      await expect(dialog.getByRole("link", { name: "Ders notlarım", exact: true })).toHaveAttribute("href", "/dokumanlar");
+      await buy.click();
+      await expect(dialog.getByRole("link", { name: "Yanlış defterim", exact: true })).toBeHidden();
       await expect(dialog.getByRole("link", { name: /200 Ek Kredi/ })).toBeVisible();
       await expect(dialog).not.toContainText(/Plus'ta|Plus gerekli/);
       expect(page.url()).not.toContain("tiklandi=1");
@@ -112,6 +121,7 @@ for (const size of WIDTHS) {
       const dialog = page.getByRole("dialog", { name: "Yetersiz Kredi" });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByTestId("credit-shortfall")).toContainText("Eksik");
+      await dialog.getByText("Kredi al", { exact: true }).click();
       await dialog.getByRole("button", { name: "Vazgeç" }).click();
       await expect(dialog).toBeHidden();
       await expect(field).toHaveValue("Türevin geometrik anlamı nedir?");

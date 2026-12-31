@@ -62,7 +62,7 @@ describe("onay kuralı tek yerde", async () => {
     expect(flow).toContain("signupConsentIssue(");
     expect(flow).toContain("createEmailAccount(");
     // 10 Aralık 2026: Apple / Google ortak bileşenden; kayıtta dönüş `/kayit/tamamla`, onaylar ve yük önce.
-    expect(flow).toContain('next={ui.sheet === "login" ? invite ?? "/ogretmen" : "/kayit/tamamla"}');
+    expect(flow).toContain('next={ui.sheet === "login" ? invite ?? (saveApproved ? PLAN_TRANSFER_PATH : "/ogretmen") : "/kayit/tamamla"}');
     expect(flow).toContain('prepare={ui.sheet === "login" ? prepareLogin : () => prepareSignup() !== null}');
     expect(read("src/app/kayit/tamamla/finalizer.tsx")).toContain("completeSignupWithRetry(");
   });

@@ -189,7 +189,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > complete: bitmiş kayıt s
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at] eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(id,"00000000-0000-4000-8000-0000000000d1") order(created_at,desc) limit(1) maybe",
@@ -359,7 +359,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > complete: bitmiş kayıt s
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at] eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(id,"00000000-0000-4000-8000-0000000000d1") order(created_at,desc) limit(1) maybe",
@@ -731,7 +731,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > complete: sözlü yanıtta
     ],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at] eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(id,"00000000-0000-4000-8000-0000000000d1") order(created_at,desc) limit(1) maybe",
@@ -1203,7 +1203,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > complete: test notlanır, 
     ],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, payload, total, score, status, answers, generation_id, client_request_id, complete_request_id, content_version, updated_at] eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(id,"00000000-0000-4000-8000-0000000000d1") order(created_at,desc) limit(1) maybe",
@@ -1617,7 +1617,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > grade-check: ana soru ve t
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, payload, status] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") maybe",
@@ -1856,7 +1856,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > grade-check: ana soru ve t
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, payload, status] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") maybe",
@@ -2085,7 +2085,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > progress: süren ders ve b
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, payload, generation_id, client_request_id] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") maybe",
@@ -2241,7 +2241,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > progress: süren ders ve b
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, payload, generation_id, client_request_id] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") maybe",
@@ -2486,7 +2486,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > progress: süren ders ve b
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, payload, generation_id, client_request_id] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") maybe",
@@ -2717,7 +2717,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > resume: açık kayıt, bit
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, status, payload, answers, answer_meta, score, total, generation_id, client_request_id, complete_request_id, content_version, updated_at, difficulty, voice_mode, started_at, expires_at] eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(status,"active") order(updated_at,desc) limit(1) maybe",
@@ -2957,7 +2957,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > resume: açık kayıt, bit
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, status, payload, answers, answer_meta, score, total, generation_id, complete_request_id, content_version, updated_at] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
@@ -3114,7 +3114,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > resume: açık kayıt, bit
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, status, payload, answers, answer_meta, score, total, generation_id, client_request_id, complete_request_id, content_version, updated_at, difficulty, voice_mode, started_at, expires_at] eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(status,"active") order(updated_at,desc) limit(1) maybe",
@@ -3237,7 +3237,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > resume: açık kayıt, bit
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, status, payload, answers, answer_meta, score, total, generation_id, complete_request_id, content_version, updated_at] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
@@ -3416,7 +3416,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > review: yazılı denemenin
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [id, payload, answers, score, total] eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") eq(status,"completed") order(created_at,desc) limit(1) maybe",
@@ -3584,7 +3584,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > save: cevap kaydı ve eksi
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select exam_prep_node_attempts [answers] eq(id,"00000000-0000-4000-8000-0000000000d1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") eq(node_id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
@@ -3749,7 +3749,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > save: cevap kaydı ve eksi
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "response 400 {"error":"Gönderilen bilgiler geçersiz.","code":"invalid_input"}",
@@ -3871,7 +3871,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > skip: etkin adım 0 Kredi 
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "rpc skip_exam_prep_node {"p_user_id":"00000000-0000-4000-8000-00000000aaaa","p_prep_id":"00000000-0000-4000-8000-0000000000a1","p_node_id":"00000000-0000-4000-8000-0000000000b1"}",
@@ -3992,7 +3992,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > sıralı yol: ilerideki ki
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b2") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_nodes [id] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") not(status,in,"(done,skipped,hidden)") order(sort_order,asc) order(id,asc) limit(1) maybe",
     "response 403 {"error":"Beklenmeyen bir hata oluştu.","code":"node_locked"}",
@@ -4255,7 +4255,7 @@ exports[`yol etkinliği rotası: eylem sözleşmesi > sıralı yol: ilerideki ki
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_nodes [id] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") not(status,in,"(done,skipped,hidden)") order(sort_order,asc) order(id,asc) limit(1) maybe",
     "db update exam_prep_nodes eq(id,"00000000-0000-4000-8000-0000000000b1") eq(status,"locked") payload={"status":"ready"}",
@@ -4481,7 +4481,7 @@ exports[`yol etkinliği rotası: start × tür > aynı istek kimliği: hazır ka
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -4681,7 +4681,7 @@ exports[`yol etkinliği rotası: start × tür > aynı istek kimliği: hazır ka
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -5149,7 +5149,7 @@ exports[`yol etkinliği rotası: start × tür > ders akışla açılır, kalan�
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -5671,7 +5671,7 @@ exports[`yol etkinliği rotası: start × tür > ders akışsız (eski sekme) ve
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -5899,7 +5899,7 @@ exports[`yol etkinliği rotası: start × tür > ders üretimi düşer: kayıt b
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -6363,7 +6363,7 @@ exports[`yol etkinliği rotası: start × tür > dersi tekrarla ve tekrar incele
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -6634,7 +6634,7 @@ exports[`yol etkinliği rotası: start × tür > dersi tekrarla ve tekrar incele
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -6764,7 +6764,7 @@ exports[`yol etkinliği rotası: start × tür > dersi tekrarla ve tekrar incele
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -7006,7 +7006,7 @@ exports[`yol etkinliği rotası: start × tür > kartlar, doğru/yanlış, sözl
     ],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -7276,7 +7276,7 @@ exports[`yol etkinliği rotası: start × tür > kartlar, doğru/yanlış, sözl
     ],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -7546,7 +7546,7 @@ exports[`yol etkinliği rotası: start × tür > kartlar, doğru/yanlış, sözl
     ],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -7849,7 +7849,7 @@ exports[`yol etkinliği rotası: start × tür > konu testi soğuk yazılır, il
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -8068,7 +8068,7 @@ exports[`yol etkinliği rotası: start × tür > odaklı pratik ve hazır olma y
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -8230,7 +8230,7 @@ exports[`yol etkinliği rotası: start × tür > odaklı pratik ve hazır olma y
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -8391,7 +8391,7 @@ exports[`yol etkinliği rotası: start × tür > odaklı pratik ve hazır olma y
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -8686,7 +8686,7 @@ exports[`yol etkinliği rotası: start × tür > podcast arka planda (uzun adım
     "user_notification_preferences": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -9030,7 +9030,7 @@ exports[`yol etkinliği rotası: start × tür > podcast: her pakette kredisiyle
     ],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -9355,7 +9355,7 @@ exports[`yol etkinliği rotası: start × tür > podcast: her pakette kredisiyle
     "subscriptions": [],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -9615,7 +9615,7 @@ exports[`yol etkinliği rotası: start × tür > son kontrol yinelenen üretimi 
     ],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -9993,7 +9993,7 @@ exports[`yol etkinliği rotası: start × tür > son kontrol yinelenen üretimi 
     ],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -10363,7 +10363,7 @@ exports[`yol etkinliği rotası: start × tür > son kontrol yinelenen üretimi 
     ],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") or(id.eq.dtn1,document_topic_node_id.eq.dtn1) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",
@@ -10690,7 +10690,7 @@ exports[`yol etkinliği rotası: start × tür > özellik kapalı (v1): soru-cev
     ],
   },
   "timeline": [
-    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
+    "db select exam_preps [id, title, exam_type, active_topic_id, target_score, learning_preferences, hard_topics_self, exam_date] eq(id,"00000000-0000-4000-8000-0000000000a1") eq(user_id,"00000000-0000-4000-8000-00000000aaaa") maybe",
     "db select exam_prep_nodes [id, kind, title, status, sort_order, day_index, session_meta] eq(id,"00000000-0000-4000-8000-0000000000b1") eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") maybe",
     "db select exam_prep_topics [id, label, measured_level, document_topic_node_id, source_refs] eq(exam_prep_id,"00000000-0000-4000-8000-0000000000a1") order(sort_order,asc) limit(1) maybe",
     "db select document_topic_nodes [document_id] eq(id,"dtn1") maybe",

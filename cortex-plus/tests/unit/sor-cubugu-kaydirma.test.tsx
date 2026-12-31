@@ -288,6 +288,16 @@ describe("paylaşılan soru çubuğu", () => {
     expect(has(bar(), "data-collapsed")).toBe(true);
     scrollElement(list, 250);
     expect(has(bar(), "data-collapsed")).toBe(false);
+    // Yatayda liste belgeyle birlikte kayar, dikeyde tekrar kendi içinde kayar.
+    Object.defineProperty(list, "scrollHeight", { value: 600, configurable: true });
+    scrollWindow(0);
+    scrollWindow(300);
+    expect(has(bar(), "data-collapsed")).toBe(true);
+    Object.defineProperty(list, "scrollHeight", { value: 2400, configurable: true });
+    list.scrollTop = 0;
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    flushFrames();
+    expect(has(bar(), "data-collapsed")).toBe(false);
   });
 
   it("çubuk kalkınca kökteki durum özniteliği de kalkar (alt çubuk eski hâline döner)", () => {

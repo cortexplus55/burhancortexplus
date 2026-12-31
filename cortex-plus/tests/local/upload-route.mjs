@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { checkLessonDesign } from "./lesson-design.mjs";
 import { runGeneral } from "./general-route.mjs";
 
 const apiPath = "/api/learning/general-lesson";
 const source = p => apiPath + "?documentId=" + p.documentId;
 const entry = "/deneme-sinavlari/olustur";
+const firstUpload = entry + "?mod=secim";
 const uploadDir = (root, state) => join(root, "uploads", state.user.id);
 const tables = ["exam_preps", "exam_prep_nodes", "exam_prep_topics", "exam_prep_node_attempts", "document_topic_nodes", "documents"];
 
@@ -46,8 +48,10 @@ async function mobile(args, width) {
   const { browser, base, api, dir, pdf, other, nodeApi } = args;
   const row = fresh(args, width);
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true,
+    // #941 starts in dark mode. Use the same system preference for the paired run.
+    ...(process.argv.includes("--lesson-design") ? { colorScheme: "dark" } : {}),
     userAgent: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/158.0.0.0 Mobile Safari/537.36" +
-      (width === 390 ? " CortexPlusApp/1 (android)" : ""),
+      (width !== 360 ? " CortexPlusApp/1 (android)" : ""),
     hasTouch: true, serviceWorkers: "block", reducedMotion: "reduce" });
   const errors = [];
   const submits = [];
@@ -81,13 +85,23 @@ async function mobile(args, width) {
       const box = await control.boundingBox();
       assert.ok(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width, JSON.stringify(box));
     }
-    if (process.env.CP_CAPTURE) await page.screenshot({ path: join(process.env.CP_CAPTURE, label + "-" + width + ".png") });
+    if (process.env.CP_CAPTURE) {
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.screenshot({ path: join(process.env.CP_CAPTURE, label + "-" + width + ".png"), animations: "disabled" });
+    }
+    if (process.argv.includes("--lesson-design") && ["defter", "tahta", "yazili-tahta", "ogretmen", "donus", "kavrama"].includes(label)) {
+      await checkLessonDesign(page, label, width);
+    }
   };
   try {
     await page.goto(base + "/ogretmen");
+    if (width === 360) {
+      // Web tarayıcısında ilk açılışta çerez seçimini kullanıcı gibi tamamla.
+      await button("Reddet").tap();
+    }
     const fileName = "Öğrenme " + width + ".pdf";
     if (width === 360) {
-      const toUpload = page.locator('.cp-first-step a[href="' + entry + '"]:visible').first();
+      const toUpload = page.locator('.cp-first-step a[href="' + firstUpload + '"]:visible').first();
       await toUpload.waitFor();
       assert.match(await toUpload.innerText(), /Notunu yükle/);
       await toUpload.tap();
@@ -106,7 +120,7 @@ async function mobile(args, width) {
       const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button("Not seç").tap()]);
       await chooser.setFiles({ name: fileName, mimeType: "application/pdf", buffer: pdf });
     }
-    await page.waitForURL(base + entry);
+    await page.waitForURL(base + firstUpload);
     const general = link("Sınavsız öğren");
     await general.waitFor();
     assert.equal(submits.length, 0);
@@ -141,6 +155,13 @@ async function mobile(args, width) {
     }
     await see(fileName);
     await fit("secili", submit);
+    // Merkezine dokunulabilmesi yetmez. Alt gezinti düğmenin bir kısmını kapatmamalı.
+    const exposed = await submit.evaluate(el => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      return [top + 3, top + height / 2, top + height - 3].every(y =>
+        el.contains(document.elementFromPoint(left + width / 2, y)));
+    });
+    assert.equal(exposed, true, "PDF ile öğren düğmesi tam görünür olmalı");
     await submit.tap();
     await link("Derse başla").waitFor();
     assert.equal(row.uploads.size, 1);
@@ -157,7 +178,7 @@ async function mobile(args, width) {
     await link("Derse başla").tap();
     const board = page.locator("dialog.lp-board[open]");
     await board.waitFor();
-    await page.keyboard.press("Escape");
+    await board.getByRole("button", { name: "Kapat", exact: true }).tap();
     await board.waitFor({ state: "hidden" });
     await see("Kısa anlatım");
     const href = await page.locator('.lp-step a[target="_blank"]').getAttribute("href");
@@ -165,9 +186,28 @@ async function mobile(args, width) {
     const stored = await context.request.get(base + source(p));
     assert.equal(stored.status(), 200);
     assert.deepEqual(await stored.body(), pdf);
-    await fit("ders", button("Tahtada anlat"));
+    const article = page.locator(".lp-step article.als");
+    const paper = article.and(page.locator('[data-cp-screen="16"][data-cp-design="C"][data-gorunum="defter"]'));
+    // Real first use. Do not seed preferences, tap the notebook button or attach a theme class.
+    console.log("mobile PDF", width, await article.getAttribute("data-gorunum"), await article.getAttribute("data-cp-screen"));
+    await paper.waitFor();
+    await paper.locator('.cx-tface[data-teacher="bilge"]').waitFor();
+    await fit("defter", button("Tahtada anlat"));
+    await button("Değiştir").tap();
+    await page.locator(".als-toolbar fieldset").waitFor();
+    await fit("ogretmen");
+    await button("Değiştir").tap();
     await button("Tahtada anlat").tap();
     await board.waitFor();
+    await button("Duraklat").tap();
+    await button("Oynat").waitFor();
+    await fit("tahta");
+    // Compare the completed writing as well as the time-dependent paused frame.
+    const showAll = page.locator(".lp-board[open] [data-board-show-all]");
+    await showAll.tap();
+    await showAll.waitFor({ state: "detached" });
+    await board.locator(".cx-board-paper").waitFor();
+    await fit("yazili-tahta");
     await page.keyboard.press("Escape");
     await button("Örneği gör").tap();
     await see("Çözümlü örnek");
@@ -180,13 +220,25 @@ async function mobile(args, width) {
     await link("Derse başla").tap();
     await see("Çözümlü örnek");
     assert.equal(page.url(), base + row.lessonPath);
-    if (width === 360) {
+    await paper.waitFor();
+    await fit("donus");
+    await button("Uygulamayı geç").waitFor();
+    if (width === 430) {
+      await button("Uygulamayı geç").tap();
+      await see("Uygulamayı erteledin. Bu adım ölçülmedi.");
+      assert.equal(await page.locator(".lp-step textarea").count(), 0);
+    } else {
       await button("Devam et").tap();
       await see("Şimdi sen açıkla");
+      await fit("kavrama");
       await page.locator(".lp-step textarea").fill("Işık enerji sağlar.");
       await button("Yanıtı kontrol et").tap();
       await see("İlk uygulamayı doğru çözdün.");
-      await page.locator(".lp-step summary").tap();
+      const review = button("Doğru yaptım ama emin değilim");
+      await review.tap();
+      assert.equal(await review.count(), 0);
+      await button("Tekrarı kapat").waitFor();
+      await see("Bu tekrar puanını değiştirmez ve kredi harcamaz.");
       await see("Bir serada günler kısalınca üretici lambaları neden açar?");
       await fit("tekrar");
       console.log("PASS first open answer, early voluntary review through lesson UI");
@@ -648,16 +700,42 @@ async function chatMobile(args, width) {
 }
 
 // Same authenticated upload route, from empty tables, for concurrent retry, ownership and recovery.
+// Explicit opt-in only. A separately supplied corpus must never silently fall back to fixtures.
+async function samplePdfs(root) {
+  assert.ok(!process.env.CP_PDF_CORPUS, "Choose --sample-pdfs or CP_PDF_CORPUS, not both");
+  const { lessonPdf } = await import("../unit/helpers/lesson-pdfs.ts");
+  const folder = join(root, "sample-pdfs");
+  await mkdir(folder, { mode: 0o700 });
+  const manifest = {};
+  for (const name of ["01-isik-ve-fotosentez.pdf", "02-oran-ve-gundelik-kararlar.pdf",
+    "03-isik-ve-fotosentez-tarama.pdf", "04-gorselle-oran.pdf"]) {
+    const bytes = await lessonPdf("CP_PDF_CORPUS", name);
+    await writeFile(join(folder, name), bytes, { flag: "wx" });
+    manifest[name] = { sha256: createHash("sha256").update(bytes).digest("hex"),
+      source: "synthetic/lesson-pdfs.ts", bytes: bytes.length };
+  }
+  await writeFile(join(folder, "manifest.json"), JSON.stringify(manifest), { flag: "wx" });
+  process.env.CP_PDF_CORPUS = folder;
+  console.log("Synthetic PDFs, local accounts and model. Real browser upload, PDF parser and Next routes.");
+}
+
 export async function runUploads(args) {
+  if (process.argv.includes("--student-pdf")) {
+    await (await import("./student-pdf.mjs")).studentPdf(args, fresh);
+    return (await import("./exam-entry.mjs")).checkExamEntries(args, fresh);
+  }
+  if (process.argv.includes("--photo-board")) return (await import("./photo-board.mjs")).photoBoard(args, fresh);
+  if (process.argv.includes("--cards")) return (await import("./cards-route.mjs")).cardsRoute(args, fresh);
   if (process.argv.includes("--study-sheet")) return (await import("./study-sheet.mjs")).studySheet(args, fresh);
   if (process.argv.includes("--release-check")) return (await import("./release-check.mjs")).releaseCheck(args, fresh);
   if (process.argv.includes("--flow")) return (await import("./lesson-flow.mjs")).lessonFlow(args, fresh);
   const { base, dir, nodeApi, fixture } = args;
+  if (process.argv.includes("--sample-pdfs")) await samplePdfs(args.dir);
   if (process.env.CP_PDF_CORPUS) for (const width of [360,390]) await chatMobile(args,width);
   if (process.env.CP_PDF_CORPUS) for (const width of [360,390]) await corpusMobile(args,width);
   const pdf = await readFile("public/ornek/fotosentez-ders-notu.pdf");
   const other = await readFile("tests/fixtures/ccitt-scan-3page.pdf");
-  for (const width of [390, 360]) await mobile({ ...args, pdf, other }, width);
+  for (const width of [390, 360, 430]) await mobile({ ...args, pdf, other }, width);
 
   const row = fresh(args, 43);
   const http = (owner, path, data, extra) => fetch(base + path, {

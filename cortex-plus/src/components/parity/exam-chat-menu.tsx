@@ -1,5 +1,7 @@
 "use client";
 
+import { ContextHelp } from "@/components/support/context-help";
+
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, ChevronRight, LineChart, Search, X } from "lucide-react";
@@ -80,7 +82,8 @@ export function ExamChatMenu({
                 {grouped.map((group) => (
                   <section key={group.label}>
                     <h3 className="cp-exam-bucket">{group.label}</h3>
-                    <div className="cp-exam-history-list">
+                    <ContextHelp path="/sinav-hazirligi" />
+            <div className="cp-exam-history-list">
                       {group.rows.map((item) => (
                         <Link
                           key={item.id}
@@ -114,6 +117,7 @@ export function ExamChatMenu({
               Geçmiş konuşmalar
               <ChevronRight className="h-4 w-4" aria-hidden />
             </button>
+            <ContextHelp path="/sinav-hazirligi" />
             <div className="cp-exam-history-list">
               {conversations.length ? (
                 conversations.slice(0, 2).map((item) => (

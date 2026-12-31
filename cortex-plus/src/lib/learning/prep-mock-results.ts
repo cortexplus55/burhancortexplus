@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isUsableExamQuestion } from "@/lib/learning/mock-exam/single-key";
+import { reviewNotes } from "./mock-exam/review-followup";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /**
@@ -13,6 +14,7 @@ import { createServiceClient } from "@/lib/supabase/server";
  */
 export type PrepMockResult = {
   examId: string;
+  practiceOnly?: boolean;
   title: string;
   /** 0–100; notlandırmanın yazdığı yüzde. */
   pct: number;
@@ -25,7 +27,7 @@ export type PrepMockResult = {
 };
 
 type ExamRow = { id: string; title: string | null };
-type AttemptRow = { exam_id: string; score: number | string | null; completed_at: string | null };
+type AttemptRow = { exam_id: string; analysis?: string | null; score: number | string | null; completed_at: string | null };
 
 /** Postgres numeric notu sayı veya metin gelebilir. Boş not, sıfır puan değildir. */
 export function readMockScore(value: unknown): number | null {
@@ -41,20 +43,23 @@ export function mockResultsFromRows(input: {
   questionCounts?: Map<string, number>;
 }): PrepMockResult[] {
   const examById = new Map(input.exams.map((exam) => [exam.id, exam]));
-  const latest = new Map<string, { score: number; completed_at: string }>();
+  const latest = new Map<string, { score: number; completed_at: string; practiceOnly: boolean }>();
   for (const attempt of input.attempts) {
     if (!attempt.completed_at || !examById.has(attempt.exam_id)) continue;
     const score = readMockScore(attempt.score);
     if (score == null) continue;
     const seen = latest.get(attempt.exam_id);
     if (!seen || Date.parse(attempt.completed_at) > Date.parse(seen.completed_at)) {
-      latest.set(attempt.exam_id, { score, completed_at: attempt.completed_at });
+      latest.set(attempt.exam_id, {
+        score, completed_at: attempt.completed_at, practiceOnly: reviewNotes(attempt.analysis).fields.practiceOnly === true,
+      });
     }
   }
   return [...latest]
     .map(([examId, attempt]) => ({
       examId,
-      title: examById.get(examId)?.title?.trim() || "Yazılı deneme",
+      ...(attempt.practiceOnly ? { practiceOnly: true } : {}),
+      title: attempt.practiceOnly ? "Öğretici çalışma" : examById.get(examId)?.title?.trim() || "Yazılı deneme",
       pct: Math.round(attempt.score),
       date: attempt.completed_at,
       questions: input.questionCounts?.get(examId) ?? null,
@@ -102,7 +107,7 @@ export async function loadPrepMockResults(db: SupabaseClient, userId: string, pr
     const ids = exams.map((exam) => String(exam.id));
     const { data: attempts, error: attemptError } = await db
       .from("practice_exam_attempts")
-      .select("exam_id, score, completed_at")
+      .select("exam_id, score, completed_at, analysis")
       .eq("user_id", userId)
       .in("exam_id", ids)
       .not("completed_at", "is", null)

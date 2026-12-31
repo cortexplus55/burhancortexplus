@@ -1,4 +1,5 @@
 import "server-only";
+import { lightAnswers, lightFeedback, oven } from "./light-role";
 import { fromStudySheet } from "./generic-page";
 import { extractText } from "@/lib/documents/extract-text";
 import { lessonV3Schema } from "@/lib/learning/lesson-v3";
@@ -66,14 +67,8 @@ function energy(text: string) {
   const { intro, problem, solution } = evidence;
   const task = (prompt: string) => ({
     check: { type: "explain", prompt, expectedPoints: ["enerji sağlar"], explanation: intro },
-    alternatives: [["enerji verir", "enerji veriyor", "enerji sağlıyor", "enerji kaynağıdır", "gereken enerjiyi sağlar", "enerjisini sağlar",
-      "ışık enerji sağlar", "güneş ışığı enerji sağlar", "şeker üretmek için enerji veriyor", "fotosentez için enerji sağlar"]],
-    misconceptions: [
-      ...["su", "karbondioksit"].flatMap(material => ["enerji sağlar", "enerji verir", "enerji kaynağıdır"]
-        .map(role => ({ phrase: material + " " + role, point: 0 }))),
-      { phrase: "su sağlar", point: 0 }, { phrase: "şekere dönüşür", point: 0 }, { phrase: "şekere dönüşüyor", point: 0 }],
+    ...lightAnswers,
   });
-  const repair = "Bir fırında un malzemedir. Fırını çalıştıran elektrik ise enerji verir. Bitkide su ve karbondioksit malzeme, ışık enerji kaynağıdır.";
   return {
     method: "contrast" as const, conceptId: "light-as-energy", concept: "Işık ve fotosentez", teacherBoard: false,
     intro, problem, solution,
@@ -83,7 +78,7 @@ function energy(text: string) {
       { type: "say", text: "Işık ise fotosentez için enerji verir." },
       { type: "write", text: "Enerji • Işık" },
     ] },
-    repairs: [{ text: repair, board: board("Fırın örneği", repair, "Un → malzeme    Elektrik → enerji") }],
+    repairs: lightFeedback.map(text => ({ text, board: board("Fırın örneği", oven, "Un → malzeme    Elektrik → enerji") })),
     apply: task("Bir okul serasında bitkilere lamba tutuluyor. Işık fotosentez için ne sağlar?"),
     retry: task("Bir fideyi karanlık dolaptan pencereye aldın. Güneş ışığının besin üretimindeki görevi ne?"),
     transfer: task("Özdeş iki su bitkisinden biri ışık alırken diğeri örtülü. Işık alan bitkinin fotosentez yapmasına ışık nasıl katkı verir?"),

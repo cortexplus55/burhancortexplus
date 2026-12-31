@@ -1,4 +1,6 @@
+import { sampleSetup } from "@/lib/platform/guest-plan-transfer";
 import { ParitySorShell } from "@/components/parity/sor-shell";
+import { TeacherPdfStudy } from "@/components/parity/teacher-pdf-study";
 import { GeneralPdfUpload } from "@/components/parity/general-pdf-upload";
 import { uploadRoot } from "@/lib/learning/local-practice/uploads";
 import { ExamCreateEntry } from "@/components/parity/exam-create-entry";
@@ -9,11 +11,14 @@ import { uiV2 } from "@/lib/ui-v2/flags";
 import { UiScope } from "@/lib/ui-v2/scope";
 import "@/styles/ui-v2-kurulum.css";
 
-type SetupParams = { documentId?: string; ders?: string; istem?: string; mod?: string };
+type SetupParams = { ilk?: string; documentId?: string; ders?: string; istem?: string; mod?: string };
 
 function offerGeneral(params: SetupParams) {
-  return !!uploadRoot() && !params.documentId && !params.ders && !params.istem &&
-    (!params.mod || params.mod === "sinavsiz");
+  if (params.mod === "sinavsiz") return true;
+  // The first upload is undecided. Existing exam, draft and curriculum links
+  // still open the wizard. The local lesson runner only controls its own PDF flow.
+  if (params.documentId || params.ders || params.istem || params.ilk) return false;
+  return params.mod === "secim" || (!params.mod && !!uploadRoot());
 }
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<SetupParams> }) {
@@ -42,6 +47,7 @@ export default async function ExamCreatePage({
     typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
   const initialSubject = clip(params.ders, 60);
   const initialPrompt = clip(params.istem, 300);
+  const first = documentId || initialSubject || initialPrompt ? null : sampleSetup(params.ilk, params.mod);
 
   // Mounting the dated wizard writes its defaults to a draft, even on an untouched first screen.
   // Keep existing document, catalog and chat handoffs on their original route.
@@ -49,12 +55,15 @@ export default async function ExamCreatePage({
     return (
       <ParitySorShell {...shell}>
         <div className="apw">
-          {params.mod === "sinavsiz" ? <GeneralPdfUpload /> : (
+          {params.mod === "sinavsiz" ? (
+            uploadRoot() && !params.documentId ? <GeneralPdfUpload /> :
+              <TeacherPdfStudy attached={documentId ? { documentId, fileName: "Seçili PDF" } : undefined} />
+          ) : (
             <section className="apw-step">
               <h1>Nasıl çalışmak istersin?</h1>
               <a className="apw-cta text-center" href="?mod=sinav">Sınava hazırlan</a>
               <a className="apw-tile mt-4 flex min-h-11 items-center justify-center" href="?mod=sinavsiz">Sınavsız öğren</a>
-              <p className="apw-lead">PDF’den tek sayfa seç. Sınavsız çalışırken tarih veya puan gerekmez.</p>
+              <p className="apw-lead">{uploadRoot() ? "PDF’den tek sayfa seç." : "PDF’ni öğretmeninle çalış."} Sınavsız çalışırken tarih veya puan gerekmez.</p>
             </section>
           )}
         </div>
@@ -96,14 +105,16 @@ export default async function ExamCreatePage({
     <ParitySorShell {...shell}>
       <UiScope keys={kurulumV2 ? ["kurulum"] : []}>
       <ExamCreateEntry
+        key={first ? user.id + params.ilk + params.mod : user.id}
+        firstSetup={first}
         initialDocumentId={documentId}
         userId={user.id}
         recentSubjects={recentSubjects}
         initialSubject={initialSubject}
         initialPrompt={initialPrompt}
         prepLimitReached={false}
-        gradeLevel={typeof profile?.grade_level === "string" ? profile.grade_level : null}
-        profileGoal={typeof goalRow?.goal_text === "string" ? goalRow.goal_text : null}
+        gradeLevel={first?.gradeLevel ?? (typeof profile?.grade_level === "string" ? profile.grade_level : null)}
+        profileGoal={first?.profileGoal ?? (typeof goalRow?.goal_text === "string" ? goalRow.goal_text : null)}
       />
       </UiScope>
     </ParitySorShell>

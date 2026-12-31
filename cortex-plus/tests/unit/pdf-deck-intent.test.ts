@@ -28,3 +28,20 @@ it("başka kaynak, aktarma, iki sayı ve olumsuz sözde dosya komutu çıkarmaz"
     "Örneğin bu PDF’den 5 kart hazırla", "Bu PDF’den 5 kart hazırla diye yazdım",
   ]) expect(readPdfDeckCommand(text), text).toBeNull();
 });
+
+it("tek PDF’den kart çıkarmayı tanır, iptal ve iki farklı kaynakta teklif üretmez", () => {
+  expect(readPdfDeckCommand("Bu PDF’den bana beş tane kart çıkar")).toEqual({
+    kind: "flashcards", topic: null, count: 5,
+  });
+  for (const text of ["Bu PDF'den beş kart çıkarma", "Bu PDF’den ve notlarımdan 5 kart çıkar",
+    "Bu PDF’den yanlış yaptığım konulardan beş kart çıkar", "Bu PDF'den beş kart çıkar demedim"]) {
+    expect(readPdfDeckCommand(text), text).toBeNull();
+  }
+});
+
+it("PDF için de kart türü ile iki farklı sayıyı ayırır", () => {
+  expect(readPdfDeckCommand("Bu PDF'den beş doğru veya yanlış sorusu çıkartır mısın?"))
+    .toEqual({ count: 5, kind: "true_false", topic: null });
+  expect(readPdfDeckCommand("Bu PDF’den on, beş kart hazırla")).toBeNull();
+  expect(readPdfDeckCommand("Bu PDF’den 5 veya 6 doğru ya da yanlış kartı hazırla")).toBeNull();
+});

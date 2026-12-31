@@ -1,3 +1,4 @@
+import { studyReminderAllowed } from "@/lib/learning/study-availability";
 import { STUDY_SLOTS, daysBetween, istanbulClock, type StudyHour } from "@/lib/notifications/schedule";
 import { weekdayOf, type Weekday } from "@/lib/schedule/weekly-schedule";
 
@@ -46,7 +47,7 @@ export type LocalReminderInput = {
   now: Date;
   inAppNotifications: boolean;
   studyHour: StudyHour;
-  prep: { id: string; title: string | null; examDate: string | null } | null;
+  prep: { id: string; title: string | null; examDate: string | null; days?: number[] | null; availability?: unknown } | null;
   studiedToday: boolean;
   classEves?: readonly ClassEve[];
   reviewDueOn?: string | null;
@@ -88,6 +89,8 @@ export type ReminderPrepCandidate = {
   title: string | null;
   exam_date: string | null;
   exam_type?: string | null;
+  study_days?: number[] | null;
+  availability?: unknown;
   created_at: string | null;
 };
 
@@ -154,6 +157,7 @@ export function buildLocalReminderPlan(input: LocalReminderInput): LocalReminder
       }
       continue;
     }
+    if (!studyReminderAllowed(day, `${hh}:${mm}`, input.prep.days, input.prep.availability)) continue;
     const message = localReminderMessage(day, input.prep.examDate, input.prep.title, index);
     // Sınav günü ve sonrası çalışma hatırlatması yok (ders akşamları kendi hazırlığının tarihine bakar).
     if (!message) continue;

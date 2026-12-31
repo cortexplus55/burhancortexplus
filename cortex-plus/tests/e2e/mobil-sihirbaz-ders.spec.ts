@@ -25,6 +25,15 @@ for (const [width, height] of [[320, 568], [360, 800], [390, 844], [430, 932]] a
       const tracks = page.getByRole("group", { name: "Sınav türü" });
       const labels = page.locator(".apw-subject-name");
       await expect(nav).toBeVisible();
+      const toggle = page.getByRole("button", { name: /Sınav türünü değiştir, YKS/ });
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(tracks).toBeHidden();
+      const search = page.getByRole("textbox", { name: "Ders ara" });
+      const proceed = page.getByRole("button", { name: "Devam et", exact: true });
+      await expect(search).toBeInViewport();
+      await expect(proceed).toBeDisabled();
+      expect((await proceed.boundingBox())!.y + (await proceed.boundingBox())!.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+      await toggle.tap();
       await expect(tracks.getByRole("button")).toHaveCount(11);
       await expect(labels.last()).toHaveText("Bilgisayar");
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -43,6 +52,8 @@ for (const [width, height] of [[320, 568], [360, 800], [390, 844], [430, 932]] a
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await expect(tracks.getByRole("button", { name: "YKS (TYT+AYT)" })).toHaveAttribute("aria-pressed", "true");
       await tracks.getByRole("button", { name: "DUS", exact: true }).tap();
+      await expect(tracks).toBeHidden();
+      await expect(page.getByRole("button", { name: /Sınav türünü değiştir, DUS/ })).toBeFocused();
       await expect(page.getByTestId("official-setup-entry")).toHaveAttribute("href", /sinav=dus$/);
       await page.getByRole("button", { name: "Bilgisayar", exact: true }).tap();
       await expect(page.getByRole("heading", { name: "Sınav ne zaman?" })).toBeInViewport();
@@ -55,3 +66,40 @@ for (const [width, height] of [[320, 568], [360, 800], [390, 844], [430, 932]] a
     });
   });
 }
+
+test.describe("Hazırlık adları ve büyük yazı", () => {
+  test.use({ userAgent: ANDROID, isMobile: true, hasTouch: true });
+  for (const [id, path, selector] of [
+    [27, "/e2e/sihirbaz", ".apw-phase-label"],
+    [31, "/e2e/hazirlik-sekmeler", ".cp-path-section-copy strong"],
+  ] as const) {
+    test(`${id} · aşama ve konu adları kesilmeden görünür @public`, async ({ page }) => {
+      test.setTimeout(60_000);
+      await page.addInitScript(() => {
+        for (const key of ["cp.native.onboarding.done","CapacitorStorage.cp.native.onboarding.v1","cortex-gamification-v1"]) {
+          localStorage.setItem(key,"1");
+        }
+      });
+      await page.setViewportSize({width:360,height:800});
+      await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
+      await page.goto(path);
+      const labels = page.locator(`[data-cp-screen="${id}"] ${selector}:visible`);
+      await expect(labels.first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      for (const colorScheme of ["light","dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        for (const scale of [125,100]) {
+          await page.evaluate(size => document.documentElement.style.setProperty("font-size",size+"%","important"),scale);
+          await expect(page.locator("html")).toHaveCSS("font-size",scale===100?"16px":"20px");
+          for (const [width,height] of [[360,800],[390,844],[430,932],[320,640]]) {
+            await page.setViewportSize({width,height});
+            await expect.poll(() => labels.evaluateAll(nodes => nodes.length ? nodes
+              .filter(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1)
+              .map(node => node.textContent) : ["eksik"])).toEqual([]);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+          }
+        }
+      }
+    });
+  }
+});

@@ -4,7 +4,7 @@ import { auditLog } from "@/lib/audit";
 import { storeKindOf, STORE_RENEWAL_GRACE_MS } from "@/lib/billing/store-subscription";
 import { storeOrderId, storeProductFor, storePayloadHash, type RevenueCatEvent, type StoreEventPlan, storeNetKurus } from "@/lib/billing/revenuecat-webhook";
 import { planCredits, storeTrialCredits, TOPUP_PACKS } from "@/lib/credits/config";
-import { awardReferralPayment, revertReferralPayment } from "@/lib/credits/referral-v2";
+import { awardReferralPayment, resumeReferralOrder, revertReferralPayment } from "@/lib/credits/referral-v2";
 
 /**
  * RevenueCat olayını veritabanına yazar (4 Aralık 2026). Kural ve gerekçe: `revenuecat-webhook.ts`.
@@ -99,6 +99,7 @@ type StoreOrder = {
   beneficiary_user_id: string | null;
   status: string;
   amount_try: number;
+  created_at?: string;
 };
 
 type Period = { id: string; current_period_end: string; current_period_start: string | null; updated_at: string; trial_until: string | null };
@@ -109,10 +110,10 @@ function sameTime(a: unknown, b: string) {
 
 /** RC sipariş kodunda noktalama yok. Özellikle iade öncesi özgün işlem, mağaza ve ürün de eşleşmeli. */
 async function storeSale(service: SupabaseClient, event: RevenueCatEvent, userId: string, orderId: string, purchase = false): Promise<
-  ApplyOutcome | { payment: StoreOrder; product: NonNullable<ReturnType<typeof storeProductFor>> }
+  ApplyOutcome | { payment: StoreOrder; receipt: Record<string, unknown>; product: NonNullable<ReturnType<typeof storeProductFor>> }
 > {
   const { data, error } = await service.from("payments")
-    .select("id, user_id, beneficiary_user_id, plan_id, amount_try, status")
+    .select("id, user_id, beneficiary_user_id, plan_id, amount_try, status, created_at")
     .eq("merchant_oid", orderId).maybeSingle();
   if (error) return { status: "retry", detail: "payment_read_failed" };
   const payment = data as StoreOrder | null;
@@ -134,6 +135,15 @@ async function storeSale(service: SupabaseClient, event: RevenueCatEvent, userId
   const { data: receipt, error: receiptError } = await service.from("payment_webhook_events")
     .select("raw_payload, processed_at, payload_hash").eq("merchant_oid", orderId).eq("status", "success").maybeSingle();
   if (receiptError) return { status: "retry", detail: "receipt_read_failed" };
+  // #941 ödeme ve fişi ayrı isteklerle yazıyordu. Araya giren bildirim
+  // özgün fişin yerini tutamaz (sipariş kodu noktalama işaretlerini kaybeder).
+  if (purchase && pending && !receipt) {
+    const age = Date.now() - Date.parse(payment.created_at ?? "");
+    if (age >= 0 && age < STORE_RENEWAL_GRACE_MS) {
+      return { status: "retry", detail: "original_receipt_pending" };
+    }
+    return { status: "ignored", detail: "original_receipt_missing" };
+  }
   const raw = receipt?.raw_payload;
   const product = storeProductFor(typeof raw?.product_id === "string" ? raw.product_id : null, raw?.type);
   if (!receipt || (!pending && !receipt.processed_at) || !product ||
@@ -144,10 +154,12 @@ async function storeSale(service: SupabaseClient, event: RevenueCatEvent, userId
       (raw.original_transaction_id && event.original_transaction_id && raw.original_transaction_id !== event.original_transaction_id)) {
     return { status: "ignored", detail: "store_order_mismatch" };
   }
-  if (pending && (receipt.processed_at || raw.event_id !== event.id)) {
+  // Sipariş ve fiş ayrı okunurken eşzamanlı bir bildirim teslimi bitirmiş olabilir.
+  if (pending && receipt.processed_at) return { status: "retry", detail: "delivery_changed" };
+  if (pending && raw.event_id !== event.id) {
     return { status: "ignored", detail: "pending_receipt_mismatch" };
   }
-  return { payment, product };
+  return { payment, product, receipt: raw };
 }
 
 type Purchase = Extract<StoreEventPlan, { kind: "purchase" }>;
@@ -162,18 +174,31 @@ async function purchaseReview(service: SupabaseClient, event: RevenueCatEvent, p
 }
 
 /** Tekrar gönderilen siparişin hesabını ve fişini doğrula. SQL'in already_processed yanıtı tek başına teslim kanıtı değildir. */
-async function existingPurchase(service: SupabaseClient, event: RevenueCatEvent, plan: Purchase, planId: string): Promise<
-  ApplyOutcome | { pendingId: string }
+async function existingPurchase(service: SupabaseClient, event: RevenueCatEvent, plan: Purchase, target: { id: string; price: number }): Promise<
+  ApplyOutcome | { pendingId: string; receipt: Record<string, unknown> }
 > {
   const sale = await storeSale(service, event, plan.userId, plan.orderId, true);
   if ("status" in sale) {
+    // Sağlayıcı tekrar göndermese de belirsiz eski sipariş izlenebilsin.
+    // İnceleme kaydı fiş değildir ve teslim için kullanılamaz.
+    if (sale.detail === "original_receipt_pending") {
+      const review = await purchaseReview(service, event, plan, sale.detail);
+      return review.status === "retry" ? review : sale;
+    }
     return sale.status === "retry" ? sale : purchaseReview(service, event, plan, sale.detail);
   }
   const { payment } = sale;
-  if (payment.plan_id !== planId || payment.beneficiary_user_id !== plan.userId || sale.product.slug !== plan.slug) {
+  if (payment.plan_id !== target.id || payment.beneficiary_user_id !== plan.userId || sale.product.slug !== plan.slug) {
     return purchaseReview(service, event, plan, "plan_or_beneficiary_mismatch");
   }
-  if (payment.status === "pending") return { pendingId: payment.id };
+  if (payment.status === "pending") {
+    // Eski fiyatla bugünkü listeyi uzlaştıramıyorsak tutar uydurma.
+    // Tamamlanmış teslimler güncel tarifeye göre yeniden değerlendirilmez.
+    if (!Number.isSafeInteger(payment.amount_try) || payment.amount_try <= 0 || payment.amount_try !== target.price) {
+      return purchaseReview(service, event, plan, "pending_amount_mismatch");
+    }
+    return { pendingId: payment.id, receipt: sale.receipt };
+  }
   if (payment.status === "refunded") return { status: "processed", detail: "already_refunded", userId: plan.userId };
   const { data, error } = await service.from("credit_ledger").select("amount, metadata")
     .eq("user_id", plan.userId).eq("idempotency_key", `paytr:${plan.orderId}`)
@@ -184,6 +209,9 @@ async function existingPurchase(service: SupabaseClient, event: RevenueCatEvent,
   if (!expected || data?.amount !== expected || meta?.payment_id !== payment.id || meta.merchant_oid !== plan.orderId ||
       meta.beneficiary !== plan.userId || meta.plan !== plan.slug) {
     return purchaseReview(service, event, plan, "grant_mismatch");
+  }
+  if (plan.productKind === "subscription" && event.environment === "PRODUCTION") {
+    await resumeReferralOrder(service, plan.orderId);
   }
   return { status: "processed", detail: "already_processed", userId: plan.userId };
 }
@@ -285,39 +313,31 @@ export async function applyRevenueCatEvent(
     const target = await planIdFor(service, plan.slug);
     if (target === "error") return { status: "retry", detail: "plan_read_failed" };
     if (!target) return { status: "ignored", detail: "plan_missing" };
+    if (!Number.isSafeInteger(target.price) || target.price <= 0) return purchaseReview(service, event, plan, "invalid_plan_amount");
 
-    const { data: inserted, error: insertError } = await service.from("payments").upsert(
-      {
-        user_id: plan.userId,
-        beneficiary_user_id: plan.userId,
-        plan_id: target.id,
-        merchant_oid: plan.orderId,
-        amount_try: target.price,
-        status: "pending",
-      },
-      { onConflict: "merchant_oid", ignoreDuplicates: true },
-    ).select("id").maybeSingle();
+    const payloadHash = storePayloadHash(event.id);
+    let raw = storedEventPayload(event);
+    // Tek veritabanı işlemi. Yanıt kesilirse ya ikisi de yoktur ya da özgün
+    // mağaza fişiyle birlikte doğrulanabilir bir sipariş vardır.
+    const { data: reservation, error: insertError } = await service.rpc("reserve_store_purchase", {
+      p_user_id: plan.userId, p_plan_id: target.id, p_merchant_oid: plan.orderId,
+      p_payload_hash: payloadHash, p_raw_payload: raw,
+    });
     if (insertError) {
-      // Kullanıcı yok (silinmiş hesap ya da başka ortamın kimliği): yeniden denemek bir şey değiştirmez.
       if (insertError.code === "23503") return { status: "ignored", detail: "unknown_user" };
+      if (insertError.code === "23505") return purchaseReview(service, event, plan, "event_id_conflict");
       return { status: "retry", detail: "payment_insert_failed" };
     }
-    const payloadHash = storePayloadHash(event.id);
-    const raw = storedEventPayload(event);
     let paymentId: string;
-    if (inserted?.id) {
-      paymentId = inserted.id;
-      // SQL aynı payload_hash ile açılmış fişi kilitler ve ancak teslimle birlikte processed_at yazar.
-      // Onay kesilirse hangi mağazanın hangi işlemi beklettiği kaybolmaz. Başka bir fişin üzerine yazma.
-      const { data: reserved, error } = await service.from("payment_webhook_events").upsert({
-        merchant_oid: plan.orderId, payload_hash: payloadHash, status: "success", raw_payload: raw, processed_at: null,
-      }, { onConflict: "payload_hash", ignoreDuplicates: true }).select("id").maybeSingle();
-      if (error) return { status: "retry", detail: "receipt_insert_failed" };
-      if (!reserved?.id) return purchaseReview(service, event, plan, "event_id_conflict");
-    } else {
-      const existing = await existingPurchase(service, event, plan, target.id);
+    if (reservation?.result === "reserved" && typeof reservation.id === "string" && reservation.id) {
+      paymentId = reservation.id;
+    } else if (reservation?.result === "existing") {
+      const existing = await existingPurchase(service, event, plan, target);
       if ("status" in existing) return existing;
       paymentId = existing.pendingId;
+      raw = existing.receipt;
+    } else {
+      return { status: "retry", detail: "reservation_unconfirmed" };
     }
     // M1: komisyon ve vergi sonrası net tutar (bildirim taşıyorsa). Sütun yoksa (göç uygulanmadı) ya da yazım düşerse
     // satın alma durmaz; yalnız gelir raporu liste fiyatıyla kalır.
@@ -338,7 +358,7 @@ export async function applyRevenueCatEvent(
     if (error) return { status: "retry", detail: "finalize_failed" };
     const result = (data ?? {}) as FinalizeResult;
     if (result.result === "already_processed" || result.result === "already_paid") {
-      const existing = await existingPurchase(service, event, plan, target.id);
+      const existing = await existingPurchase(service, event, plan, target);
       if ("status" in existing) return existing;
       return purchaseReview(service, event, plan, "delivery_unconfirmed");
     }

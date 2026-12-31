@@ -95,8 +95,15 @@ it.each([
 });
 
 it("doğrudan açılan yeni belge geçmişteki kilidin yerini alır", async () => {
-  const { props } = await openChat([marker], OTHER, OTHER);
+  const { props } = await openChat([{ ...marker, sourceMode: "mixed", pdfIntro: true }], OTHER, OTHER);
   expect(props).toMatchObject({ initialDocumentId: OTHER, initialDocumentsOnly: false, initialDocumentUnavailable: false });
+  expect(props?.initialPdfIntro).toBe(false);
+});
+
+it("K051 · sınavsız ilk bölüm, son yazılı turda seçili PDF ile yeniden açılır", async () => {
+  const { props } = await openChat([{ ...marker, sourceMode: "mixed", pdfIntro: true }]);
+  expect(props).toMatchObject({ initialDocumentId: PDF, initialPdfIntro: true, initialDocumentsOnly: false });
+  expect(props?.initialStudyPrompt).toBe("");
 });
 
 it.each([

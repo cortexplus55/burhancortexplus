@@ -1,3 +1,4 @@
+import { examReviewDigest } from "@/lib/learning/mock-exam/independent-review";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -161,6 +162,7 @@ function stuckBlueprint(input: { items: MockExamQuestionDraft[]; wave: number; l
 
 function draftFrom(item: ReturnType<typeof distinctMcq>): MockExamQuestionDraft {
   return {
+    examReview: examReviewDigest({ text: item.text, options: item.options ?? [], explanation: item.explanation ?? "" }, item.correctAnswers?.[0] ?? ""),
     text: item.text,
     type: "mcq",
     options: [...(item.options ?? [])],
@@ -325,7 +327,7 @@ describe("deneme publishes once N items exist", () => {
     expect(semanticDuplicate(templateA, templateB)).toBe(false);
   });
 
-  it("logs job create and claim failures and falls back instead of returning 503", async () => {
+  it("yedek üretimi yalnız tablo yoksa açar, okuma ve kayıt hatalarında ikinci ücret yolunu kapatır", async () => {
     const logs: unknown[][] = [];
     vi.spyOn(console, "info").mockImplementation((...args: unknown[]) => {
       logs.push(args);
@@ -346,17 +348,14 @@ describe("deneme publishes once N items exist", () => {
       isPremium: true,
       prepId: "prep",
     });
-    expect(durable).toBeNull();
-    expect(jobLogs().some((entry) => (entry as { reason?: string }).reason === "jobs_unavailable")).toBe(true);
+    expect(durable).toMatchObject({ ok: false, status: 503, error: "generation_failed" });
+    expect(jobLogs().some((entry) => (entry as { event?: string }).event === "active_read_failed")).toBe(true);
 
-    let calls = 0;
     const insertFail = {
-      from: () => {
-        calls += 1;
-        const n = calls;
-        if (n === 3) return chain({ data: null, error: { code: "42501", message: "denied ".repeat(40) } });
-        return chain({ data: [], error: null });
-      },
+      from: () => ({
+        ...chain({ data: [], error: null }),
+        insert: () => chain({ data: null, error: { code: "42501", message: "denied ".repeat(40) } }),
+      }),
     };
     const started = await startDurableMockExam({
       service: insertFail as unknown as SupabaseClient,
@@ -364,8 +363,13 @@ describe("deneme publishes once N items exist", () => {
       isPremium: true,
       prepId: "prep",
     });
-    expect(started).toBeNull();
-    expect(jobLogs().some((entry) => (entry as { reason?: string }).reason === "insert_failed")).toBe(true);
+    expect(started).toMatchObject({ ok: false, status: 503, error: "generation_failed" });
+    expect(jobLogs().some((entry) => (entry as { event?: string }).event === "fallback")).toBe(false);
+    const missing = { from: () => chain({ data: null, error: { code: "42P01" } }) };
+    expect(await startDurableMockExam({
+      service: missing as unknown as SupabaseClient, userId: "user", isPremium: true, prepId: "prep",
+    })).toBeNull();
+    expect(jobLogs().some((entry) => (entry as { reason?: string }).reason === "schema_missing")).toBe(true);
     const created = jobLogs().find((entry) => (entry as { event?: string }).event === "create_failed") as {
       message?: string;
     };
@@ -422,10 +426,9 @@ describe("deneme publishes once N items exist", () => {
     expect(proof.ok).toBe(true);
     expect(proof.delivered).toBe(proof.promised);
     expect(proof.elapsedMs).toBeLessThanOrEqual(proof.budgetMs);
-    const bin = fileURLToPath(new URL("../../node_modules/.bin/tsx", import.meta.url));
-    const tsx = process.platform === "win32" ? `${bin}.cmd` : bin;
     const script = fileURLToPath(new URL("../../scripts/deneme-deliver-budget.ts", import.meta.url));
-    const run = spawnSync(tsx, [script], { cwd: root, encoding: "utf8", shell: process.platform === "win32" });
+    // Aynı betiği Node yükleyicisiyle başlat. CLI'nin IPC soketi kısıtlı ortamlarda açılamıyor.
+    const run = spawnSync(process.execPath, ["--import", "tsx", script], { cwd: root, encoding: "utf8" });
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('"delivered":20');
     expect(run.stdout).toContain('"promised":20');

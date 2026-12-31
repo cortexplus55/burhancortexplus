@@ -1,10 +1,12 @@
 /* In a lesson the board owns the full area between one tool row and the call controls. */
-.cx-lesson-meta { display: grid; min-width: 0; gap: 2px; }
+.cx-lesson-meta { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 2px; }
 .cx-call[data-board="true"] .cx-call-board-tools { gap: 6px; padding: 2px 10px 6px; }
 .cx-call[data-board="true"] .cx-call-status { gap: 7px; }
 .cx-call[data-board="true"] .cx-call-toggle[aria-expanded="true"] { font-size: 0; gap: 0; padding: 0; }
 .cx-lesson-meta .cx-call-clock {
   display: block;
+  white-space: normal;
+  min-width: 0;
   color: #c7c5d2;
   text-align: left;
   font-size: .72rem;

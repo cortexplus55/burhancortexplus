@@ -10,6 +10,8 @@ import {
   type BadgeFacts,
 } from "@/lib/gamification/badges";
 import { newestUnseenBadge } from "@/components/parity/badge-unlock-notice";
+import { nextStreakAfterActivity } from "@/lib/streak/streak-freeze";
+import { studyReminderAllowed } from "@/lib/learning/study-availability";
 import { liveStreak } from "@/lib/streak/record-activity";
 
 describe("üst çubuktaki seri sayısı", () => {
@@ -129,6 +131,21 @@ describe("rozet yolculuğu", () => {
     expect(badge(thin, "uranus")).toMatchObject({ unlocked: false, progress: { value: 80 } });
     const done = buildBadgeJourney(facts({ bestTopic: { pct: 82, mastered: true, at: "2026-09-20T00:00:00Z" } }));
     expect(badge(done, "uranus")).toMatchObject({ unlocked: true, unlockedAt: "2026-09-20T00:00:00Z" });
+  });
+
+  it("K063 · yüzde 80 rozetini bir kez gösterir, pazar dinlenmesinde seri korunur", () => {
+    const when = "2026-12-26T12:00:00Z";
+    const input = facts({ bestTopic: { pct: 80, mastered: true, at: when } });
+    const first = buildBadgeJourney(input);
+    const prior = first.badges.filter(b => b.unlocked && b.id !== "uranus").map(b => b.id);
+    expect(newestUnseenBadge(first, prior)?.id).toBe("uranus");
+    expect(newestUnseenBadge(buildBadgeJourney(input), [...prior, "uranus"])).toBeNull();
+    expect(studyReminderAllowed("2026-12-27", "19:00", [1, 2, 3, 4, 5, 6])).toBe(false);
+    const last = "2026-12-26";
+    expect(liveStreak({ current_streak: 4, last_activity_date: last }, new Date("2026-12-27T09:30:00Z"))).toBe(4);
+    expect(nextStreakAfterActivity({
+      existing: { current: 4, last }, today: "2026-12-28", yesterday: "2026-12-27", canFreeze: true,
+    })).toMatchObject({ current: 5, freezeUsed: true, missedDay: "2026-12-27" });
   });
 
   it("uses readiness >= 80 for the last badge", () => {

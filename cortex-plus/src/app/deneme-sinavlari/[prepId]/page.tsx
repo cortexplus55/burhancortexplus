@@ -1,15 +1,20 @@
+import { matchingProgramme } from "@/lib/curriculum/university-courses";
 import { practiceRoot } from "@/lib/learning/local-practice/gate";
 import { generalLessonEntry } from "@/lib/learning/local-practice/server";
 import { verifiedExamTopics } from "@/lib/learning/verified-exam-scope";
+import { programPractice } from "@/lib/curriculum/program-practice";
+import { readExamGoal, readProgramGoal } from "@/lib/learning/target-plan";
 import { randomUUID } from "node:crypto";
 import type { MasteryBadge } from "@/lib/learning/mastery-policy";
 import { officialPlanNote, officialSourceNote, readCurriculumRef } from "@/lib/curriculum/registry";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
 import { activePathNode } from "@/lib/learning/path-step-access";
 import { reindexEvictedForPrep } from "@/lib/documents/vector-lifecycle";
 import { embedTexts } from "@/lib/rag/pipeline";
 import { ParitySorShell } from "@/components/parity/sor-shell";
+import { FirstLessonLevel } from "@/components/level-check/first-lesson-level";
+import { firstLessonUnits } from "@/lib/level-check/first-lesson";
 import { unitCheckOffer } from "@/lib/level-check/unit-offer";
 import { MasteryAnalysis, PersonalPlanPanel } from "@/components/level-check/mastery-map";
 import { loadMapInputs } from "@/lib/mastery-map/load";
@@ -35,6 +40,7 @@ import {
 } from "@/lib/learning/exam-prep-hrefs";
 import {
   isFeatureEnabled,
+  ADAPTIVE_LEARNING_FLAG,
   PDF_LEARNING_V2_FLAG,
 } from "@/lib/admin/feature-flags";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -56,6 +62,9 @@ import { countOpenMisconceptions, withOpenMisconceptions } from "@/lib/learning/
 import { parseLearningPreferences } from "@/lib/learning/exam-prep-ui-path";
 import { examTimeFromPreferences } from "@/lib/learning/exam-time";
 import { istanbulDay } from "@/lib/istanbul-day";
+import { daysBetween, isIsoDay } from "@/lib/learning/path-dates";
+import { savedPlanPrice } from "@/lib/learning/saved-plan-price";
+import { studyAvailabilitySchema } from "@/lib/learning/study-availability";
 import { prepDailyMinutes, prepStudyDays } from "@/lib/learning/exam-schedule-v2";
 import { shouldShowLevelNode } from "@/lib/learning/path-level";
 import { materialKindLabel, prepSourceDocumentIds } from "@/lib/learning/prep-source";
@@ -131,11 +140,11 @@ export default async function ExamPrepDetailPage({
   searchParams,
 }: {
   params: Promise<{ prepId: string }>;
-  searchParams: Promise<{ kilitli?: string }>;
+  searchParams: Promise<{ kilitli?: string; hatirlatma?: string }>;
 }) {
   const { prepId } = await params;
   // Kilitli adımın adresi açıldıysa o adım seçili gelir (düğüm sayfası buraya yönlendirir).
-  const { kilitli } = await searchParams;
+  const { kilitli, hatirlatma } = await searchParams;
   const { supabase, user } = await requireStudentArea();
   const service = createServiceClient();
 
@@ -250,7 +259,7 @@ export default async function ExamPrepDetailPage({
     openCount,
     [{ data: pathAttemptRows }, { data: gapRows }, { data: openMissRows }],
     topicWarnings,
-    mockResults,
+    allMockResults,
   ] = await Promise.all([
     sourceIds.length
       ? supabase
@@ -496,6 +505,7 @@ export default async function ExamPrepDetailPage({
       .map((t) => String(t.label ?? "").trim())
       .filter(Boolean);
 
+    const mockResults = allMockResults.filter(row => !row.practiceOnly);
     let mockScorePct: number | null = null;
     if (mockAttempt?.total) {
       mockScorePct = Math.round(
@@ -629,7 +639,7 @@ export default async function ExamPrepDetailPage({
     targetScore: typeof prep.target_score === "number" ? prep.target_score : null,
     dailyMinutes: typeof prep.daily_minutes === "number" ? prep.daily_minutes : null,
     measuredReadinessPct: learningTrackingView?.examReadinessPct ?? null,
-    mockResults,
+    mockResults: allMockResults,
   });
 
   // Yol kartında final adımının konusu (30 Ekim 2026, Paket I #8): açılışta sunucunun seçeceği konuyla aynı
@@ -675,10 +685,18 @@ export default async function ExamPrepDetailPage({
     ? (listedActiveTopic?.label ?? activeTopicRead?.label ?? null)
     : null;
 
+  // Eski hatırlatmaya basıldığında başka cihazda bitirilmiş adımı yeniden açma.
+  if (hatirlatma === "1" && ready && !examDatePassed(prep.exam_date as string | null, istanbulDay())) {
+    redirect(startHref);
+  }
+
   const scheduleV2 =
     prep.schedule_v2 && typeof prep.schedule_v2 === "object"
       ? (prep.schedule_v2 as {
           summary?: string;
+          availability?: unknown;
+          unscheduledCount?: number;
+          requiredMinutes?: number;
           fits?: boolean;
           optionsIfTight?: string[];
         })
@@ -697,6 +715,8 @@ export default async function ExamPrepDetailPage({
           .map((t) => String(t.label ?? "").trim())
           .filter(Boolean),
         preferences: parseLearningPreferences(prep.learning_preferences),
+        availability: studyAvailabilitySchema.safeParse(scheduleV2?.availability).data ?? null,
+        unscheduledCount: scheduleV2?.unscheduledCount,
         scheduleFits:
           typeof scheduleV2?.fits === "boolean" ? scheduleV2.fits : null,
         optionsIfTight: Array.isArray(scheduleV2?.optionsIfTight)
@@ -709,12 +729,19 @@ export default async function ExamPrepDetailPage({
   // (`/api/learning/exam-prep/share-code`: paylaşım kodu, göç yoksa imzalı sınıf daveti; ikisi de mutlak adres).
   // Sınav günü geçince not sorusu / başarı kartı; not göçsüz `learning_preferences`'ta.
   const resultPrefs = parseLearningPreferences(prep.learning_preferences);
-  const resultToday = istanbulDay();
+  const resultNow = new Date();
+  const examTime = examTimeFromPreferences(prep.learning_preferences).time;
+  const resultToday = istanbulDay(resultNow);
   const examPassed = examDatePassed(prep.exam_date as string | null, resultToday);
   // Kaydedilmiş notun başlangıcı boşsa (eski kural ya da sonradan gelen kayıt) okurken yeniden hesaplanır (Paket J takip #2).
   const storedResult = resultPrefs.examResult;
-  // K5 Ekspres mod: pencere (tarih var, geçmemiş, en çok 2 gün) saf hesap; bayrak yalnız pencerede okunur (dalga 4).
-  const expressWin = expressWindow(prep.exam_date as string | null, resultToday);
+  // K034 · Bayrağı yalnız sınavın son tekrar aralığında oku.
+  const expressWin = expressWindow(prep.exam_date as string | null, resultNow, prep.learning_preferences);
+  const expressTopics = expressWin ? prepTopics.flatMap(topic => {
+    const view = masteryViews.get(topic.label);
+    return view && view.state !== "unmeasured" && view.badge !== "learned"
+      ? [{ title: topic.label, score: view.percent }] : [];
+  }).sort((a, b) => a.score - b.score).slice(0, 3) : [];
 
   // Sınav Radyosu (Faz 7, 20 Kasım 2026): sesi tamamen önbellekte olan kayıtlı podcast'ler, konu ve yol sırasıyla.
   // Dalga 4 ile aynı anda okunur; düşerse boş liste (düğme yok). Hiçbir şey üretilmez, kredi düşmez.
@@ -730,7 +757,13 @@ export default async function ExamPrepDetailPage({
   // Dalga 4: kilit + havuz önizlemesi, sınav sonrası başlangıç, ünite kontrolü, hakimiyet haritası ve kamp kartı
   // birbirini beklemez (kilit, dalga 3'teki yol açma yazımından sonra okunur).
   // Faz 2: bekleyen materyal ve tekrar sayıları da bu turda (eskiden sayfanın sonunda iki ayrı sıralı turdu).
-  const [{ previewNode, lessonPreview }, lateBaseline, unitCheck, { mapUnits, prepNet }, camp, pendingMaterials, dueReviews, expressOn] =
+  const firstTopicId = ready?.sessionMeta?.topicId ?? activeTopicId;
+  const firstTopic = firstTopicId && ready?.kind === "lesson" && trackingV2 && !examPassed &&
+    scheduleV2?.requiredMinutes && !openedNodeIds.length && !attemptRows.length &&
+    !nodes.some(n => n.status === "done" || n.status === "skipped")
+    ? prepTopics.find(t => t.id === firstTopicId || t.documentTopicNodeId === firstTopicId) : null;
+  const goal = process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" ? readProgramGoal(prep.learning_preferences) : null;
+  const [{ previewNode, lessonPreview }, lateBaseline, unitCheck, { mapUnits, prepNet }, camp, pendingMaterials, dueReviews, expressOn, firstPrice, practice] =
     await Promise.all([
       (async () => {
         // Merkezi Kredi (3 Aralık 2026): ücretsiz hesabın konu kilidi kalktı; yolda kilitli (🔒) adım yok.
@@ -790,9 +823,22 @@ export default async function ExamPrepDetailPage({
       // K5 Ekspres mod (bayrak express_mode, öğrencinin hesabında): yalnız pencerede okunur; pencere dışında sorgu yok
       // (sayfanın sorgu bütçesi değişmez).
       expressWin ? isFeatureEnabled(service, EXPRESS_MODE_FLAG, user.id).catch(() => false) : Promise.resolve(false),
+      firstTopic ? savedPlanPrice(service, {
+        userId: user.id, prepId, topicId: firstTopic.id, preferences: prep.learning_preferences,
+        topicLabel: ready?.sessionMeta?.topicTitle?.trim() || firstTopic.label,
+      }).catch(() => null) : Promise.resolve(null),
+      goal && prep.exam_date && !examPassed ? (async () => {
+        if (!await isFeatureEnabled(service, ADAPTIVE_LEARNING_FLAG, user.id)) return [];
+        const { data } = await service.from("exam_preps").select("topic_order_manual")
+          .eq("user_id", user.id).eq("id", prepId).maybeSingle();
+        if (data?.topic_order_manual !== false) return [];
+        return programPractice(service, { userId: user.id, prepId, preferences: prep.learning_preferences,
+          daysToExam: daysUntilExam(prep.exam_date as string) });
+      })().catch(() => []) : [],
     ]);
   const radioItems = await radioRead;
-  const pathNodes = homeNodes;
+  const pathNodes = firstPrice == null ? homeNodes : homeNodes.map(node =>
+    node.id === ready?.id ? { ...node, firstLessonCredits: firstPrice } : node);
 
   const examResultView = examPassed
     ? {
@@ -819,12 +865,18 @@ export default async function ExamPrepDetailPage({
       }
     : null;
 
+  const afterFirst = examPassed || storedResult ? [] : firstLessonUnits(
+    nodes.filter(n => n.kind === "lesson" && n.status === "done").length,
+    prep.learning_preferences, mapUnits,
+  );
   return (
     <ParitySorShell {...shell} chrome="focus" backHref="/deneme-sinavlari" minimalTop>
+      {afterFirst.length ? <FirstLessonLevel key={prep.id as string} prepId={prep.id as string} units={afterFirst} /> : null}
       {/* 29 Kasım 2026: ilk ekran hazırlığın başlığı, özeti ve çalışma yolu. Ünite seviye kontrolü, hakimiyet haritası,
           pekiştirme önerisi ve kişisel program önce yolun üstünde birkaç ekran yer kaplıyordu; kendi sekmelerinde.
           Kamp teklifi yolun sonunda. */}
       <ExamPrepHome
+        studyOwnerId={user.id}
         analysis={
           mapUnits?.length ? (
             <MasteryAnalysis
@@ -847,6 +899,9 @@ export default async function ExamPrepDetailPage({
         pathFooter={camp ? <CampCard offer={camp} /> : null}
         prepId={prep.id}
         officialNote={officialPlanNote(prep.learning_preferences) ?? officialSourceNote(readCurriculumRef(prep.learning_preferences))}
+        programGoal={goal}
+        examGoal={process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1" ? readExamGoal(prep.learning_preferences) : null}
+        programPractice={practice}
         shareTools={{}}
         examResult={examResultView}
         // Başlık ortak temizleyiciden (1 Aralık 2026): kayıtlı eski adlarda "A , B" kalmışsa düzgün yazılır.
@@ -878,6 +933,14 @@ export default async function ExamPrepDetailPage({
         canShare={Boolean(profile?.school_id)}
         initialShared={shareRow?.visibility === "school"}
         scheduleSummary={scheduleV2?.summary ?? null}
+        // Planın süresi, kurulumda takvime kaydedilen ihtiyaç. Günlük bütçeyi gün sayısıyla çarpmıyoruz.
+        initialPlan={trackingV2 && !examPassed && isIsoDay(prep.exam_date) && typeof prep.daily_minutes === "number" &&
+          typeof scheduleV2?.requiredMinutes === "number" ? {
+            requiredMinutes: scheduleV2.requiredMinutes,
+            dailyMinutes: prep.daily_minutes,
+            // daysUntilExam takvim kurmak için en az 1 döndürür. Bugünkü sınavı yarın gibi göstermeyelim.
+            daysLeft: daysBetween(resultToday, prep.exam_date),
+          } : null}
         learningTracking={learningTrackingView}
         uiV2={trackingV2}
         openMisconceptions={openMisconceptions}
@@ -886,6 +949,7 @@ export default async function ExamPrepDetailPage({
         documentName={sourceDoc?.file_name ?? null}
         topicsDone={topicsMeter.done}
         topicCount={topicsMeter.total}
+        programme={matchingProgramme(prep.exam_type, topicLabels, prep.learning_preferences)}
         topicLabels={prepTopics.map((topic) => topic.label)}
         topicOptions={prepTopics
           .filter((topic) => topic.id && topic.label)
@@ -910,7 +974,16 @@ export default async function ExamPrepDetailPage({
         radioItems={radioItems}
         express={
           expressWin && expressOn
-            ? { days: expressWin.days, examDay: expressWin.examDay, active: Boolean(resultPrefs.expressMode) }
+            ? {
+                days: expressWin.days, examDay: expressWin.examDay, active: Boolean(resultPrefs.expressMode),
+                review: {
+                  due: dueReviews,
+                  weak: expressTopics.map(topic => topic.title),
+                  startsAt: examTime ? Date.parse(`${prep.exam_date}T${examTime}:00+03:00`) : null,
+                  checkedAt: resultNow.getTime(),
+                  examDate: String(prep.exam_date),
+                },
+              }
             : null
         }
       />

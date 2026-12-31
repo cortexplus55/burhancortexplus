@@ -64,7 +64,7 @@ function logJob(event: string, fields: Record<string, unknown>): void {
   console.info("generation_job", payload);
 }
 
-/** Boş tablo dizi döner ve hazırdır. Hata ya da dizi olmayan cevap tablo yok sayılır. */
+/** Arka plan taraması yalnız başarılı bir okumadan sonra başlar. */
 export async function generationJobsReady(service: SupabaseClient): Promise<boolean> {
   const { data, error } = await service.from("generation_jobs").select("id").limit(1);
   if (error || !Array.isArray(data)) {
@@ -85,7 +85,7 @@ export async function findActivePrepJob(
   userId: string,
   prepId: string,
   kind: GenerationJobKind,
-): Promise<GenerationJobRow | null | "missing"> {
+): Promise<GenerationJobRow | null | "missing" | "unavailable"> {
   const { data, error } = await service
     .from("generation_jobs")
     .select("*")
@@ -96,8 +96,13 @@ export async function findActivePrepJob(
     .in("state", ["queued", "running"])
     .limit(1);
   if (jobSchemaMissing(error)) return "missing";
-  if (error || !Array.isArray(data) || !data.length) return null;
-  return asRow(data[0]);
+  if (error || !Array.isArray(data)) {
+    logJob("active_read_failed", { code: error?.code ?? null, message: error?.message ?? "not_array" });
+    return "unavailable";
+  }
+  if (!data.length) return null;
+  const active = asRow(data[0]);
+  return active?.id ? active : "unavailable";
 }
 
 export async function insertGenerationJob(
@@ -108,6 +113,7 @@ export async function insertGenerationJob(
     nodeId?: string | null;
     kind: GenerationJobKind;
     spec: Record<string, unknown>;
+    leaseUntil?: string;
   },
 ): Promise<{ row: GenerationJobRow } | { duplicate: true } | { missing: true } | { error: true }> {
   const { data, error } = await service
@@ -119,6 +125,7 @@ export async function insertGenerationJob(
       kind: row.kind,
       spec: row.spec,
       state: "queued",
+      ...(row.leaseUntil ? { lease_until: row.leaseUntil } : {}),
       progress: { ready: 0, promised: 0, items: [] },
       attempts: 0,
     })
@@ -146,10 +153,24 @@ export async function patchGenerationJob(
   service: SupabaseClient,
   id: string,
   patch: Record<string, unknown>,
-  match: { leaseUntil?: string | null } = {},
+  match: {
+    leaseUntil?: string | null;
+    state?: GenerationJobState;
+    updatedAt?: string;
+    userId?: string;
+    reservation?: string | null;
+    noResult?: boolean;
+  } = {},
 ): Promise<boolean> {
   let query = service.from("generation_jobs").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
   if (match.leaseUntil) query = query.eq("lease_until", match.leaseUntil);
+  if (match.state) query = query.eq("state", match.state);
+  if (match.updatedAt) query = query.eq("updated_at", match.updatedAt);
+  if (match.userId) query = query.eq("user_id", match.userId);
+  if (match.noResult) query = query.is("result_ref", null);
+  if (match.reservation !== undefined) query = match.reservation
+    ? query.eq("charge_reservation_id", match.reservation)
+    : query.is("charge_reservation_id", null);
   const { data, error } = await query.select("id");
   if (error || !Array.isArray(data) || !data.length) return false;
   return true;

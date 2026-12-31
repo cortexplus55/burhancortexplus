@@ -56,12 +56,12 @@ const devices = [...new Set(rows.map((r) => r.device))].sort();
 const lines = [];
 lines.push("# Mobil ekran görüntüsü seti — ölçüm raporu", "");
 lines.push(`Tarih: ${new Date().toISOString()} · Ekran: ${new Set(rows.map((r) => r.route)).size} · Cihaz: ${devices.join(", ")} · Görüntü: ${rows.length * 2}`, "");
-lines.push("Bu rapor testi kırmaz. Sütunlar: yana taşma (px), 11 px altı yazı sayısı, 44 px altı dokunma hedefi sayısı, alttaki sabit öğede güvenli alan eksikliği, sayfa hatası.", "");
+lines.push("Açılmayan sayfa, eksik ölçüm veya yatay taşma dağıtımı durdurur. Sütunlar: yana taşma (px), 11 px altı yazı sayısı, 44 px altı dokunma hedefi sayısı, alttaki sabit öğede güvenli alan eksikliği, sayfa hatası.", "");
 
-const failed = rows.filter((r) => !r.status || r.status >= 400 || r.errors.length);
+const failed = rows.filter((r) => r.status !== 200 || r.errors.length || !Number.isFinite(r.metrics?.overflow) || r.metrics.overflow > 0);
 if (failed.length) {
-  lines.push("## Açılmayan ya da hata veren ekranlar", "");
-  for (const r of failed) lines.push(`- \`${r.device}\` ${r.route} — durum ${r.status || "yok"}${r.errors.length ? `: ${r.errors[0]}` : ""}`);
+  lines.push("## Açılmayan, hatalı veya yatay taşan ekranlar", "");
+  for (const r of failed) lines.push(`- \`${r.device}\` ${r.route} — durum ${r.status || "yok"} · taşma ${r.metrics?.overflow ?? "ölçülemedi"}${r.errors.length ? `: ${r.errors[0]}` : ""}`);
   lines.push("");
 }
 const notNative = rows.filter((r) => r.status && r.status < 400 && !r.native);

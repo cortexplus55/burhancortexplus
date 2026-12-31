@@ -486,3 +486,59 @@ describe('"+" sayfası', () => {
     expect(plusGroups(null).find((group) => group.id === "ders")!.items[0]!.href).toBe("/tahta");
   });
 });
+
+describe("K067 / 8.2 · sıfır bakiyede önceki tahta", () => {
+  const scope = "d".repeat(32);
+  const key = boardIntentKey(scope, null);
+  const prompt = "Önceki örneğimi açıkla";
+  const follow = "Bir örnek daha gösterir misin?";
+  const page = () => <BoardLauncher initialQuestion={prompt} prepId={null} fromSolution={false} teacherName="Bilge" closeHref="/" />;
+
+  it("takip sorusuna 402 gelince kapanıştan sonra ilk tahtayı son adımda açar, yeniden ücret ve ses isteği yok", async () => {
+    account.draftScope = scope;
+    const send = vi.fn().mockResolvedValueOnce(json({ ...BOARD_BODY, token: null, balance: 0 }))
+      .mockResolvedValueOnce(json({ code: "INSUFFICIENT_CREDITS", available: 0, required: 5 }, 402))
+      .mockResolvedValueOnce(json({ ...BOARD_BODY, restored: true, question: prompt, balance: 0 }));
+    vi.stubGlobal("fetch", send);
+    await act(async () => { render(page()); });
+    const original = readBoardIntent(key)!;
+    expect(original.delivered).toBe(true);
+    fireEvent.click(document.querySelector("[data-board-show-all]")!);
+    const input = document.querySelector<HTMLInputElement>(".cx-board-follow-input")!;
+    fireEvent.change(input, { target: { value: follow } });
+    await act(async () => { fireEvent.submit(input.form!); });
+    expect(screen.getByText(BOARD_COPY.shortfall)).toBeTruthy();
+    expect(readBoardIntent(key)).toMatchObject({ ...original, completed: true });
+    expect(localStorage.getItem(key)).not.toContain(follow);
+    cleanup();
+    await act(async () => { render(page()); });
+    expect(send).toHaveBeenCalledTimes(2);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: BOARD_COPY.openPrevious })); });
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(send.mock.calls[2][1].body)).toEqual({
+      account: scope, recoverOnly: true, requestId: original.requestId, tag: original.tag,
+    });
+    expect(document.querySelector(".cx-board")?.getAttribute("data-status")).toBe("ended");
+    expect(document.querySelector(".cx-board-follow-input")).toBeTruthy();
+  });
+
+  it("geç gelen 402 diğer sekmenin tahtasını silmez", async () => {
+    account.draftScope = scope;
+    let finish!: (r: Response) => void;
+    const wait = new Promise<Response>(resolve => { finish = resolve; });
+    const send = vi.fn().mockResolvedValueOnce(json({ ...BOARD_BODY, token: null })).mockReturnValueOnce(wait);
+    vi.stubGlobal("fetch", send);
+    await act(async () => { render(page()); });
+    fireEvent.click(document.querySelector("[data-board-show-all]")!);
+    const input = document.querySelector<HTMLInputElement>(".cx-board-follow-input")!;
+    fireEvent.change(input, { target: { value: follow } });
+    fireEvent.submit(input.form!);
+    const id = crypto.randomUUID();
+    const newer = { requestId: id, tag: boardRequestTag(id, "Yeni soru"), startedAt: Date.now() };
+    expect(writeBoardIntent(key, newer)).toBe(true);
+    await act(async () => { finish(json({ code: "INSUFFICIENT_CREDITS" }, 402)); });
+    expect(readBoardIntent(key)).toMatchObject(newer);
+    expect(screen.getByText(BOARD_COPY.checkPrevious)).toBeTruthy();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+});

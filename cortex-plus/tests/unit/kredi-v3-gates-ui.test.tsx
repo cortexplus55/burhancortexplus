@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
 import { readSource } from "./helpers/node-sources";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -17,8 +16,7 @@ import {
 import { chatGateProps } from "@/components/chat/chat-panel";
 import { ReferralRewardCard } from "@/components/parity/referral-reward-card";
 import { freeExtraLine, profilePlanView } from "@/lib/billing/tier-presentation";
-import { REFERRAL_GIFT_LESSONS, freeLimitReachedLine, freeMeterResetsAt, type FreeMeterView } from "@/lib/billing/free-meters";
-import { CREDIT_COSTS } from "@/lib/credits/config";
+import { freeLimitReachedLine, freeMeterResetsAt, type FreeMeterView } from "@/lib/billing/free-meters";
 import type { ReferralSummary } from "@/lib/credits/referral";
 import { PlusMonth } from "@/components/marketing/plus-month";
 
@@ -168,6 +166,10 @@ describe("düğüm kapısı 402'nin kodunu okur (#9, #18)", () => {
     await waitFor(() => expect(screen.getByText(/Bugün çok sayıda çalışma adımı açtın/)).toBeTruthy());
     // Merkezi Kredi (3 Aralık 2026): sebep tek pencerede yazılır; geri sayım ve yenilenme saati yok.
     expect(screen.getByRole("dialog").textContent).toContain("Yetersiz Kredi");
+    for (const name of [/200 Ek Kredi Al/, /Paketleri İncele/]) {
+      const link = screen.getByRole("link", { name }) as HTMLAnchorElement;
+      expect(new URL(link.href).searchParams.get("returnTo")).toBe("/deneme-sinavlari/prep-1/dugum/node-1");
+    }
     expect(screen.queryByText("Hakkın gece yarısı yenilenir.")).toBeNull();
     expect(screen.queryByText(/Pazartesi/)).toBeNull();
   });

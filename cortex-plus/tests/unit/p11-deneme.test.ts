@@ -113,7 +113,12 @@ describe("görünüm", () => {
   it("son tur (18 Aralık 2026): D/Y kendi kancası, şıklar, harita, düğme boyları, dokunma alanı, üst geçiş", () => {
     const runner = read("src/components/parity/exam-runner.tsx");
     // D/Y P10'un ortak kancasını taşımaz: ui.v2.sik açık, ui.v2.deneme kapalıyken şık gibi boyanıyordu.
-    const tf = runner.slice(runner.indexOf('type === "true_false"'), runner.indexOf('type === "numeric"'));
+    // Öğretici yanıt işleyicisinde de tür sınanır. Yalnız D/Y düğmelerinin JSX bloğunu incele.
+    const start = runner.indexOf('{type === "true_false" &&');
+    const end = runner.indexOf('{type === "numeric" &&', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const tf = runner.slice(start, end);
     expect(tf).not.toMatch(/data-cx-option=/);
     expect(tf).toContain('data-tf={on ? "on" : "off"}');
     expect(css).not.toMatch(/\.mock-exam-tf\[data-cx-option/);

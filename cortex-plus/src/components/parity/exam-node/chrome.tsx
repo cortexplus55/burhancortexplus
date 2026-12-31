@@ -9,6 +9,7 @@ import { CreditGate } from "@/components/paywall/credit-gate";
 import { cn } from "@/lib/utils";
 import { useDismiss } from "@/lib/ui/use-dismiss";
 import { REOPENED_BADGE } from "@/lib/learning/regenerate-copy";
+import { examPrepNodeHref } from "@/lib/learning/exam-prep-hrefs";
 import type { NodeLifecycle } from "./use-node-lifecycle";
 
 export function SaveStatus({ life }: { life: NodeLifecycle }) {
@@ -194,7 +195,7 @@ export function SessionCoach({ life }: { life: NodeLifecycle }) {
             prepId={prepId}
             nodeId={nodeId}
             itemText={coachItem}
-            returnPath={`/deneme-sinavlari/${prepId}`}
+            returnPath={examPrepNodeHref(prepId, nodeId)}
             onUsed={markHint}
             messages={tutorMessages}
             onMessagesChange={setTutorMessages}
@@ -207,7 +208,7 @@ export function SessionCoach({ life }: { life: NodeLifecycle }) {
 }
 
 export function SessionCreditGate({ life }: { life: NodeLifecycle }) {
-  const { prepId, gateCopy, paywall, setPaywall, paywallGate } = life;
+  const { prepId, nodeId, gateCopy, paywall, setPaywall, paywallGate } = life;
   return (
     <>
       <CreditGate
@@ -220,7 +221,7 @@ export function SessionCreditGate({ life }: { life: NodeLifecycle }) {
         actionLabel={paywallGate?.actionLabel}
         headline={paywallGate?.headline}
         wins={paywallGate?.wins}
-        returnPath={`/deneme-sinavlari/${prepId}`}
+        returnPath={examPrepNodeHref(prepId, nodeId)}
       />
     </>
   );

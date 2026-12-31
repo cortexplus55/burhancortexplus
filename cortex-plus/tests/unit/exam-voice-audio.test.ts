@@ -1,7 +1,36 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { speakFromServer, startRecording } from "@/lib/learning/voice-recorder";
+import { POST } from "@/app/api/learning/speech/route";
 
-afterEach(() => { vi.unstubAllGlobals(); });
+const audio = vi.hoisted(() => ({ cached: vi.fn(), charged: vi.fn() }));
+vi.mock("@/lib/learning/audio-cache", () => ({ cachedAudioOnly: audio.cached, synthesizeCharged: audio.charged }));
+vi.mock("@/lib/api/guards", () => ({
+  withUser: async () => ({ ok: true, ctx: { service: {}, userId: "learner" } }),
+  errorResponse: (status: number) => Response.json({}, { status }),
+  creditRefusalResponse: () => Response.json({}, { status: 402 }),
+}));
+
+afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
+
+it("ücretsiz komutun ses kaydı yoksa ücretli üretim başlatmaz, olağan seslendirme aynı ücretli yoldadır", async () => {
+  audio.cached.mockResolvedValue({ ok: false, reason: "not_cached" });
+  audio.charged.mockResolvedValue({ ok: false, reason: "insufficient_credits" });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => POST(new Request("https://example.invalid" + url, init)));
+  expect(await speakFromServer("Yeni soru?", "ada", vi.fn(), undefined, undefined, true)).toBeNull();
+  expect(audio.cached).toHaveBeenCalledOnce();
+  expect(audio.charged).not.toHaveBeenCalled();
+  await speakFromServer("Örnek ver.", "ada", vi.fn());
+  expect(audio.charged).toHaveBeenCalledOnce();
+});
+
+it("önbellekten oynatılan soru için yeni ses üretmez", async () => {
+  audio.cached.mockResolvedValue({ ok: true, tracks: [{ url: "/ses", durationMs: 1500 }] });
+  const result = await POST(new Request("https://example.invalid/api/learning/speech", {
+    method: "POST", body: JSON.stringify({ text: "Tekrar?", cacheOnly: true }),
+  }));
+  expect(await result.json()).toEqual({ creditsSpent: 0, parts: [{ text: "Tekrar?", url: "/ses", durationMs: 1500 }] });
+  expect(audio.charged).not.toHaveBeenCalled();
+});
 
 it("ses hatası veya iptal, dinleme sırasını başlatan doğal bitiş değildir", async () => {
   const end = vi.fn(), failed = vi.fn(), pause = vi.fn();

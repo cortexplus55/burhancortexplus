@@ -1137,6 +1137,17 @@
   padding: 1.25rem 1.35rem 1.15rem;
 }
 
+/* Yalnız ilk plan seçimi ve kaydedilen taslak. Kartın metniyle aynı tema. */
+.cp-exam-active-card.cp-sample-plan {
+  background: var(--cp-surface);
+  color: var(--cp-text);
+  overflow-wrap: anywhere;
+}
+
+.cp-sample-plan .cp-exam-continue {
+  min-height: 44px;
+}
+
 .cp-exam-active-title {
   font-size: 1.0625rem;
   font-weight: 700;

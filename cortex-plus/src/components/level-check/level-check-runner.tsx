@@ -164,7 +164,7 @@ export function LevelCheckRunner({
     <div {...studioScreen(36)} className="lc-box" data-testid="level-runner">
       <div className="lc-head">
         <p className="lc-kicker">
-          {title} · {index + 1} / {total}
+          {title} <span className="inline-block whitespace-nowrap">· {index + 1} / {total}</span>
         </p>
         <button type="button" className="lc-skip" onClick={onSkip}>
           Atla

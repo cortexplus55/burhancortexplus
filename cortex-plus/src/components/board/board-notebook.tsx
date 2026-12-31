@@ -2,7 +2,7 @@
 
 import { useMemo, useRef } from "react";
 import Link from "next/link";
-import { RotateCcw, X } from "lucide-react";
+import { NotebookPen, RotateCcw, X } from "lucide-react";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { LiveWords } from "@/components/parity/live-notebook/live-words";
 import { LIVE_COPY, LivePen } from "@/components/parity/live-notebook/live-controls";
@@ -21,12 +21,14 @@ export function BoardNotebook({
   text,
   teacherName,
   closeHref,
+  onOpenNotebook,
   children,
 }: {
   title: string;
   text: string;
   teacherName: string;
   closeHref: string;
+  onOpenNotebook?: () => void;
   children?: React.ReactNode;
 }) {
   const scopeRef = useRef<HTMLDivElement | null>(null);
@@ -53,6 +55,11 @@ export function BoardNotebook({
           <p className="cx-board-title">{BOARD_COPY.title}</p>
           <span className="cx-board-badge">{BOARD_COPY.fallbackKicker}</span>
         </div>
+        {onOpenNotebook && (
+          <button type="button" className="cx-board-icon" aria-label="Matematik defteri" aria-haspopup="dialog" onClick={onOpenNotebook}>
+            <NotebookPen aria-hidden />
+          </button>
+        )}
         {writing.phase === "done" ? (
           <button type="button" className="cx-board-icon" aria-label={LIVE_COPY.replay} title={LIVE_COPY.replay} onClick={writing.replay}>
             <RotateCcw aria-hidden />

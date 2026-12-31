@@ -46,10 +46,13 @@ export function buildDailyPlanItems(input: DailyPlannerInput): {
 } {
   const today = input.planDate ?? istanbulToday();
   const items: Omit<DailyPlanItem, "id">[] = [];
-  const cap =
-    input.dailyMinutesCap && input.dailyMinutesCap > 0
+  const scheduledCap = input.schedule?.slots
+    ? input.schedule.slots.find(slot => slot.date === today)?.minutes ?? 0
+    : null;
+  const cap = scheduledCap ?? (
+    input.dailyMinutesCap != null && Number.isFinite(input.dailyMinutesCap) && input.dailyMinutesCap >= 0
       ? input.dailyMinutesCap
-      : 90;
+      : 90);
 
   for (const review of input.reviewItems.slice(0, 2)) {
     items.push({
@@ -64,9 +67,10 @@ export function buildDailyPlanItems(input: DailyPlannerInput): {
   }
 
   const sessions =
-    input.schedule?.sessions.filter((s) => s.calendarDate === today) ?? [];
+    input.schedule?.sessions.filter((s) => s.calendarDate === today && !s.outsideWindow) ?? [];
   for (const s of sessions) {
     if (items.length >= 6) break;
+    if (s.durationMinutes > cap) continue;
     items.push({
       kind: s.role,
       title: `${s.topicTitle} — ${roleLabel(s.role)}`,
@@ -79,13 +83,13 @@ export function buildDailyPlanItems(input: DailyPlannerInput): {
     });
   }
 
-  if (items.length < 3) {
+  if (items.length < 3 || cap < 12) {
     for (const w of input.weakTopics.slice(0, 2)) {
       if (items.length >= 5) break;
       items.push({
         kind: "practice",
-        title: `${w.title} — zayıf nokta`,
-        minutes: 12,
+        title: cap < 12 ? `3 dakikada eksiğini tamamla · ${w.title}` : `${w.title} — zayıf nokta`,
+        minutes: cap < 12 ? 3 : 12,
         topicKey: normalizeTopicKey(w.topicKey),
         status: "pending",
         reasonCode: "LOW_MASTERY",
@@ -94,24 +98,27 @@ export function buildDailyPlanItems(input: DailyPlannerInput): {
     }
   }
 
-  // Cap minutes from the end; keep at least one item. Prefer keeping reviews.
-  let total = items.reduce((a, b) => a + b.minutes, 0);
-  while (items.length > 1 && total > cap) {
-    let removeIdx = items.length - 1;
-    for (let i = items.length - 1; i >= 0; i -= 1) {
-      if (items[i]!.kind !== "review") {
-        removeIdx = i;
-        break;
-      }
+  // Keep the original pedagogical order and skip work that won't fit. A long
+  // first item must never evict the only short review the student can finish.
+  let total = 0;
+  for (let i = 0; i < items.length;) {
+    const minutes = items[i]!.minutes;
+    if (!Number.isFinite(minutes) || minutes <= 0 || total + minutes > cap) {
+      items.splice(i, 1);
+    } else {
+      total += minutes;
+      i++;
     }
-    const removed = items.splice(removeIdx, 1)[0];
-    total -= removed?.minutes ?? 0;
   }
 
   const first = items[0];
   const objective = first
     ? `Bugün: ${first.title}${items.length > 1 ? ` ve ${items.length - 1} adım daha` : ""}`
-    : "Bugün için kısa bir çalışma turu hazır.";
+    : scheduledCap === 0
+      ? "Bugün çalışma saatin yok. Bir sonraki uygun günde devam edebilirsin."
+    : sessions.length || input.reviewItems.length || input.weakTopics.length
+      ? "Kalan süreye sığan adım yok. Sonraki oturumda devam edebilirsin."
+      : "Bugün için kısa bir çalışma turu hazır.";
 
   return {
     objective,
@@ -204,6 +211,7 @@ export async function ensureDailyPlan(
 
   const items: DailyPlanItem[] = [];
   for (const row of itemRows ?? []) {
+    if (row.meta?.replaced === true) continue;
     const id = row.id as string;
     const storedHref = (row.href as string) ?? null;
     const withItem =
@@ -331,6 +339,7 @@ export async function ensureCurrentDailyPlan(
         await maybeRescheduleMissedDays(service, input.userId, {
           force: true,
           reason: "missed_day",
+          prepId: input.examPrepId,
         });
         const { commitMasterPlanVersion, getLatestMasterPlan } = await import(
           "@/lib/adaptive/master-plan-engine"
@@ -398,7 +407,7 @@ export async function ensureCurrentDailyPlan(
 
   const { data: existingRow } = await service
     .from("adaptive_daily_plans")
-    .select("id")
+    .select("id,status")
     .eq("user_id", input.userId)
     .eq("exam_prep_id", input.examPrepId)
     .eq("plan_date", planDate)
@@ -406,7 +415,16 @@ export async function ensureCurrentDailyPlan(
 
   const planId = existingRow?.id as string | undefined;
 
-  if (planId && input.forceRefresh) {
+  if (planId && existingRow?.status === "superseded") {
+    // K040. Takvim değiştikten sonra ilk açılışta geçersiz kalan günlük
+    // hedefler yenilenir. Başlamış ve tamamlanmış işler aynen korunur.
+    const refreshed = await service.rpc("refresh_study_day", {
+      p_user_id: input.userId, p_prep_id: input.examPrepId, p_plan_id: planId, p_day: planDate,
+      p_slots: (prep?.schedule_v2 as ScheduleBuildResult | null)?.slots ?? null,
+      p_version: Number(prep?.adaptive_plan_version ?? 0), p_objective: built.objective, p_items: built.items,
+    });
+    if (refreshed.error || !refreshed.data) throw new Error("daily_schedule_changed");
+  } else if (planId && input.forceRefresh) {
     await service
       .from("adaptive_daily_plans")
       .update({
@@ -511,12 +529,12 @@ async function countMissedDays(
 
   const pastDates = new Set<string>();
   for (const n of nodes ?? []) {
-    if (n.status === "done") continue;
+    if (n.status === "done" || n.status === "skipped") continue;
     const meta =
       n.session_meta && typeof n.session_meta === "object"
-        ? (n.session_meta as { calendarDate?: string })
+        ? (n.session_meta as { calendarDate?: string; outsideWindow?: boolean })
         : null;
-    if (meta?.calendarDate && meta.calendarDate < today) {
+    if (meta?.calendarDate && !meta.outsideWindow && meta.calendarDate < today) {
       pastDates.add(meta.calendarDate);
     }
   }

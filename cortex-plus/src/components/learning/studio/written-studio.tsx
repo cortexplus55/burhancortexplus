@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useExamDevice } from "@/components/parity/exam-device";
+import { useEffect, useRef, useState } from "react";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
 import { toast } from "sonner";
 import {
@@ -62,6 +63,7 @@ export function WrittenStudio({
   /** `?baslat=1`: "Ne hakkında olsun?" akışından konu ve belgeyle bir kez kendiliğinden başlar. */
   autoStart?: boolean;
 }) {
+  const device = useExamDevice();
   const [phase, setPhase] = useState<"entry" | "loading" | "play" | "grading" | "results">(
     "entry",
   );
@@ -72,6 +74,7 @@ export function WrittenStudio({
   const [questions, setQuestions] = useState<Question[]>([]);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const pendingSubmission = useRef<{ id: string; answers: Record<string, string>; cursor: number } | null>(null);
   const [score, setScore] = useState<number | null>(null);
   const [analysis, setAnalysis] = useState("");
   const [paywall, setPaywall] = useState(false);
@@ -114,6 +117,7 @@ export function WrittenStudio({
     }>("/api/learning/exam/generate", {
       topic,
       questionCount: count,
+      durationMinutes: 0,
       ...withTopics(topic),
       difficulty: "medium",
       ...(activeDocument ? { documentId: activeDocument.id } : {}),
@@ -153,7 +157,60 @@ export function WrittenStudio({
     setIndex(0);
     setAnswers({});
     setScore(null);
-    setPhase("play");
+    await resumeExam(result.data.examId, result.data.prepId ?? null);
+  }
+
+  async function resumeExam(id: string, prep: string | null, challenge?: string) {
+    try {
+      const record = await device.open(id, prep, challenge);
+      if (!record) return;
+      const saved = Object.fromEntries(Object.entries(record.answers ?? {}).filter(
+        (pair): pair is [string, string] => typeof pair[1] === "string",
+      ));
+      const cursor = typeof record.cursorIndex === "number" ? record.cursorIndex : 0;
+      const pending = pendingSubmission.current;
+      pendingSubmission.current = null;
+      if (record.frozen) {
+        await finish({ id, prep, answers: saved, cursor });
+        return;
+      }
+      // Bağlantı teslim sunucuya ulaşmadan koptuysa bu cihazın son yanıtları korunur.
+      const unsent = !challenge && !record.adoptServer && pending?.id === id ? pending : null;
+      setAnswers(unsent?.answers ?? saved);
+      setIndex(Math.max(0, Math.min(unsent?.cursor ?? cursor, Math.max(0, questions.length - 1))));
+      setPhase("play");
+    } catch {
+      device.interrupt({ code: "restart" }, id, prep);
+    }
+  }
+
+  useEffect(() => {
+    if (!examId || phase !== "play" || device.prompt || !Object.keys(answers).length) return;
+    let current = true;
+    const id = window.setTimeout(async () => {
+      const credentials = device.next(examId);
+      if (!credentials) return;
+      try {
+        const saved = await fetch("/api/learning/exam/session?action=save", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ examId, ...credentials, answers, cursorIndex: index }),
+        });
+        if (!saved.ok) {
+          const data = await saved.json();
+          if (current && !pendingSubmission.current && !device.interrupt(data, examId, prepId)) throw new Error("save");
+        }
+      } catch {
+        if (current && !pendingSubmission.current) toast.error("Yanıtlar bu cihazda. Kaydetmek için bağlantını kontrol et.");
+      }
+    }, 700);
+    return () => { current = false; window.clearTimeout(id); };
+    // Oturum nesnesi değil, öğrencinin düzenlemeleri kayıt başlatır.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [examId, phase, device.prompt, answers, index, prepId]);
+
+  async function resumeDevice(challenge?: string) {
+    if (examId) await resumeExam(examId, prepId, challenge);
+
   }
 
   function choose(option: string) {
@@ -171,28 +228,32 @@ export function WrittenStudio({
     return value === option;
   }
 
-  async function finish() {
-    if (!examId) return;
+  async function finish(retry?: { id: string; prep: string | null; answers: Record<string, string>; cursor: number }) {
+    const id = retry?.id ?? examId;
+    if (!id) return;
+    const prep = retry ? retry.prep : prepId;
+    const credentials = device.next(id);
+    if (!credentials) return void await resumeDevice();
+    const submitted = { id, answers: retry?.answers ?? answers, cursor: retry?.cursor ?? index };
+    pendingSubmission.current = submitted;
     setPhase("grading");
     const result = await postStudio<{ score?: number; analysis?: string }>(
       "/api/learning/exam/grade",
-      { examId, answers },
+      { examId: id, answers: submitted.answers, ...credentials, cursorIndex: submitted.cursor },
     );
-    if ("paywall" in result) {
-      setPaywall(true);
-      setPhase("play");
+    if ("paywall" in result || !result.ok) {
+      if (result.code === "conflict") return void await resumeDevice();
+      if ("paywall" in result || !device.interrupt(result, id, prep)) device.interrupt({ code: "recheck" }, id, prep);
       return;
     }
-    if (!result.ok) {
-      toast.error(result.error);
-      setPhase("play");
-      return;
-    }
+    pendingSubmission.current = null;
     setScore(result.data.score ?? 0);
     setAnalysis(result.data.analysis ?? "Kağıdın değerlendirildi.");
     markProgressStale(null);
     setPhase("results");
   }
+
+  if (device.prompt) return device.panel(prepId, resumeDevice);
 
   return (
     <StudioFrame tool="yazili" screen={phase === "entry" ? 81 : 96} kicker="Yazılı deneme">

@@ -1,5 +1,10 @@
+import { voiceHistoryTag } from "@/lib/tutor/realtime/retention";
+import { savedPdfSource } from "@/lib/teacher/pdf-intro";
+import { GENERAL_PDF_PROMPT } from "@/lib/teacher/lesson-path";
+import { samplePrompt } from "@/lib/platform/guest-plan-transfer";
 import { isVoiceConversationTitle } from "@/lib/tutor/realtime/voice-recap";
 import { randomUUID } from "node:crypto";
+import { draftScope } from "@/lib/student/draft-scope";
 import { emailUnverifiedFromMetadata } from "@/lib/auth/email-unverified-flag";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { loadTeacherDocument } from "@/lib/tutor/teacher-document";
@@ -34,7 +39,7 @@ import { homePrepsFromCockpit } from "@/lib/mobile/home-server";
 import { examStripItems, initialHomePrepId } from "@/lib/mobile/home";
 import { MobileFirstScreen } from "@/components/mobile/mobile-first-screen";
 import { firstStepPlan } from "@/lib/student/first-step";
-import { teacherCharacter, teacherCharacterFromMetadata } from "@/lib/teacher/characters";
+import { teacherCharacter, preferredTeacher } from "@/lib/teacher/characters";
 import { TEACHER_FACE_FLAG } from "@/lib/teacher/teacher-face";
 import { FOCUS_PREP_COOKIE } from "@/lib/learning/focus-prep";
 import { cookies } from "next/headers";
@@ -58,7 +63,7 @@ export const metadata = { title: "Sor" };
 export default async function OgretmenPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sohbet?: string; belge?: string }>;
+  searchParams: Promise<{ sohbet?: string; belge?: string; mod?: string; ilk?: string }>;
 }) {
   const { supabase, user } = await requireStudentArea();
   const params = await searchParams;
@@ -143,6 +148,8 @@ export default async function OgretmenPage({
     content: string;
     id?: string;
     rating?: 1 | -1 | null;
+    pdfSource?: string;
+    voiceHistory?: boolean;
   }[] = [];
   let conversationId: string | undefined;
   const conversation = (conversationRead as { data: { id: string; title: string | null } | null }).data;
@@ -183,12 +190,14 @@ export default async function OgretmenPage({
   if (conversation) {
     conversationId = conversation.id;
     // İki ayrı sorgu, çünkü sütun listesi tip düzeyinde sabit olmak zorunda.
-    initialMessages = ((rows ?? []) as { id: string; role: string; content: string; rating?: number | null }[])
+    initialMessages = ((rows ?? []) as { id: string; role: string; content: string; rating?: number | null; citations: unknown }[])
       .filter((row) => row.role === "user" || row.role === "assistant")
       .reverse()
       .map((row) => ({
         role: row.role as "user" | "assistant",
         content: row.content as string,
+        pdfSource: savedPdfSource(row),
+        ...voiceHistoryTag(row.citations),
         id: row.id as string,
         rating: ("rating" in row ? (row.rating as 1 | -1 | null) : null) ?? null,
       }));
@@ -230,7 +239,7 @@ export default async function OgretmenPage({
   const [cockpit, lastStudiedId, document] = await Promise.all([
     withPreps ? loadHomeCockpit(supabase, user.id, skipKinds).catch(() => []) : Promise.resolve([]),
     native && withPreps ? loadLastStudiedPrepId(supabase, user.id) : Promise.resolve(null),
-    loadTeacherDocument(supabase, user.id, params.belge, rows?.[0]).catch(() => ({ status: "unavailable" as const })),
+    loadTeacherDocument(supabase, user.id, params.belge, rows ?? undefined).catch(() => ({ status: "unavailable" as const })),
   ]);
   const continueStep =
     withPreps && cockpit.length === 0
@@ -274,6 +283,7 @@ export default async function OgretmenPage({
   const mobileHome = native ? (
     <MobileHome
       preps={mobilePreps}
+      dayScope={process.env.MOBILE_GUEST_LESSON?.trim().toLowerCase() === "on" ? draftScope(user.id) : undefined}
       lastPrepId={lastStudiedId ?? mobilePreps[0]?.prepId ?? null}
       rememberedPrepId={rememberedPrepId}
       characterName={teacherCharacter(user.user_metadata?.teacher_character).name}
@@ -296,7 +306,7 @@ export default async function OgretmenPage({
   const panel = (
       <ChatPanel
         mobileHome={mobileHome}
-        generalUpload={!!uploadRoot()}
+        generalUpload={uploadRoot() ? true : "teacher"}
         homeCockpit={cockpit.length ? <HomeCockpit aside={inviteStrip} /> : undefined}
         homeTools={cockpit.length ? <HomeToolsTray /> : undefined}
         variant="parity"
@@ -316,8 +326,12 @@ export default async function OgretmenPage({
         initialDocumentId={document?.status === "selected" ? document.documentId : undefined}
         initialDocumentTitle={document?.status === "selected" ? document.documentTitle : undefined}
         initialDocumentsOnly={document?.status === "selected" && document.documentsOnly}
+        initialPdfIntro={document?.status === "selected" &&
+          (document.pdfIntro || Boolean(params.mod === "sinavsiz" && params.belge && !params.sohbet))}
         initialDocumentUnavailable={document?.status === "unavailable"}
         initialMessages={initialMessages}
+        initialStudyPrompt={params.mod === "sinavsiz" && params.belge && !params.sohbet && document?.status === "selected"
+          ? GENERAL_PDF_PROMPT : !params.sohbet && !params.belge ? samplePrompt(params.ilk) : ""}
         hasDocuments={(count ?? 0) > 0}
         chatCreditCost={chatCost ?? undefined}
         isPremium={isPremium}
@@ -326,7 +340,8 @@ export default async function OgretmenPage({
         followUser={uiOgretmen}
         teacherV2={teacherV2}
         teacherFace={teacherFace}
-        teacherCharacterId={teacherCharacterFromMetadata(user.user_metadata)}
+        teacherCharacterId={preferredTeacher(user.user_metadata)}
+        gradeLevel={profile?.grade_level}
         // Öğretmen v3 karşılaması: ad ve (ana ekranda seçili hazırlık yoksa) en son çalışılan hazırlık; ikisi de bu
         // sayfanın zaten okuduğu değerlerden (yeni sorgu yok).
         studentFirstName={teacherV2 ? companionSignals.firstName : undefined}
@@ -352,15 +367,16 @@ export default async function OgretmenPage({
   return (
     <ParitySorShell
       home
-      generalUpload={!!uploadRoot()}
-      offerGeneralStudy={nativeApp && prepCount === 0 && !!uploadRoot()}
+      homePreps={mobilePreps.map(row => row.prepId)}
+      generalUpload
+      offerGeneralStudy={nativeApp && prepCount === 0}
       homeGreeting={nativeApp ? (companionSignals.firstName ? `Merhaba ${companionSignals.firstName}` : "Merhaba") : undefined}
       renderId={randomUUID()}
       userInitial={parityUserInitial(profile?.full_name, user.email)}
       userName={parityShellName(profile?.full_name, user.email)}
       avatarEmoji={avatar && !avatar.startsWith("http") ? avatar : null}
       streak={streak}
-      account={account}
+      account={{ ...account, draftScope: draftScope(user.id) }}
       entitlements={{ firstLesson, examDaysLeft: countdown?.state === "countdown" ? countdown.daysLeft : null }}
       emailUnverified={!account?.isAdmin && emailUnverifiedFromMetadata(user.app_metadata)}
       recentConversations={conversations}

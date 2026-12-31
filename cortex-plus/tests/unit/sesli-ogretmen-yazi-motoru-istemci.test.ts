@@ -505,6 +505,62 @@ describe("konuşma yöneticisi", () => {
     await h.tick();
   });
 
+  async function explaining(message: string, deckUncertain = false) {
+    const deckRequest = vi.fn();
+    const h = harness({ deckRequest });
+    h.conversation.setPushToTalk(true);
+    h.conversation.speechStart(500);
+    h.conversation.segment({ ...h.segment(1_000), source: "ptt" });
+    await h.tick();
+    const stream = h.streams[0]!;
+    const request = { operationId: String(stream.form.get("deckOperationId")), message, history: [] };
+    stream.send({ t: "stt", text: message, uncertain: [], deckUncertain: deckUncertain || undefined, model: "m", fallback: false });
+    stream.send({ t: "sentence", index: 0, text: "İki üssü üç, üç tane ikinin çarpımıdır." });
+    stream.send({ t: "audio", index: 0, audio: b64("c0"), mime: "audio/mpeg" });
+    await h.tick();
+    h.plays[0]!.handlers.onStart(1_000);
+    expect(h.statuses.at(-1)).toBe("speaking");
+    return { ...h, deckRequest, stream, request };
+  }
+
+  it.each(["Daha basit anlat ve bu konudan bana beş kart oluştur.", "Anlamadım, bir de kısa bir podcast hazırla."])(
+    "Bas Konuş · açıklamanın ilk sesi başladıktan sonra eşleşen teklifi yalnız bir defa gösterir · %s", async message => {
+      const h = await explaining(message);
+      const { stream, request } = h;
+      stream.send({ t: "deck_request", request: { ...request, operationId: "başka" } });
+      stream.send({ t: "deck_request", request: { ...request, message: "7 kart hazırla." } });
+      await h.tick();
+      expect(h.deckRequest).not.toHaveBeenCalled();
+      stream.send({ t: "deck_request", request });
+      stream.send({ t: "deck_request", request });
+      stream.send({ t: "done", text: "Bitti." });
+      await h.tick();
+      expect(h.deckRequest).toHaveBeenCalledExactlyOnceWith(request);
+    },
+  );
+
+  it.each(["belirsiz", "iptal", "yeni söz", "bitmiş"])("Bas Konuş · %s durumunda geciken teklif açılmaz", async state => {
+    const h = await explaining("Daha basit anlat ve beş kart hazırla.", state === "belirsiz");
+    if (state === "yeni söz") {
+      h.conversation.speechStart(1_300);
+      h.conversation.segment({ ...h.segment(1_800), source: "ptt" });
+    }
+    if (state === "bitmiş") h.stream.send({ t: "done", text: "Bitti." });
+    h.stream.send({ t: "deck_request", request: h.request });
+    if (state === "iptal") expect(h.conversation.interruptNow()).toBe(true);
+    await h.tick();
+    expect(h.deckRequest).not.toHaveBeenCalled();
+    if (state === "yeni söz") {
+      const current = h.streams[1]!;
+      const message = "Fotosentez için 5 kart hazırla.";
+      const request = { operationId: String(current.form.get("deckOperationId")), message, history: [] };
+      current.send({ t: "stt", text: message, uncertain: [], model: "m", fallback: false });
+      current.send({ t: "deck_request", request });
+      await h.tick();
+      expect(h.deckRequest).toHaveBeenCalledExactlyOnceWith(request);
+    }
+  });
+
   it("parçalı komut birleşirken düşük güven kaybolmaz", async () => {
     const deckRequest = vi.fn();
     const h = harness({ deckRequest });
@@ -526,6 +582,12 @@ describe("konuşma yöneticisi", () => {
     second.send({ t: "done", text: "" });
     await h.tick();
     expect(deckRequest).not.toHaveBeenCalled();
+    expect(h.conversation.transcriptForEnd().turns).toHaveLength(0);
+    h.conversation.sendText("Bu konudan beş kart oluştur");
+    await h.tick();
+    expect(JSON.parse(String(h.streams[2]!.form.get("history")))).toEqual([]);
+    h.streams[2]!.send({ t: "done", text: "" });
+    await h.tick();
   });
 
   it("ağ hatasında söz en çok 3 kez gönderilir (ek kredi yok); hep düşerse temiz uyarı, görüşme sürer", async () => {

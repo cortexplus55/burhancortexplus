@@ -2,13 +2,14 @@
 
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ExamQuizPlay } from "@/components/parity/exam-quiz-play";
 import { RichBody } from "@/components/parity/lesson-rich-text";
 import { CtaArrow } from "@/components/ui/cta-arrow";
 import { CreditGate } from "@/components/paywall/credit-gate";
+import { readIntroProgress, saveIntroProgress } from "@/lib/learning/intro-progress";
 import type { PublicQuizQuestion } from "@/lib/learning/exam-quiz";
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
 
@@ -97,6 +98,35 @@ export function ExamIntroQuiz({
   const [sourceLimited, setSourceLimited] = useState(false);
   const [deferring, setDeferring] = useState(false);
   const [finishError, setFinishError] = useState<string | null>(null);
+  const progressKey = attemptId ? `cp:intro:${prepId}:${attemptId}` : null;
+  const actionTap = useRef<{ index: number; at: number; x: number; y: number } | null>(null);
+  const topic = useRef<HTMLParagraphElement>(null);
+  const resultScore = useRef<HTMLParagraphElement>(null);
+
+  // Açıklama kapanınca aynı noktaya erteleme veya sonraki sorunun bir şıkkı
+  // gelebilir. Yalnız geçişi yapan dokunuşun hemen arkasındaki eşini yut.
+  function guardRepeat(event: MouseEvent<HTMLDivElement>) {
+    const last = actionTap.current;
+    actionTap.current = null;
+    if (!event.detail) return; // klavye ve erişilebilirlik
+    if (last && last.index !== index &&
+        event.timeStamp - last.at < 350 && Math.hypot(event.clientX - last.x, event.clientY - last.y) <= 16) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if ((event.target as Element).closest(".cp-quiz-action-bar button")) {
+      actionTap.current = { index, at: event.timeStamp, x: event.clientX, y: event.clientY };
+    }
+  }
+
+  useEffect(() => {
+    // Büyük yazıda son sorudan kalan kaydırma, doğrulanmış puanı yukarıda bırakabilir.
+    const target = stage === "result" ? resultScore.current : index > 0 ? topic.current : null;
+    if (target && target.getBoundingClientRect().top < 0) {
+      target.scrollIntoView({ block: stage === "result" ? "center" : "nearest", behavior: "instant" });
+    }
+  }, [index, stage]);
 
   useEffect(() => {
     void start();
@@ -179,7 +209,11 @@ export function ExamIntroQuiz({
         return;
       }
       setQuestions(nextQuestions);
-      setAttemptId(typeof data.attemptId === "string" ? data.attemptId : null);
+      const id = typeof data.attemptId === "string" ? data.attemptId : null;
+      const draft = id ? readIntroProgress(`cp:intro:${prepId}:${id}`, nextQuestions) : undefined;
+      setAttemptId(id);
+      setIndex(draft?.cursor ?? 0);
+      setAnswers(draft?.answers ?? {});
       if (data.mode === "diagnostic_v2") setMode("diagnostic_v2");
       if (typeof data.topicLabel === "string") setDisplayTopic(data.topicLabel);
     } catch {
@@ -210,12 +244,17 @@ export function ExamIntroQuiz({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const message = data.error ?? "Kaydedilemedi.";
-        setFinishError(message);
-        toast.error(message);
+        setFinishError(data.error ?? "Kayıt doğrulanamadı.");
         return;
       }
-      setScore({ score: data.score ?? 0, total: data.total ?? questions.length });
+      if (!Number.isInteger(data.score) || data.total !== questions.length || data.score < 0 || data.score > data.total) {
+        setFinishError("Sonuç doğrulanamadı. Tekrar dene.");
+        return;
+      }
+      if (progressKey) {
+        try { sessionStorage.removeItem(progressKey); } catch { /* Depolama kapalı. */ }
+      }
+      setScore({ score: data.score, total: data.total });
       setNextHref(data.nextHref ?? home);
       if (data.mode === "diagnostic_v2" && data.diagnostic) {
         setMode("diagnostic_v2");
@@ -223,9 +262,8 @@ export function ExamIntroQuiz({
       }
       setStage("result");
     } catch {
-      const message = deadline.timedOut() ? INTRO_TIMEOUT_MESSAGE : "Bağlantı hatası.";
-      setFinishError(message);
-      toast.error(message);
+      // İstek ulaşmamış ya da yalnızca kayıt yanıtı kaybolmuş olabilir.
+      setFinishError(deadline.timedOut() ? "Süre doldu. Kayıt doğrulanamadı." : "Bağlantı kesildi. Kayıt doğrulanamadı.");
     } finally {
       deadline.clear();
       setLoading(false);
@@ -235,6 +273,7 @@ export function ExamIntroQuiz({
   function goNext() {
     const nextAnswers = answers;
     if (index + 1 < questions.length) {
+      if (progressKey) saveIntroProgress(progressKey, questions, index + 1, answers);
       setIndex(index + 1);
       return;
     }
@@ -242,7 +281,7 @@ export function ExamIntroQuiz({
   }
 
   return (
-    <div {...studioScreen(61)} className="cp-exam-page cp-exam-node">
+    <div {...studioScreen(61)} className="cp-exam-page cp-exam-node" onClickCapture={guardRepeat}>
       <div className="cp-exam-study-bar">
         <Link href={home} className="cp-back-pill">
           <CtaArrow direction="back" />
@@ -326,38 +365,30 @@ export function ExamIntroQuiz({
 
       {stage === "play" && questions[index] ? (
         <>
-          <p className="cp-lesson-kicker">
+          <p ref={topic} className="cp-lesson-kicker">
             {mode === "diagnostic_v2" ? "Başlangıç tanısı" : "Tanışma testi"} ·{" "}
             {displayTopic}
           </p>
           <ExamQuizPlay
+            key={index}
+            instantReveal
             questions={questions}
             index={index}
             value={answers[String(index)]}
-            onChange={(value) =>
-              setAnswers((prev) => ({ ...prev, [String(index)]: value }))
-            }
+            onChange={(value) => {
+              const next = { ...answers, [index]: value };
+              setAnswers(next);
+              if (progressKey) saveIntroProgress(progressKey, questions, index, next);
+            }}
             onContinue={goNext}
             continueLabel={index + 1 < questions.length ? "İleri" : "Bitir"}
             disabled={loading}
+            finishError={finishError}
           />
-          {finishError ? (
-            <div role="alert" className="text-sm text-[var(--cp-muted)]">
-              <p>{finishError}</p>
-              <button
-                type="button"
-                className="cp-exam-continue cp-exam-continue--primary"
-                disabled={loading}
-                onClick={() => void finish(answers)}
-              >
-                Tekrar dene
-              </button>
-            </div>
-          ) : null}
           <button
             type="button"
             className="cp-exam-intro-defer"
-            disabled={deferring}
+            disabled={deferring || loading}
             onClick={() => void deferIntro()}
           >
             {deferring ? "Açılıyor…" : "Sonra yaparım, derse geç"}
@@ -372,7 +403,7 @@ export function ExamIntroQuiz({
             {mode === "diagnostic_v2" ? "Başlangıç düzeyi" : "Doğru cevaplar"}
           </p>
           <h2 className="exam-intro-heading">{displayTopic}</h2>
-          <p className="cp-exam-score-xl">
+          <p ref={resultScore} className="cp-exam-score-xl">
             {score.score}/{score.total}
           </p>
           {score.total > 0 ? (

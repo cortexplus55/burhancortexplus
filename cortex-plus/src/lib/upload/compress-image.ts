@@ -92,13 +92,8 @@ async function decodeImage(file: File): Promise<Decoded | null> {
 
 type Region = { sx: number; sy: number; sw: number; sh: number };
 
-/** Çözülmüş görüntüyü (ya da bir bölgesini) beyaz zemine, istenen boyda çizip JPEG'e kodlar. */
-async function drawJpeg(
-  source: Decoded,
-  target: { width: number; height: number },
-  quality: number,
-  region: Region | null = null,
-): Promise<Blob | null> {
+/** Aynı yön, beyaz zemin ve küçültme adımlarını yazı tanıma da kullanır. */
+function imageCanvas(source: Decoded, target: { width: number; height: number }, region: Region | null) {
   const canvas = document.createElement("canvas");
   canvas.width = target.width;
   canvas.height = target.height;
@@ -112,6 +107,33 @@ async function drawJpeg(
   context.fillRect(0, 0, target.width, target.height);
   if (region) context.drawImage(source.image, region.sx, region.sy, region.sw, region.sh, 0, 0, target.width, target.height);
   else context.drawImage(source.image, 0, 0, target.width, target.height);
+  return canvas;
+}
+
+export async function localImageCanvas(file: File, maxSide: number) {
+  const source = await decodeImage(file);
+  if (!source) return null;
+  try {
+    return imageCanvas(source, scaledSize(source.width, source.height, maxSide), null);
+  } finally {
+    source.release();
+  }
+}
+
+/** Yerel cihaz köprüsü yalnız JPEG verisini alır. */
+export function jpegPayload(canvas: HTMLCanvasElement, quality: number) {
+  const data = canvas.toDataURL(IMAGE_OUTPUT_TYPE, quality);
+  return data.startsWith("data:image/jpeg;base64,") ? data.slice(data.indexOf(",") + 1) : "";
+}
+
+async function drawJpeg(
+  source: Decoded,
+  target: { width: number; height: number },
+  quality: number,
+  region: Region | null = null,
+): Promise<Blob | null> {
+  const canvas = imageCanvas(source, target, region);
+  if (!canvas) return null;
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, IMAGE_OUTPUT_TYPE, quality));
   return blob && blob.size > 0 ? blob : null;
 }

@@ -3,6 +3,7 @@ import { withUser } from "@/lib/api/guards";
 import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 import { TEACHER_V2_FLAG } from "@/lib/ai/teacher-v2";
 import { buildTutorStudentContext } from "@/lib/tutor/student-context";
+import { noteConsent } from "@/lib/tutor/note-permission";
 import { loadTutorResume } from "@/lib/tutor/resume-line";
 
 /**
@@ -21,7 +22,7 @@ export async function GET(request: Request) {
   if (!on) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const [context, resume] = await Promise.all([
     buildTutorStudentContext(service, userId),
-    loadTutorResume(service, userId).catch(() => null),
+    loadTutorResume(service, userId, new Date(), Boolean(noteConsent(guard.ctx.userMetadata))).catch(() => null),
   ]);
   return NextResponse.json(
     { cards: context.cards, empty: context.empty, resume },

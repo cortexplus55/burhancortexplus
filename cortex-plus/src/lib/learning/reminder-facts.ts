@@ -22,13 +22,15 @@ export type ReminderPrep = {
   title: string | null;
   exam_date: string | null;
   created_at: string | null;
+  study_days?: number[] | null;
+  availability?: unknown;
 };
 
 export async function* reminderPrepPages(service: SupabaseClient, today: string): AsyncGenerator<ReminderPrep[]> {
   for (let from = 0; ; from += REMINDER_PAGE) {
     const { data, error } = await service
       .from("exam_preps")
-      .select("id, user_id, title, exam_date, created_at")
+      .select("id, user_id, title, exam_date, created_at, study_days, availability:schedule_v2->availability")
       .or(`exam_date.gte.${today},exam_date.is.null`)
       .order("id")
       .range(from, from + REMINDER_PAGE - 1);

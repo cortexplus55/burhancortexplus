@@ -11,6 +11,7 @@ import {
   marginPct,
   quarantineRow,
   readUsdTry,
+  reportQueue,
   reportRow,
   spendKurus,
   supersededArchivable,
@@ -182,6 +183,17 @@ describe("kuyruk satırları", () => {
       ["prog#2", 1, 1],
     ]);
   });
+  it("eski belirsiz soru son 30 bildirimin dışında da görünür, aynı bildirimi iki kez saymaz", () => {
+    const pending = { id: "eski", source: "mock", verdict: "pending", issue_kind: "uncertain" };
+    const recent = Array.from({ length: 30 }, (_, n) => ({ id: String(n), source: "node", verdict: "valid" }));
+    expect(reportQueue([pending], recent)).toHaveLength(31);
+    expect(reportQueue([pending], recent)[0]?.verdictLabel).toBe("Uzman incelemesi");
+    expect(reportQueue([pending], [pending])).toHaveLength(1);
+    const resolved = reportQueue([pending], [{ ...pending, verdict: "valid" }]);
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0]?.verdictLabel).toBe("Hatalı bulundu");
+  });
+
   it("bildirim satırı kararı etiketler ve soru anlık görüntüsünü taşır", () => {
     const row = reportRow({
       id: "r1",

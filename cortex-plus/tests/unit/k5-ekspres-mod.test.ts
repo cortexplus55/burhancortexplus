@@ -22,7 +22,7 @@ import { parseLearningPreferences } from "@/lib/learning/exam-prep-ui-path";
 import { decideNext, type DecideInput, type DecideNode, type DecideState } from "@/lib/learning/decide-next";
 import {
   EXPRESS_COPY,
-  EXPRESS_DAYS,
+  EXPRESS_HOURS,
   EXPRESS_MODE_FLAG,
   expressBadge,
   expressCoveredUnits,
@@ -41,7 +41,7 @@ import type { LessonV3 } from "@/lib/learning/lesson-v3";
 import { DOCUMENT_INPUT, LEARNING_PREFERENCES, LESSON, PARTS, TOPIC_INPUT, UNIT_INPUT } from "./helpers/express-prompt-fixtures";
 
 /*
-  K5 Ekspres mod (18 Aralık 2026, bayrak `express_mode`, kapalı). Sınava 2 gün ya da daha az kalınca hazırlık sayfasında
+  K5 Ekspres mod (18 Aralık 2026, bayrak `express_mode`, kapalı). Son 24 saatte hazırlık sayfasında
   kart; her konu için yaklaşık 5 dakikalık kısa ders, A6 durumuna göre en zayıf konulardan soru seti, en sonda Sınav
   Sabahı Kağıdı; sırayı A7 `decideNext` belirler. Bayrak kapalıyken istemler BAYT BAYT aynı: aşağıdaki özetler
   değişiklikten ÖNCEKİ koddan (aynı girdilerle, `helpers/express-prompt-fixtures.ts`) alındı.
@@ -218,18 +218,30 @@ describe("bayrak açıkken kısa ders istemi", () => {
 });
 
 describe("pencere, tercih ve metin", () => {
-  it("pencere: sınava 0-2 gün; geçmiş, 3 gün ve tarihsiz kapalı", () => {
-    expect(EXPRESS_DAYS).toBe(2);
+  it("K034 · İstanbul saatiyle 25 saat kala kapalı, 24 ve 23 saat kala açık, sınav başlayınca kapalı", () => {
+    expect(EXPRESS_HOURS).toBe(24);
     expect(EXPRESS_MODE_FLAG).toBe("express_mode");
-    expect(expressWindow("2026-12-20", "2026-12-18")).toEqual({ days: 2, examDay: false });
-    expect(expressWindow("2026-12-19", "2026-12-18")).toEqual({ days: 1, examDay: false });
-    expect(expressWindow("2026-12-18", "2026-12-18")).toEqual({ days: 0, examDay: true });
-    expect(expressWindow("2026-12-21", "2026-12-18")).toBeNull();
-    expect(expressWindow("2026-12-17", "2026-12-18")).toBeNull();
-    expect(expressWindow(null, "2026-12-18")).toBeNull();
-    expect(expressWindow("yarın", "2026-12-18")).toBeNull();
-    // Ay ve yıl geçişi.
-    expect(expressWindow("2027-01-01", "2026-12-31")).toEqual({ days: 1, examDay: false });
+    const check = (iso: string) => expressWindow("2027-01-01", new Date(iso), { examTime: "10:30" });
+    expect(check("2026-12-31T06:30:00Z")).toBeNull();
+    expect(check("2026-12-31T07:29:59.999Z")).toBeNull();
+    expect(check("2026-12-31T07:30:00Z")).toEqual({ days: 1, examDay: false });
+    expect(check("2026-12-31T08:30:00Z")).toEqual({ days: 1, examDay: false });
+    expect(check("2026-12-31T21:00:00Z")).toEqual({ days: 0, examDay: true });
+    expect(check("2027-01-01T07:29:59.999Z")).toEqual({ days: 0, examDay: true });
+    expect(check("2027-01-01T07:30:00Z")).toBeNull();
+    expect(check("2027-01-01T07:30:01Z")).toBeNull();
+  });
+
+  it("sınav saati girilmemişse yalnız bugün ve yarın, geçersiz tarih kapalı", () => {
+    const now = new Date("2026-12-17T21:00:00Z");
+    expect(expressWindow("2026-12-20", now)).toBeNull();
+    expect(expressWindow("2026-12-19", now)).toEqual({ days: 1, examDay: false });
+    expect(expressWindow("2026-12-18", now)).toEqual({ days: 0, examDay: true });
+    expect(expressWindow("2026-12-17", now)).toBeNull();
+    expect(expressWindow(null, now)).toBeNull();
+    expect(expressWindow("yarın", now)).toBeNull();
+    expect(expressWindow("2027-02-29", new Date("2027-02-28T18:00:00Z"))).toBeNull();
+    expect(expressWindow("2026-12-19", new Date("bad"))).toBeNull();
   });
 
   it("tercih: yalnız { on: true, at } tanınır", () => {
@@ -263,7 +275,7 @@ describe("pencere, tercih ve metin", () => {
       expect(text).toContain("hazır olmadığın konular");
       expect(text).not.toMatch(/en zayıf|son durum|her konu için/i);
     }
-    expect(expressBadge({ days: 2, examDay: false })).toBe("Sınava 2 gün");
+    expect(expressBadge({ days: 1, examDay: false })).toBe("Sınav yarın");
     expect(expressBadge({ days: 0, examDay: true })).toBe("Sınav bugün");
     expect(expressNodeTitle("lesson", " Hücre Zarı ")).toBe("Ekspres ders · Hücre Zarı");
     expect(expressNodeTitle("quiz", "Hücre Zarı")).toBe("Ekspres test · Hücre Zarı");
@@ -711,7 +723,7 @@ describe("bağlantılar", () => {
 
   it("hazırlık sayfası bayrağı yalnız pencerede okur", () => {
     const page = read("src/app/deneme-sinavlari/[prepId]/page.tsx");
-    expect(page).toContain("expressWindow(prep.exam_date as string | null, resultToday)");
+    expect(page).toContain("expressWindow(prep.exam_date as string | null, resultNow, prep.learning_preferences)");
     expect(page).toContain("expressWin ? isFeatureEnabled(service, EXPRESS_MODE_FLAG, user.id).catch(() => false) : Promise.resolve(false)");
   });
 

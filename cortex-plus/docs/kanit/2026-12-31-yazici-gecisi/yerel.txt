@@ -1,0 +1,129 @@
+PostgreSQL 17.12 (Debian 17.12-0+deb13u1) loopback SCRAM, synthetic parents
+query exam_prep_node_attempts eq.active 1
+old {"event":"schema_missing","missing":["Merkezi kredi: cüzdan havuzları","Davet çarpanı"]}
+
+query exam_prep_node_attempts eq.active 1
+query exam_prep_node_attempts null 0
+query exam_prep_node_attempts eq.completed 0
+capture ders
+query practice_exams null 1
+query practice_exam_questions null 2
+query practice_exam_questions null 2
+query practice_exams null 1
+query exam_prep_node_attempts null 0
+query exam_prep_node_attempts eq.completed 0
+HTTP old => old /api/learning/exam/session start 200
+old ready {
+  ui: 'old',
+  routed: 'old',
+  a: 80,
+  b: 13,
+  grade: null,
+  debits: 0,
+  answers: null,
+  started: '2026-12-31T13:43:00.298+00:00',
+  attempts: 0,
+  deadline: '2026-12-31T14:23:00.298+00:00',
+  podcasts: 0
+}
+query practice_exams null 1
+HTTP old => old /api/learning/exam/session save 200
+capture eski
+old saved {
+  a: 80,
+  b: 13,
+  grade: null,
+  debits: 0,
+  answers: { '00000000-0000-4000-8000-000000007001': 'Işık' },
+  started: '2026-12-31T13:43:00.298+00:00',
+  attempts: 1,
+  deadline: '2026-12-31T14:23:00.298+00:00',
+  podcasts: 0
+}
+SNAP {
+  guards: true,
+  pendingLegacy: 0,
+  openLegacyExams: 1,
+  unresolvedLegacy: 0
+}
+HTTP old => next /api/learning/exam/session save 409
+blocked 409
+HTTP old => next /api/learning/exam/session save 409
+capture yenile
+HTTP old => next /api/learning/exam/grade null 409
+capture teslim
+HTTP old => next /api/learning/podcast/generate null 400
+HTTP old => next /api/learning/podcast/generate null 409
+query practice_exams null 1
+query practice_exam_questions null 2
+query practice_exam_questions null 2
+next {"event":"schema_missing","missing":["Merkezi kredi: cüzdan havuzları","Davet çarpanı"]}
+
+query practice_exams null 1
+HTTP next => next /api/learning/exam/session start 200
+HTTP next => next /api/learning/exam/session save 200
+capture yeni
+new saved {
+  a: 80,
+  b: 13,
+  grade: null,
+  debits: 0,
+  answers: {
+    '00000000-0000-4000-8000-000000007001': 'Işık',
+    '00000000-0000-4000-8000-000000007002': 'Karbondioksit'
+  },
+  started: '2026-12-31T13:43:00.298+00:00',
+  attempts: 1,
+  deadline: '2026-12-31T14:23:00.298+00:00',
+  podcasts: 0
+}
+query practice_exams null 1
+P0421 blocked
+negative unpinned {
+  status: 200,
+  body: { ok: true, savedAt: '2026-12-31T13:43:04.501Z', timeLeftSec: 2395 },
+  writer: undefined
+}
+SNAP {
+  guards: true,
+  pendingLegacy: 0,
+  openLegacyExams: 0,
+  unresolvedLegacy: 0
+}
+HTTP next => next /api/learning/podcast/generate null 409
+HTTP next => next /api/learning/podcast/generate null 200
+replay 200 9b0f7e8e-c66c-5c21-a63a-d4d7df7c8d90 0
+query practice_exams null 1
+query practice_exam_questions null 2
+query practice_exam_questions null 2
+HTTP old => next /api/learning/exam/session start 409
+capture geri
+HTTP old => next /api/learning/exam/session save 409
+rollback 409 exam_update_required next
+HTTP old => next /api/learning/podcast/generate null 200
+capture ders-son
+query practice_exams null 1
+query practice_exam_questions null 2
+query practice_exam_questions null 2
+query practice_exams null 1
+HTTP next => next /api/learning/exam/session start 200
+capture yeniden
+query practice_exams null 0
+HTTP next => next /api/learning/exam/session start 404
+HTTP next => next /api/learning/podcast/generate null 409
+B 404 409
+preserved {
+  a: 65,
+  b: 13,
+  grade: null,
+  debits: 1,
+  answers: {
+    '00000000-0000-4000-8000-000000007001': 'Işık',
+    '00000000-0000-4000-8000-000000007002': 'Karbondioksit'
+  },
+  started: '2026-12-31T13:43:00.298+00:00',
+  attempts: 1,
+  deadline: '2026-12-31T14:23:00.298+00:00',
+  podcasts: 1
+}
+PASS

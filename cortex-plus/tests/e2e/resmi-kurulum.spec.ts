@@ -76,9 +76,8 @@ test.describe("Resmî sınav kurulumu", { tag: ["@public"] }, () => {
     await screenOk(page);
 
     await page.getByRole("button", { name: "Bu konularla devam et" }).click();
-    await expect(page.getByTestId("quick-scan")).toContainText("10–12 soru");
+    await expect(page.getByTestId("quick-scan")).toHaveCount(0);
     await screenOk(page);
-    await page.getByRole("button", { name: "Taramayı atla" }).click();
     await expect(page.getByRole("radio", { name: /AYT/ })).toHaveAttribute("aria-checked", "true");
     // YDT tarihi önerilmez: YDT için ayrı müfredat ve yol yok (6 Aralık 2026).
     await expect(page.getByRole("radio", { name: /YDT/ })).toHaveCount(0);
@@ -114,9 +113,8 @@ test.describe("Resmî sınav kurulumu", { tag: ["@public"] }, () => {
     await page.getByRole("button", { name: "Konuları gör" }).click();
     await screenOk(page);
     await page.getByRole("button", { name: "Bu konularla devam et" }).click();
-    await expect(page.getByTestId("quick-scan")).toContainText("10–12 soru");
+    await expect(page.getByTestId("quick-scan")).toHaveCount(0);
     await screenOk(page);
-    await page.getByRole("button", { name: "Taramayı atla" }).click();
     await expect(page.getByTestId("setup-promise")).toContainText("Ünite sırası resmî programdaki gibidir");
     await screenOk(page);
     await page.getByRole("button", { name: "Planımı Oluştur" }).click();
@@ -126,12 +124,16 @@ test.describe("Resmî sınav kurulumu", { tag: ["@public"] }, () => {
     await expect(page.getByTestId("picked")).toContainText('"examType":"LGS"');
   });
 
-  test("YKS TYT: ⚡ Hızlı Tarama 12 soru → tahmini sonuç → işaretsiz ünitelere taşınır", async ({ page }) => {
+  test("YKS TYT: ilk dersten önce tarama yok → dersten sonra 12 soru → tahmini sonuç", async ({ page }) => {
     await page.goto("/e2e/resmi-kurulum?sinav=yks");
     await page.getByRole("radio", { name: "🎯 Sadece TYT (Temel)" }).click();
     await page.getByRole("button", { name: "Konuları gör" }).click();
     await page.getByRole("button", { name: "Bu konularla devam et" }).click();
-    await page.getByRole("button", { name: "Taramayı başlat" }).click();
+    await expect(page.getByTestId("after-first-lesson")).toHaveCount(0);
+    await page.getByRole("button", { name: "Planımı Oluştur" }).click();
+    await expect(page.getByTestId("picked")).toContainText('"scan":0');
+    await page.getByRole("button", { name: "İlk dersi tamamla" }).click();
+    await page.getByRole("button", { name: "Kısa seviye çalışması" }).click();
     for (let i = 0; i < 12; i++) {
       await expect(page.getByTestId("level-runner")).toContainText(`${i + 1} / 12`);
       await noOverflow(page);
@@ -146,9 +148,7 @@ test.describe("Resmî sınav kurulumu", { tag: ["@public"] }, () => {
     await expect(page.getByTestId("scan-result")).toContainText("Zayıf (tahmini)");
     await screenOk(page);
     await page.getByRole("button", { name: "Devam et" }).click();
-    await expect(page.getByTestId("setup-promise")).toContainText("Hızlı Tarama tahmini");
-    await page.getByRole("button", { name: "Planımı Oluştur" }).click();
-    await expect(page.getByTestId("picked")).toContainText('"scan":6');
+    await expect(page.getByTestId("after-first-lesson")).toHaveCount(0);
   });
 
   test("KPSS: GY/GK çipleri, dürüst etiket, resmî bağlantılar, boş havuz, KPSS tarihi", async ({ page }) => {
@@ -165,8 +165,7 @@ test.describe("Resmî sınav kurulumu", { tag: ["@public"] }, () => {
     await page.locator("summary", { hasText: "Türkçe" }).first().click();
     await page.locator("details", { hasText: "Türkçe" }).first().getByTestId("setup-unit").first().getByRole("radio", { name: "Zayıf" }).click();
     await page.getByRole("button", { name: "Bu konularla devam et" }).click();
-    await expect(page.getByRole("button", { name: "Taramayı başlat" })).toBeVisible();
-    await page.getByRole("button", { name: "Taramayı atla" }).click();
+    await expect(page.getByRole("button", { name: "Kısa seviye çalışması" })).toHaveCount(0);
     await page.getByRole("button", { name: "Planımı Oluştur" }).click();
     const picked = page.getByTestId("picked");
     await expect(picked).toContainText('"examType":"KPSS"');
@@ -193,8 +192,7 @@ test.describe("Resmî sınav kurulumu", { tag: ["@public"] }, () => {
     await screenOk(page);
     await page.getByRole("button", { name: "Konuları gör" }).click();
     await page.getByRole("button", { name: "Bu konularla devam et" }).click();
-    await expect(page.getByRole("button", { name: "Taramayı başlat" })).toBeVisible();
-    await page.getByRole("button", { name: "Taramayı atla" }).click();
+    await expect(page.getByRole("button", { name: "Kısa seviye çalışması" })).toHaveCount(0);
     await page.getByRole("button", { name: "Planımı Oluştur" }).click();
     await expect(page.getByTestId("picked")).toContainText('"examType":"TUS"');
     await expect(page.getByTestId("picked")).toContainText('"examDate":"2027-03-27"');

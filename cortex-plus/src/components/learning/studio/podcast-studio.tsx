@@ -1,8 +1,16 @@
 "use client";
 
+import { recallBreaks } from "@/lib/learning/podcast-script";
+import { startPodcastLine } from "@/lib/learning/podcast-position";
+import { positionFailure, studyPosition } from "@/lib/learning/study-position";
 import Link from "next/link";
+import { podcastQuote, podcastRetryPrice, PODCAST_REVIEW, PODCAST_UNCONFIRMED, PODCAST_UPDATE } from "@/lib/learning/podcast-retry";
+import { PodcastOffer, usePodcastSession } from "@/components/chat/realtime/podcast-offer";
+import { CREDIT_COSTS, creditLabel } from "@/lib/credits/config";
 import { studioTopicsForRequest } from "@/lib/learning/studio-topics";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ledgerDeltaLabel, ledgerTimeLabel, type LedgerEntryView } from "@/lib/credits/wallet-view";
 import { Pause, Play } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -37,13 +45,14 @@ import {
 } from "@/components/learning/studio/studio-setup";
 import {
   DEFAULT_PODCAST_LENGTH,
+  podcastSuggestion,
   PODCAST_FORMAT_OPTIONS,
   estimatedPodcastMinutes,
   podcastMinutesLabel,
   type PodcastLength,
 } from "@/lib/learning/podcast-formats";
 import { cn } from "@/lib/utils";
-import { validatePodcastAudio } from "@/lib/learning/podcast-audio-contract";
+import { podcastBufferEnd, validatePodcastAudio, validatePodcastPrefix } from "@/lib/learning/podcast-audio-contract";
 import { EmojiIcon } from "@/components/ui/emoji-label";
 
 /**
@@ -90,6 +99,44 @@ const FORMAT_CHOICES = PODCAST_FORMAT_OPTIONS.map((option) => ({
   label: `${option.label} · ${podcastMinutesLabel(option.id)}`,
 }));
 
+const movementMessages = {
+  reserved: "Bölüm için kredi ayrıldı. İşlem sürüyor.",
+  checking: "Teslim ve iade henüz doğrulanamadı. Tekrar ücretli işlem başlatma.",
+  unconfirmed: "Bölümün teslimi doğrulanamadı. Bu işlem için tekrar ödeme yapma.",
+  refunded: "Kredin iade edildi. Yeni bir podcast başlatılmadı.",
+  review: PODCAST_REVIEW,
+  delivered: "Bölümün hazır. Yeniden dinlemek ücretsiz.",
+};
+
+export function PodcastTransaction({ entry, savedAccess }: {
+  entry: LedgerEntryView | null;
+  savedAccess?: "review" | "unconfirmed";
+}) {
+  const router = useRouter();
+  const [checking, refresh] = useTransition();
+  const movement = entry?.podcast;
+  const state = movement?.state ?? savedAccess;
+  return (
+    <StudioFrame tool="podcast" screen={83} kicker="Podcast">
+      <div className="ls-player">
+        <h2 className="ls-entry-title">Podcast</h2>
+        {entry && <p className="ls-credit">{ledgerTimeLabel(entry.at)} · {ledgerDeltaLabel(entry.delta)}</p>}
+        <p className="ls-source-notice" role="status" aria-live="polite" aria-atomic="true">
+          {checking ? "İşlem kontrol ediliyor…" : state ? movementMessages[state] : "İşlem doğrulanamadı."}
+        </p>
+        {movement?.state === "delivered" ? (
+          <Link className="ls-chapter min-h-11" prefetch={false}
+            href={`/studio/podcast?podcastId=${movement.episodeId}`}>Kayıtlı bölümü aç</Link>
+        ) : state !== "refunded" && (
+          <button className="ls-chapter min-h-11" type="button" disabled={checking}
+            onClick={() => refresh(() => router.refresh())}>Durumu kontrol et</button>
+        )}
+        <Link className="ls-chapter min-h-11" href="/krediler" prefetch={false}>Kredi hareketleri</Link>
+      </div>
+    </StudioFrame>
+  );
+}
+
 export function PodcastStudio({
   creditCost,
   initialTopic = "",
@@ -98,6 +145,8 @@ export function PodcastStudio({
   initialDocumentId = null,
   library = [],
   savedEpisode = null,
+  account, verifiedEpisode = false,
+  savedAccess = "ready",
   autoStart = false,
 }: {
   creditCost: number | null;
@@ -111,14 +160,43 @@ export function PodcastStudio({
   library?: PodcastLibraryItem[];
   /** `?podcastId=` ile açılan kayıtlı bölüm; sese doğrudan geçer. */
   savedEpisode?: SavedEpisode | null;
+  account?:string;
+  verifiedEpisode?:boolean;
+  savedAccess?: "ready" | "review" | "unconfirmed";
   /** `?baslat=1`: "Ne hakkında olsun?" akışından konu ve belgeyle bir kez kendiliğinden başlar. */
   autoStart?: boolean;
 }) {
   const [sourceMode, setSourceMode] = useState<StudioSourceMode>(initialDocumentId ? "document" : "topic");
   const [documentId, setDocumentId] = useState<string | null>(initialDocumentId ?? documents[0]?.id ?? null);
-  const [length, setLength] = useState<PodcastLength>(DEFAULT_PODCAST_LENGTH);
+  const [chosen, setChosen] = useState<PodcastLength>();
+  const [purpose, setPurpose] = useState(initialTopic);
+  const [editing,setEditing] = useState(false);
+  const [bookmark,setBookmark] = useState<{id:string;revision:string|null;saved:boolean}|null>(null);
+  const [bookmarkNote,setBookmarkNote] = useState("");
+  const [deferred,setDeferred] = useState(false);
+  const [accessNote,setAccessNote] = useState("");
+  const [syncing,setSyncing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const sourceDocument = sourceMode === "document" ? documents.find((doc) => doc.id === documentId) ?? null : null;
+  const pdf = account && !savedEpisode && sourceDocument?.fileName.toLowerCase().endsWith(".pdf")
+    ? sourceDocument : null;
+  const [focusOffer,setFocusOffer] = useState<{id:string;length:PodcastLength}>();
+  const session = usePodcastSession(focusOffer?.id);
+  const [quote,setQuote] = useState<{id:string;price?:number;weakTopics?:string[]}>();
+  const pdfId = pdf?.id;
+  // The prepaid shortcut keeps its previously accepted format. No new
+  // suggestion or additional quote changes an operation already in flight.
+  const recommend = Boolean(account && !savedEpisode && !autoStart);
+  const quoteId = recommend ? account+":"+(pdfId ?? "topic") : null;
+  useEffect(()=>{
+    if (!quoteId) return;
+    let alive = true;
+    void podcastQuote(pdfId).then(result=>{ if (alive) setQuote({id:quoteId,...result}); });
+    return ()=>{alive=false;};
+  },[pdfId,quoteId]);
+  const preview = quote?.id===quoteId ? quote : undefined;
+  const suggested = podcastSuggestion(purpose,Boolean(preview?.weakTopics?.length));
+  const length = chosen ?? (recommend ? suggested.length : DEFAULT_PODCAST_LENGTH);
   const format = PODCAST_FORMAT_OPTIONS.find((option) => option.id === length) ?? PODCAST_FORMAT_OPTIONS[0];
   const [phase, setPhase] = useState<"entry" | "loading" | "play" | "results">("entry");
   const [topic, setTopic] = useState(initialTopic);
@@ -128,6 +206,7 @@ export function PodcastStudio({
   const [tracks, setTracks] = useState<Track[] | null>(null);
   /** Ses gelmediğinde öğrenciye söylenen tek cümle; robot sese düşmüyoruz. */
   const [audioNote, setAudioNote] = useState<string | null>(null);
+  const [canRetryAudio, setCanRetryAudio] = useState(false);
   const [index, setIndex] = useState(0);
   const [lineCursor, setLineCursor] = useState(0);
   const [lineClock, setLineClock] = useState({ offsetMs: 0, durationMs: 0 });
@@ -141,7 +220,20 @@ export function PodcastStudio({
   const tokenRef = useRef(0);
   const cursorRef = useRef(0);
   const speedRef = useRef<number>(1);
-  const openedSavedRef = useRef(false);
+  const openedSavedRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+  // Until a seek finishes, currentTime may belong to the preceding audio file.
+  const pendingOffset = useRef<number | null>(null);
+  const [resumeMs,setResumeMs] = useState(0);
+  const [recall,setRecall] = useState(false);
+  const recallEnabled = useRef(false);
+  const [recalling,setRecalling] = useState(false);
+  const recallTimer = useRef<number|undefined>(undefined);
+  const [invalidSeek,setInvalidSeek] = useState(false);
+  const [refundReview, setRefundReview] = useState(false);
+  const [deliveryUnknown, setDeliveryUnknown] = useState(false);
+  const [retryPrice, setRetryPrice] = useState<number>();
+  const pendingScript = useRef<{ spec: string; id: string; checkOnly?: boolean } | null>(null);
   /*
     Ses akışla gelir (19 Ekim 2026): önce bütün sesi bekliyordu, 5 dakikalık diyalogda senaryo 37 sn
     sürerken oynatıcı ~3,5 dk sonra açıldı. Şimdi ilk satırın sesi gelince açılır; çalarken sıradaki
@@ -149,13 +241,25 @@ export function PodcastStudio({
   */
   const linesRef = useRef<(Track | undefined)[]>([]);
   const completeRef = useRef(true);
+  const playbackRef = useRef<{
+    cancel: () => void;
+    pause: () => void;
+    retry: () => void;
+    advance: (position: number, elapsedMs: number) => void;
+  } | null>(null);
   const waitingRef = useRef<(() => void) | null>(null);
   const [audioLoading, setAudioLoading] = useState(false);
+  const [onDemandAudio, setOnDemandAudio] = useState(false);
   const scriptBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      window.clearTimeout(recallTimer.current);
+      mountedRef.current = false;
       tokenRef.current += 1;
+      playbackRef.current?.cancel();
+      openedSavedRef.current = null;
       audioRef.current?.pause();
     };
   }, []);
@@ -169,11 +273,12 @@ export function PodcastStudio({
 
   // Kayıtlı bölüm: senaryo hazır, yalnızca ses isteniyor (önbellekteyse bedava).
   useEffect(() => {
-    if (!savedEpisode || openedSavedRef.current) return;
-    openedSavedRef.current = true;
+    const key = account + ":" + savedEpisode?.id;
+    if (!savedEpisode || openedSavedRef.current === key) return;
+    openedSavedRef.current = key;
     void openEpisode(savedEpisode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedEpisode]);
+  }, [savedEpisode,account]);
 
   function openPaywall() {
     setPaywall(true);
@@ -190,12 +295,24 @@ export function PodcastStudio({
     return sum;
   }
 
-  /** İlk satırın sesi gelince (ya da ses hiç gelmezse) döner; geri kalanı arkada akar. */
-  async function fetchAudio(normalized: PodcastChapter[]): Promise<void> {
+  /** İlk satırla açılır. Uzun kaydın devamı yalnız oynatma sırasında istenir. */
+  async function fetchAudio(normalized: PodcastChapter[], savedPodcastId?: string, cachedOnly = false): Promise<boolean> {
+    if (!mountedRef.current) return false;
+    playbackRef.current?.cancel();
     const expected = flattenLines(normalized);
+    const buffered = Boolean(savedPodcastId) && podcastBufferEnd(expected.length, 0) !== expected.length;
+    pendingOffset.current = null;
+    setCanRetryAudio(false);
+    let stalled = false;
+    let closed = false;
+    let finished = false;
+    let from = 0;
+    let pending: AbortController | null = null;
+    let demand: { position: number; elapsedMs: number } | null = null;
     linesRef.current = [];
     completeRef.current = false;
     waitingRef.current = null;
+    setOnDemandAudio(buffered);
     setAudioLoading(true);
     let resolveFirst: () => void = () => {};
     const first = new Promise<void>((resolve) => {
@@ -217,6 +334,16 @@ export function PodcastStudio({
       }
     };
     const finish = (note?: string) => {
+      if (buffered && (!cachedOnly || from > 0) && note && note !== noCredits) {
+        // Eksik parçayı bölüm sonu sayma. Aynı kayıt ve son doğrulanmış aralık üzerinden devam edilebilir.
+        stalled = true;
+        setAudioNote("Ses yüklenemedi. Kaydın duruyor.");
+        setCanRetryAudio(true);
+        setAudioLoading(false);
+        resolveFirst();
+        return;
+      }
+      finished = true;
       completeRef.current = true;
       setAudioLoading(false);
       if (note && !linesRef.current.some(Boolean)) setAudioNote(note);
@@ -226,16 +353,30 @@ export function PodcastStudio({
       resume?.();
       resolveFirst();
     };
-    const failed = "Ses bu sefer gelmedi; hakkından düşülmedi. Senaryoyu aşağıdan okuyabilirsin.";
+    const failed = cachedOnly ? "Kayıtlı ses yüklenemedi. Yeni ses üretmedim. Konumun duruyor." : "Ses bu sefer gelmedi. Senaryoyu aşağıdan okuyabilirsin.";
     const noCredits = "Bu bölümün sesi için kullanım hakkın yetmedi. Senaryoyu aşağıdan okuyabilirsin.";
 
-    void (async () => {
+    async function pump(retry = false) {
+      if (closed || finished || stalled || pending) return;
+      if (from > 0 && !retry) {
+        if (!demand) return;
+        let ahead = -demand.elapsedMs;
+        for (let i = demand.position; i < from; i++) ahead += linesRef.current[i]?.durationMs ?? 0;
+        if (ahead > 20_000 * speedRef.current) return;
+      }
+      const controller = new AbortController();
+      const { signal } = controller;
+      pending = controller;
       try {
         const res = await fetch("/api/learning/podcast/audio", {
+          signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ chapters: normalized, stream: true }),
+          body: JSON.stringify(savedPodcastId
+            ? { savedPodcastId, stream: true, ...(cachedOnly ? {cachedOnly:true} : {}), ...(buffered ? { bufferFrom: from } : {}) }
+            : { chapters: normalized, stream: true }),
         });
+        if (signal.aborted) return;
         if (res.status === 402) {
           openPaywall();
           finish(noCredits);
@@ -250,6 +391,7 @@ export function PodcastStudio({
         let buffer = "";
         for (;;) {
           const chunk = await reader.read();
+          if (signal.aborted) return;
           if (chunk.done) break;
           buffer += decoder.decode(chunk.value, { stream: true });
           const parts = buffer.split("\n");
@@ -274,6 +416,8 @@ export function PodcastStudio({
             }
             if (event.type === "line" && typeof event.index === "number") {
               // Her satır senaryodaki yerine karşı denetlenir (bütün ses gelince bir kez daha).
+              const end = buffered ? podcastBufferEnd(expected.length, from) : expected.length;
+              if (!Number.isInteger(event.index) || event.index < from || !end || event.index >= end) continue;
               const source = expected[event.index];
               if (
                 source &&
@@ -281,7 +425,7 @@ export function PodcastStudio({
                 event.speaker === source.speaker &&
                 typeof event.url === "string" &&
                 event.url.startsWith("https:") &&
-                typeof event.durationMs === "number" &&
+                typeof event.durationMs === "number" && Number.isFinite(event.durationMs) &&
                 event.durationMs > 0
               ) {
                 linesRef.current[event.index] = {
@@ -291,6 +435,15 @@ export function PodcastStudio({
                 };
                 publish();
               }
+            }
+            if (event.type === "buffer" && buffered) {
+              const end = podcastBufferEnd(expected.length, from);
+              const verified = end && end < expected.length ? validatePodcastPrefix(normalized, event.lines, end) : null;
+              if (!end || !verified) return finish(failed);
+              from = end;
+              linesRef.current = verified;
+              publish();
+              return;
             }
             if (event.type === "done") {
               const verified = validatePodcastAudio(normalized, event.lines);
@@ -305,15 +458,89 @@ export function PodcastStudio({
         }
         finish(failed);
       } catch {
-        finish(failed);
+        if (!signal.aborted) finish(failed);
+      } finally {
+        pending = null;
+        if (demand && !finished && !closed && !stalled) void pump();
       }
-    })();
+    }
+    playbackRef.current = {
+      cancel() {
+        closed = true;
+        pending?.abort();
+        resolveFirst();
+      },
+      pause() {
+        demand = null;
+        if (from > 0) pending?.abort();
+      },
+      retry() {
+        if (!stalled || closed || pending) return;
+        stalled = false;
+        setCanRetryAudio(false);
+        setAudioNote(null);
+        setAudioLoading(true);
+        void pump(true);
+      },
+      advance(position, elapsedMs) {
+        if (!buffered || closed || finished) return;
+        demand = { position, elapsedMs };
+        void pump();
+      },
+    };
+    void pump();
     await first;
+    return !closed;
+  }
+
+  async function mark(remove=false) {
+    if (!account || !bookmark || syncing) return;
+    const {id,revision} = bookmark;
+    const currentMs = deferred ? resumeMs : pendingOffset.current ?? (audioRef.current?.currentTime ?? 0)*1000;
+    if (!remove && (invalidSeek || !Number.isFinite(currentMs) || currentMs<0)) {
+      setBookmarkNote("Ses konumu doğrulanamadı. Bir satır seçebilirsin.");
+      return;
+    }
+    const offsetMs = Math.round(currentMs);
+    setSyncing(true);
+    try {
+      const result = await studyPosition<{revision:string}>(account,remove ?
+        {action:"remove",kind:"podcast",id,revision} : {action:"savePodcast",id,revision,step:lineCursor,offsetMs,speed});
+      if (!mountedRef.current || openedSavedRef.current!==account+":"+id) return;
+      if (!result.revision) throw new Error("unconfirmed");
+      setBookmark({id,revision:result.revision,saved:!remove});
+      setBookmarkNote(remove ? "Hesaptaki konum silindi." : (lineCursor+1)+". satır, "+formatClock(offsetMs)+" hesabına kaydedildi.");
+    } catch (error) {
+      if (openedSavedRef.current===account+":"+id) setBookmarkNote(positionFailure(error));
+    }
+    finally { setSyncing(false); }
+  }
+
+  function selectSilentLine(step:number) {
+    setLineCursor(step);
+    setResumeMs(0);
+    setBookmarkNote("");
+    setAudioNote((step+1)+". satırın başı seçildi. Ses başlatılmadı.");
   }
 
   async function openEpisode(episode: SavedEpisode) {
+    stop();
+    playbackRef.current?.cancel();
+    audioRef.current = null;
+    setRecall(false);
+    recallEnabled.current=false;
+    setBookmark(null);
+    setBookmarkNote("");
+    setDeferred(false);
+    setInvalidSeek(false);
+    setResumeMs(0);
+    setLineCursor(0);
+    setLineClock({offsetMs:0,durationMs:0});
+    cursorRef.current=0;
+    changeSpeed(1);
     setPhase("loading");
     setAudioNote(null);
+    setAccessNote("");
     setTracks(null);
     setTopic(episode.topic);
     setTitle(episode.title);
@@ -322,8 +549,43 @@ export function PodcastStudio({
     setIndex(0);
     setElapsedMs(0);
     setPlaying(false);
-    await fetchAudio(episode.chapters);
-    setPhase("play");
+    if (account && verifiedEpisode) {
+      const token = tokenRef.current;
+      try {
+        const {revision,step,offsetMs,speed:rate} = await studyPosition<{
+          revision:string|null;step:number|null;offsetMs?:number;speed?:number;
+        }>(
+          account,{action:"openPodcast",id:episode.id});
+        if (!mountedRef.current || token!==tokenRef.current) return;
+        const line = step===null ? null : flattenLines(episode.chapters)[step];
+        if (step!==null && !line) throw new Error("unconfirmed");
+        setBookmark({id:episode.id,revision,saved:step!==null});
+        if (line && step!==null) {
+          setResumeMs(offsetMs ?? 0);
+          changeSpeed(SPEEDS.find(v=>v===rate) ?? 1);
+          setLineCursor(step);
+          setIndex(line.chapterIndex);
+          setDeferred(true);
+          setAudioNote((step+1)+". satır · "+(offsetMs===undefined ?
+            "Eski kayıtta saniye yok. Satırın başından dinleyebilirsin." :
+            formatClock(offsetMs)+" · "+(rate ?? 1)+"×. Ses başlatılmadı."));
+          setPhase("play");
+          return;
+        }
+      } catch (error) {
+        if (!mountedRef.current || token!==tokenRef.current) return;
+        // The existing audio route checks the receipt again. Never start it on an uncertain read.
+        if (error instanceof Error && error.message==="position_unavailable") {
+          setAudioNote("Kayıtlı konuma ulaşamadım. İstersen bir satır seçip dinleyebilirsin.");
+          setDeferred(true);
+          setPhase("play");
+        } else {
+          setAccessNote(positionFailure(error));
+        }
+        return;
+      }
+    }
+    if (await fetchAudio(episode.chapters, episode.id)) setPhase("play");
   }
 
   // `?baslat=1` (10 Aralık 2026, "Ne hakkında olsun?" akışı): konu ve belgeyle bir kez kendiliğinden başlar.
@@ -331,7 +593,7 @@ export function PodcastStudio({
     autoStart,
     initialTopic,
     autoStartReady({ conversation: false, sourceMode, hasDocument: Boolean(sourceDocument), topic: initialTopic }),
-    (next) => void start(next),
+    (next) => void start(next,true),
   );
 
   const withTopics = (text: string) => {
@@ -339,40 +601,79 @@ export function PodcastStudio({
     return topics ? { topics } : {};
   };
 
-  async function start(nextTopic: string) {
+  const quotedPrice = preview?.price;
+  async function start(nextTopic: string, previouslyApproved = false) {
+    const approvedCredits = retryPrice ?? (previouslyApproved ? undefined : quotedPrice);
+    if (!previouslyApproved && quoteId && approvedCredits===undefined && !pendingScript.current?.checkOnly) {
+      const price = await podcastRetryPrice();
+      setQuote({...preview,id:quoteId,price});
+      setNotice(price===undefined ? "Ücret doğrulanamadı. Yayın başlatılmadı." : "Ücreti kontrol edip yayını onaylayabilirsin.");
+      return;
+    }
     setPhase("loading");
     setAudioNote(null);
     setTracks(null);
     setElapsedMs(0);
 
+    const request = {
+      topic: nextTopic,
+      length,
+      ...withTopics(nextTopic),
+      ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
+    };
+    const spec = JSON.stringify(request);
+    if (quoteId && !previouslyApproved && approvedCredits===undefined && pendingScript.current?.spec!==spec) return;
+    if (pendingScript.current?.spec !== spec) pendingScript.current = { spec, id: crypto.randomUUID() };
+    const attempt = pendingScript.current;
+    const { id: clientRequestId, checkOnly } = attempt;
+    attempt.checkOnly = true;
+    setDeliveryUnknown(false);
     const script = await postStudio<{
       title?: string;
       tagline?: string;
       chapters?: unknown[];
       podcastId?: string | null;
       source?: { kind?: string; wholeDocument?: boolean; matched?: boolean; fileName?: string | null };
-    }>("/api/learning/podcast/generate", {
-      topic: nextTopic,
-      length,
-      ...withTopics(nextTopic),
-      ...(sourceDocument ? { documentId: sourceDocument.id } : {}),
-    });
+    }>("/api/learning/podcast/generate", { ...request, clientRequestId, approvedCredits }, { checkOnly });
 
     if ("paywall" in script) {
+      attempt.checkOnly = false;
       openPaywall();
       setPhase("entry");
       return;
     }
+    if (!script.ok && script.refundReview && pendingScript.current?.id === clientRequestId) {
+      setRefundReview(true);
+      setPhase("entry");
+      return;
+    }
+    if (!script.ok && pendingScript.current?.id === clientRequestId &&
+        ((script.refunded && script.code === "operation_refunded") || (approvedCredits !== undefined && script.code === "price_changed"))) {
+      const price = await podcastRetryPrice();
+      if (price !== undefined && pendingScript.current?.id === clientRequestId) {
+        if (script.refunded) pendingScript.current = null;
+        else {
+          attempt.checkOnly = false;
+          if (quoteId) setQuote({...preview,id:quoteId,price});
+        }
+        setRetryPrice(price);
+      }
+    }
     if (!script.ok || !script.data.chapters?.length) {
+      setDeliveryUnknown(script.ok || (!script.refunded && script.code !== "document_not_ready" &&
+        script.code !== "missing_operation" && script.code !== "price_changed"));
       toast.error(
-        !script.ok && script.error === "document_not_ready"
-          ? "Belge henüz hazır değil ya da içi boş. Kredin düşmedi."
-          : "Podcast bu sefer gelmedi. İki kez denedik. Kredin düşmedi, yeniden dene.",
+        !script.ok && script.code === "missing_operation" ? PODCAST_UPDATE
+          : !script.ok && script.code === "document_not_ready" ? "Belge henüz hazır değil ya da içi boş."
+            : !script.ok && script.refunded ? "Podcast hazırlanamadı. Kredin iade edildi."
+              : PODCAST_UNCONFIRMED,
       );
       setPhase("entry");
       return;
     }
+    if (pendingScript.current?.id === clientRequestId) pendingScript.current = null;
 
+    setRetryPrice(undefined);
     setNotice(sourceNotice(script.data.source));
     const normalized = normalizeChapters(script.data.chapters);
     if (!normalized.length) {
@@ -381,6 +682,15 @@ export function PodcastStudio({
       return;
     }
 
+    openedSavedRef.current = account && script.data.podcastId ? account+":"+script.data.podcastId : null;
+    audioRef.current?.pause();
+    audioRef.current = null;
+    cursorRef.current = 0;
+    setInvalidSeek(false);
+    setBookmark(account && script.data.podcastId ? {id:script.data.podcastId,revision:null,saved:false} : null);
+    setBookmarkNote("");
+    setDeferred(false);
+    setLineCursor(0);
     setTopic(nextTopic);
     setTitle(script.data.title ?? nextTopic);
     setTagline(script.data.tagline ?? "Kısa, konuşma dilinde bir tekrar.");
@@ -388,36 +698,40 @@ export function PodcastStudio({
     setIndex(0);
     setPlaying(false);
 
-    /*
-      Ses ayrı bir istek ve ayrı bir bedel (900 karakter = 15 kredi; önbellekten
-      gelen cümle bedava). Senaryo kredisi bu noktada zaten harcandı, bu yüzden
-      ses gelmese bile senaryo ekranda kalıyor — öğrenci ödediği şeyi görüyor.
-      Ses üretimi başarısızsa ses kredisi sunucuda iade ediliyor
-      (synthesizeCharged). Kalkan tek şey robot ses.
-    */
-    await fetchAudio(normalized);
-    setPhase("play");
+    // Podcast bedeli sesi de içerir. Açılış ve ilk dinleme aynı kaydı kullanır.
+    if (await fetchAudio(normalized, script.data.podcastId ?? undefined)) setPhase("play");
   }
 
   function applySpeed(element: HTMLAudioElement) {
     element.playbackRate = speedRef.current;
   }
 
-  function playFrom(trackIndex: number, offsetSec = 0) {
-    if (!linesRef.current[trackIndex]) return;
+  function playFrom(trackIndex: number, offsetSec = 0, paused = false) {
+    if (!linesRef.current[trackIndex] && completeRef.current) return;
+    waitingRef.current = null;
+    setInvalidSeek(false);
+    window.clearTimeout(recallTimer.current);
+    setRecalling(false);
+    setBookmarkNote("");
 
     const token = ++tokenRef.current;
     if (!audioRef.current) audioRef.current = new Audio();
     const element = audioRef.current;
 
-    const step = (cursor: number, startAt: number) => {
+    const step = (cursor: number, startAt: number, stayPaused = false) => {
       if (token !== tokenRef.current) return;
+      pendingOffset.current = startAt*1000;
+      if (!stayPaused) playbackRef.current?.advance(cursor, startAt * 1000);
       const track = linesRef.current[cursor];
       if (!track) {
         // Ses hâlâ geliyorsa sıradaki satır beklenir; gelince buradan sürer.
         if (!completeRef.current) {
+          element.onended = null;
+          element.ontimeupdate = null;
+          element.pause();
           cursorRef.current = cursor;
-          waitingRef.current = () => step(cursor, 0);
+          setLineCursor(cursor);
+          waitingRef.current = () => step(cursor, startAt, stayPaused);
           return;
         }
         setPlaying(false);
@@ -428,37 +742,60 @@ export function PodcastStudio({
       setLineCursor(cursor);
       setLineClock({ offsetMs: startAt * 1000, durationMs: track.durationMs });
       setIndex(track.chapterIndex);
+      element.pause();
       element.src = track.url;
+      setElapsedMs(offsetOf(cursor)+startAt*1000);
       applySpeed(element);
-      element.onloadedmetadata = () => {
-        if (startAt > 0) element.currentTime = Math.min(startAt, Math.max(0, element.duration - 0.1));
-      };
       element.ontimeupdate = () => {
-        if (token !== tokenRef.current) return;
+        if (token !== tokenRef.current || pendingOffset.current !== null) return;
+        if (!element.paused) playbackRef.current?.advance(cursor, element.currentTime * 1000);
         setLineClock({ offsetMs: element.currentTime * 1000, durationMs: track.durationMs });
         setElapsedMs(offsetOf(cursor) + element.currentTime * 1000);
       };
-      element.onended = () => step(cursor + 1, 0);
+      element.onended = () => {
+        if (token!==tokenRef.current) return;
+        if (!recallEnabled.current || !breaks.has(cursor)) return step(cursor+1,0);
+        setRecalling(true);
+        pendingOffset.current=0;
+        cursorRef.current=cursor+1;
+        recallTimer.current=window.setTimeout(()=>{
+          if (token!==tokenRef.current) return;
+          setRecalling(false);
+          step(cursor+1,0);
+        },4000);
+      };
       element.onerror = () => {
         if (token !== tokenRef.current) return;
+        playbackRef.current?.pause();
         setPlaying(false);
         toast.error("Ses çalınamadı", {
           description: "Bağlantını kontrol edip tekrar dener misin?",
         });
       };
-      void element.play().catch(() => {
-        if (token !== tokenRef.current) return;
+      const current = () => token === tokenRef.current && cursorRef.current === cursor;
+      startPodcastLine(element,startAt,current,()=>{
+        pendingOffset.current = null;
+        applySpeed(element);
+        if (!stayPaused) void element.play().catch(() => {
+          if (!current()) return;
+          playbackRef.current?.pause();
+          setPlaying(false);
+        });
+      },()=>{
+        playbackRef.current?.pause();
         setPlaying(false);
+        setInvalidSeek(true);
+        setBookmarkNote("Bu saniye seste bulunamadı. Dinlemek için bir satır seç.");
       });
     };
 
-    setPlaying(true);
-    step(trackIndex, offsetSec);
+    setPlaying(!paused);
+    step(trackIndex, offsetSec, paused);
   }
 
   /** Bölümün ilk satırı — bölüm düğmeleri buraya atlıyor. */
   function firstTrackOf(chapterIndex: number) {
-    const at = tracks?.findIndex((track) => track.chapterIndex === chapterIndex);
+    const at = flatLines.findIndex((track) => track.chapterIndex === chapterIndex);
     return at === undefined || at < 0 ? 0 : at;
   }
 
@@ -467,16 +804,33 @@ export function PodcastStudio({
     const element = audioRef.current;
     if (playing) {
       // Sıradaki satırı bekliyorduysa o satır gelince kendiliğinden çalmasın.
+      if (pendingOffset.current !== null) tokenRef.current += 1;
+      if (recalling) {
+        window.clearTimeout(recallTimer.current);
+        setRecalling(false);
+        setLineCursor(cursorRef.current);
+      }
       waitingRef.current = null;
+      playbackRef.current?.pause();
       element?.pause();
       setPlaying(false);
       return;
     }
-    // Duraklatılmış bir parça varsa kaldığı yerden; yoksa bulunduğu bölümden.
-    if (element?.src && element.currentTime > 0 && !element.ended) {
+    if (invalidSeek) return;
+    if (pendingOffset.current !== null) {
+      playFrom(cursorRef.current,pendingOffset.current/1000);
+      return;
+    }
+    if (element?.src && !element.ended) {
+      const token = tokenRef.current;
       setPlaying(true);
       applySpeed(element);
-      void element.play().catch(() => setPlaying(false));
+      playbackRef.current?.advance(cursorRef.current,element.currentTime*1000);
+      void element.play().catch(()=>{
+        if (token !== tokenRef.current) return;
+        playbackRef.current?.pause();
+        setPlaying(false);
+      });
       return;
     }
     playFrom(firstTrackOf(index));
@@ -492,7 +846,7 @@ export function PodcastStudio({
     if (!list?.length) return;
     const cursor = cursorRef.current;
     const element = audioRef.current;
-    const withinMs = element?.src ? element.currentTime * 1000 : 0;
+    const withinMs = pendingOffset.current ?? (element?.src ? element.currentTime * 1000 : 0);
     let targetMs = offsetOf(cursor) + withinMs + deltaSec * 1000;
     // Yalnız gelmiş sese sıçranır.
     targetMs = Math.max(0, Math.min(targetMs, Math.max(0, knownMs - 500)));
@@ -507,11 +861,12 @@ export function PodcastStudio({
     }
     const offsetSec = (targetMs - offsetOf(target)) / 1000;
     const wasPlaying = playing;
-    playFrom(target, offsetSec);
+    playFrom(target, offsetSec, !wasPlaying);
     if (!wasPlaying) {
       // Duraklatılmışken sıçrama: konumu al, çalmaya başlama.
       const el = audioRef.current;
       el?.pause();
+      playbackRef.current?.pause();
       setPlaying(false);
       setElapsedMs(targetMs);
     }
@@ -529,8 +884,11 @@ export function PodcastStudio({
   }
 
   function stop() {
+    window.clearTimeout(recallTimer.current);
+    setRecalling(false);
     tokenRef.current += 1;
     waitingRef.current = null;
+    playbackRef.current?.pause();
     audioRef.current?.pause();
     setPlaying(false);
   }
@@ -539,16 +897,47 @@ export function PodcastStudio({
   const progressPct = totalMs > 0 ? Math.min(100, (elapsedMs / totalMs) * 100) : 0;
   const flatLines = flattenLines(chapters);
   const activeFlat = flatLines[lineCursor];
+  const breaks = recallBreaks(chapters);
   const liveSpeaker = activeFlat?.speaker ?? chapter?.lines[0]?.speaker ?? "ada";
   // Yalnız konuşan sesler gösterilir (30 Ekim 2026, canlı tur): tek sesli özette de "ADA / KEREM" çiziliyordu.
   const voices = SPEAKERS.filter((speaker) => flatLines.some((line) => line.speaker === speaker));
   const shownVoices = voices.length ? voices : SPEAKERS;
   const soloVoice = shownVoices.length === 1;
 
+  if (accessNote || refundReview || savedAccess !== "ready") {
+    return (
+      <StudioFrame tool="podcast" screen={83} kicker="Podcast">
+        <div className="ls-player">
+          <h2 className="ls-entry-title">Podcast</h2>
+          <p className="ls-source-notice" role="status">
+            {accessNote || (refundReview || savedAccess === "review" ? PODCAST_REVIEW : PODCAST_UNCONFIRMED)}
+          </p>
+          <Link href="/studio/podcast" className="ls-chapter" onClick={() => setRefundReview(false)}>
+            Podcast stüdyosuna dön
+          </Link>
+        </div>
+      </StudioFrame>
+    );
+  }
+
   return (
     <StudioFrame tool="podcast" screen={phase === "entry" ? 83 : 90} kicker="Podcast">
       {phase === "entry" ? (
         <>
+          {deliveryUnknown && <div role="status" className="ls-source-notice">
+            {PODCAST_UNCONFIRMED}
+            <Link href="/krediler" className="ls-chapter min-h-11" prefetch={false}>Kredi hareketleri</Link>
+          </div>}
+          {focusOffer && pdf && focusOffer.length!=="standart" ? (
+            <div className="ls-player">
+              <p className="ls-credit">{pdf.fileName}</p>
+              <PodcastOffer session={session} actionClass="ls-cta"
+                request={{operationId:focusOffer.id,documentId:pdf.id,message:"",history:[]}}
+                command={{kind:"podcast",length:focusOffer.length,topic:null,pdf:true,weakFocus:true}}
+                close={()=>setFocusOffer(undefined)} onStart={()=>setNotice(null)} />
+            </div>
+          ) : null}
+          <div hidden={Boolean(focusOffer)} className={focusOffer ? "hidden" : "contents"}>
           <StudioEntry
             tool="podcast"
             title="Podcast"
@@ -562,10 +951,11 @@ export function PodcastStudio({
                 <SinavRadyosuLink />
               </p>
             }
-            placeholder={sourceDocument ? "Örn. Belgenin tamamı ya da bir bölüm" : "Örn. Hücre bölünmesi"}
-            submitLabel="Yayını hazırla"
+            placeholder={recommend ? "Örn. Fotosentez için hızlı tekrar" : sourceDocument ? "Örn. Belgenin tamamı ya da bir bölüm" : "Örn. Hücre bölünmesi"}
+            submitLabel={retryPrice === undefined ? "Yayını hazırla" : "Yeni yayın hazırla · " + creditLabel(retryPrice)}
             creditCost={creditCost}
-            initialTopic={initialTopic}
+            initialTopic={purpose}
+            onTopicChange={recommend ? setPurpose : undefined}
             suggestions={documentSuggestions(sourceDocument)}
             setup={
               <StudioSetup>
@@ -577,23 +967,43 @@ export function PodcastStudio({
                   documentId={documentId}
                   onDocumentChange={setDocumentId}
                 />
-                <StudioChoices label="Tür ve süre" options={FORMAT_CHOICES} value={length} onChange={setLength} />
+                {recommend && <>
+                  <p className="ls-credit" role="status">
+                    {chosen ? "Seçimin" : suggested.reason+" önerim"} · {format.label} · {podcastMinutesLabel(length)}
+                    {" · "}{length==="ozet" || length==="basit" ? "Ada" : "Ada ve Kerem"}
+                    {" · "}{retryPrice!==undefined || quotedPrice!==undefined ? creditLabel(retryPrice ?? quotedPrice!) :
+                      preview ? "Ücret doğrulanamadı" : "Ücret kontrol ediliyor…"}
+                    {" · "}Tekrar dinleme {creditLabel(CREDIT_COSTS.reopen)}
+                  </p>
+                  <button type="button" className="ls-chapter min-h-11" aria-expanded={editing}
+                    onClick={()=>setEditing(!editing)}>{editing ? "Ayarları kapat" : "Ayarları değiştir"}</button>
+                </>}
+                {(!recommend || editing) && <>
+                  <StudioChoices label="Tür ve süre" options={FORMAT_CHOICES} value={length} onChange={setChosen} />
+                  {recommend && chosen && <button type="button" className="ls-chip min-h-11"
+                    onClick={()=>setChosen(undefined)}>Öneriye dön</button>}
+                  {pdf && <button type="button" className="ls-chapter min-h-11"
+                    onClick={()=>setFocusOffer({id:crypto.randomUUID(),length})}>Bu PDF’deki eksiklerim</button>}
+                </>}
               </StudioSetup>
             }
             onSubmit={(next) => void start(next)}
           />
 
-          {/* Üretimden önce ne alınacağı: kaynak ve süre. Öğrenci kredi sayısı görmez (AGENTS.md). */}
-          <dl className="ls-pod-preflight" aria-label="Yayın özeti">
+          {recommend && notice && <p role="status" className="ls-credit">{notice}</p>}
+          </div>
+          {!focusOffer && <dl className="ls-pod-preflight" aria-label="Yayın özeti">
             <div>
               <dt>Kaynak</dt>
               <dd>{sourceDocument ? sourceDocument.fileName : "Konu (genel bilgi)"}</dd>
             </div>
             <div>
               <dt>Tahmini süre</dt>
-              <dd>{podcastMinutesLabel(format.id)} · {format.blurb}</dd>
+              <dd>{podcastMinutesLabel(format.id)} · {format.blurb}
+                {format.id==="soru_cevap" && " · Hafıza için uygun sorularda 4 saniye düşünme arası açabilirsin."}
+              </dd>
             </div>
-          </dl>
+          </dl>}
 
           {library.length ? (
             <section className="ls-pod-library" aria-labelledby="pod-library-heading">
@@ -606,7 +1016,7 @@ export function PodcastStudio({
                     <Link href={`/studio/podcast?podcastId=${item.id}`} className="ls-chapter">
                       <span>{item.title}</span>
                       <em className="ls-credit" style={{ fontStyle: "normal" }}>
-                        dinle
+                        Dinle · {creditLabel(CREDIT_COSTS.reopen)}
                       </em>
                     </Link>
                   </li>
@@ -648,6 +1058,7 @@ export function PodcastStudio({
               <button
                 type="button"
                 className="ls-play-orb"
+                disabled={invalidSeek}
                 onClick={toggle}
                 aria-label={playing ? "Duraklat" : "Oynat"}
               >
@@ -682,7 +1093,9 @@ export function PodcastStudio({
               </p>
               {audioLoading ? (
                 <p className="ls-credit" role="status">
-                  Dinlemeye başlayabilirsin; sesin geri kalanı hazırlanıyor.
+                  {onDemandAudio
+                    ? "Dinlemeye başlayabilirsin. Ses, dinledikçe hazırlanır."
+                    : "Dinlemeye başlayabilirsin; sesin geri kalanı hazırlanıyor."}
                 </p>
               ) : null}
 
@@ -698,19 +1111,45 @@ export function PodcastStudio({
             </p>
           )}
 
+          {deferred && savedEpisode && !tracks?.length && <button type="button" className="ls-chapter min-h-11"
+            disabled={audioLoading} onClick={async()=>{
+              const step = lineCursor;
+              const offset = resumeMs;
+              const token = tokenRef.current;
+              if (await fetchAudio(chapters,savedEpisode.id,true) && token===tokenRef.current && linesRef.current.length) {
+                setDeferred(false);
+                playFrom(step,offset/1000);
+              }
+            }}>{resumeMs ? "Kaldığım yerden dinle" : "Bu satırdan dinle"}</button>}
+          {canRetryAudio ? (
+            <div role="status">
+              {tracks?.length ? <p>{audioNote}</p> : null}
+              <button type="button" className="ls-chapter" onClick={() => playbackRef.current?.retry()}>
+                Sesi tekrar yükle
+              </button>
+            </div>
+          ) : null}
+          {breaks.size>0 && tracks?.length ? (
+            <button type="button" className={cn("ls-chapter min-h-11",recall && "is-on")}
+              aria-pressed={recall} disabled={recalling}
+              onClick={()=>{recallEnabled.current=!recall;setRecall(!recall);}}>
+              {recalling ? "Önce sen hatırla…" : "Hafıza · 4 saniye düşünme arası"}
+            </button>
+          ) : null}
           <p className="ls-flash-text">{chapter.title}</p>
           <div className="ls-explain ls-pod-script" style={{ textAlign: "left" }} ref={scriptBoxRef}>
             {chapter.lines.map((line, i) => {
               const chapterStart = flatLines.findIndex((item) => item.chapterIndex === index);
               const global = (chapterStart < 0 ? 0 : chapterStart) + i;
               const current = global === lineCursor;
+              if (recall && global>lineCursor && breaks.has(global-1)) return null;
               return (
                 <button
                   key={`${line.speaker}-${i}`}
                   type="button"
                   className={cn("ls-pod-line", `is-${line.speaker}`, current && "is-now")}
                   onClick={() => {
-                    if (!tracks?.length) return;
+                    if (!tracks?.length) { if (deferred && !audioLoading) selectSilentLine(global); return; }
                     playFrom(global);
                   }}
                 >
@@ -729,6 +1168,11 @@ export function PodcastStudio({
             })}
           </div>
 
+          {bookmark && !playing && <>
+            <button type="button" disabled={syncing} className="ls-chapter min-h-11" onClick={()=>void mark()}>Satırı hesabıma kaydet</button>
+            {bookmark.saved && <button type="button" disabled={syncing} className="ls-chapter min-h-11" onClick={()=>void mark(true)}>Hesaptaki konumu sil</button>}
+            {bookmarkNote && <p className="ls-credit" role="status">{bookmarkNote}</p>}
+          </>}
           <div className="ls-chapters">
             {chapters.map((item, i) => (
               <button
@@ -738,7 +1182,9 @@ export function PodcastStudio({
                 aria-current={i === index ? "true" : undefined}
                 onClick={() => {
                   if (!tracks?.length) {
+                    if (audioLoading) return;
                     setIndex(i);
+                    if (deferred) selectSilentLine(firstTrackOf(i));
                     return;
                   }
                   stop();
@@ -765,7 +1211,7 @@ export function PodcastStudio({
           tool="podcast"
           topic={topic}
           title="Yayın bitti."
-          lead="Bölümleri tekrar açabilir veya yeni bir konu isteyebilirsin. Bu bölüm kütüphanende duruyor."
+          lead={`Tekrar dinleme ${creditLabel(CREDIT_COSTS.reopen)}. Bu bölüm kütüphanende duruyor.`}
           onAgain={() => {
             setIndex(0);
             setPhase("play");

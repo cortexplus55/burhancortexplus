@@ -9,7 +9,7 @@ import { creditRefundState } from "@/lib/credits/refund-state";
 
 export type BoardContent = { mode: "board"; model: BoardModel } | { mode: "notebook"; title: string; text: string };
 type ReadResult =
-  | { state: "ready"; question: string; boardId: string; result: BoardContent; character: string | null }
+  | { state: "ready"; reservationId: string; question: string; boardId: string; result: BoardContent; character: string | null }
   | { state: "refunded" | "pending" | "new" | "conflict" };
 
 /** Ayrılan tutar kesinleşmeden önce yalnız o denemeye ait tahta kaydedilir.
@@ -67,11 +67,11 @@ export function boardDelivery(service: SupabaseClient, input: {
       const character = data.teacher_character;
       const model = data.model;
       if (data.mode === "notebook" && typeof model?.text === "string" && typeof model.title === "string") {
-        return { state: "ready", question: data.question, boardId, character, result: { mode: "notebook", title: model.title, text: model.text } };
+        return { state: "ready", reservationId: id, question: data.question, boardId, character, result: { mode: "notebook", title: model.title, text: model.text } };
       }
       if (data.mode === "board" && model?.version === 1 && Array.isArray(model.speech)
         && Array.isArray(model.elements) && Array.isArray(model.beats) && Array.isArray(model.asks)) {
-        return { state: "ready", question: data.question, boardId, character, result: { mode: "board", model } };
+        return { state: "ready", reservationId: id, question: data.question, boardId, character, result: { mode: "board", model } };
       }
     } catch {
       // Belirsiz kayıt yenisiyle değiştirilmez.

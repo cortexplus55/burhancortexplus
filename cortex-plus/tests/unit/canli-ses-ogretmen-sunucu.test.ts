@@ -8,6 +8,7 @@ vi.mock("next/server", async (importOriginal) => ({
 }));
 
 import {
+  authorizeVoiceReply,
   connectRealtimeSession,
   createVoiceSession,
   endRealtimeSession,
@@ -460,6 +461,35 @@ describe("bitiş", () => {
     { role: "assistant", text: "Tabii. Pay ve paydayla başlayalım." },
   ];
 
+  it("izin olmadan ya da kapanışta izin değişince öğrenci metni ve tahta kalıcı yazılmaz", async () => {
+    for (const enabled of [true,false]) {
+      const h = harness();
+      const consent = { revision:"before", transcript:enabled, board:enabled };
+      const id = sessionIdOf(await createVoiceSession(service, h.deps, { userId:USER, consent, body:{} }));
+      await connect(h,id);
+      const outcome = await endRealtimeSession(service,h.deps,{
+        userId:USER, consent: enabled ? { ...consent, revision:"after" } : consent,
+        body:{ sessionId:id, reason:"user", connected:true, turns, cards:[{kind:"summary",title:"İpucu",body:"Kesirler"}] },
+      });
+      expect(outcome.body).toMatchObject({ ok:true, saved:false });
+      expect(h.deps.saveConversation).not.toHaveBeenCalled();
+    }
+  });
+  it("yalnız tahta izni öğrenci konuşmasını kaydetmez", async () => {
+    const h = harness();
+    const consent = { revision:"allowed", transcript:false, board:true };
+    const id = sessionIdOf(await createVoiceSession(service, h.deps, { userId:USER, consent, body:{} }));
+    await connect(h,id);
+    await endRealtimeSession(service,h.deps,{
+      userId:USER, consent,
+      body:{ sessionId:id, reason:"user", connected:true, turns, cards:[{kind:"summary",title:"İpucu",body:"Kesirler"}] },
+    });
+    expect(h.deps.saveConversation).toHaveBeenCalledTimes(1);
+    const saved = JSON.stringify(vi.mocked(h.deps.saveConversation).mock.calls[0]?.[1].messages);
+    expect(saved).toContain("İpucu");
+    expect(saved).not.toContain("Kesirleri anlatır mısın");
+  });
+
   it("konuşma sohbete bir kez yazılır; eski sekmenin kullanım alanı yok sayılır", async () => {
     const h = harness();
     const id = sessionIdOf(await open(h, { conversationId: "33333333-3333-4333-8333-333333333333" }));
@@ -548,6 +578,49 @@ describe("Bilge etkin süre • sunucu saati ve gerçek dakika defteri", () => {
   const turn = (h: Harness, sessionId: string, purpose: "greeting" | "listen" | "reply" = "reply", userId = USER) =>
     loadVoiceTurnState(h.deps, { sessionId, userId, purpose });
 
+  it("üretim izni kesinti yapmaz, yanıt hazır olduğunda sınır ve bakiye tekrar denetlenir", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true, maxPaidMinutes: 1 }));
+    const controller = new AbortController();
+    const authorize = (phase: "check" | "deliver", userId = USER) =>
+      authorizeVoiceReply(service, h.deps, userId, id, controller.signal, phase);
+    expect((await authorize("check")).ok).toBe(false);
+    await connect(h, id);
+    expect((await authorize("deliver", OTHER)).ok).toBe(false);
+    expect(await authorize("check")).toMatchObject({ok:true, minute:0, active:false, activeMs:0});
+    h.clock.now += 55_000;
+    expect(h.deps.charge).not.toHaveBeenCalled();
+    for (const response of await Promise.all([authorize("deliver"), authorize("deliver")])) {
+      expect(response).toMatchObject({ok:true, minute:1, active:false, activeMs:0, sequence:0});
+    }
+    expect(h.deps.charge).toHaveBeenCalledTimes(1);
+    expect((await turn(h, id)).ok).toBe(false);
+    h.clock.now += 40_000;
+    expect((await activity(h, id, 1, true)).body).toMatchObject({minute:1, activeMs:0});
+    h.clock.now += 59_999;
+    expect((await authorize("check")).ok).toBe(true);
+    h.clock.now += 1;
+    expect(await authorize("deliver")).toMatchObject({ok:false,code:"spend_limit"});
+    expect(await authorize("check")).toMatchObject({ok:false,code:"spend_limit"});
+    expect(h.deps.charge).toHaveBeenCalledTimes(1);
+    expect((await end(h, id)).body).toMatchObject({chargedMinutes:1,seconds:60});
+  });
+
+  it("geç gelen yanıt iptal veya bakiye kaybından sonra yeni dakika açamaz", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    const controller = new AbortController();
+    expect((await authorizeVoiceReply(service,h.deps,USER,id,controller.signal,"check")).ok).toBe(true);
+    controller.abort();
+    expect((await authorizeVoiceReply(service,h.deps,USER,id,controller.signal,"deliver")).ok).toBe(false);
+    expect(h.deps.charge).not.toHaveBeenCalled();
+    h.wallet.balance = 0;
+    expect(await authorizeVoiceReply(service,h.deps,USER,id,new AbortController().signal,"deliver"))
+      .toMatchObject({ok:false,code:"INSUFFICIENT_CREDITS"});
+    expect(spent(h.wallet)).toBe(0);
+  });
+
   it("ilk soruya kadar bağlantı ve bir selam ücretsiz, süre veya sıra uydurulamaz", async () => {
     const h = harness();
     const created = await open(h, { activeBilling: true });
@@ -574,6 +647,24 @@ describe("Bilge etkin süre • sunucu saati ve gerçek dakika defteri", () => {
     for (const extra of [{ sequence: -1 }, { sequence: 1.5 }, { sequence: 0 }, { activeMs: 0 }, { minute: 2 }]) {
       expect(activityBodySchema.safeParse({ sessionId: id, sequence: 1, active: true, ...extra }).success).toBe(false);
     }
+  });
+
+  it("öğrencinin iki dakikalık sınırında durur, düşünme ve yinelenen etkinlik ile üçüncü dakika başlamaz", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true, maxPaidMinutes: 2 }));
+    await connect(h, id);
+    h.clock.now += 180_000;
+    expect(spent(h.wallet)).toBe(0);
+    await activity(h, id, 1, true);
+    h.clock.now += 60_000;
+    await activity(h, id, 2, true);
+    h.clock.now += 60_000;
+    for (const sequence of [3, 3, 4]) {
+      expect((await activity(h, id, sequence, true)).body).toMatchObject({ ok: false, code: "spend_limit" });
+    }
+    expect(h.deps.charge).toHaveBeenCalledTimes(2);
+    expect(spent(h.wallet)).toBe(30);
+    expect((await end(h, id)).body).toMatchObject({ chargedMinutes: 2 });
   });
 
   it("20 sn anlatım + 180 sn düşünme + 40 sn anlatım tek dakikadır, devam edince ikinci dakika bir defa kesilir", async () => {
@@ -680,5 +771,222 @@ describe("Bilge etkin süre • sunucu saati ve gerçek dakika defteri", () => {
     await connect(h, old);
     expect((await activity(h, old, 1, false)).status).toBe(400);
     expect(spent(h.wallet)).toBe(15);
+  });
+});
+
+describe("Bilge · yanıt tesliminden önce kesinleşen bağlantı kesintisi", () => {
+  async function interrupted(mode: "debit" | "store" = "debit", previous = false, outage?: "refund" | "store", balance = 100) {
+    const h = harness({}, { balance });
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    if (previous) {
+      await setRealtimeActivity(service, h.deps, { userId: USER, body: { sessionId: id, sequence: 1, active: true } });
+      h.clock.now += 60_000;
+      await setRealtimeActivity(service, h.deps, { userId: USER, body: { sessionId: id, sequence: 2, active: false } });
+    }
+    const controller = new AbortController();
+    const debit = h.deps.charge;
+    const save = h.store.put;
+    const refund = h.deps.refund;
+    h.deps.charge = async (...args) => {
+      const result = await debit(...args);
+      if (mode === "debit") controller.abort();
+      return result;
+    };
+    h.store.put = async state => {
+      if (state.status === "ended" && outage === "store") {
+        outage = undefined;
+        return false;
+      }
+      const stored = await save(state);
+      if (mode === "store" && state.minutes.length > 0) controller.abort();
+      return stored;
+    };
+    let attempts = 0;
+    h.deps.refund = async (...args) => {
+      // Ücreti iade etmeden önce aynı anahtarla yeni üretim yolu kapanmalı.
+      expect(await h.store.get(id)).toMatchObject({ ok: true, value: { status: "ended" } });
+      attempts++;
+      if (outage === "refund") {
+        outage = undefined;
+        throw new Error("geçici ağ kesintisi");
+      }
+      return refund(...args);
+    };
+    const approval = await authorizeVoiceReply(service, h.deps, USER, id, controller.signal, "deliver");
+    expect(approval.ok).toBe(false);
+    return { h, id, refundAttempts: () => attempts };
+  }
+
+  it.each(["debit", "store"] as const)("iptal %s sırasında gelirse uygulama dönmese bile ücret geri gelir", async mode => {
+    const { h, id, refundAttempts } = await interrupted(mode);
+    expect(spent(h.wallet)).toBe(0);
+    expect(h.wallet.balance).toBe(100);
+    expect(await authorizeVoiceReply(service, h.deps, USER, id, new AbortController().signal, "deliver"))
+      .toMatchObject({ ok: false, code: "session_gone" });
+    await Promise.all(h.scheduled.map(task => task()));
+    h.clock.now += 1_801_000;
+    expect((await end(h, id)).body).toMatchObject({ seconds: 0, chargedMinutes: 0 });
+    await end(h, id, "disconnected");
+    expect(refundAttempts()).toBe(1);
+  });
+
+  it("önceden oynatılan dakika korunur, geçici kayıt hatasında yalnız çıkmayan yeni yanıt iade edilir", async () => {
+    const { h, id, refundAttempts } = await interrupted("debit", true, "store");
+    expect(spent(h.wallet)).toBe(15);
+    expect([...h.wallet.refunded]).toEqual([minuteChargeKey(id, 2)]);
+    expect((await end(h, id)).body).toMatchObject({ seconds: 60, chargedMinutes: 1 });
+    expect(refundAttempts()).toBe(1);
+  });
+
+  it.each(["end", "replace"] as const)("ilk iade başarısız olursa %s aynı anahtarı yeniden dener", async path => {
+    const { h, id, refundAttempts } = await interrupted("debit", false, "refund");
+    expect(spent(h.wallet)).toBe(15);
+    if (path === "end") await end(h, id);
+    else {
+      const replacement = await open(h, { activeBilling: true });
+      expect(replacement.body.ok).toBe(true);
+      expect((await connect(h, sessionIdOf(replacement))).body).toMatchObject({ minute: 0, balance: 100 });
+    }
+    expect(spent(h.wallet)).toBe(0);
+    expect((await end(h, id)).body).toMatchObject({ seconds: 0, chargedMinutes: 0 });
+    expect(refundAttempts()).toBe(2);
+  });
+
+  it("son 15 kredi için başarısız iade açılışta tekrar doğrulanır, yeni oturumdan kesilmez", async () => {
+    const { h, id, refundAttempts } = await interrupted("debit", false, "refund", 15);
+    expect(h.wallet.balance).toBe(0);
+    // Başka kullanıcıya yanlış işaretçi düşse bile iade edilemez.
+    await h.store.setUserSession(OTHER, id);
+    expect((await createVoiceSession(service, h.deps, { userId: OTHER, body: { activeBilling: true } })).status).toBe(402);
+    expect(refundAttempts()).toBe(1);
+    const opened = await open(h, { activeBilling: true });
+    expect(opened.body.ok).toBe(true);
+    expect((await connect(h, sessionIdOf(opened))).body).toMatchObject({ minute: 0, balance: 15 });
+    await end(h, id);
+    expect(refundAttempts()).toBe(2);
+    expect(h.wallet.balance).toBe(15);
+  });
+
+  it("bakiyesi sıfırlanan öğrencinin çalışan dersini kapatmaz veya ücretini geri almaz", async () => {
+    const h = harness({}, { balance: 15 });
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    await setRealtimeActivity(service, h.deps, { userId: USER, body: { sessionId: id, sequence: 1, active: true } });
+    expect((await open(h, { activeBilling: true })).status).toBe(402);
+    expect(await h.store.get(id)).toMatchObject({ ok: true, value: { status: "active" } });
+    expect(h.deps.refund).not.toHaveBeenCalled();
+  });
+
+  it("teslim izninden sonraki iptal, oynatılmış dakikayı geri almaz", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    const controller = new AbortController();
+    expect((await authorizeVoiceReply(service, h.deps, USER, id, controller.signal, "deliver")).ok).toBe(true);
+    await setRealtimeActivity(service, h.deps, { userId: USER, body: { sessionId: id, sequence: 1, active: true } });
+    h.clock.now += 10_000;
+    controller.abort();
+    expect((await end(h, id)).body).toMatchObject({ seconds: 10, chargedMinutes: 1 });
+    expect(spent(h.wallet)).toBe(15);
+    expect(h.deps.refund).not.toHaveBeenCalled();
+  });
+});
+
+describe("K066 / 8.5 · ödeme hizmeti ve ses oturumu farklı anda kesilirse", () => {
+  async function paidMinute(balance = 100) {
+    const h = harness({}, { balance });
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    const active = (sequence: number, active: boolean) => setRealtimeActivity(service, h.deps,
+      { userId: USER, body: { sessionId: id, sequence, active } });
+    await active(1, true);
+    h.clock.now += 60_000;
+    await active(2, false);
+    const deliver = () => authorizeVoiceReply(service, h.deps, USER, id, new AbortController().signal, "deliver");
+    return { h, id, active, deliver };
+  }
+
+  it("oturum kaydı baştan kapalıysa yeni kesinti denemez", async () => {
+    const { h, deliver } = await paidMinute();
+    vi.spyOn(h.store, "put").mockResolvedValue(false);
+    expect(await deliver()).toMatchObject({ ok: false, code: "busy" });
+    expect(spent(h.wallet)).toBe(15);
+    expect(h.deps.charge).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["durma", "yazma", "bağlantı"] as const)("ikinci dakika, %s kaybı sonrası yeniden açarken bir kez uzlaştırılır", async path => {
+    const { h, id, deliver } = await paidMinute();
+    const debit = h.deps.charge;
+    const put = h.store.put;
+    h.deps.charge = async (...args) => {
+      const result = await debit(...args);
+      if (path === "durma") throw new Error("işlemden sonra sunucu durdu");
+      if (path === "yazma") h.store.put = async () => false;
+      return result;
+    };
+    if (path === "durma") await expect(deliver()).rejects.toThrow("sunucu durdu");
+    else expect((await deliver()).ok).toBe(path === "bağlantı");
+    h.store.put = put;
+    h.deps.charge = debit;
+    h.clock.now += 120_000;
+    const replacement = await open(h, { activeBilling: true });
+    expect(replacement.body.ok).toBe(true);
+    expect((await connect(h, sessionIdOf(replacement))).body).toMatchObject({ ok: true, balance: 85 });
+    expect(h.wallet.balance).toBe(85);
+    expect((await end(h, id, "disconnected")).body).toMatchObject({ chargedMinutes: 1, seconds: 60 });
+    expect([...h.wallet.refunded]).toEqual([minuteChargeKey(id, 2)]);
+    expect(h.deps.refund).toHaveBeenCalledTimes(1);
+    expect(spent(h.wallet)).toBe(15);
+  });
+
+  it("son dakika izni sonrası bağlantı koptuğunda sıfır bakiye iade yolunu kapatmaz", async () => {
+    const { h, id, deliver } = await paidMinute(30);
+    expect((await deliver()).ok).toBe(true);
+    expect(h.wallet.balance).toBe(0);
+    h.clock.now += 120_000;
+    const next = await open(h, { activeBilling: true });
+    expect(next.body.ok).toBe(true);
+    expect((await connect(h, sessionIdOf(next))).body).toMatchObject({ balance: 15 });
+    expect([...h.wallet.refunded]).toEqual([minuteChargeKey(id, 2)]);
+  });
+
+  it("kesinti öncesi sunucu durduğunda defterde bulunmayan dakika için fazladan iade yok", async () => {
+    const { h, deliver } = await paidMinute();
+    h.deps.charge = async () => { throw new Error("işlem gönderilmedi"); };
+    await expect(deliver()).rejects.toThrow("gönderilmedi");
+    h.deps.refund = vi.fn(async () => ({ ok: false, refunded: 0, originalMissing: true as const }));
+    expect((await open(h, { activeBilling: true })).body.ok).toBe(true);
+    expect(h.wallet.balance).toBe(85);
+    expect([...h.wallet.refunded]).toEqual([]);
+  });
+
+  it("durmaksızın konuşurken ikinci kesinti yarıda kalırsa ilk dakikanın 60 saniyesi korunur", async () => {
+    const h = harness();
+    const id = sessionIdOf(await open(h, { activeBilling: true }));
+    await connect(h, id);
+    const active = (sequence: number) => setRealtimeActivity(service, h.deps,
+      { userId: USER, body: { sessionId: id, sequence, active: true } });
+    await active(1);
+    h.clock.now += 60_000;
+    const debit = h.deps.charge;
+    h.deps.charge = async (...args) => {
+      await debit(...args);
+      throw new Error("bildirim kayboldu");
+    };
+    await expect(active(2)).rejects.toThrow("kayboldu");
+    expect((await end(h, id, "disconnected")).body).toMatchObject({ chargedMinutes: 1, seconds: 60 });
+    expect(h.wallet.balance).toBe(85);
+  });
+
+  it("teslim izninden sonra oynatım başlayan ikinci dakika korunur", async () => {
+    const { h, id, active, deliver } = await paidMinute();
+    expect((await deliver()).ok).toBe(true);
+    await active(3, true);
+    h.clock.now += 3_000;
+    await end(h, id, "disconnected");
+    await open(h, { activeBilling: true });
+    expect(spent(h.wallet)).toBe(30);
+    expect(h.deps.refund).not.toHaveBeenCalled();
   });
 });

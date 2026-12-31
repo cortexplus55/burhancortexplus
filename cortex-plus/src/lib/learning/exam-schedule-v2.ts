@@ -3,6 +3,7 @@
  * Legacy buildExamPlan stays for pdf_learning_v2 OFF.
  */
 
+import { fitStudySlots, studySlots, type StudyAvailability, type StudySlot } from "./study-availability";
 import { officialExamOn, schoolBreakOn } from "@/lib/curriculum/calendar";
 import { PLAN_NODE_META, type PlanNodeKind } from "@/lib/learning/exam-prep-plan";
 import type { MeasuredLevel } from "@/lib/learning/diagnostic";
@@ -90,6 +91,7 @@ function groupTitle(subtopics: readonly string[]): string | undefined {
 }
 
 export type ScheduleBuildInput = {
+  availability?: StudyAvailability;
   daysToExam: number;
   dailyMinutes: number;
   /** ISO weekday 1=Mon .. 7=Sun */
@@ -133,6 +135,8 @@ export function prepDailyMinutes(stored: unknown): number {
 }
 
 export type ScheduleSession = {
+  startTime?: string;
+  outsideWindow?: true;
   dayIndex: number;
   calendarDate: string;
   topicId: string;
@@ -350,6 +354,9 @@ export type ScheduleFitOption =
   | "extend_days";
 
 export type ScheduleBuildResult = {
+  availability?: StudyAvailability;
+  slots?: StudySlot[];
+  unscheduledCount?: number;
   sessions: ScheduleSession[];
   availableMinutes: number;
   requiredMinutes: number;
@@ -569,13 +576,23 @@ function objectiveFor(topic: ScheduleTopicInput, role: ScheduleSessionRole): str
  *   tekrara (`PATH_REVIEW_LADDER_DAYS`), aylık ara kontrole ve finale; hiçbir hafta boş kalmaz.
  */
 export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildResult {
+  return buildSchedule(input);
+}
+
+function buildSchedule(input: ScheduleBuildInput, keep?: (session: ScheduleSession) => boolean): ScheduleBuildResult {
   const daily = Math.max(5, Math.min(480, Math.floor(input.dailyMinutes || 45)));
+  const now = input.fromDate ?? new Date();
   const studyDayDates = listStudyDayDates(
     input.daysToExam,
     input.studyDays,
-    input.fromDate,
+    now,
   );
-  const capacity = studyDayBudgets(studyDayDates, daily);
+  const slots = input.availability
+    ? studySlots(studyDayDates, prepStudyDays(input.studyDays), daily, input.availability, now,
+        (date, limit) => date !== studyDayDates.at(-1) && turkishHolidayOn(date)
+          ? Math.round(limit * HOLIDAY_LOAD_SHARE) : limit)
+    : undefined;
+  const capacity = slots?.map(slot => slot.minutes) ?? studyDayBudgets(studyDayDates, daily);
   const availableMinutes = capacity.reduce((sum, minutes) => sum + minutes, 0);
   const targetMode = targetPlanMode(input.targetScore);
   const masteryBar = masteryBarForTarget(input.targetScore);
@@ -591,7 +608,9 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
 
   const mockBuffer = Math.min(45, daily);
   let required = loads.reduce((s, x) => s + x.minutes, 0) + mockBuffer;
-  // Mock exam buffer on last day.
+  // Prova için son kısa tekrardan önce yer ayır.
+  const protectLastDay = loads.length > 0 && (studyDayDates.length >= 3 ||
+    (studyDayDates.length === 2 && required <= capacity[0]!));
   const kept = [...loads];
   const cutTopicIds: string[] = [];
   const optionsIfTight: ScheduleFitOption[] = [];
@@ -628,7 +647,7 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
 
   // Taban süreye rağmen sığmıyorsa gerçekten süre yetmiyor — yine de kapsam
   // daraltılmaz, durum olduğu gibi bildirilir.
-  const fits = required <= availableMinutes;
+  let fits = required <= availableMinutes;
   const sessions: ScheduleSession[] = [];
   let sortOrder = 0;
 
@@ -637,16 +656,21 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
   const lastIdx = studyDayDates.length - 1;
   /**
    * Kısa ya da bir-iki çalışma günlük plan: konular günlere yükleriyle paylaştırılır. Bir ya da iki
-   * çalışma günü varsa son gün de yeni konu alır (sınav yarın ya da öbür gün; başka gün yok). Eskiden
+   * çalışma gününe ancak sığıyorsa son gün de yeni konu alır (sınav yarın ya da öbür gün; başka gün yok). Eskiden
    * son gün yalnız denemeye kalıyordu: iki günlük vize planında sekiz konunun yedisi bugüne yığıldı,
    * yarın sınavı olan planda bütün dersler "tekrar"a çevriliyordu.
    */
   const compact = planMode === "short" || studyDayDates.length < 3;
-  const learnLimit = compact
-    ? studyDayDates.length >= 3
-      ? lastIdx
-      : studyDayDates.length
-    : Math.max(0, lastIdx);
+  const learnLimit = compact && !protectLastDay ? studyDayDates.length : Math.max(0, lastIdx);
+  const mockDay = protectLastDay ? lastIdx - 1 : lastIdx;
+  // Ölçülmüş eksiğe, ardından öğrencinin zor bulduğu veya sınavda ağır basan konuya dön.
+  // Son kart turu konu blokları bittikten sonra gelir.
+  const finalTopic = protectLastDay ? (
+    kept.find(entry => entry.topic.measuredLevel === "weak") ??
+    kept.find(entry => entry.topic.selfHard) ??
+    kept.find(entry => entry.topic.examHeavy) ??
+    kept[kept.length - 1]
+  )?.topic : undefined;
   const learnsOnLastDay = learnLimit > lastIdx;
 
   const cite = (topic: ScheduleTopicInput, pages: number[] = topic.pageNumbers ?? []) =>
@@ -918,6 +942,10 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
     core.push({ learnDay, practiceDay: Math.max(practiceDay, learnDay) });
   }
 
+  // Prova gününün kalan payını isteğe bağlı ek testlerin doldurmasına izin verme.
+  const reservedForMock = protectLastDay ? Math.min(mockBuffer, Math.max(0, dayBudget[mockDay]!)) : 0;
+  dayBudget[mockDay] -= reservedForMock;
+
   // 2. geçiş — ağırlıklı konunun ek testleri ve her konunun tekrarı, kalan süreye.
   for (const [topicIndex, { topic, minutes }] of kept.entries()) {
     const { learnDay, practiceDay } = core[topicIndex]!;
@@ -942,13 +970,13 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
       if (!placed) break;
     }
 
-    // Reviews prefer later days but not only last if we need mock room.
+    // Son güne yalnız kısa tekrar konur.
     // Hedef kipi tekrar sayısını belirler: zirvede ağır konuya ikinci tur, barajda yalnız zayıf.
     const reviewGoal = reviewPassesForTarget(input.targetScore, topic);
     let reviewCursor = Math.max(learnDay + 1, 0);
     for (let pass = 0; pass < reviewGoal; pass += 1) {
       let placed = false;
-      for (let d = reviewCursor; d <= lastIdx; d += 1) {
+      for (let d = reviewCursor; d <= mockDay; d += 1) {
         if (d === lastIdx && dayBudget[d] < reviewM + 20) continue;
         if (place(d, topic, "review", reviewM)) {
           mark(topicIndex, 200 + pass);
@@ -1117,15 +1145,21 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
     }
   }
 
-  // Last day: mock only (no new learn). Use a synthetic topic if needed.
+  // Tek günlük ya da iki güne ancak sığan yoğun programda bütün konular korunur.
+  dayBudget[mockDay] += reservedForMock;
   const mockTopic: ScheduleTopicInput = kept[0]?.topic ?? {
     id: "mock",
     title: "Genel deneme",
     pageNumbers: [],
   };
-  if (!place(lastIdx, mockTopic, "mock", Math.min(45, dayBudget[lastIdx] || daily))) {
-    // Son gün dersle dolduysa deneme yine kurulur: yolun sonu denemesiz kalmasın.
-    pushSession(lastIdx, mockTopic, "mock", Math.min(45, Math.max(20, Math.round(daily / 2))));
+  if (!place(mockDay, mockTopic, "mock", Math.min(45, dayBudget[mockDay] || daily))) {
+    pushSession(mockDay, mockTopic, "mock", Math.min(45, Math.max(20, Math.round(daily / 2))));
+  }
+  if (finalTopic) {
+    // Şablondaki hazırlık geneli son kartlar. Dersin alt kaynaklarını bütün hazırlığa bağlama.
+    const cards = pushSession(lastIdx, finalTopic, "review", Math.min(15, daily), null, null, { kind: "flashcards" });
+    delete cards.unitSources;
+    cards.sourceLabel = null;
   }
 
   // Ensure we never left a learn on last day (one- or two-study-day plans excepted: no other day).
@@ -1147,6 +1181,12 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
     sessions.filter((session) => !session.checkpoint),
     studyDayDates,
   );
+  // Bitmiş oturumlar yeniden planlanırken boş saatleri tüketmemeli.
+  const unscheduledCount = slots ? fitStudySlots(keep ? sessions.filter(keep) : sessions, slots) : 0;
+  if (unscheduledCount) {
+    fits = false;
+    if (!optionsIfTight.length) optionsIfTight.push("increase_daily_time", "prioritize_topics");
+  }
   // Resmî tatile düşen oturum işaretlenir (takvimde "Resmî Tatil (Esnek Gün)" rozeti).
   for (const session of sessions) {
     const holiday = turkishHolidayOn(session.calendarDate);
@@ -1158,7 +1198,7 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
     if (officialExam) session.officialExam = officialExam;
   }
 
-  // Yolun sırası konu konu (dersler, testler, tekrar), en sonda deneme. İki geçiş oturumları
+  // Yolun sırası konu konu (dersler, testler, tekrar), ardından deneme ve son kısa tekrar. İki geçiş oturumları
   // karışık sırayla üretti; sıra numarası burada konu sırasına göre yeniden verilir.
   sessions.sort(
     (a, b) =>
@@ -1185,6 +1225,7 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
   // Tekrarlar sonraki günlere düşebilir; listedeki sıra öğretim sırasıdır.
   return {
     sessions,
+    ...(slots ? { availability: input.availability, slots, unscheduledCount } : {}),
     availableMinutes,
     requiredMinutes: required,
     fits,
@@ -1192,7 +1233,9 @@ export function buildExamScheduleV2(input: ScheduleBuildInput): ScheduleBuildRes
     optionsIfTight: fits ? [] : optionsIfTight,
     orderedTopicIds: kept.map((k) => k.topic.id),
     studyDayDates,
-    summary,
+    summary: unscheduledCount
+      ? `Planın ${kept.length} konu · ${unscheduledCount} adım boş saatlerine sığmadı. Süreyi veya çalışma günlerini değiştir.`
+      : summary,
     targetMode,
     masteryBar,
     ...(input.checkpoints?.length ? { checkpoints: [...input.checkpoints] } : {}),
@@ -1310,6 +1353,7 @@ export type ScheduleGrowth = "redistribute" | "replan";
  */
 export function redistributeRemainingSchedule(input: {
   previous: ScheduleBuildResult;
+  availability?: StudyAvailability | null;
   completed: CompletedSessionRef[];
   fromDate?: Date;
   dailyMinutes: number;
@@ -1334,6 +1378,7 @@ export function redistributeRemainingSchedule(input: {
     kurulum her zaman bir deneme koyduğundan yola ikinci "Yazılı deneme" giriyordu.
   */
   const mockDone = input.completed.some((c) => c.kind === "written_exam");
+  const finalCardsDone = input.completed.some(c => c.kind === "flashcards");
   // 29 Kasım 2026 canlı denetim: notlanan deneme takvimi zorla yeniden kuruyor; uyarlamalı ekleme sırayı kaydırdığı için
   // bitmiş ders/test/D-Y adımları sıra eşleşmesini tutturamıyor, "kalan iş" sayılıp YENİ adım olarak geri geliyordu
   // (konu hâkimiyeti 98 → 69). Bitmiş düğüm kendi kimliğiyle de tanınır.
@@ -1342,6 +1387,7 @@ export function redistributeRemainingSchedule(input: {
   );
   const sessionDone = (session: ScheduleSession) =>
     (mockDone && session.role === "mock") ||
+    (finalCardsDone && session.kind === "flashcards") ||
     completedIdentities.has(sessionIdentityKey(session)) ||
     completedKeys.has(
       `${session.calendarDate}:${session.sortOrder}:${session.kind}`,
@@ -1378,7 +1424,9 @@ export function redistributeRemainingSchedule(input: {
   };
   const remainingTopicIds = new Set(
     input.previous.sessions
-      .filter((session) => !sessionDone(session) && stillPending(session))
+      // Son kart turu hazırlığın bütününe ait. Denemeden sonra tek başına
+      // bekleyen bu adım, bitmiş bir konuyu yeni iş gibi açamaz.
+      .filter((session) => session.kind !== "flashcards" && !sessionDone(session) && stillPending(session))
       .map((s) => s.topicId),
   );
   const topics = input.topics
@@ -1388,7 +1436,13 @@ export function redistributeRemainingSchedule(input: {
   const checkpoints = (input.previous.checkpoints ?? []).filter(
     (checkpoint) => !keptCompleted.some((session) => session.checkpointDate === checkpoint.date),
   );
-  const rebuilt = buildExamScheduleV2({
+  const doneTopicRoles = new Set([...keptCompleted.map(sessionIdentityKey), ...completedIdentities]);
+  const remaining = (s: ScheduleSession) => !doneTopicRoles.has(sessionIdentityKey(s))
+    && !(mockDone && s.role === "mock") && !(finalCardsDone && s.kind === "flashcards");
+  const keep = new Set<ScheduleSession>();
+  const availability = input.availability === undefined ? input.previous.availability : input.availability;
+  const rebuilt = buildSchedule({
+    availability: availability ?? undefined,
     daysToExam: input.daysToExam,
     dailyMinutes: input.dailyMinutes,
     studyDays: input.studyDays,
@@ -1396,6 +1450,10 @@ export function redistributeRemainingSchedule(input: {
     fromDate: input.fromDate,
     targetScore: input.targetScore,
     checkpoints,
+  }, s => {
+    if (!remaining(s) || !allowedAsNew(s)) return false;
+    keep.add(s);
+    return true;
   });
   const completedMaxSort = keptCompleted.reduce(
     (m, s) => Math.max(m, s.sortOrder),
@@ -1420,13 +1478,10 @@ export function redistributeRemainingSchedule(input: {
   // ertesi günkü tekrarı bitti diye konunun 45 gün sonraki tekrarı, ilk aylık kontrol bitti diye
   // sonrakiler düşmesin.
   // Konunun ikinci/üçüncü testi varyantıyla ayrı iş: birinci test bitti diye ikincisi plandan düşmez.
-  const doneKey = sessionIdentityKey;
-  const doneTopicRoles = new Set([...keptCompleted.map(doneKey), ...completedIdentities]);
   const merged = [
     ...keptCompleted,
     ...rebuilt.sessions
-      .filter((s) => !doneTopicRoles.has(doneKey(s)) && !(mockDone && s.role === "mock"))
-      .filter(allowedAsNew)
+      .filter(s => availability ? keep.has(s) : remaining(s) && allowedAsNew(s))
       .map((s, i) => ({
         ...s,
         sortOrder: completedMaxSort + 1 + i,
@@ -1458,6 +1513,8 @@ export function scheduleSessionsToNodeDrafts(sessions: ScheduleSession[]) {
     const titled =
       s.checkpoint
         ? `Ara Deneme / Kontrol · ${s.checkpoint}`
+        : s.kind === "flashcards"
+          ? `${PLAN_NODE_META.flashcards.title} · Tüm konular`
         : s.role === "mock"
           ? `${label} · Tüm konular`
           : `${s.topicTitle} · ${label}`;
@@ -1474,6 +1531,8 @@ export function scheduleSessionsToNodeDrafts(sessions: ScheduleSession[]) {
         durationMinutes: s.durationMinutes,
         role: s.role,
         calendarDate: s.calendarDate,
+        ...(s.startTime ? { startTime: s.startTime } : {}),
+        ...(s.outsideWindow ? { outsideWindow: true } : {}),
         ...(s.lessonPart && s.lessonParts ? { lessonPart: s.lessonPart, lessonParts: s.lessonParts } : {}),
         ...(s.unitTitle ? { unitTitle: s.unitTitle } : {}),
         // Ana ünite (Faz 10): dersin alt başlıkları ve belge başına kaynağı.

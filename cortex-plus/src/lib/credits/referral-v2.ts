@@ -12,16 +12,18 @@ import { isFeatureEnabled } from "@/lib/admin/feature-flags";
 
 export type ReferralOutcome = { status: string };
 
-/** Davetlinin cihazı davet edenin daha önce kullandığı cihaz mı (aynı kişi iki hesap). Tablo yoksa `false`. */
-async function sameDeviceAsInviter(service: SupabaseClient, inviteeId: string, deviceHash: string): Promise<boolean> {
+/** Davetlinin cihazı davet edenin daha önce kullandığı cihaz mı (aynı kişi iki hesap). Doğrulama yapılamazsa ödülü ertele. */
+async function sameDeviceAsInviter(service: SupabaseClient, inviteeId: string, deviceHash: string): Promise<boolean | null> {
   try {
-    const { data: profile } = await service.from("profiles").select("referred_by").eq("id", inviteeId).maybeSingle();
+    const { data: profile, error: profileError } = await service.from("profiles").select("referred_by").eq("id", inviteeId).maybeSingle();
+    if (profileError || !profile) return null;
     const inviter = (profile as { referred_by?: string | null } | null)?.referred_by;
-    if (!inviter) return false;
-    const { data } = await service.from("device_rewards").select("user_id").eq("device_hash", deviceHash).eq("user_id", inviter).limit(1);
-    return (data ?? []).length > 0;
+    if (!inviter) return null;
+    const { data, error } = await service.from("device_rewards").select("user_id").eq("device_hash", deviceHash).eq("user_id", inviter).limit(1);
+    if (error || !Array.isArray(data)) return null;
+    return data.length > 0;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -32,7 +34,8 @@ export async function awardReferralLesson(
 ): Promise<ReferralOutcome> {
   try {
     if (!(await rewardGatesActive(service, input.inviteeId, "referral"))) return { status: "flag_off" };
-    const { data: auth } = await service.auth.admin.getUserById(input.inviteeId);
+    const { data: auth, error: authError } = await service.auth.admin.getUserById(input.inviteeId);
+    if (authError || !auth?.user) return { status: "unavailable" };
     const decision = await rewardDecision(service, {
       userId: input.inviteeId,
       kind: "referral",
@@ -40,10 +43,28 @@ export async function awardReferralLesson(
       appMetadata: (auth?.user?.app_metadata ?? null) as Record<string, unknown> | null,
     });
     if (!decision.allowed) return { status: decision.reason };
-    if (input.deviceHash && (await sameDeviceAsInviter(service, input.inviteeId, input.deviceHash))) return { status: "same_device" };
+    if (!input.deviceHash) return { status: "no_device" };
+    const shared = await sameDeviceAsInviter(service, input.inviteeId, input.deviceHash);
+    if (shared === null) return { status: "unavailable" };
+    if (shared) return { status: "same_device" };
     const { data, error } = await service.rpc("grant_referral_v2_lesson", { p_invitee: input.inviteeId, p_amount: REFERRAL_V2.lessonEach });
     if (error) return { status: "unavailable" };
-    return { status: String((data as { status?: string } | null)?.status ?? "unknown") };
+    const status = String((data as { status?: string } | null)?.status ?? "unknown");
+    // Ödeme önce geldiyse, doğrulanmış dersin ardından birikmiş siparişi dene.
+    // Ödül ayrı bir işlemdir. Ağ hatasında ilk ders ödülünü geri alma.
+    if (status === "granted" || status === "already") {
+      try {
+        const { error: retryError } = await service.rpc("resume_referral_v2_payment", {
+          p_invitee: input.inviteeId,
+          p_amount: REFERRAL_V2.firstPayment,
+          p_monthly_cap: REFERRAL_V2.monthlyPaidCap,
+        });
+        if (retryError) console.warn("referral_payment_pending");
+      } catch {
+        console.warn("referral_payment_pending");
+      }
+    }
+    return { status };
   } catch {
     return { status: "error" };
   }
@@ -62,7 +83,8 @@ export async function awardReferralPayment(
     if (input.testPayment) return { status: "test_payment" };
     if (!(await isFeatureEnabled(service, REFERRAL_V2_FLAG, input.inviteeId).catch(() => false))) return { status: "flag_off" };
     if (input.payerId && input.payerId !== input.inviteeId) {
-      const { data: profile } = await service.from("profiles").select("referred_by").eq("id", input.inviteeId).maybeSingle();
+      const { data: profile, error: profileError } = await service.from("profiles").select("referred_by").eq("id", input.inviteeId).maybeSingle();
+      if (profileError || !profile) return { status: "unavailable" };
       if ((profile as { referred_by?: string | null } | null)?.referred_by === input.payerId) return { status: "inviter_paid" };
     }
     const { data, error } = await service.rpc("grant_referral_v2_payment", {
@@ -75,6 +97,21 @@ export async function awardReferralPayment(
     return { status: String((data as { status?: string } | null)?.status ?? "unknown") };
   } catch {
     return { status: "error" };
+  }
+}
+
+/** Kesinleşmiş fişin tekrarı yalnız teslim sırasında kuyruğa alınan daveti
+ * sürdürür. Sipariş sahibi, pilot ve cihaz kuralları veritabanında denetlenir. */
+export async function resumeReferralOrder(service: SupabaseClient, orderId: string): Promise<void> {
+  try {
+    const { error } = await service.rpc("resume_referral_v2_order", {
+      p_order: orderId,
+      p_amount: REFERRAL_V2.firstPayment,
+      p_monthly_cap: REFERRAL_V2.monthlyPaidCap,
+    });
+    if (error) console.warn("referral_payment_pending");
+  } catch {
+    console.warn("referral_payment_pending");
   }
 }
 

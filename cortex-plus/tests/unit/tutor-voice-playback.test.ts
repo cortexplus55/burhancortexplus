@@ -146,3 +146,15 @@ describe("öğretmen yanıtını dinleme", () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
 });
+
+it("K029 • ücret gösterilen inceleme kaydını tek ses isteğiyle okur, yeniden dinleyince belleği kullanır", async () => {
+  request.mockResolvedValueOnce(clips("tek"));
+  playTutorVoice("ilk|son", { ...events(), singleRequest:true });
+  await tick();
+  expect(request).toHaveBeenCalledOnce();
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ text:"ilk|son" });
+  player.onended!();
+  playTutorVoice("ilk|son", { ...events(), singleRequest:true });
+  expect(request).toHaveBeenCalledOnce();
+  expect(player.played).toEqual(["tek","tek"]);
+});

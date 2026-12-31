@@ -1,3 +1,4 @@
+import { englishOpening } from "./lesson-recommendation";
 import { requestsSkip } from "../learning/turn-intent";
 
 // A cue changes how the tutor helps, never the truth of a claim. History stays
@@ -74,7 +75,37 @@ function lastChoice(prior: string[], yes: RegExp, no: RegExp) {
   return undefined;
 }
 
+// Yalnız öğrencinin kendisi için bildirdiği düzeyi tanı. Kaynak, sınıf adı
+// veya öğretmenin tahmini öğrencinin düzeyi yerine geçmez.
+const level = /\b(?:(?:[1-9]|1[0-2]) sinif(?:tayim| ogrencisiyim)|(?:baslangic|orta|ileri|[abc][12]) (?:seviyesindeyim|duzeyindeyim))\b/u;
+const study = /^(?:hocam |ben )?(?:ders calis(?:mak istiyorum|alim|abilir miyiz)|bir seyler ogrenmek istiyorum|derse baslayalim)$/u;
+const setupQuestion = /^(?:peki |tamam )?(?:hangi (?:konu\w*|ders\w*|siniftasin|seviyedesin|duzeydesin)|ne calis\w*|kacinci siniftasin)\b/u;
+
+function lessonStart(text: string, recent: readonly Turn[], prior: string[], knownLevel: boolean) {
+  const rest = text.replace(level, "").trim();
+  if (definition.test(text) && (knownLevel || rest !== text || prior.some(t => level.test(t)))) return "answer";
+  const generic = study.test(rest);
+
+  // Bir sınama sorusunu veya başka bir konuşmayı başlangıca katma.
+  // Sadece kesintisiz öğrenci isteği → hazırlık sorusu çiftlerini say.
+  let answered = 0;
+  for (let answers = 1; answers <= 2; answers++) {
+    const teacher = recent.at(1 - 2 * answers);
+    const student = recent.at(-2 * answers);
+    if (teacher?.role !== "assistant" || typeof teacher.content !== "string" ||
+      !teacher.content.trimEnd().endsWith("?") || !setupQuestion.test(fold(teacher.content)) ||
+      student?.role !== "user" || typeof student.content !== "string") break;
+    if (study.test(fold(student.content).replace(level, "").trim())) answered = answers;
+  }
+  // Düzey tek başına konu belirtmez. Tekrarlanan genel istek sayacı sıfırlamaz.
+  if (answered === 2 || (answered === 1 && rest && !generic)) return "begin";
+  return generic || answered === 1 ? "goal" : null;
+}
+
 const guidance = {
+  goal: "Yalnızca hangi konuyu çalışmak istediğini sor. Düzey, sınav tarihi veya test isteme.",
+  answer: "İlk cümlede doğrudan yanıtla. Bilinen düzeye uygun tek örnek ver. Ek soru sorma, düzeyi yeniden isteme.",
+  begin: "Derse şimdi başla. Belirtilen konu ve düzeye uygun ilk adımı kısa bir örnekle öğret. Konu belirsiz kaldıysa bir hatırlama tekniğini örnekle göster. Yeni bilgi, düzey veya test isteme. Soru ekleme.",
   ack: "Öğrenci konuşmayı kapatıyor. Kısaca karşılık ver. Yeni soru, anlatım veya tahta ekleme.",
   skip: "Soruyu geçmek istiyor. Yanlış sayma, puan verme. Soruyu tekrarlama, çözüm verme. Kısaca onayla ve öğrenciye yeni soru yöneltme.",
   pause: "Ara vermek istiyor. Yalnızca kısa bir onay ver. Soru, ödev, tahta veya yeni anlatım ekleme.",
@@ -98,7 +129,7 @@ const guidance = {
 type Cue = keyof typeof guidance;
 export type DialogueTurn = { cue: Cue; instruction: string; offerNext?: true };
 
-export function readTeacherDialogue(message: string, history: readonly Turn[], medium: Medium = "text", currentTask = false): DialogueTurn | null {
+export function readTeacherDialogue(message: string, history: readonly Turn[], medium: Medium = "text", currentTask = false, knownLevel = false): DialogueTurn | null {
   // Sohbetin eklediği ders etiketi bir "Dur" veya "İpucu" isteğini gizlemesin.
   // Yalnızca niyeti okurken ayır. Mesaj, kaynak ve güvenlik denetiminde aynı kalır.
   const withoutLabel = (s: string) => s.replace(/^\[\p{L}[\p{L}\p{M} \-]{2,63}\] +/u, "");
@@ -118,6 +149,8 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   const boardChoice = choice(text, board, excludeBoard);
   const declineBoard = boardChoice === false;
   const onBoard = boardChoice === true;
+  const opening = currentTask || onBoard || oneStep ? null : englishOpening(request);
+  const start = currentTask || onBoard || oneStep ? null : opening ? "begin" : lessonStart(text, recent, prior, knownLevel);
   let cue: Cue;
   if (pause.test(text)) {
     // "Bir saniye" ölçülen sürenin cevabı da olabilir.
@@ -140,6 +173,7 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
   else if (hasContext && challenge.test(text)) cue = "recheck";
   else if (pronoun.test(text)) cue = "reference";
   else if (conflicts.test(text) && (hasContext || /\b(?:kaynak\w*|metin\w*|not\w*|belge\w*|kitap\w*)\b/u.test(text))) cue = "verify";
+  else if (start) cue = start === "goal" && noQuestions ? "begin" : start;
   else if (needsHelp || simplify.test(text) || replaceExample.test(text)) {
     if (!hasContext && (needsHelp || referent.test(text) || replaceExample.test(text))) cue = "missing";
     else cue = hasContext && (stuck.test(prior[0] ?? "") || help.test(prior[0] ?? "") || simplify.test(prior[0] ?? "")) ? "retry" : "simpler";
@@ -161,6 +195,7 @@ export function readTeacherDialogue(message: string, history: readonly Turn[], m
       : offerNext
         ? "Önce temel fikri ve nedenini açıkla. Tek somut örneğin ardından konunun içinden bir sonraki adımı öner."
         : guidance[cue],
+    cue === "begin" && opening ? opening.example + " Okul sınıfından dil düzeyi çıkarma." : "",
     cue === "hint" && misunderstanding.test(text) ? guidance.repair : "",
     cue === "hint" && onBoard && medium === "voice"
       ? "Tahta kartı destekleniyorsa ve kart hakkın varsa tahta kartında yalnız ipucunu göster. Çözümü ve sonucu gizle." : "",

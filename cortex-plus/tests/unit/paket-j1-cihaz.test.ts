@@ -124,7 +124,8 @@ describe("cihaz sınırı · göç canlı gibi çalışıyor", () => {
     await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
       CREATE SCHEMA auth;
       CREATE TABLE auth.users(id uuid PRIMARY KEY);
-      CREATE TABLE auth.sessions(id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE);
+      CREATE TABLE auth.sessions(id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, not_after timestamptz);
+      CREATE TABLE public.in_app_notifications(user_id uuid, kind text, title text, body text, action_url text, dedupe_key text UNIQUE);
       CREATE TABLE public.user_roles(user_id uuid NOT NULL, role text NOT NULL, revoked_at timestamptz);
       CREATE FUNCTION public.is_admin(uid uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
         SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = uid AND role = 'admin' AND revoked_at IS NULL)
@@ -134,8 +135,81 @@ describe("cihaz sınırı · göç canlı gibi çalışıyor", () => {
     }
     await db.query("INSERT INTO public.user_roles(user_id, role) VALUES ($1, 'admin')", [ADMIN]);
     await db.exec(read(MIGRATION));
+    await db.exec(read("supabase/migrations/20261228100000_student_devices.sql"));
   }, 30_000);
   afterAll(() => db.close());
+
+  it("öğrenci başka hesaba ve kendi oturumuna çıkış yaptıramaz, yalnız seçtiği diğer cihaz kapanır", async () => {
+    const a = session(ADMIN, 7), b = session(ADMIN, 8), other = session(PAIR, 8);
+    for (const id of [a,b,other]) {
+      const who = id === other ? PAIR : ADMIN;
+      await signIn(who,id);
+      await touch(who,id);
+    }
+    const list = async (user:string, id:string) => (await db.query<{handle:string; current_device:boolean}>(
+      "SELECT * FROM student_devices($1,$2)", [user,id])).rows;
+    const mine = await list(ADMIN,a);
+    expect(mine).toHaveLength(2);
+    await touch(ADMIN,b);
+    const notices = (await db.query("SELECT user_id,kind,action_url FROM public.in_app_notifications")).rows;
+    expect(notices).toEqual([{ user_id: ADMIN, kind:"account", action_url:"/ayarlar#hesap" }]);
+    expect(await list(ADMIN,other)).toEqual([]);
+    const run = async (handle:string, action:string) => (await db.query<{done:boolean}>(
+      "SELECT manage_student_device($1,$2,$3,$4) AS done",[ADMIN,a,handle,action])).rows[0]!.done;
+    expect(await run((await list(PAIR,other))[0]!.handle,"revoke")).toBe(false);
+    expect(await run(mine[0]!.handle,"revoke")).toBe(false);
+    expect(await run(mine[1]!.handle,"temporary")).toBe(false);
+    expect(await run(mine[0]!.handle,"temporary")).toBe(true);
+    const expiry = async () => (await db.query<{deadline:string}>(
+      "SELECT not_after::text AS deadline FROM auth.sessions WHERE id=$1",[a])).rows[0]!.deadline;
+    const deadline = await expiry();
+    expect(deadline).toBeTruthy();
+    expect(await run(mine[0]!.handle,"temporary")).toBe(true);
+    expect(await expiry()).toBe(deadline);
+    expect(await run(mine[1]!.handle,"revoke")).toBe(true);
+    expect(await run(mine[1]!.handle,"revoke")).toBe(false);
+    expect(await authSessions(ADMIN)).toEqual([a]);
+    expect(await authSessions(PAIR)).toEqual([other]);
+    expect(await touch(ADMIN,b)).toEqual({revoked:true});
+    await db.exec("TRUNCATE public.user_device_sessions, auth.sessions");
+  });
+
+  it("geçici oturum bitince yeni cihaz eski telefonu düşürmez, geri alma da süreyi uzatmaz", async () => {
+    const [phone, shared, next] = [session(PAIR, 4), session(PAIR, 5), session(PAIR, 6)];
+    await db.exec("BEGIN");
+    try {
+      for (const sid of [phone, shared]) {
+        await signIn(PAIR, sid);
+        await touch(PAIR, sid);
+      }
+      await age(phone, 120);
+      const handle = (await db.query<{handle:string}>(
+        "SELECT handle FROM student_devices($1,$2) WHERE current_device", [PAIR,shared])).rows[0]!.handle;
+      const managed = await db.query<{done:boolean}>(
+        "SELECT manage_student_device($1,$2,$3,'temporary') AS done", [PAIR,shared,handle]);
+      expect(managed.rows[0]!.done).toBe(true);
+      await db.query("UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id=$1", [shared]);
+      expect(await touch(PAIR, shared)).toEqual({ revoked: true });
+      await signIn(PAIR, next);
+      expect(await touch(PAIR, next)).toEqual({ revoked: false, dropped: 0 });
+      expect(await devices(PAIR)).toEqual([
+        { session_id: phone, revoked: false }, { session_id: next, revoked: false },
+      ]);
+      expect(await authSessions(PAIR)).toEqual([phone, shared, next]);
+      expect(await touch(PAIR, shared)).toEqual({ revoked: true });
+      const rollback = read("supabase/rollback/20261217_bekleyen_gocler_geri_al.sql")
+        .split("-- ── 19) 20261228100000_student_devices")[1]!.split("-- ── 18)")[0]!;
+      await db.exec(rollback);
+      const grants = await db.query<{active:boolean;manage:boolean}>(`
+        SELECT has_function_privilege('service_role','public.touch_device_session(uuid,uuid,text)','EXECUTE') AS active,
+          has_function_privilege('service_role','public.manage_student_device(uuid,uuid,uuid,text)','EXECUTE') AS manage`);
+      expect(grants.rows[0]).toEqual({active:true,manage:false});
+      expect(await touch(PAIR, shared)).toEqual({ revoked: true });
+      expect(await touch(PAIR, phone)).toEqual({ revoked: false, dropped: 0 });
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
 
   it("üçüncü cihaz: en uzun süredir görünmeyen düşer, Supabase oturumu silinir; yeni ve son görülen kalır", async () => {
     const [a, b, c] = [session(STUDENT, 1), session(STUDENT, 2), session(STUDENT, 3)];

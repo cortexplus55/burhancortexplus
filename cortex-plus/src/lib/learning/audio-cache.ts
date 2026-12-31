@@ -1,13 +1,13 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { createServiceClient } from "@/lib/supabase/server";
-import { audioHash, legacyAudioHash, synthesizeLine, type SpeechStyle } from "@/lib/ai/speech";
+import { audioHash, legacyAudioHash, type SpeechStyle } from "@/lib/ai/speech";
+import { meteredLine } from "./metered-line";
 import { PODCAST_TTS_CONCURRENCY, mapWithConcurrency } from "@/lib/learning/podcast-formats";
 import type { SpeakerId } from "@/lib/learning/podcast-script";
 import { tutorSpeechCreditsV2 } from "@/lib/credits/config";
 import {
   commitCredits,
-  recordUsage,
   refundCredits,
   reserveCredits,
 } from "@/lib/credits/service";
@@ -29,8 +29,11 @@ const SIGNED_URL_SECONDS = 60 * 60;
 const SYNTH_RETRY_MS = [400, 1200];
 
 /** `fn` null dönerse ya da fırlatırsa bekleyip yeniden dener; hepsi düşerse null. */
-async function retrying<T>(fn: () => Promise<T | null>, delays: number[]): Promise<T | null> {
+async function retrying<T>(
+  fn: () => Promise<T | null>, delays: number[], stopped?: () => boolean,
+): Promise<T | null> {
   for (let attempt = 0; ; attempt += 1) {
+    if (stopped?.()) return null;
     try {
       const out = await fn();
       if (out) return out;
@@ -38,7 +41,7 @@ async function retrying<T>(fn: () => Promise<T | null>, delays: number[]): Promi
       // Ağ hatası da bir deneme sayılır.
     }
     const delay = delays[attempt];
-    if (delay === undefined) return null;
+    if (delay === undefined || stopped?.()) return null;
     await new Promise((resolve) => setTimeout(resolve, delay));
   }
 }
@@ -97,6 +100,45 @@ export async function countNewAudioChars(
 }
 
 type CacheEntry = { path: string; durationMs: number };
+
+// İki oynatıcı aynı sunucu sürecinde aynı önbellek boşluğunu görürse model,
+// gider kaydı ve depolama ortaktır. İmzalı adres ve oynatım her istek için ayrıdır.
+// Kuyrukta henüz başlamamış satırları da tut: iki oynatıcı farklı sıralarda ilerleyebilir.
+const MAX_PENDING_INCLUDED_LINES = 2048;
+type PendingLine = { references: number; listeners: Set<() => boolean>; work?: Promise<CacheEntry> };
+const pendingIncluded = new Map<string, PendingLine>();
+
+function joinIncludedLine(key: string, stopped?: () => boolean) {
+  const existing = pendingIncluded.get(key);
+  // Kapasite dolunca yeni satır normal yoldan işlenir. Devam eden iş silinmez.
+  if (!existing && pendingIncluded.size >= MAX_PENDING_INCLUDED_LINES) return null;
+  const slot: PendingLine = existing ?? { references: 0, listeners: new Set() };
+  const listening = () => !stopped?.();
+  slot.listeners.add(listening);
+  if (!existing) pendingIncluded.set(key, slot);
+  slot.references++;
+  const release = () => {
+    if (--slot.references === 0) pendingIncluded.delete(key);
+  };
+  return {
+    run(produce: () => Promise<CacheEntry>) {
+      if (!slot.work) {
+        // Bir akış erken kapanırsa başka şeritlerdeki üretimler bitene kadar kayıtları koru.
+        slot.references++;
+        slot.work = Promise.resolve().then(produce).finally(release);
+      }
+      return slot.work;
+    },
+    stopped: () => {
+      for (const active of slot.listeners) if (active()) return false;
+      return true;
+    },
+    release() {
+      slot.listeners.delete(listening);
+      release();
+    },
+  };
+}
 
 /**
  * Bölümün sesi nereden gelecek (10 Aralık 2026, L-0, ses modeli geçişi):
@@ -176,6 +218,9 @@ export function audioIdempotencyKey(
  * çevirebilir. Dışarıya açık olan tek yol `synthesizeCharged`.
  */
 type AudioProgress = {
+  /** Sunucuda doğrulanmış üst işlem, yalnız maliyet atfı. Oynatıcıyı ve cüzdanı etkilemez. */
+  includedReceipt?: string;
+  includedOperation?: string;
   /** Bir satırın sesi hazır olur olmaz. Oynatıcı ilk satırdan başlar. */
   onTrack?: (index: number, track: AudioTrack) => void;
   /** Aynı ses başka bir istekte üretiliyorsa (işlem sürüyor) en çok bu kadar beklenir. */
@@ -184,6 +229,8 @@ type AudioProgress = {
   usageCode?: "TTS_SYNTHESIZE" | "SHARED_CONTENT_MEDIA";
   /** Beklerken önbelleğe bakma aralığı. */
   inFlightPollMs?: number;
+  /** Yalnız sahibinin kayıtlı yayını için. Başlayan sentezi önbelleğe al, sahipsiz sırayı sürdürme. */
+  playback?: { from: number; end: number; stopped: () => boolean };
 };
 
 /** Beş dakikalık diyaloğun sesi canlıda 14-60 sn sürüyor; rota sınırı 300 sn. */
@@ -210,7 +257,8 @@ async function ensureAudio(
    * sisirmek marj hesabini yanlis gosterirdi.
    */
   userId?: string,
-  options?: AudioProgress,
+  options?: AudioProgress & { included?: boolean },
+  reservationId?: string | null,
 ): Promise<AudioTrack[] | null> {
   if (!lines.length) return null;
 
@@ -220,10 +268,15 @@ async function ensureAudio(
   } catch {
     return null;
   }
-  const { hashes, cache, legacyPaid } = plan;
+  // Eski ve yeni sesleri karıştırmamak için bütün kaydın planı önce okunur.
+  // Tam önbellek isabetinde tek istekte bütün arşiv döner.
+  const playback = options?.included && !reservationId ? options.playback : undefined;
+  const { cache, legacyPaid } = plan;
+  const hashes = playback && plan.kind === "partial" ? plan.hashes.slice(0, playback.end) : plan.hashes;
+  if (playback?.stopped()) return null;
   const unique = [...new Set(hashes)];
 
-  const missing = lines
+  const missing = lines.slice(0, hashes.length)
     .map((line, i) => ({ line, hash: hashes[i] }))
     .filter((item, i, all) => {
       if (cache.has(item.hash)) return false;
@@ -233,7 +286,9 @@ async function ensureAudio(
 
   const emitted = new Set<number>();
   const emit = async (index: number) => {
-    if (!options?.onTrack || emitted.has(index)) return;
+    if (!options?.onTrack || emitted.has(index) || playback?.stopped()) return;
+    // Arşiv hazırsa aşağıdaki tek toplu imza yeter. Önceki parçaların imzalarını tek tek yenileme.
+    if (playback && (plan.kind !== "partial" || index < playback.from)) return;
     const entry = cache.get(hashes[index] ?? "");
     if (!entry) return;
     const url = await signPath(service, entry.path);
@@ -242,17 +297,31 @@ async function ensureAudio(
     options.onTrack(index, { url, durationMs: entry.durationMs });
   };
 
-  for (let index = 0; index < lines.length; index += 1) {
-    if (cache.has(hashes[index] ?? "")) await emit(index);
-  }
+  const joined = missing.map(({ hash }) =>
+    options?.included && userId && !reservationId && !legacyPaid.has(hash)
+      ? joinIncludedLine(`${userId}:${options.usageCode ?? "TTS_SYNTHESIZE"}:${hash}`, playback?.stopped)
+      : null,
+  );
+  try {
+    for (let index = playback?.from ?? 0; index < hashes.length; index += 1) {
+      if (cache.has(hashes[index] ?? "")) await emit(index);
+    }
 
-  // Satırlar sırayla beklenmez: aynı anda PODCAST_TTS_CONCURRENCY (6) ses üretilir.
-  // Biten satır, bekleyenlerin tamamını beklemeden oynatıcıya yazılır.
-  if (missing.length) {
-    try {
-      await mapWithConcurrency(missing, PODCAST_TTS_CONCURRENCY, async (job) => {
+    // Biten satır, bekleyenlerin tamamını beklemeden kendi oynatıcısına yazılır.
+    if (missing.length) {
+      const parent = options?.included ? options.includedReceipt : undefined;
+      const operation = reservationId || parent || options?.includedOperation || randomUUID();
+      const produce = async (job: (typeof missing)[number], stopped?: () => boolean): Promise<CacheEntry> => {
         // Sağlayıcı bir satırda takılırsa satır üç kez denenir (19 Ekim 2026). Yükleme de bir kez daha.
-        const result = await retrying(() => synthesizeLine(job.line.text, job.line.speaker, job.line.style), SYNTH_RETRY_MS);
+        const legacy = legacyPaid.has(job.hash);
+        const actionCode = legacy ? "TTS_MIGRATION" : options?.usageCode ?? "TTS_SYNTHESIZE";
+        const speak = meteredLine(service, {
+          userId, actionCode, reservationId: legacy ? null : reservationId ?? parent,
+          operation: legacy ? randomUUID() : operation,
+          basis: legacy ? "technical" : actionCode === "SHARED_CONTENT_MEDIA" ? "preparation"
+            : reservationId ? "reservation" : "included",
+        });
+        const result = await retrying(() => speak(job.line.text, job.line.speaker, job.line.style), SYNTH_RETRY_MS, stopped);
         if (!result) throw new Error("speech_failed");
         const path = `${job.hash.slice(0, 2)}/${job.hash}.${result.format.ext}`;
         const upload = () =>
@@ -272,22 +341,25 @@ async function ensureAudio(
           { onConflict: "hash" },
         );
         if (writeError) throw new Error("cache_write_failed");
-        cache.set(job.hash, { path, durationMs: result.durationMs });
-        if (userId) {
-          const actionCode = legacyPaid.has(job.hash) ? "TTS_MIGRATION" : options?.usageCode ?? "TTS_SYNTHESIZE";
-          for (const row of result.usage) {
-            void recordUsage(service, { userId, actionCode, model: row.model, tokensIn: row.tokensIn, tokensOut: row.tokensOut });
-          }
-        }
-        for (let index = 0; index < lines.length; index += 1) {
+        return { path, durationMs: result.durationMs };
+      };
+      await mapWithConcurrency(missing, PODCAST_TTS_CONCURRENCY, async (job, jobIndex) => {
+        if (playback?.stopped()) return;
+        const slot = joined[jobIndex];
+        // Tek oynatıcının kapanması diğerinin yeniden denemesini engellemez.
+        cache.set(job.hash, await (slot ? slot.run(() => produce(job, slot.stopped)) : produce(job, playback?.stopped)));
+        for (let index = playback?.from ?? 0; index < hashes.length; index += 1) {
           if (hashes[index] === job.hash) await emit(index);
         }
       });
-    } catch {
-      return null;
     }
+  } catch {
+    return null;
+  } finally {
+    for (const slot of joined) slot?.release();
   }
 
+  if (playback?.stopped()) return null;
   const resolved = hashes.map((hash) => cache.get(hash));
   if (resolved.some((entry) => !entry || !Number.isFinite(entry.durationMs) || entry.durationMs <= 0)) return null;
 
@@ -425,7 +497,7 @@ export async function synthesizeCharged(
 
   let tracks: AudioTrack[] | null;
   try {
-    tracks = await ensureAudio(service, lines, userId, options);
+    tracks = await ensureAudio(service, lines, userId, options, reservationId);
   } catch {
     // Network exceptions must release the same reservation as ordinary failures.
     tracks = null;
@@ -453,7 +525,7 @@ export async function synthesizeIncluded(
 ): Promise<ChargedAudio> {
   let tracks: AudioTrack[] | null;
   try {
-    tracks = await ensureAudio(service, lines, userId, options);
+    tracks = await ensureAudio(service, lines, userId, { ...options, included: true });
   } catch {
     tracks = null;
   }
@@ -551,7 +623,7 @@ export async function synthesizeShared(
 ): Promise<ChargedAudio> {
   let tracks: AudioTrack[] | null;
   try {
-    tracks = await ensureAudio(service, lines, userId, { ...options, usageCode: "SHARED_CONTENT_MEDIA" });
+    tracks = await ensureAudio(service, lines, userId, { ...options, included: true, usageCode: "SHARED_CONTENT_MEDIA" });
   } catch {
     tracks = null;
   }

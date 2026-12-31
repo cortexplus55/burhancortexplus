@@ -76,8 +76,8 @@ async function read(label: string, failed: string[], truncated: string[], run: (
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const num = (value: unknown) => {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return NaN;
+  return Number(value);
 };
 
 export async function loadVoiceCockpit(service: SupabaseClient, now: Date = new Date()): Promise<LoadedVoiceCockpit> {
@@ -146,7 +146,7 @@ export async function loadVoiceCockpit(service: SupabaseClient, now: Date = new 
   const reservations: VoiceReservation[] | null = reservationRows
     ? reservationRows.map((row) => ({ userId: text(row.user_id), key: text(row.idempotency_key), status: text(row.status), at: text(row.created_at) }))
     : null;
-  const usage: VoiceUsage[] | null = usageRows
+  const usage: VoiceUsage[] | null = usageRows && !truncated.includes("sesli ders gider satırları")
     ? usageRows.map((row) => ({
         model: text(row.model),
         tokensIn: num(row.tokens_in),

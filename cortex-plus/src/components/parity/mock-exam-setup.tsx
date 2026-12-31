@@ -1,7 +1,7 @@
 "use client";
 
 import { studioScreen } from "@/lib/studio-screen";
-import { dropRunningJob, trackRunningJob } from "@/lib/learning/running-jobs";
+import { useRunningJobs } from "@/components/learning/use-running-jobs";
 import { estimateLabel } from "@/lib/credits/config";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -47,6 +47,7 @@ const PRESET_MINUTES = { short: 20, standard: 40 } as const;
 /** "Kendi sınavım" (30 Ekim 2026, Paket I #4): öğrenci gerçek sınavın soru sayısını girer; süre önerisi soru başı 2 dk. */
 type LengthChoice = "short" | "standard" | "real" | "custom";
 const CUSTOM_MINUTES_PER_QUESTION = 2;
+const REFUND_PENDING = "Önceki denemenin kredi iadesi doğrulanıyor. Doğrulanana kadar yeni kredi alınmayacak.";
 
 type Topic = {
   id: string;
@@ -60,6 +61,7 @@ type Topic = {
 export function MockExamSetup({
   prepId,
   topics,
+  shortTopicIds = null,
   formatSummary,
   realMinutes = null,
   realQuestionCount = null,
@@ -70,6 +72,7 @@ export function MockExamSetup({
 }: {
   prepId: string;
   topics: Topic[];
+  shortTopicIds?: string[] | null;
   formatSummary: string | null;
   /** Belgedeki sınav biçiminin süresi ("Gerçek sınav biçimi"). */
   realMinutes?: number | null;
@@ -83,6 +86,7 @@ export function MockExamSetup({
   uploadHref?: string | null;
   isAdmin: boolean;
 }) {
+  const { dropRunningJob, trackRunningJob } = useRunningJobs();
   const router = useRouter();
   const [scope, setScope] = useState<"all" | "topics">("all");
   const [twin, setTwinState] = useState(Boolean(initialTwin && pastQuestions));
@@ -95,6 +99,7 @@ export function MockExamSetup({
   const [retryJobId, setRetryJobId] = useState<string | null>(null);
   const [retryResumeId, setRetryResumeId] = useState<string | null>(null);
   const [barOnly, setBarOnly] = useState(false);
+  const [refundPending, setRefundPending] = useState(false);
   const bodyRef = useRef<Record<string, unknown> | null>(null);
   /** Süren kurulumun kimlikleri (29 Ekim 2026): tarayıcıya da yazılır, yenilemede yoklama sürer. */
   const runRef = useRef<StoredMockRun | null>(null);
@@ -138,8 +143,14 @@ export function MockExamSetup({
     : "Değerlendirme dahildir.";
 
   // Önizleme üretimin okuduğu fonksiyondan, seçilen uzunluk ve kapsamla (Paket A): gösterilen dağılım teslim edilir.
+  const shortSet = shortTopicIds === null ? null : new Set(shortTopicIds);
+  const limited = (value: LengthChoice) => !twin && value === "short" && shortSet !== null;
+  const eligible = (topic: Topic, value: LengthChoice) =>
+    !topic.outOfScope && (!limited(value) || shortSet!.has(topic.id));
+  const poolFor = (value: LengthChoice) => topics.filter(t =>
+    eligible(t, value) && (scope === "all" || selected.has(t.id)));
   const promisedFor = (value: LengthChoice) => {
-    const pool = scope === "all" ? topics : topics.filter((t) => selected.has(t.id));
+    const pool = poolFor(value);
     return promisedAllocation(
       pool.map((t) => ({
         topicId: t.id,
@@ -236,6 +247,7 @@ export function MockExamSetup({
       setAnswerMode(run.answerMode);
     }
     setLoading(true);
+    setRefundPending(false);
     setBarOnly(false);
     setRetryJobId(null);
     setRetryResumeId(null);
@@ -255,6 +267,7 @@ export function MockExamSetup({
       }
       if (state.state === "failed" && watchRef.current === watch) {
         stopWatch();
+        setRefundPending(state.code === "refund_pending");
         if (state.resumeId) setRetryResumeId(state.resumeId);
         setLoading(false);
       }
@@ -295,6 +308,7 @@ export function MockExamSetup({
   async function followJob(jobId: string) {
     setBarOnly(true);
     setLoading(true);
+    setRefundPending(false);
     setRetryJobId(null);
     rememberRun({ jobId });
     try {
@@ -303,6 +317,7 @@ export function MockExamSetup({
         openExam(waited.examId);
         return;
       }
+      setRefundPending(waited.refundPending === true);
       if (waited.failed) setRetryJobId(jobId);
     } catch {
       setRetryJobId(jobId);
@@ -313,6 +328,7 @@ export function MockExamSetup({
 
   async function retryJob(jobId: string) {
     setLoading(true);
+    setRefundPending(false);
     setRetryJobId(null);
     setBarOnly(true);
     try {
@@ -329,6 +345,7 @@ export function MockExamSetup({
         return;
       }
       if (!res.ok || !data.jobId) {
+        setRefundPending(data.code === "refund_pending" || data.error === "refund_pending");
         setRetryJobId(jobId);
         setLoading(false);
         return;
@@ -341,6 +358,8 @@ export function MockExamSetup({
   }
 
   function requestBody(extra?: { resumeId?: string; retry?: boolean }) {
+    const ids = poolFor(preset).map(t => t.id);
+    const byTopic = scope === "topics" || (limited(preset) && ids.length <= 40);
     return {
       prepId,
       ...(twin && pastQuestions
@@ -348,8 +367,8 @@ export function MockExamSetup({
         : preset === "custom"
           ? { questionCount: customCount }
           : { preset }),
-      scope,
-      topicIds: scope === "topics" ? [...selected] : undefined,
+      scope: byTopic ? "topics" : "all",
+      topicIds: byTopic ? ids : undefined,
       durationMinutes: untimed ? UNTIMED_MINUTES : minutes,
       ...(twin && pastQuestions ? { twin: true } : {}),
       ...extra,
@@ -378,6 +397,15 @@ export function MockExamSetup({
       return;
     }
     const resume = typeof payload.resumeId === "string" ? payload.resumeId : null;
+    if (payload.code === "refund_pending" || payload.error === "refund_pending") {
+      const resumeId = resume ?? runRef.current?.resumeId;
+      if (resumeId) {
+        setRefundPending(true);
+        setRetryResumeId(resumeId);
+      } else toast.info(REFUND_PENDING);
+      setLoading(false);
+      return;
+    }
     if (resume && (payload.code === "budget_exceeded" || payload.error === "budget_exceeded" || status < 300)) {
       rememberRun({ resumeId: resume });
       setRetryResumeId(resume);
@@ -390,6 +418,7 @@ export function MockExamSetup({
 
   async function continueResume(resumeId: string) {
     setLoading(true);
+    setRefundPending(false);
     setRetryResumeId(null);
     setBarOnly(false);
     const base = bodyRef.current ?? runRef.current?.body ?? requestBody();
@@ -409,8 +438,10 @@ export function MockExamSetup({
   }
 
   async function start() {
+    if (!preview.length) return;
     const clickAt = Date.now();
     setLoading(true);
+    setRefundPending(false);
     setProgress(null);
     setRetryJobId(null);
     setRetryResumeId(null);
@@ -448,20 +479,20 @@ export function MockExamSetup({
     const share = progress?.total ? Math.round((progress.done / progress.total) * 100) : 0;
     return (
       <div {...studioScreen(40)} className="mx-auto max-w-[640px] px-4 py-16 text-center">
-        <Loader2 className="mx-auto h-8 w-8 animate-spin text-[var(--c-action)]" />
-        <h1 className="mt-4 text-xl font-semibold">Deneme sınavın hazırlanıyor…</h1>
+        {loading && <Loader2 className="mx-auto h-8 w-8 animate-spin text-[var(--c-action)]" />}
+        <h1 className="mt-4 text-xl font-semibold">{loading ? "Deneme sınavın hazırlanıyor…" : refundPending ? "Kredi iadesi" : "Deneme sınavı"}</h1>
         <div
           className="mx-auto mt-6 h-2 w-full max-w-[360px] overflow-hidden rounded-full bg-[color:var(--cp-surface-2,#1f1f1f)]"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={progress?.total ?? 0}
           aria-valuenow={progress?.done ?? 0}
-          aria-label="Hazırlanıyor"
+          aria-label="Deneme hazırlığı"
         >
           <div className="h-full bg-[var(--c-action)] transition-[width] duration-500" style={{ width: `${share}%` }} />
         </div>
         <p className="mt-3 text-sm text-[color:var(--cp-muted)]" aria-live="polite">
-          {barOnly ? "Hazırlanıyor…" : mockProgressLine(progress ?? { done: 0, total: 0, label: null })}
+          {refundPending ? REFUND_PENDING : !loading ? "Devam etmek için yeniden dene." : barOnly ? "Hazırlanıyor…" : mockProgressLine(progress ?? { done: 0, total: 0, label: null })}
         </p>
         {retryJobId ? (
           <button type="button" className="cp-exam-continue cp-exam-continue--primary mt-6 h-12 rounded-full px-5 text-sm font-semibold" onClick={() => void retryJob(retryJobId)}>
@@ -520,11 +551,20 @@ export function MockExamSetup({
         YAZILI DENEME
       </p>
       <h1 className="mt-2 text-[32px] font-semibold leading-tight tracking-[-0.02em] text-[color:var(--cp-text)]">
-        Gerçek sınav provası
+        {answerMode === "paper" ? "Kâğıt ayarları" : "Nasıl çalışacaksın?"}
       </h1>
-      <p className="mt-2 text-[15px] text-[color:var(--cp-muted)]">
-        Süre var, yardım yok. Açıklamalar sınavın sonunda.
-      </p>
+      {answerMode === "app" && (
+        <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="Deneme türü">
+          {([["Gerçek prova", "Süreli · Yardımsız"], ["Öğretici çalışma", "Süresiz · İpuçlu"]] as const).map(([label, note], i) => (
+            <button type="button" key={label} aria-pressed={untimed === Boolean(i)} onClick={() => setUntimed(Boolean(i))}
+              className={cn("min-w-0 rounded-2xl border px-3 py-3 text-left",
+                untimed === Boolean(i) ? "border-[var(--c-action)] bg-[color:color-mix(in_srgb,var(--c-action)_10%,transparent)]" : "border-[var(--cp-border)]")}>
+              <strong className="block text-sm leading-snug">{label}</strong>
+              <span className="mt-1 block text-xs text-[var(--cp-muted)]">{note}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {twinCard}
 
       <section className="mt-8">
@@ -532,7 +572,7 @@ export function MockExamSetup({
         <div className="mt-2 flex rounded-xl border border-[color:var(--cp-border)] p-1">
           {(
             [
-              ["all", "Tüm sınav"],
+              ["all", limited(preset) ? "Çalıştığım konular" : "Tüm sınav"],
               ["topics", "Konuları seç"],
             ] as const
           ).map(([value, label]) => (
@@ -558,13 +598,13 @@ export function MockExamSetup({
                 <label
                   className={cn(
                     "flex items-center gap-3 rounded-xl border border-[color:var(--cp-border)] px-3 py-2.5 text-sm",
-                    topic.outOfScope && "opacity-50",
+                    !eligible(topic, preset) && "opacity-50",
                   )}
                 >
                   <input
                     type="checkbox"
-                    disabled={topic.outOfScope}
-                    checked={selected.has(topic.id)}
+                    disabled={!eligible(topic, preset)}
+                    checked={eligible(topic, preset) && selected.has(topic.id)}
                     onChange={(e) => {
                       setSelected((prev) => {
                         const next = new Set(prev);
@@ -575,9 +615,9 @@ export function MockExamSetup({
                     }}
                   />
                   <span className="flex-1">{topic.label}</span>
-                  {topic.outOfScope ? (
+                  {!eligible(topic, preset) ? (
                     <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-[color:var(--cp-muted)]">
-                      Kapsam dışı
+                      {topic.outOfScope ? "Kapsam dışı" : "Ders tamamlanmadı"}
                     </span>
                   ) : null}
                 </label>
@@ -672,7 +712,7 @@ export function MockExamSetup({
       </section>
       )}
 
-      <section className="mt-8" aria-labelledby="mock-time-title">
+      <section className="mt-8" hidden={answerMode === "app" && untimed} aria-labelledby="mock-time-title">
         <h2 id="mock-time-title" className="text-sm font-semibold">
           Süre
         </h2>
@@ -716,12 +756,24 @@ export function MockExamSetup({
           aria-label="Süre (dakika)"
           onChange={(event) => setMinutes(Number(event.target.value))}
         />
-        <label className="cp-mock-time-toggle">
-          <input type="checkbox" checked={untimed} onChange={(event) => setUntimed(event.target.checked)} />
-          Süre sınırı yok
-        </label>
+        {answerMode === "paper" && (
+          <label className="cp-mock-time-toggle">
+            <input type="checkbox" checked={untimed} onChange={(event) => setUntimed(event.target.checked)} />
+            Süre sınırı yok
+          </label>
+        )}
       </section>
 
+      {limited(preset) && preview.length > 0 && (
+        <p className="mt-4 text-sm">Kısa deneme yalnızca dersini tamamladığın konulardan hazırlanır.</p>
+      )}
+      {!preview.length && (
+        <p className="mt-4 text-sm" role="status">
+          {limited(preset) && !shortSet?.size
+            ? "Kısa deneme için tamamlanmış bir ders bulunamadı. Bir dersi bitirip yeniden dene."
+            : "Denemeye başlamak için en az bir uygun konu seç."}
+        </p>
+      )}
       {preview.length ? (
         <section className="mt-8">
           <h2 className="text-sm font-semibold">Soru dağılımı · toplam {promised.total} soru</h2>
@@ -758,7 +810,7 @@ export function MockExamSetup({
           {answerMode === "paper" ? (
             <li>Kâğıdı yazdırıp süre tutarak çözersin; bitince her sayfanın fotoğrafını yüklersin, el yazını okuyup notlandırırız.</li>
           ) : (
-            <li>Sınav sırasında ipucu ve sohbet kapalı.</li>
+            <li>{untimed ? "İpucu kullanabilirsin. Bu çalışma hazırlık tahminini etkilemez." : "Sınav sırasında ipucu ve sohbet kapalı."}</li>
           )}
           <li>
             {untimed
@@ -772,6 +824,7 @@ export function MockExamSetup({
       <button
         type="button"
         className="cp-exam-continue cp-exam-continue--primary mt-6 flex h-[52px] w-full items-center justify-center rounded-full text-[15px] font-semibold"
+        disabled={!preview.length}
         onClick={() => void start()}
       >
         Sınavı başlat

@@ -1,4 +1,5 @@
 import "server-only";
+import { failedRequestId } from "@/lib/billing/usage-meter";
 import type OpenAI from "openai";
 import {
   VOICE_STT_FALLBACK_MODEL,
@@ -31,6 +32,9 @@ export type SttResult = {
   seconds: number;
   /** Dökümün ortalama belirteç olasılığı (0-1); model döndürmediyse null. Dinleme bekçisi okur. */
   confidence: number | null;
+  /** Yalnız sunucudaki gider kaydı için. */
+  requestId?: string;
+  reportedSeconds?: number;
 };
 
 export class SttFailedError extends Error {
@@ -90,7 +94,7 @@ async function transcribeWith(
   model: string,
   file: File,
   signal: AbortSignal,
-): Promise<{ text: string; logprobs: Logprob[] | null }> {
+): Promise<{ text: string; logprobs: Logprob[] | null; requestId?: string; reportedSeconds?: number }> {
   const result = (await client.audio.transcriptions.create(
     {
       model,
@@ -101,8 +105,11 @@ async function transcribeWith(
       include: ["logprobs"],
     },
     { signal, timeout: STT_TIMEOUT_MS, maxRetries: 0 },
-  )) as { text?: string; logprobs?: Logprob[] };
-  return { text: String(result.text ?? "").trim(), logprobs: Array.isArray(result.logprobs) ? result.logprobs : null };
+  )) as { text?: string; logprobs?: Logprob[]; _request_id?: string; usage?: { seconds?: number } };
+  const duration = result.usage?.seconds;
+  return { requestId: result._request_id,
+    reportedSeconds: typeof duration === "number" && Number.isFinite(duration) && duration > 0 ? duration : undefined,
+    text: String(result.text ?? "").trim(), logprobs: Array.isArray(result.logprobs) ? result.logprobs : null };
 }
 
 /**
@@ -112,13 +119,13 @@ async function transcribeWith(
 export async function transcribeVoice(
   client: OpenAI,
   file: File,
-  input: { signal: AbortSignal; log?: (event: string, data: Record<string, unknown>) => void },
+  input: { signal: AbortSignal; onFailure?: (model: string, requestId?: string) => void; log?: (event: string, data: Record<string, unknown>) => void },
 ): Promise<SttResult> {
   const seconds = audioSeconds(file);
   try {
     const primary = await transcribeWith(client, VOICE_STT_MODEL, file, input.signal);
     return {
-      text: primary.text,
+      text: primary.text, requestId: primary.requestId, reportedSeconds: primary.reportedSeconds,
       uncertain: uncertainWords(primary.logprobs),
       model: VOICE_STT_MODEL,
       fallback: false,
@@ -126,6 +133,7 @@ export async function transcribeVoice(
       confidence: meanTokenProbability(primary.logprobs as { logprob?: number }[] | null),
     };
   } catch (error) {
+    input.onFailure?.(VOICE_STT_MODEL, failedRequestId(error));
     if (input.signal.aborted) throw error;
     input.log?.("voice_stt_fallback", {
       model: VOICE_STT_MODEL,
@@ -136,7 +144,7 @@ export async function transcribeVoice(
   try {
     const backup = await transcribeWith(client, VOICE_STT_FALLBACK_MODEL, file, input.signal);
     return {
-      text: backup.text,
+      text: backup.text, requestId: backup.requestId, reportedSeconds: backup.reportedSeconds,
       uncertain: uncertainWords(backup.logprobs),
       model: VOICE_STT_FALLBACK_MODEL,
       fallback: true,
@@ -144,6 +152,7 @@ export async function transcribeVoice(
       confidence: meanTokenProbability(backup.logprobs as { logprob?: number }[] | null),
     };
   } catch (error) {
+    input.onFailure?.(VOICE_STT_FALLBACK_MODEL, failedRequestId(error));
     if (input.signal.aborted) throw error;
     throw new SttFailedError();
   }

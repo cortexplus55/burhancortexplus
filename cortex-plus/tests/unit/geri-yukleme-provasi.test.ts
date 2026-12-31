@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -49,6 +50,17 @@ describe("prova betiği", () => {
     expect(script).toContain("*127.0.0.1*|*localhost*) ;;");
     expect(script).not.toContain('[ "$surum" = "20261217190000" ]');
     expect(script).toContain('[ "$uygulanan" -ge 17 ]');
+  });
+
+  it("ayrı tahta korumasından önceki 17 aday göç tarih sırasıyla provaya girer", () => {
+    expect(script).toContain("to_jsonb(m)->>'name' = 'board_retry_guard'");
+    expect(script).toContain('[ "$onceki" = "20261221150421" ]');
+    expect(script).toContain('esik="$onceki"');
+    expect(script).toContain('[ "$surum" \\> "$esik" ] || continue');
+    const middle = readdirSync("supabase/migrations").filter(file =>
+      file.slice(0, 14) > "20261221150421" && file.slice(0, 14) < "20261230021500");
+    expect(middle).toHaveLength(17);
+    expect(middle.some(file => file.endsWith("_credit_reservation_scope.sql"))).toBe(true);
   });
 
   it("sayı eşitliğiyle yetinmez: tutarlılık, erişim önce/sonra, vektör, arama, yol ekleme, sayaç, ziyaretçi fiyatı", () => {
@@ -147,15 +159,17 @@ describe("göç sonrası doğrulama dosyası", () => {
     expect(pending.length).toBeGreaterThanOrEqual(11);
     for (let i = 1; i <= 17; i += 1) expect(sql, `göç ${i}`).toContain(`'${String(i).padStart(2, "0")} `);
     for (const name of pending) expect(sql, name).toContain(name.slice(15, -4).replace(/_hizlandirma$/, ""));
-    // Uygulama tablolarından yalnız iki sayım döner. Modelin fiyatı veya müşteri verisi döndürülmez.
+    // Uygulama tablolarından yalnız üç sayım döner. Modelin fiyatı veya müşteri verisi döndürülmez.
     expect(statements.match(/FROM public\.[a-z_]+/g)).toEqual([
-      "FROM public.document_embeddings", "FROM public.ai_model_prices",
+      "FROM public.document_embeddings", "FROM public.ai_model_prices", "FROM public.ai_model_prices",
     ]);
     expect(statements).toContain("SELECT count(*) FROM public.ai_model_prices");
     expect(statements).toContain("model = 'gpt-live-transcribe' AND input_per_1k > 0");
     const prova = read("scripts/geri-yukleme-provasi.sh");
     expect(prova).toContain("Önceden kayıtlı canlı yazı fiyatı değişti");
     expect(prova).toContain("Canlı yazı fiyatı eski durumuna dönmedi");
+    expect(prova).toContain("Yedek ses modeli fiyatları eski durumuna dönmedi");
+    expect(statements).toContain("model IN ('gpt-realtime-2.1','gpt-realtime-2.1-audio')");
   });
 
   it("provanın bir adımı: bir satır tamam değilse prova düşer", () => {
@@ -179,5 +193,28 @@ describe("göç sonrası doğrulama dosyası", () => {
     expect(script).toContain("Göç sonrası doğrulama tutmadı");
     expect(read("scripts/prova-yerel.sh")).toContain("scripts/goc-sonrasi-dogrulama.sql");
     expect(read("../.github/workflows/goc-temiz.yml")).toContain("cortex-plus/scripts/goc-sonrasi-dogrulama.sql");
+  });
+});
+
+describe("9.9 · yedek işinin başlangıç uyarısı", () => {
+  const workflow = read("../.github/workflows/veritabani-yedek.yml");
+  // Sadece ilk kontrol. Veritabanına bağlanan veya dosya oluşturan adımlar çalıştırılmaz.
+  const step = workflow.split("      - name: Sır var mı\n")[1]?.split("\n      - name:")[0];
+  const script = step?.split("        run: |\n")[1] ?? "";
+  const sample = "yalniz-sentetik-kontrol";
+  it.each([
+    ["", sample, "SUPABASE_DB_URL"],
+    [sample, "", "BACKUP_PASSPHRASE"],
+    ["", "", "SUPABASE_DB_URL BACKUP_PASSPHRASE"],
+  ])("eksik ayarda durur ve yalnız ayar adını gösterir (%s, %s)", (DB_URL, PASSPHRASE, missing) => {
+    expect(script).toContain("::error::");
+    expect(script).not.toMatch(/docker|pg_dump|curl|wget|\$\{\{/);
+    const run = spawnSync("/bin/bash", ["--noprofile", "--norc", "-e", "-c", script], {
+      env: { DB_URL, PASSPHRASE, PATH: "", NODE_ENV: "test" }, encoding: "utf8", timeout: 3000,
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("::error::Depo sırrı eksik: " + missing);
+    expect(run.stdout).toContain("Yedek ALINMADI");
+    expect(run.stdout + run.stderr).not.toContain(sample);
   });
 });

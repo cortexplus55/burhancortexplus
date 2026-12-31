@@ -1,5 +1,8 @@
 import "server-only";
 import { z } from "zod";
+import { lightAnswers, lightContext, lightFeedback, lightRetry } from "./light-role";
+import { methodHint } from "../response-evidence";
+import { ratioFeedback, type RatioIssue } from "../ratio-reasoning";
 import { gradeSectionCheck } from "@/lib/learning/lesson-play";
 import { sectionCheckSchema } from "@/lib/learning/teaching-standards";
 import { decideNext } from "@/lib/learning/decide-next";
@@ -28,6 +31,7 @@ export const practiceSchema = z.object({
   // Present only in a local, explicitly authored general-learning manifest.
   general: z.object({ teacherBoard: z.boolean(), skipCheck: z.boolean().optional(), level: z.enum(["unsure", "new", "familiar"]).optional(),
     teacher: z.enum(TEACHER_CHARACTER_IDS).optional(), reason: label.optional(),
+    alternative: z.object({ teacher: z.enum(TEACHER_CHARACTER_IDS), reason: label }).optional(),
     method: z.enum(["scale", "contrast", "narrative"]).optional(),
     goal: z.enum(["understand", "use", "compare"]).optional(), listen: z.boolean().optional() }).optional(),
   board: z.unknown().optional(),
@@ -47,7 +51,7 @@ export type Command = { teacher?: TeacherCharacterId | "auto"; action: "teacher"
 export type Checkpoint = {
   revision: number;
   phase: "intro" | "example" | "apply" | "repair" | "retry" | "result" | "report";
-  answers: Partial<Record<"apply" | "retry" | "transfer", { correct: boolean; at: number; point?: number }>>;
+  answers: Partial<Record<"apply" | "retry" | "transfer", { correct: boolean; at: number; point?: number; ratioIssue?: RatioIssue; lightIssue?: number }>>;
   teacher?: TeacherCharacterId;
   supportRequested?: boolean;
   deferred?: boolean;
@@ -64,10 +68,16 @@ export function assessPracticeResponse(item: Practice["apply"], text: string) {
   return gradeSectionCheck(item.check, { text }, rubric);
 }
 
-function grade(item: Practice["apply"], text: string) {
+function grade(p: Practice, item: Practice["apply"], text: string) {
   const verdict = assessPracticeResponse(item, text);
+  if (verdict.unmeasured && !verdict.clarification && lightContext(p, item)) {
+    const role = gradeSectionCheck(item.check, { text }, lightAnswers);
+    if (!role.unmeasured && !role.half) {
+      return { correct: role.correct, point: 0, lightIssue: role.repairPoint };
+    }
+  }
   if (verdict.unmeasured || verdict.half) return null;
-  return { correct: verdict.correct, point: verdict.repairPoint ?? 0 };
+  return { correct: verdict.correct, point: verdict.repairPoint ?? 0, ratioIssue: verdict.ratioIssue };
 }
 
 // The dated engine retains its own priorities. A single undated lesson has no
@@ -94,7 +104,9 @@ function guidance(p: Practice, phase: PracticeView["phase"], state: Checkpoint, 
       goal === "compare" ? "Karşılaştırma için önce temel ayrımı tanıyalım." : "Önce sayfadaki ana fikri birlikte anlayalım.",
     example: "Şimdi fikrin nasıl kullanıldığını görelim.",
     apply: "İstersen kendi başına dene. Geçersen yanıt kaydetmeyiz.",
-    repair: state.supportRequested ? "Yardım istedin. Farklı bir yoldan bakalım." : "Karışan noktayı farklı bir yoldan inceleyelim.",
+    repair: state.supportRequested
+      ? methodHint(p.apply.check.prompt, p.apply.check.type === "numerical" ? "numerical" : "explain") ?? "Yardım istedin. Farklı bir yoldan bakalım."
+      : "Karışan noktayı farklı bir yoldan inceleyelim.",
     retry: "Yeni bir örnekle neyin netleştiğini görebilirsin.",
     result: state.deferred ? "Uygulamayı erteledin. Bu adım ölçülmedi." :
       (state.answers.retry ?? state.answers.apply)?.correct ? "Bu örneği çözdün. Şimdi başka bir konu seçebilirsin." :
@@ -110,6 +122,8 @@ function guidance(p: Practice, phase: PracticeView["phase"], state: Checkpoint, 
     ...(phase === "result" || phase === "report" ? { outcomes, assisted: state.supportRequested } : {}),
     ...(phase === "example" && p.general.skipCheck ? { skipCheck: true } : {}),
     ...(reason ? { teacherReason: reason } : {}),
+    ...(p.general.alternative && p.general.alternative.teacher !== teacher
+      ? { alternative: p.general.alternative } : {}),
     ...(phase === "result" && state.deferred ? { deferred: true } : {}) };
 }
 
@@ -123,8 +137,18 @@ export function view(p: Practice, state: Checkpoint, now: number): PracticeView 
   const last = answers[step];
   // Keep the later keys out of the shared help material. Reveal only the explanation
   // belonging to a measured miss, after that specific question has closed.
-  const feedback = !question && last?.correct === false && p[step].feedbackFromSource
-    ? p[step].check.explanation : undefined;
+  const secondMiss = step === "retry" && answers.apply?.correct === false && last?.correct === false;
+  const coaching = !question && last?.correct === false && last.ratioIssue
+    ? ratioFeedback(p[step].check.prompt, last.ratioIssue, secondMiss) : undefined;
+  // Old lessons use one criterion. New pages carry an authored repair per role.
+  // Never introduce the analogy for a different source with the same point index.
+  const role = last?.lightIssue != null && lightContext(p, p[step]) ? last.lightIssue :
+    p.conceptId === "light-as-energy" && last?.point != null && p.repairs[last.point]?.text === lightFeedback[last.point]
+      ? last.point : undefined;
+  const light = !question && last?.correct === false && role != null
+    ? (secondMiss ? lightRetry : lightFeedback)[role] : undefined;
+  const feedback = light ?? (coaching ? coaching.message + " " + coaching.explanation : !question && last?.correct === false && p[step].feedbackFromSource
+    ? p[step].check.explanation : undefined);
   const repair = phase === "repair" && state.supportRequested ? p.repairs[0] :
     last?.point == null ? null : p.repairs[last.point];
   const evidence = answers.transfer?.correct ? "delayed" : answers.transfer ? "review" :
@@ -160,7 +184,7 @@ export async function advanceWithMeaning(p: Practice, state: Checkpoint, command
 
 // Only this module can supply a verified result. A command never carries a grade.
 function advanceChecked(p: Practice, state: Checkpoint, cmd: Command, now: number,
-  verified?: { correct: boolean; point: number }): Checkpoint | "unclear" | "conflict" {
+  verified?: { correct: boolean; point: number; ratioIssue?: RatioIssue; lightIssue?: number }): Checkpoint | "unclear" | "conflict" {
   if (cmd.revision !== state.revision) return "conflict";
   const { phase } = view(p, state, now);
   const next = { ...state, revision: state.revision + 1 };
@@ -187,10 +211,13 @@ function advanceChecked(p: Practice, state: Checkpoint, cmd: Command, now: numbe
   if (cmd.action !== "submit" || (phase !== "apply" && phase !== "retry" && phase !== "transfer")) return "conflict";
   const text = cmd.text?.trim();
   if (!text || text.length > 600 || (p.upload && /[?？]/u.test(text))) return "unclear";
-  const outcome = grade(p[phase], text) ?? verified;
+  const outcome = grade(p, p[phase], text) ?? verified;
   if (!outcome) return "unclear";
   next.answers = { ...state.answers, [phase]: {
-    at: now, correct: outcome.correct, ...(!outcome.correct ? { point: outcome.point } : {}),
+    at: now, correct: outcome.correct,
+    ...(outcome.ratioIssue ? { ratioIssue: outcome.ratioIssue } : {}),
+    ...(outcome.lightIssue != null ? { lightIssue: outcome.lightIssue } : {}),
+    ...(!outcome.correct ? { point: outcome.point } : {}),
   } };
   if (phase === "transfer") return { ...next, phase: "report" };
   if (phase === "apply" && !outcome.correct) return { ...next, phase: "repair" };

@@ -149,3 +149,34 @@ describe("sesli görüşme dökümü", () => {
     expect(preview.onStart).not.toHaveBeenCalled();
   });
 });
+
+it("K054 · dil araçları dökümü daralttığında sonda kalır, elle yukarı çıkan öğrenciyi geri çekmez", () => {
+  vi.stubEnv("NEXT_PUBLIC_BILGE_LABS","on");
+  try {
+    const start = applyCallUpdate(EMPTY_CALL_LINES,{...user,text:"İngilizce havalimanı diyaloğu yapalım"},[]);
+    const lines = applyCallUpdate(start.lines,{...teacher,final:true},start.userIds).lines;
+    const view = render(call({}, {lines}));
+    const node = log();
+    let height = 544;
+    let top = 266;
+    Object.defineProperties(node,{
+      scrollHeight:{value:810}, clientHeight:{get:()=>height},
+      scrollTop:{get:()=>top,set:(value:number)=>{top=Math.min(value,810-height);}},
+    });
+    view.rerender(call({}, {lines:{...lines}}));
+    height = 494;
+    fireEvent.scroll(node);
+    expect(top).toBe(316);
+    expect(screen.getByLabelText("Konuşma ortamı")).toBeTruthy();
+    top = 64;
+    fireEvent.scroll(node);
+    view.rerender(call({}, {lines:{...lines}}));
+    expect(top).toBe(64);
+    height = 514;
+    fireEvent.click(screen.getByText("Son mesaja dön"));
+    height = 494;
+    fireEvent.scroll(node);
+    expect(top).toBe(316);
+    expect(screen.getByLabelText("Konuşma ortamı")).toBeTruthy();
+  } finally { vi.unstubAllEnvs(); }
+});

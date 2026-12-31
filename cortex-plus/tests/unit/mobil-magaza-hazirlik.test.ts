@@ -142,7 +142,7 @@ type Call = { table?: string; op: string; args: unknown[] };
 function fakeService(options: {
   plan?: { id: string; price_try: number } | null;
   planError?: boolean;
-  upsertError?: { code?: string } | null;
+  reserveError?: { code?: string } | null;
   finalize?: { data?: unknown; error?: unknown };
   payment?: { id: string; user_id: string; amount_try: number } | null;
   refund?: { data?: unknown; error?: unknown };
@@ -176,12 +176,6 @@ function fakeService(options: {
           }, error: null };
           return { data: null, error: null };
         },
-        upsert: (...args: unknown[]) => {
-          calls.push({ table, op: "upsert", args });
-          return { select: () => ({ maybeSingle: async () => ({
-            data: { id: table === "payments" ? "pay-1" : "receipt-1" }, error: options.upsertError ?? null,
-          }) }) };
-        },
         update: (...args: unknown[]) => {
           calls.push({ table, op: "update", args });
           const tail = {
@@ -202,6 +196,9 @@ function fakeService(options: {
     },
     async rpc(name: string, args: unknown) {
       calls.push({ op: `rpc:${name}`, args: [args] });
+      if (name === "reserve_store_purchase") return {
+        data: { result: "reserved", id: "pay-1" }, error: options.reserveError ?? null,
+      };
       if (name === "finalize_paytr_payment") return {
         data: options.finalize?.data ?? { result: "completed", payment_id: "pay-1", payer_id: USER, beneficiary_id: USER },
         error: options.finalize?.error ?? null,
@@ -224,16 +221,25 @@ describe("RevenueCat bildirimi: tek cüzdan (PayTR ile aynı SQL yolu)", () => {
     const evt = event({ type: "INITIAL_PURCHASE" });
     const outcome = await applyRevenueCatEvent(service, evt, planRevenueCatEvent(evt));
     expect(outcome).toEqual({ status: "processed", detail: "completed", userId: USER });
-    const upsert = calls.find((call) => call.op === "upsert");
-    expect(upsert?.table).toBe("payments");
-    expect(upsert?.args[0]).toEqual({
-      user_id: USER, beneficiary_user_id: USER, plan_id: "plan-1", merchant_oid: "RC2000000123456789", amount_try: 59900, status: "pending",
+    const reservation = calls.filter(call => call.op === "rpc:reserve_store_purchase");
+    expect(reservation).toHaveLength(1);
+    expect(reservation[0]?.args[0]).toEqual({
+      p_user_id: USER, p_plan_id: "plan-1", p_merchant_oid: "RC2000000123456789",
+      p_payload_hash: storePayloadHash("evt-1"), p_raw_payload: storedEventPayload(evt),
     });
-    expect(upsert?.args[1]).toEqual({ onConflict: "merchant_oid", ignoreDuplicates: true });
     const finalize = calls.find((call) => call.op === "rpc:finalize_paytr_payment");
     expect(finalize?.args[0]).toMatchObject({ p_merchant_oid: "RC2000000123456789", p_payload_hash: storePayloadHash("evt-1"), p_status: "success" });
     // Saklanan kopyada kişisel alan yok.
     expect(JSON.stringify(finalize?.args[0])).not.toContain(USER);
+  });
+
+  it.each(["23505", "PGRST202"])("fiş çakışması veya eksik göçte teslim yapılmaz (%s)", async code => {
+    const { service, calls } = fakeService({ plan: { id: "plan-1", price_try: 59900 }, reserveError: { code } });
+    const evt = event({ type: "INITIAL_PURCHASE" });
+    const outcome = await applyRevenueCatEvent(service, evt, planRevenueCatEvent(evt));
+    expect(outcome.status).toBe(code === "23505" ? "ignored" : "retry");
+    expect(calls.some(c => c.op === "rpc:finalize_paytr_payment")).toBe(false);
+    expect(calls.some(c => c.table === "audit_logs" && c.op === "insert")).toBe(code === "23505");
   });
 
   it("aynı bildirim ikinci kez: SQL 'zaten işlendi' der, ikinci kredi yok", async () => {
@@ -247,9 +253,9 @@ describe("RevenueCat bildirimi: tek cüzdan (PayTR ile aynı SQL yolu)", () => {
 
   it("bilinmeyen kullanıcı yok sayılır (yeniden denenmez); veritabanı hatası yeniden denenir", async () => {
     const evt = event({ type: "INITIAL_PURCHASE" });
-    const unknown = fakeService({ plan: { id: "p", price_try: 1 }, upsertError: { code: "23503" } });
+    const unknown = fakeService({ plan: { id: "p", price_try: 1 }, reserveError: { code: "23503" } });
     expect(await applyRevenueCatEvent(unknown.service, evt, planRevenueCatEvent(evt))).toEqual({ status: "ignored", detail: "unknown_user" });
-    const down = fakeService({ plan: { id: "p", price_try: 1 }, upsertError: { code: "57P01" } });
+    const down = fakeService({ plan: { id: "p", price_try: 1 }, reserveError: { code: "57P01" } });
     expect((await applyRevenueCatEvent(down.service, evt, planRevenueCatEvent(evt))).status).toBe("retry");
     const finalizeDown = fakeService({ plan: { id: "p", price_try: 1 }, finalize: { error: { message: "x" } } });
     expect((await applyRevenueCatEvent(finalizeDown.service, evt, planRevenueCatEvent(evt))).status).toBe("retry");

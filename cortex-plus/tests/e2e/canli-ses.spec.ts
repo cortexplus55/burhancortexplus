@@ -176,6 +176,49 @@ test("hareket azaltmada küre sabit (öğretmen konuşurken de)", async ({ page 
   expect(animation).toBe("none");
 });
 
+test.describe("009 · konuşma hızı", () => {
+  test.use({
+    viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true,
+    userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36 CortexPlusApp/1 (android)",
+  });
+
+  test("hız adı ve çarpanı yüzde 125 yazı boyutunda bölünmez", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => {
+      for (const key of ["CapacitorStorage.cp.native.onboarding.v1", "cp.native.onboarding.done", "cortex-gamification-v1"]) {
+        localStorage.setItem(key, "1");
+      }
+    });
+    await page.route("**/api/teacher/character", route => route.fulfill({ json: { character: "bilge" } }));
+    await page.route("**/api/teacher/lesson-memory", route => route.fulfill({ json: { memory: null } }));
+    await page.goto("/e2e/ana-ekran?ogretmen=v2&durum=karsilama&plan=plus&yuz=1&mobil=1");
+    await page.getByRole("button", { name: "Konuş", exact: true }).click();
+    await page.getByRole("button", { name: "Ses ayarları" }).click();
+    const labels = page.locator(".cx-rv-seg-option > span");
+    await expect(labels).toHaveCount(3);
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [[320, 568], [360, 800], [390, 844], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      for (const zoom of ["100%", "125%"]) {
+        await page.evaluate(size => document.documentElement.style.setProperty("font-size", size, "important"), zoom);
+        const failures = await labels.evaluateAll(items => items.flatMap(label => {
+          const box = label.getBoundingClientRect();
+          const tokens = [label.firstChild, label.querySelector(".cx-rv-seg-meta")?.firstChild];
+          return tokens.flatMap(token => {
+            if (!token) return ["eksik hız etiketi"];
+            const range = document.createRange();
+            range.selectNodeContents(token);
+            const lines = Array.from(range.getClientRects()).filter(rect => rect.width > 0);
+            return lines.length === 1 && lines[0].left >= box.left - 1 && lines[0].right <= box.right + 1
+              ? [] : [token.textContent];
+          });
+        }));
+        expect(failures, `${width}px · ${zoom}`).toEqual([]);
+      }
+    }
+  });
+});
+
 /*
   Ses ayarları (4 Aralık 2026): menü telefonda ve masaüstünde ekrana sığar; hız sonraki sözün seslendirmesine gider, ses
   sonraki görüşmede; Bas-Konuş açıkken basılı değilken konuşmak tur ucuna gitmez, basılı tutunca gider (gerçek VAD ve

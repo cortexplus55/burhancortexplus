@@ -1,5 +1,6 @@
 "use client";
 
+import { plusShortcuts, type plusContext } from "@/lib/mobile/plus-context";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { useEffect, type MouseEvent, type RefObject } from "react";
@@ -29,7 +30,9 @@ export function PlusSheet({
   onNavigate,
   onSend,
   general,
+  context,
 }: {
+  context?: ReturnType<typeof plusContext>;
   general?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -50,14 +53,16 @@ export function PlusSheet({
 
   // Uygulamada (10 Aralık 2026, PR-6) üretim satırları önce "Ne hakkında olsun?" akışını açar.
   const native = useNativeApp();
+  const quick = open && context ? plusShortcuts(context) : [];
   const groups = plusGroups(lastPrepId, { flow: native, general });
   const row = (item: PlusItem, featured: boolean, groupId: string) => {
     const SendIcon = groupId === "gonder" ? SEND_ICON[item.id as keyof typeof SEND_ICON] : null;
-    const StudioIcon = item.icon ? ICON_3D_LINE[item.icon] : item.id === BOARD_PLUS_ITEM_ID ? Presentation : null;
+    const StudioIcon = item.icon ? ICON_3D_LINE[item.icon] : (item.id === BOARD_PLUS_ITEM_ID || item.id === "quick-board") ? Presentation : null;
     return (
       <Link
         key={item.id}
         href={item.href}
+        prefetch={false}
         className="cxm-row"
         data-featured={featured || undefined}
         data-plus-item={item.id}
@@ -79,6 +84,40 @@ export function PlusSheet({
     );
   };
 
+  const allGroups = groups.map((group) => (
+    <section key={group.id} className="cxm-group" aria-labelledby={`cxm-g-${group.id}`}>
+      <h3 id={`cxm-g-${group.id}`} className="cxm-group-title">
+        {group.title}
+      </h3>
+      <div className={group.id === "gonder" ? "cxm-send" : "cxm-rows"}>
+        {group.id === "gonder"
+          ? group.items.map((item) => {
+              const SendIcon = SEND_ICON[item.id as keyof typeof SEND_ICON];
+              return (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  className="cxm-send-btn"
+                  data-plus-item={item.id}
+                  onClick={(event) => {
+                    void triggerHaptic("light");
+                    onSend?.(item.id as TeacherSendId, event);
+                    if (!event.defaultPrevented) onNavigate?.(item.href);
+                    onOpenChange(false);
+                  }}
+                >
+                  <span className="cxm-send-icon" aria-hidden>
+                    <SendIcon />
+                  </span>
+                  <span>{item.title}</span>
+                </Link>
+              );
+            })
+          : group.items.map((item) => row(item, Boolean(group.featured), group.id))}
+      </div>
+    </section>
+  ));
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -96,39 +135,16 @@ export function PlusSheet({
               <span className="v2-gem v2-gem-12" />
               <span>Yeni çalışma</span>
             </div>
-            {groups.map((group) => (
-              <section key={group.id} className="cxm-group" aria-labelledby={`cxm-g-${group.id}`}>
-                <h3 id={`cxm-g-${group.id}`} className="cxm-group-title">
-                  {group.title}
-                </h3>
-                <div className={group.id === "gonder" ? "cxm-send" : "cxm-rows"}>
-                  {group.id === "gonder"
-                    ? group.items.map((item) => {
-                        const SendIcon = SEND_ICON[item.id as keyof typeof SEND_ICON];
-                        return (
-                          <Link
-                            key={item.id}
-                            href={item.href}
-                            className="cxm-send-btn"
-                            data-plus-item={item.id}
-                            onClick={(event) => {
-                              void triggerHaptic("light");
-                              onSend?.(item.id as TeacherSendId, event);
-                              if (!event.defaultPrevented) onNavigate?.(item.href);
-                              onOpenChange(false);
-                            }}
-                          >
-                            <span className="cxm-send-icon" aria-hidden>
-                              <SendIcon />
-                            </span>
-                            <span>{item.title}</span>
-                          </Link>
-                        );
-                      })
-                    : group.items.map((item) => row(item, Boolean(group.featured), group.id))}
-                </div>
+            {quick.length ? <>
+              <section className="cxm-group" aria-label="Hızlı işlemler">
+                <h3 className="cxm-group-title">Hızlı işlemler</h3>
+                <div className="cxm-rows">{quick.map(item => row(item, false, "quick"))}</div>
               </section>
-            ))}
+              <details className="cxm-group" open>
+                <summary className="cxm-group-title min-h-11 cursor-pointer py-3">Tüm işlemler</summary>
+                {allGroups}
+              </details>
+            </> : allGroups}
             <Link
               href={PLUS_ALL_TOOLS.href}
               className="cxm-all"

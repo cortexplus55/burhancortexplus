@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CortexMark } from "@/components/brand/cortex-mark";
 import { RESUME_HAP, START_CARDS_ENDPOINT, WELCOME_HAPS, parseResume, welcomeLines, type ResumeOffer } from "@/lib/teacher/welcome";
 import { useSmoothReveal } from "@/components/chat/teacher-v3/use-smooth-reveal";
@@ -75,6 +75,8 @@ function FullWelcome({
   onResume: (offer: ResumeOffer) => void;
 }) {
   const [resume, setResume] = useState<ResumeOffer | null>(null);
+  const [checking, setChecking] = useState(false);
+  const resumeCheck = useRef<AbortController | null>(null);
   const lines = welcomeLines({ firstName, prepTitle });
   const reveal = useSmoothReveal(`${lines.hello}\n${lines.body}`, { animate: true, streaming: false, baseCps: WELCOME_CPS });
 
@@ -90,8 +92,32 @@ function FullWelcome({
       .catch(() => undefined);
     return () => {
       cancelled = true;
+      resumeCheck.current?.abort();
     };
   }, []);
+
+  async function continueFrom(offer: ResumeOffer) {
+    if (!offer.fromNote) return onResume(offer);
+    if (resumeCheck.current) return;
+    // Diğer sekmede izin kapanmış, öğrenci veya not değişmiş olabilir.
+    // Eski metni yeni bir kullanıcı mesajına dönüştürme.
+    const pending = new AbortController();
+    resumeCheck.current = pending;
+    setChecking(true);
+    try {
+      const response = await fetch(START_CARDS_ENDPOINT, { cache: "no-store", signal: pending.signal });
+      const latest = response.ok ? parseResume((await response.json())?.resume) : null;
+      if (pending.signal.aborted) return;
+      if (latest?.fromNote && latest.conversationId === offer.conversationId && latest.prompt === offer.prompt) {
+        onResume(latest);
+      } else setResume(latest);
+    } catch {
+      if (!pending.signal.aborted) setResume(null);
+    } finally {
+      if (!pending.signal.aborted) setChecking(false);
+      resumeCheck.current = null;
+    }
+  }
 
   const [hello = "", ...rest] = reveal.text.split("\n");
   return (
@@ -107,7 +133,7 @@ function FullWelcome({
       </div>
       <div className="cx-v3-haps" role="group" aria-label="Başlangıç önerileri" data-ready={reveal.done || undefined}>
         {resume ? (
-          <button type="button" className="cx-v3-hap" data-resume disabled={disabled} onClick={() => onResume(resume)}>
+          <button type="button" className="cx-v3-hap" data-resume disabled={disabled || checking} onClick={() => void continueFrom(resume)}>
             <span className="cx-v3-hap-arrow" aria-hidden>
               ↳
             </span>
@@ -115,7 +141,7 @@ function FullWelcome({
           </button>
         ) : null}
         {WELCOME_HAPS.map((text) => (
-          <button key={text} type="button" className="cx-v3-hap" disabled={disabled} onClick={() => onPick(text)}>
+          <button key={text} type="button" className="cx-v3-hap" disabled={disabled || checking} onClick={() => onPick(text)}>
             <span className="cx-v3-hap-arrow" aria-hidden>
               ↳
             </span>

@@ -48,7 +48,7 @@ import {
 } from "@/lib/learning/path-change";
 import { topicStepCounts, topicStepShares, type CoverageNode } from "@/lib/learning/topic-step-coverage";
 import { policyDisplayPct } from "@/lib/learning/mastery-policy";
-import { writeBackMockToPrep } from "@/lib/learning/mock-exam/prep-writeback";
+import { addMockRemediation, writeBackMockToPrep } from "@/lib/learning/mock-exam/prep-writeback";
 import type { MockGradeItem } from "@/lib/learning/mock-exam";
 
 const STUDY_DAYS = [1, 2, 3, 4, 5, 6, 7];
@@ -391,13 +391,13 @@ describe("denemeden sonraki hedefli telafi", () => {
   });
 });
 
-describe("notlanan deneme yola telafiyi tamamlamadan önce yazar", () => {
+describe("deneme sonrası çalışmayı öğrenci seçer", () => {
   beforeEach(() => {
     mocks.flag.mockReset().mockResolvedValue(true);
     mocks.tracking.mockReset().mockResolvedValue({ nextNodeId: null, tracking: null, topicGain: null });
   });
 
-  it("yanlış yapılan konuya exam_path_insert_after, ardından complete_exam_prep_node", async () => {
+  it("önce deneme tamamlanır, yalnız öğrenci isterse seçilen konu eklenir", async () => {
     const lesson = { id: "n-l3", kind: "lesson", status: "done", sort_order: 10, session_meta: { topicId: "t3", topicTitle: "Konu 3", role: "learn" } };
     const fake = fakeSupabase((call: FakeCall) => {
       if (call.table === "exam_preps") return { data: { id: "p1", target_score: 75 } };
@@ -417,13 +417,16 @@ describe("notlanan deneme yola telafiyi tamamlamadan önce yazar", () => {
       scorePct: 92,
       items: mockItems(["Konu 3"]),
     });
-    expect(fake.rpcCalls.map((call) => call.name).slice(0, 2)).toEqual(["exam_path_insert_after", "complete_exam_prep_node"]);
-    expect(fake.rpcCalls[0]!.args).toMatchObject({
+    expect(fake.rpcCalls.map((call) => call.name)).toContain("complete_exam_prep_node");
+    expect(fake.rpcCalls.map((call) => call.name)).not.toContain("exam_path_insert_after");
+    await addMockRemediation(fake.service as never, { prepId: "p1", topic: { topicId: "t3", topicLabel: "Konu 3" } });
+    expect(fake.rpcCalls.filter(call => call.name === "exam_path_insert_after")).toHaveLength(1);
+    expect(fake.rpcCalls.at(-1)!.args).toMatchObject({
       p_prep_id: "p1",
       p_after_sort: 30,
       p_kind: "focused",
       p_title: "Odaklı pratik · Konu 3",
-      p_session_meta: { topicId: "t3", adaptive: "low", adaptiveReason: "mock", calendarDate: "2026-11-28" },
+      p_session_meta: { topicId: "t3", adaptive: "low", adaptiveReason: "mock", calendarDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
     });
   });
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { StudyPrint } from "@/components/learning/study-print";
+import { useExamDevice } from "./exam-device";
 import { studioScreen } from "@/lib/studio-screen";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -72,10 +74,14 @@ export function PaperExamRunner({
   startAtUpload?: boolean;
 }) {
   const router = useRouter();
+  const device = useExamDevice();
+  const finishAt = useRef<number | null>(null);
+  const posting = useRef(false);
   const questions = paperQuestions(source);
   const excluded = excludedCount + source.length - questions.length;
   const [stage, setStage] = useState<Stage>(startAtUpload ? "upload" : "sheet");
   const [printed, setPrinted] = useState(false);
+  const [excerpt, setExcerpt] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const [totalTime, setTotalTime] = useState<number | null>(null);
   const [untimed, setUntimed] = useState(false);
@@ -88,10 +94,11 @@ export function PaperExamRunner({
   const cameraInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (excerpt) return;
     const done = () => setPrinted(true);
     window.addEventListener("afterprint", done);
     return () => window.removeEventListener("afterprint", done);
-  }, []);
+  }, [excerpt]);
 
   function print() {
     window.print();
@@ -99,17 +106,18 @@ export function PaperExamRunner({
     window.setTimeout(() => setPrinted(true), 1500);
   }
 
-  async function begin() {
+  async function begin(challenge?: string) {
     try {
-      const res = await fetch("/api/learning/exam/session?action=start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId }),
-      });
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error();
+      const payload = await device.open(examId, prepId, challenge);
+      if (!payload) return;
+      if (payload.frozen || stage === "upload" || stage === "reading") {
+        setStage("upload");
+        await submit(Boolean(payload.frozen));
+        return;
+      }
       setUntimed(payload.untimed === true);
       const left = typeof payload.timeLeftSec === "number" ? payload.timeLeftSec : null;
+      finishAt.current = left == null ? null : Date.now() + left * 1000;
       setTimeLeft(left);
       setTotalTime(left);
       setStage("solve");
@@ -125,8 +133,15 @@ export function PaperExamRunner({
       setStage("upload");
       return;
     }
-    const id = window.setTimeout(() => setTimeLeft((value) => (value == null ? value : value - 1)), 1000);
-    return () => window.clearTimeout(id);
+    const sync = () => {
+      if (finishAt.current !== null) setTimeLeft(Math.max(0, Math.ceil((finishAt.current - Date.now()) / 1000)));
+    };
+    const id = window.setTimeout(sync, 1000);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, [stage, timeLeft, untimed]);
 
   const addFiles = useCallback(async (files: FileList | File[]) => {
@@ -158,38 +173,55 @@ export function PaperExamRunner({
     }
   }
 
-  async function submit() {
+  async function submit(frozen = false) {
+    if (posting.current) return;
+    const credentials = device.next(examId);
+    if (!credentials) return void await begin();
+    posting.current = true;
     setStage("reading");
     try {
-      const read = await fetch("/api/learning/exam/paper-read", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId, questionIds: questions.map((q) => q.id), photos: photos.map((item) => item.url) }),
-      });
-      const body = (await read.json().catch(() => ({}))) as { answers?: Record<string, string | string[]>; unread?: number[] };
-      if (read.status === 409 || read.status === 422) {
-        toast.error("Soru listesi değişti. Sayfayı yenileyip güncel çalışma kâğıdını kullan.");
-        setStage("sheet");
-        return;
-      }
-      if (!read.ok || !body.answers) throw new Error("read");
-      if (body.unread?.length) {
-        toast.message(`${body.unread.length} sorunun cevabı okunamadı; boş sayıldı (${body.unread.slice(0, 6).join(", ")}).`);
+      if (!frozen) {
+        const read = await fetch("/api/learning/exam/paper-read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ examId, ...credentials, questionIds: questions.map((q) => q.id), photos: photos.map((item) => item.url) }),
+        });
+        const body = (await read.json().catch(() => ({}))) as { answers?: Record<string, string | string[]>; unread?: number[] };
+        if (read.status === 409 && device.interrupt(body, examId, prepId)) {
+          setStage("upload");
+          return;
+        }
+        if (read.status === 409 || read.status === 422) {
+          toast.error("Soru listesi değişti. Sayfayı yenileyip güncel çalışma kâğıdını kullan.");
+          setStage("sheet");
+          return;
+        }
+        if (!read.ok || !body.answers) throw new Error("read");
+        if (body.unread?.length) {
+          toast.message(`${body.unread.length} sorunun cevabı okunamadı; boş sayıldı (${body.unread.slice(0, 6).join(", ")}).`);
+        }
       }
       const graded = await fetch("/api/learning/exam/grade", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId, answers: body.answers }),
+        body: JSON.stringify({ examId, ...device.next(examId), answers: {} }),
       });
-      if (!graded.ok) throw new Error("grade");
+      if (!graded.ok) {
+        const failure = await graded.json().catch(() => ({}));
+        if (!device.interrupt(failure, examId, prepId)) device.interrupt({ code: "restart" }, examId, prepId);
+        return;
+      }
       markProgressStale(prepId);
       router.push(`/deneme-sinavlari/${prepId}/sonuc?examId=${examId}`);
     } catch {
       toast.error("Fotoğraflar okunamadı. Daha net, tam sayfa fotoğraflarla yeniden dene.");
       setStage("upload");
+    } finally {
+      posting.current = false;
     }
   }
 
+  if (device.prompt) return device.panel(prepId, begin);
   if (!questions.length) return <p role="status">Bu denemede geçerli soru kalmadı.</p>;
   const notice = excluded > 0 ? (
     <p className="cp-paper-hint" role="status">
@@ -200,12 +232,20 @@ export function PaperExamRunner({
 
   return (
     <div {...studioScreen(stage === "sheet" ? 65 : stage === "solve" ? 66 : 67)} className="cp-paper">
-      <Worksheet title={title} questions={questions} />
+      {!excerpt && <Worksheet title={title} questions={questions} />}
 
       {stage === "sheet" ? (
         <section className="cp-paper-step" aria-labelledby="paper-ready-title">
           <h1 id="paper-ready-title">Çalışma kâğıdın hazır</h1>
           {notice}
+          <StudyPrint title={title + " · Seçili sorular"} onToggle={setExcerpt}
+            items={questions.map((question,index) => ({
+              id: question.id, title: "Soru " + (index+1),
+              text: [question.text, ...(isChoiceQuestion(question)
+                ? question.options.map((choice,i) => PAPER_LETTERS[i] + ". " + choice)
+                : ["_________________________", "_________________________"])].join("\n"),
+            }))} />
+          {excerpt ? <p className="cp-paper-hint">Bu çıktı yalnızca tekrar içindir. Süreli çözüm için önizlemeyi kapatıp tüm kâğıdı yazdır.</p> : <>
           <article className="cp-paper-preview" aria-label="Çalışma kâğıdı önizlemesi">
             <p className="cp-paper-preview-kicker">Çalışma kâğıdı · {questions.length} soru</p>
             <h2>{title}</h2>
@@ -224,6 +264,7 @@ export function PaperExamRunner({
           <button type="button" className="cp-paper-primary" disabled={!printed} onClick={() => void begin()}>
             Başla
           </button>
+          </>}
         </section>
       ) : null}
 

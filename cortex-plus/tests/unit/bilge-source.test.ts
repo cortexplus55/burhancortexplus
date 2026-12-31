@@ -60,12 +60,30 @@ function fixture() {
     tutor_conversation_preps: [{ conversation_id: conversationId, user_id: userId, prep_id: prepA }],
     messages: [{ conversation_id: conversationId, user_id: userId, role: "assistant", content: "A notunda 12 ml.", citations: [{ documentId: A }] }],
   });
-  const rpc = vi.fn(async (_name: string, input: { p_user_id: string; p_document_id: string | null }) => ({
-    data: [B, A].filter(id => !input.p_document_id || id === input.p_document_id).map(id => ({
-      document_id: id, file_name: id === A ? "A.pdf" : "B.pdf",
-      page_number: 1, content: pages.get(id), similarity: id === A ? 0.86 : 0.9,
-    })), error: null,
-  }));
+  const consent = { revision: "consent-1", transcript: true, board: true };
+  // Geçmiş kaydı artık belge eşleştirme sonucunu değil konuşma kimliğini döndüren
+  // ayrı bir RPC. Gerçek kaynak atıfları korunur, yalnız kayıt etiketi eklenir.
+  const rpc = vi.fn(async (name: string, input: Record<string, unknown>) => {
+    if (name === "store_voice_history") {
+      expect(input.p_user).toBe(userId);
+      expect(input.p_conversation).toBe(conversationId);
+      expect(input.p_consent).toEqual(consent);
+      expect(input.p_session).toEqual(expect.any(String));
+      expect(input.p_rows).toEqual(expect.arrayContaining([expect.objectContaining({ role: "assistant" })]));
+      const rows = input.p_rows as { role: string; content: string; citations: unknown[]; created_at: string }[];
+      await client.from("messages").insert(rows.map(row => ({
+        ...row, user_id: input.p_user, conversation_id: input.p_conversation,
+        citations: [...row.citations, { kind: "voice_history_v1" }],
+      })));
+      return { data: conversationId, error: null };
+    }
+    return {
+      data: [B, A].filter(id => !input.p_document_id || id === input.p_document_id).map(id => ({
+        document_id: id, file_name: id === A ? "A.pdf" : "B.pdf",
+        page_number: 1, content: pages.get(id), similarity: id === A ? 0.86 : 0.9,
+      })), error: null,
+    };
+  });
   const service = { ...client, rpc };
   const store = memoryStore();
   const charge = vi.fn();
@@ -73,7 +91,7 @@ function fixture() {
     store, apiKey: "offline", gift: undefined, schedule: vi.fn(), charge,
     access: async () => ({ kind: "paid" }), balance: async () => 80,
   });
-  const create = (body: object) => createVoiceSession(service, config, { userId, body: voiceCreateBodySchema.parse(body) });
+  const create = (body: object) => createVoiceSession(service, config, { userId, consent, body: voiceCreateBodySchema.parse(body) });
   async function start(body: object) {
     const result = await create(body);
     if (!result.body.ok) throw new Error(result.body.code);
@@ -121,7 +139,7 @@ function fixture() {
     return { prompt, request, card, reply, web };
   }
   const save = (sessionId: string, text: string) => endRealtimeSession(service, config, {
-    userId, body: { sessionId, reason: "user", connected: true, turns: [{ role: "assistant", text }] },
+    userId, consent, body: { sessionId, reason: "user", connected: true, turns: [{ role: "assistant", text }] },
   });
   return { db, create, start, turn, charge, rpc, save };
 }
@@ -222,10 +240,14 @@ it("hazırlıksız PDF geçmişinden Genel’e kaynak taşınmaz, sıradan sohbe
   h.db.tables.messages = [];
   const a = await h.start({ documentId: A, sourceMode: "mixed", conversationId });
   expect((await h.save(a.id, "Deneyde 12 ml su var.")).body).toMatchObject({ saved: true, conversationId });
+  expect(h.db.tables.messages[0]?.citations).toEqual([
+    expect.objectContaining({ kind: "voice_source", documentId: A }), { kind: "voice_history_v1" },
+  ]);
   const general = await h.start({ sourceMode: "general", conversationId });
   expect(general.seedHistory).toEqual([]);
   expect((await h.turn(general, "file", "Hacim nedir?")).prompt).not.toContain("12 ml");
   expect((await h.save(general.id, "Hacim, cismin kapladığı yerdir.")).body).toMatchObject({ saved: true, conversationId });
+  expect(h.db.tables.messages[1]?.citations).toEqual([{ kind: "voice_history_v1" }]);
   const continued = await h.start({ sourceMode: "general", conversationId });
   expect(continued.seedHistory).toEqual([{ role: "assistant", text: "Hacim, cismin kapladığı yerdir." }]);
 });
@@ -382,4 +404,55 @@ it.each(["live", "file"] as const)("açıkça dışlanan dosya aranmaz, belirsiz
     expect(h.rpc).not.toHaveBeenCalled();
     expect(ambiguous.web).not.toHaveBeenCalled();
   }
+});
+
+it.each(["live", "file"] as const)("ret, kaynak seçimi ve birden çok dosyayı kapsayan belirsizlik (%s)", async via => {
+  const h = fixture();
+  h.db.tables.exam_preps![0]!.source_document_ids = [A, B];
+  for (const sourceMode of ["mixed", "only"]) {
+    const state = await h.start({ prepId: prepA, sourceMode });
+    for (const text of [
+      "B.pdf'yi kullanmadan A.pdf'ye göre anlat.",
+      "B.pdf’ye göre değil, A.pdf’ye göre kaç ml?",
+      "B PDFyi istemiyorum, sadece A PDFyi kullan.",
+      "A.pdf'yi kullan, B.pdf'yi dikkate alma.",
+      "B dosyasını göz ardı et ve A dosyasına göre anlat.",
+      "B.pdf'yi lütfen kullanmayalım. A.pdf'den anlat.",
+      "B.pdf'den bağımsız, yalnız A.pdf'ye göre anlat.",
+      "A.pdf değil mi? Deneyde kaç ml su var?",
+      "A.pdf'yi kullanmanı istiyorum.",
+    ]) {
+      const reply = await h.turn(state, via, text);
+      expect(h.rpc, text).toHaveBeenCalledExactlyOnceWith("match_document_chunks", expect.objectContaining({ p_document_id: A }));
+      expect(reply.prompt, text).toContain("12 ml");
+      expect(reply.prompt, text).not.toContain("48 ml");
+      expect(reply.card?.match?.name, text).toBe("A.pdf");
+      expect(reply.web, text).not.toHaveBeenCalled();
+    }
+    for (const text of [
+      "B.pdf'yi istemiyorum.",
+      "B.pdf'yi kullanmanı istemiyorum.",
+      "A.pdf'yi de B.pdf'yi de kullanma.",
+      "Ne A.pdf ne de B.pdf kullan.",
+      "A.pdf ve B.pdf'yi dikkate alma.",
+      "A.pdf ve B.pdf’nin ikisini de kullanma.",
+      "A.pdf ve B.pdf'den hiçbirini kullanma.",
+      "A.pdf veya B.pdf'ye göre anlat.",
+      "A.pdf'yi kullanmadan A.pdf'ye göre anlat.",
+      "B.pdf'yi kullanma, C.pdf'yi kullan.",
+    ]) {
+      const reply = await h.turn(state, via, text);
+      expect(reply.reply, text).toContain("adını");
+      expect(reply.request, text).toBeUndefined();
+      expect(h.rpc, text).not.toHaveBeenCalled();
+      expect(embedding, text).not.toHaveBeenCalled();
+      expect(reply.web, text).not.toHaveBeenCalled();
+    }
+  }
+  const strict = await h.start({ documentId: A, sourceMode: "only" });
+  const excluded = await h.turn(strict, via, "A.pdf'den bağımsız hacmi anlat.");
+  expect(excluded.reply).toContain("adını");
+  expect(excluded.request).toBeUndefined();
+  expect(h.rpc).not.toHaveBeenCalled();
+  expect(embedding).not.toHaveBeenCalled();
 });

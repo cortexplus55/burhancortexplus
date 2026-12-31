@@ -15,7 +15,7 @@ export default async function PrepPodcastPage({
   searchParams,
 }: {
   params: Promise<{ prepId: string }>;
-  searchParams: Promise<{ topicId?: string; length?: string }>;
+  searchParams: Promise<{ topicId?: string; length?: string; kayitli?: string }>;
 }) {
   const { prepId } = await params;
   const query = await searchParams;
@@ -38,6 +38,7 @@ export default async function PrepPodcastPage({
     return (
       <ParitySorShell {...shell} chrome="focus" backHref={`/deneme-sinavlari/${prepId}`}>
         <PrepPodcastPicker
+          initialLength={parsePodcastLength(query.length)}
           prepId={prepId}
           topics={(topics ?? [])
             .filter((topic) => topic.id && topic.label)
@@ -64,6 +65,7 @@ export default async function PrepPodcastPage({
         prepId={prepId}
         topicId={topic.id}
         topicLabel={topic.label}
+        cacheOnly={query.kayitli === "1"}
         length={parsePodcastLength(query.length)}
       />
     </ParitySorShell>

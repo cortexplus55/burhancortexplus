@@ -19,7 +19,8 @@ import { PDF_STEP_DEADLINE_MS, processPdfDocumentStep } from "@/lib/documents/pd
 import { clearDocumentWaitMarkers, runCourseMapRound } from "@/lib/documents/pdf-learning-v2";
 import { fastAllowedFor } from "@/lib/learning/fast-access";
 import { attachDocumentsToPrep } from "@/lib/learning/prep-attach";
-import { clearPendingMaterials, listPendingMaterials } from "@/lib/learning/pending-materials";
+import { clearPendingMaterials, discardPendingMaterials, listPendingMaterials, PendingFinishError } from "@/lib/learning/pending-materials";
+import { recordFirstMaterialsReady } from "@/lib/notifications/in-app";
 import { prepSourceDocumentIds } from "@/lib/learning/prep-source";
 
 /*
@@ -109,8 +110,8 @@ async function prepSourceIds(service: SupabaseClient, userId: string, prepId: st
 async function documentState(
   service: SupabaseClient,
   input: { userId: string; documentId: string; sources: readonly string[] },
-): Promise<DocState | null> {
-  const [{ data: doc }, { data: ingestion }, partsResult, { count: pageRows }] = await Promise.all([
+): Promise<DocState | null | "unavailable"> {
+  const [{ data: doc, error: docError }, { data: ingestion }, partsResult, { count: pageRows }] = await Promise.all([
     service
       .from("documents")
       .select("id, file_name, mime_type, status, page_count, error_message, deleted_at")
@@ -125,6 +126,8 @@ async function documentState(
     listDocumentParts(service, { userId: input.userId, documentId: input.documentId }),
     service.from("document_pages").select("id", { count: "exact", head: true }).eq("document_id", input.documentId),
   ]);
+  // Silinmiş belge bekleyenlerden çıkarılabilir. Okunamayan satır daha sonra tekrar denenir.
+  if (docError) return "unavailable";
   if (!doc || doc.deleted_at) return null;
   const isPdf = doc.mime_type === "application/pdf";
   const parts = (partsResult === "unsupported" ? [] : partsResult).filter((part) => input.sources.includes(part.documentId));
@@ -264,6 +267,9 @@ export async function advancePendingMaterials(
   try {
     const fast = await fastAllowedFor(service, input.userId).catch(() => false);
     const materials = await listPendingMaterials(service, { prepId: input.prepId, userId: input.userId });
+    if (!materials) return { ...result, state: "failed" };
+    // Yeni kuyrukta son satır ve bildirim aynı SQL işleminde kapanır.
+    let legacyReady = materials.length > 0 && materials.every(m => m.legacyQueue);
     for (const material of materials) {
       if (material.status === "pending") {
         // Yüklemesi yarım belge: öbürleri onu beklemez ama sıra bozulmasın diye burada durulur.
@@ -280,10 +286,22 @@ export async function advancePendingMaterials(
         timeLeft,
         result,
       });
+      if (outcome === "removed") {
+        legacyReady = false;
+        continue;
+      }
       if (outcome !== "done") {
         result.state = outcome;
         return result;
       }
+    }
+    if (legacyReady) {
+      // Yeni eklenen veya silinemeyen bir bekleyen satır, boş bir ilk okuma
+      // ya da bağlantı hatası tamamlanma kanıtı değildir.
+      const { count, error } = await service.from("exam_prep_pending_materials")
+        .select("document_id", { count: "exact", head: true })
+        .eq("prep_id", input.prepId).eq("user_id", input.userId);
+      if (!error && count === 0) await recordFirstMaterialsReady(service, input.userId, input.prepId);
     }
     result.state = "done";
     return result;
@@ -305,7 +323,7 @@ async function advanceDocument(
     timeLeft: () => number;
     result: AdvanceResult;
   },
-): Promise<Exclude<AdvanceState, "busy">> {
+): Promise<Exclude<AdvanceState, "busy"> | "removed"> {
   const { userId, prepId, documentId } = ctx;
   // Kapanıştaki atamaları TypeScript daraltmasın diye kutuda.
   const run: { reading: Promise<void> | null; readFailure: { code: string; retryable: boolean } | null } = {
@@ -340,7 +358,7 @@ async function advanceDocument(
         if (step.busy) {
           await sleep(BUSY_WAIT_MS);
           const fresh = await documentState(service, { userId, documentId, sources: [] });
-          if (!fresh || fresh.readComplete || fresh.readThrough >= until) return;
+          if (!fresh || fresh === "unavailable" || fresh.readComplete || fresh.readThrough >= until) return;
           continue;
         }
         if ((step.pagesDone ?? 0) >= until) return;
@@ -388,18 +406,20 @@ async function advanceDocument(
   try {
     for (;;) {
       if (ctx.timeLeft() < MIN_STEP_MS) return "deadline";
-      const sources = (await prepSourceIds(service, userId, prepId)) ?? [];
+      const sources = await prepSourceIds(service, userId, prepId);
+      if (!sources) return fail(null, "processing_failed", true);
       const state = await documentState(service, { userId, documentId, sources });
+      if (state === "unavailable") return fail(null, "processing_failed", true);
       if (!state) {
-        await clearPendingMaterials(service, { prepId, userId, documentIds: [documentId] });
-        return "done";
+        await discardPendingMaterials(service, { prepId, userId, documentIds: [documentId] });
+        return "removed";
       }
+      if (state.status === "failed") return fail(state, state.error ?? "processing_failed", false);
       // Eski yoldan (bütün belge) eklenmiş: yapılacak bir şey yok.
       if (sources.includes(documentId)) {
         await finalizeDocument(service, { userId, prepId, documentId });
         return "done";
       }
-      if (state.status === "failed") return fail(state, state.error ?? "processing_failed", false);
       if (run.readFailure) return fail(state, run.readFailure.code, run.readFailure.retryable);
 
       if (state.total == null) {
@@ -457,6 +477,9 @@ async function advanceDocument(
       }
       await readUntil(window.to);
     }
+  } catch (error) {
+    if (error instanceof PendingFinishError) return fail(null, "attach_failed", true);
+    throw error;
   } finally {
     // Süre dolarken süren okuma adımı yarım bırakılmaz: kendi süresi içinde biter.
     if (run.reading) await run.reading.catch(() => undefined);
@@ -484,16 +507,18 @@ export type PendingWindowProgress = {
 export async function pendingWindowProgress(
   service: SupabaseClient,
   input: { userId: string; prepId: string },
-): Promise<{ materials: PendingWindowProgress[]; topicCount: number }> {
+): Promise<{ materials: PendingWindowProgress[]; topicCount: number } | null> {
   const [materials, sources, ahead, { count: topicCount }] = await Promise.all([
     listPendingMaterials(service, input),
     prepSourceIds(service, input.userId, input.prepId),
     lessonsAhead(service, input.prepId),
     service.from("exam_prep_topics").select("id", { count: "exact", head: true }).eq("exam_prep_id", input.prepId),
   ]);
+  if (!materials || !sources) return null;
   const out = await Promise.all(
     materials.map(async (material) => {
-      const state = await documentState(service, { userId: input.userId, documentId: material.documentId, sources: sources ?? [] });
+      const state = await documentState(service, { userId: input.userId, documentId: material.documentId, sources });
+      if (state === "unavailable") return undefined;
       if (!state) return null;
       const windowed = state.total != null && usesWindows({ total: state.total, hasParts: state.parts.length > 0 });
       const next = state.total != null ? nextWindow({ attachedThrough: state.attachedThrough, total: state.total }) : null;
@@ -513,7 +538,8 @@ export async function pendingWindowProgress(
       } satisfies PendingWindowProgress;
     }),
   );
-  return { materials: out.filter((item): item is PendingWindowProgress => item !== null), topicCount: topicCount ?? 0 };
+  if (out.includes(undefined)) return null;
+  return { materials: out.filter((item): item is PendingWindowProgress => item != null), topicCount: topicCount ?? 0 };
 }
 
 // ——— Kendini sürdüren zincir ———

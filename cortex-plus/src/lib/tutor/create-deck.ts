@@ -10,11 +10,13 @@ import { teacherTrueFalseLoop, trueFalseFrameFull, type TrueFalseItem } from "@/
 import { sameTrueFalseFact } from "@/lib/learning/true-false-quality";
 import { CONVERSATION_SOURCE_MAX_CHARS, CONVERSATION_SOURCE_MIN_TEACHER_CHARS } from "@/lib/tutor/realtime/conversation-source";
 import type { TeacherDeckData } from "@/lib/tutor/deck-types";
+import { loadMistakeDeckScope } from "@/lib/tutor/deck-mistakes";
 import type { DeckPdf } from "@/lib/tutor/deck-pdf";
 
 type Input = {
   userId: string;
   operationId: string;
+  approvedCredits?: number;
   kind: "true_false" | "flashcards";
   topic: string;
   count: number;
@@ -22,6 +24,7 @@ type Input = {
   context: string;
   /** Yalnız sunucunun okuyup doğruladığı tek PDF. Geçmişle birleştirilemez. */
   pdf?: DeckPdf;
+  fromMistakes?: true;
   signal: AbortSignal;
 };
 type Cards = TeacherDeckData["cards"];
@@ -40,6 +43,9 @@ function deckId(input: Input, reservationId: string) {
   const identity = [input.userId, input.operationId, input.kind, input.topic, input.count, input.context];
   // Aynı adlı dosyalar da ayrıdır. Eski konu destelerinin anahtarı değişmez.
   if (input.pdf) identity.push(input.pdf.documentId);
+  // Ek desteyi aynı adlı dosyadan ve farklı bir değişiklik seçiminden ayır.
+  if (input.pdf?.revision) identity.push("revision", input.pdf.revision.before, JSON.stringify(input.pdf.pages));
+  if (input.fromMistakes) identity.push("open-mistakes");
   return uuidFor(JSON.stringify(identity), reservationId);
 }
 
@@ -87,12 +93,12 @@ async function replay(service: SupabaseClient, input: Input, key: string): Promi
 }
 
 // Modelin zaman aşımı veya kendi yeniden denemesi yazma işlemini başlatamaz.
-async function generate(service: SupabaseClient, input: Input, key: string, reservationId: string) {
+async function generate(service: SupabaseClient, input: Input, key: string, reservationId: string, focus?: string) {
   const { count, context, signal, pdf } = input;
   // Dosya adı model yönergesine ve üretim günlüğüne taşınmaz.
   const topic = pdf ? "Seçili PDF" : input.topic;
   const source = {
-    topicLabel: topic,
+    topicLabel: focus ?? topic,
     prepTitle: topic,
     mode: pdf || context ? "document" as const : "topic" as const,
     delimitSource: true,
@@ -199,6 +205,7 @@ export async function createTeacherDeck(service: SupabaseClient, request: Input)
       !Number.isInteger(count) || count < 4 || count > (kind === "true_false" ? 20 : 25)) {
     return { ok: false, status: 400, error: "invalid_input" };
   }
+  if (request.fromMistakes && (request.pdf || request.context)) return { ok: false, status: 400, error: "invalid_input" };
   if (request.pdf && (!request.pdf.documentId || !request.pdf.pages.length || request.context)) {
     return { ok: false, status: 422, error: "deck_document_unreadable" };
   }
@@ -213,8 +220,17 @@ export async function createTeacherDeck(service: SupabaseClient, request: Input)
     const existing = await replay(service, input, key);
     if (existing) return existing;
     signal.throwIfAborted();
-    const charge = await reserveCredits(service, userId, action(kind), key);
+    // Aynı işlemin sonucunu, öğrenci arada defteri bitirmiş olsa bile koru.
+    // Yeni bir işlemde güncel açık başlıklar yoksa ücret ayırma.
+    const scope = input.fromMistakes ? await loadMistakeDeckScope(service, userId, count) : null;
+    if (scope && !scope.ok) return scope;
+    signal.throwIfAborted();
+    // Onay yalnız yeni bir ayırma için geçerli. Kayıp yanıtın tekrarı yukarıda
+    // ücret ödemeden döner. Tutarı her zaman cüzdanın sunucu tarifesi belirler.
+    const approvedCredits = input.pdf?.revision?.credits ?? input.approvedCredits;
+    const charge = await reserveCredits(service, userId, action(kind), key, 1, { approvedCredits });
     if (!charge.ok) {
+      if (charge.reason === "price_changed") return { ok: false, status: 409, error: charge.reason };
       if (charge.reason === "operation_completed") return await replay(service, input, key) ?? conflict;
       if (charge.reason === "operation_in_progress" || charge.reason === "invalid_action") {
         return { ok: false, status: 409, error: charge.reason };
@@ -229,7 +245,7 @@ export async function createTeacherDeck(service: SupabaseClient, request: Input)
     if (!charge.reservationId) return failed;
     held = charge.reservationId;
     signal.throwIfAborted();
-    const generated = await generate(service, input, key, held);
+    const generated = await generate(service, input, key, held, scope?.focus);
     if (!generated.ok) {
       failure = { ok: false, status: generated.status, error: generated.error };
     } else if (valid(generated.result, input)) {

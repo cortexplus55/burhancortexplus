@@ -24,6 +24,7 @@ export type HomePrep = {
   daysLeft: number | null;
   /** Sıradaki en çok iki adım (sırayla). */
   steps: HomeStep[];
+  dayProgress?: import("./study-day").DayProgress;
   /** Hedefe göre durum yalnız tahmin kapısı izin veriyorsa; yoksa null ve rozet çizilmez. */
   status: { label: string; tone: "good" | "warn" } | null;
   /** "YYYY-MM-DD"; tarihsizde null (T-1 sınav şeridi). */
@@ -219,6 +220,7 @@ export function homePrepsFromCockpit(cockpit: readonly CockpitPrep[], lastStudie
     daysLeft: prep.daysLeft,
     steps: (prep.upcoming ?? []).slice(0, 2).map((step) => ({ ...step, minutes: step.minutes ?? null })),
     status: null,
+    ...(prep.dayProgress ? { dayProgress: prep.dayProgress } : {}),
     examDate: prep.examDate,
     readinessPct: prep.readinessPct ?? 0,
     targetScore: prep.targetScore ?? null,

@@ -58,6 +58,9 @@ const SOURCE_RULES: Record<TutorMode, string> = {
     "KAYNAK KURALI: Önce BELGE PASAJLARI. Belgede olanı belgedeki hâliyle, kendi cümlelerinle anlat. Belgede olmayan bir " +
     "bilgi gerekiyorsa önce bunu bir cümleyle söyle ('Bu senin belgende geçmiyor'), sonra genel bilgiyi 'Genel bilgiden:' " +
     "diye başlayan ayrı bir paragrafta kısa ve doğru ver. Genel bilgi belgeyle çelişirse belgeyi esas al ve farkı söyle. " +
+    "Aynı büyüklük için iki farklı formül varsa ve genel bilgiden yararlanmaya izin verildiyse, her birini tek başına " +
+    "'Belgeden:' ve 'Genel bilgiden:' etiketli ayrı satırlarda yaz. Farkın olası nedenini bir cümleyle belirt. " +
+    "Doğrulayamadığın bilgiyi açıkça söyle. " +
     "Emin olmadığın sayı, tarih ya da kuralı uydurma. Pasajlardaki bozuk yazılmış kelimeleri doğru Türkçeyle yaz.",
   curriculum:
     "KAYNAK KURALI: Öğrencinin yüklediği bir belge yok; kaynağın aşağıdaki MÜFREDAT DERSİ pasajlarıdır (resmî kazanımlara " +

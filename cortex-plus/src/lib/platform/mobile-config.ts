@@ -37,6 +37,7 @@ export type MobileConfig = {
   providers: AuthProviders | null;
   /** U1 (bayrak `ui.v2.ilkdeneyim`, genel): ilk açılış beş adım. */
   firstRunShort: boolean;
+  guestLesson?: boolean;
 };
 
 export const MAINTENANCE_DEFAULT_MESSAGE =
@@ -70,6 +71,7 @@ export function buildMobileConfig(
     appleNative: on(env.MOBILE_APPLE_NATIVE),
     ageUnder13Gate: on(env.AGE_UNDER13_GATE),
     providers,
+    ...(on(env.MOBILE_GUEST_LESSON) ? { guestLesson: true } : {}),
     firstRunShort: options.firstRunShort === true,
   };
 }

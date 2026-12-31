@@ -30,6 +30,7 @@ const bodySchema = z.object({
   /** Legacy self-report — used only when no stored question / answer. */
   correct: z.boolean().optional(),
   difficulty: z.string().optional(),
+  activeAnswerMs: z.number().int().min(0).max(3600000).optional(),
   independent: z.boolean().optional(),
   hintUsed: z.boolean().optional(),
   retry: z.boolean().optional(),
@@ -53,12 +54,18 @@ export async function POST(request: Request) {
 
   const { data: session } = await service
     .from("adaptive_learning_sessions")
-    .select("id")
+    .select("id,pending_action,pending_decision_trace_id")
     .eq("id", parsed.data.sessionId)
     .eq("user_id", userId)
     .eq("exam_prep_id", parsed.data.examPrepId)
     .maybeSingle();
   if (!session) return errorResponse(404, "not_found");
+  if (parsed.data.decisionTraceId && session.pending_decision_trace_id &&
+      session.pending_decision_trace_id !== parsed.data.decisionTraceId) {
+    // The other device has advanced or requested a different exercise. Do
+    // not grade the obsolete prompt or replace the newer pending question.
+    return errorResponse(409, "stale_version");
+  }
 
   let correct = parsed.data.correct;
   let misconceptionTag = parsed.data.misconceptionTag ?? null;
@@ -100,11 +107,17 @@ export async function POST(request: Request) {
     return errorResponse(400, "invalid_input");
   }
 
+  const current = session.pending_action;
+  const gradedPractice = Boolean(evalKind && parsed.data.decisionTraceId &&
+    parsed.data.decisionTraceId === session.pending_decision_trace_id &&
+    current?.topicKey === parsed.data.topicKey &&
+    ["practice", "retrieval_practice", "easier_example"].includes(current.action));
   const evidence: LearningEvidence = {
     topicId: parsed.data.topicId ?? "",
     topicKey: parsed.data.topicKey,
     correct,
-    difficulty: parseDifficulty(parsed.data.difficulty),
+    difficulty: parseDifficulty(gradedPractice ? current.difficulty : parsed.data.difficulty),
+    ...(gradedPractice && parsed.data.activeAnswerMs != null ? {activeAnswerMs:parsed.data.activeAnswerMs} : {}),
     independent: parsed.data.independent ?? true,
     hintUsed: parsed.data.hintUsed ?? false,
     retry: parsed.data.retry ?? false,
@@ -121,6 +134,8 @@ export async function POST(request: Request) {
       examPrepId: parsed.data.examPrepId,
       sessionId: parsed.data.sessionId,
       evidence,
+      ctx: gradedPractice && current.manualPracticeLevel === true
+        ? { practiceLevel:{topicKey:current.topicKey, difficulty:evidence.difficulty, manual:true} } : undefined,
       misconceptionSeverity,
     });
 

@@ -1,0 +1,366 @@
+{
+  "base": "623923e5aa76eb2d6b3efd8c4aa2a37883f52d0b",
+  "browser": "Chromium 156.0.8078.79, synthetic Android UA + Haptics",
+  "source": "tests/local/student-route.mjs --preferences, Next.js loopback, synthetic account and wallet",
+  "before": {
+    "width": 390,
+    "large": false,
+    "control": {
+      "taps": ["selectionStart", "selectionChanged", "selectionEnd"],
+      "views": [
+        {
+          "calm": false,
+          "direction": "back",
+          "animations": ["lgsweep", "lgflow", "-ua-view-transition-group-anim-cx-tab-bottom", "-ua-view-transition-group-anim-root", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+        }
+      ],
+      "steps": []
+    },
+    "light": {
+      "taps": [],
+      "views": [
+        {
+          "calm": true,
+          "direction": "back",
+          "animations": ["cp-nav-progress-crawl", "lgsweep", "lgflow", "-ua-view-transition-group-anim-cx-tab-bottom", "-ua-view-transition-group-anim-root", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+        },
+        {
+          "calm": true,
+          "direction": "back",
+          "animations": ["lgsweep", "lgflow", "-ua-view-transition-group-anim-cx-tab-bottom", "-ua-view-transition-group-anim-root", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+        }
+      ],
+      "steps": ["translateX(24px)"]
+    },
+    "low": {
+      "taps": [],
+      "views": [
+        {
+          "calm": true,
+          "direction": "back",
+          "animations": ["lgsweep", "lgflow", "-ua-view-transition-group-anim-root", "-ua-view-transition-group-anim-cx-tab-bottom", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+        },
+        {
+          "calm": true,
+          "direction": "back",
+          "animations": ["lgsweep", "lgflow", "-ua-view-transition-group-anim-root", "-ua-view-transition-group-anim-cx-tab-bottom", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+        }
+      ],
+      "steps": []
+    },
+    "system": {
+      "taps": [],
+      "views": [],
+      "steps": []
+    }
+  },
+  "after": [
+    {
+      "width": 360,
+      "large": false,
+      "control": {
+        "taps": ["selectionStart", "selectionChanged", "selectionEnd"],
+        "views": [
+          {
+            "calm": false,
+            "direction": "back",
+            "animations": ["lgsweep", "lgflow", "-ua-view-transition-group-anim-root", "-ua-view-transition-group-anim-cx-tab-bottom", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+          }
+        ],
+        "steps": []
+      },
+      "light": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "low": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "system": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "timing": 2,
+      "tabs": 6,
+      "activeMarks": 6,
+      "creditWrites": 0,
+      "fakeBalance": 100,
+      "screens": {
+        "preferences": ["light", "16px", "rgba(0, 0, 0, 0)", 0],
+        "exam": ["light", "16px", "rgba(0, 0, 0, 0)", 0],
+        "plus": ["light", "16px", "rgb(9, 9, 17)", 0],
+        "panel": ["light", "16px", "rgb(245, 245, 251)", 0],
+        "home": ["light", "16px", "rgb(9, 9, 17)", 0],
+        "lesson": ["light", "16px", "rgba(0, 0, 0, 0)", 0],
+        "paper": ["light", "16px", "rgb(250, 246, 238)", 0],
+        "example": ["light", "16px", "rgb(250, 246, 238)", 0],
+        "low-exam": ["dark", "16px", "rgba(0, 0, 0, 0)", 0],
+        "low-plus": ["dark", "16px", "rgb(9, 9, 17)", 0],
+        "low-panel": ["dark", "16px", "rgb(245, 245, 251)", 0],
+        "low-home": ["dark", "16px", "rgb(9, 9, 17)", 0],
+        "reopen": ["dark", "16px", "rgb(250, 246, 238)", 0],
+        "system": ["dark", "16px", "rgba(0, 0, 0, 0)", 0]
+      }
+    },
+    {
+      "width": 360,
+      "large": true,
+      "control": {
+        "taps": ["selectionStart", "selectionChanged", "selectionEnd"],
+        "views": [
+          {
+            "calm": false,
+            "direction": "back",
+            "animations": ["lgsweep", "lgflow", "-ua-view-transition-group-anim-root", "-ua-view-transition-group-anim-cx-tab-bottom", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+          }
+        ],
+        "steps": []
+      },
+      "light": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "low": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "system": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "timing": 2,
+      "tabs": 6,
+      "activeMarks": 6,
+      "creditWrites": 0,
+      "fakeBalance": 100,
+      "screens": {
+        "preferences": ["light", "32px", "rgba(0, 0, 0, 0)", 0],
+        "exam": ["light", "32px", "rgba(0, 0, 0, 0)", 0],
+        "plus": ["light", "32px", "rgb(9, 9, 17)", 0],
+        "panel": ["light", "32px", "rgb(245, 245, 251)", 0],
+        "home": ["light", "32px", "rgb(9, 9, 17)", 0],
+        "lesson": ["light", "32px", "rgba(0, 0, 0, 0)", 0],
+        "paper": ["light", "32px", "rgb(250, 246, 238)", 0],
+        "example": ["light", "32px", "rgb(250, 246, 238)", 0],
+        "low-exam": ["dark", "32px", "rgba(0, 0, 0, 0)", 0],
+        "low-plus": ["dark", "32px", "rgb(9, 9, 17)", 0],
+        "low-panel": ["dark", "32px", "rgb(245, 245, 251)", 0],
+        "low-home": ["dark", "32px", "rgb(9, 9, 17)", 0],
+        "reopen": ["dark", "32px", "rgb(250, 246, 238)", 0],
+        "system": ["dark", "32px", "rgba(0, 0, 0, 0)", 0]
+      }
+    },
+    {
+      "width": 390,
+      "large": false,
+      "control": {
+        "taps": ["selectionStart", "selectionChanged", "selectionEnd"],
+        "views": [
+          {
+            "calm": false,
+            "direction": "back",
+            "animations": ["lgsweep", "lgflow", "-ua-view-transition-group-anim-cx-tab-bottom", "-ua-view-transition-group-anim-root", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+          }
+        ],
+        "steps": []
+      },
+      "light": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "low": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "system": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "timing": 2,
+      "tabs": 6,
+      "activeMarks": 6,
+      "creditWrites": 0,
+      "fakeBalance": 100,
+      "screens": {
+        "preferences": ["light", "16px", "rgba(0, 0, 0, 0)", 0],
+        "exam": ["light", "16px", "rgba(0, 0, 0, 0)", 0],
+        "plus": ["light", "16px", "rgb(9, 9, 17)", 0],
+        "panel": ["light", "16px", "rgb(245, 245, 251)", 0],
+        "home": ["light", "16px", "rgb(9, 9, 17)", 0],
+        "lesson": ["light", "16px", "rgba(0, 0, 0, 0)", 0],
+        "paper": ["light", "16px", "rgb(250, 246, 238)", 0],
+        "example": ["light", "16px", "rgb(250, 246, 238)", 0],
+        "low-exam": ["dark", "16px", "rgba(0, 0, 0, 0)", 0],
+        "low-plus": ["dark", "16px", "rgb(9, 9, 17)", 0],
+        "low-panel": ["dark", "16px", "rgb(245, 245, 251)", 0],
+        "low-home": ["dark", "16px", "rgb(9, 9, 17)", 0],
+        "reopen": ["dark", "16px", "rgb(250, 246, 238)", 0],
+        "system": ["dark", "16px", "rgba(0, 0, 0, 0)", 0]
+      }
+    },
+    {
+      "width": 390,
+      "large": true,
+      "control": {
+        "taps": ["selectionStart", "selectionChanged", "selectionEnd"],
+        "views": [
+          {
+            "calm": false,
+            "direction": "back",
+            "animations": ["lgsweep", "lgflow", "-ua-view-transition-group-anim-root", "-ua-view-transition-group-anim-cx-tab-bottom", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+          }
+        ],
+        "steps": []
+      },
+      "light": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "low": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "system": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "timing": 2,
+      "tabs": 6,
+      "activeMarks": 6,
+      "creditWrites": 0,
+      "fakeBalance": 100,
+      "screens": {
+        "preferences": ["light", "32px", "rgba(0, 0, 0, 0)", 0],
+        "exam": ["light", "32px", "rgba(0, 0, 0, 0)", 0],
+        "plus": ["light", "32px", "rgb(9, 9, 17)", 0],
+        "panel": ["light", "32px", "rgb(245, 245, 251)", 0],
+        "home": ["light", "32px", "rgb(9, 9, 17)", 0],
+        "lesson": ["light", "32px", "rgba(0, 0, 0, 0)", 0],
+        "paper": ["light", "32px", "rgb(250, 246, 238)", 0],
+        "example": ["light", "32px", "rgb(250, 246, 238)", 0],
+        "low-exam": ["dark", "32px", "rgba(0, 0, 0, 0)", 0],
+        "low-plus": ["dark", "32px", "rgb(9, 9, 17)", 0],
+        "low-panel": ["dark", "32px", "rgb(245, 245, 251)", 0],
+        "low-home": ["dark", "32px", "rgb(9, 9, 17)", 0],
+        "reopen": ["dark", "32px", "rgb(250, 246, 238)", 0],
+        "system": ["dark", "32px", "rgba(0, 0, 0, 0)", 0]
+      }
+    },
+    {
+      "width": 430,
+      "large": false,
+      "control": {
+        "taps": ["selectionStart", "selectionChanged", "selectionEnd"],
+        "views": [
+          {
+            "calm": false,
+            "direction": "back",
+            "animations": ["lgsweep", "lgflow", "-ua-view-transition-group-anim-root", "-ua-view-transition-group-anim-cx-tab-bottom", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+          }
+        ],
+        "steps": []
+      },
+      "light": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "low": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "system": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "timing": 2,
+      "tabs": 6,
+      "activeMarks": 6,
+      "creditWrites": 0,
+      "fakeBalance": 100,
+      "screens": {
+        "preferences": ["light", "16px", "rgba(0, 0, 0, 0)", 0],
+        "exam": ["light", "16px", "rgba(0, 0, 0, 0)", 0],
+        "plus": ["light", "16px", "rgb(9, 9, 17)", 0],
+        "panel": ["light", "16px", "rgb(245, 245, 251)", 0],
+        "home": ["light", "16px", "rgb(9, 9, 17)", 0],
+        "lesson": ["light", "16px", "rgba(0, 0, 0, 0)", 0],
+        "paper": ["light", "16px", "rgb(250, 246, 238)", 0],
+        "example": ["light", "16px", "rgb(250, 246, 238)", 0],
+        "low-exam": ["dark", "16px", "rgba(0, 0, 0, 0)", 0],
+        "low-plus": ["dark", "16px", "rgb(9, 9, 17)", 0],
+        "low-panel": ["dark", "16px", "rgb(245, 245, 251)", 0],
+        "low-home": ["dark", "16px", "rgb(9, 9, 17)", 0],
+        "reopen": ["dark", "16px", "rgb(250, 246, 238)", 0],
+        "system": ["dark", "16px", "rgba(0, 0, 0, 0)", 0]
+      }
+    },
+    {
+      "width": 430,
+      "large": true,
+      "control": {
+        "taps": ["selectionStart", "selectionChanged", "selectionEnd"],
+        "views": [
+          {
+            "calm": false,
+            "direction": "back",
+            "animations": ["lgsweep", "lgflow", "-ua-view-transition-group-anim-root", "-ua-view-transition-group-anim-cx-tab-bottom", "cx-vt-from-left", "-ua-view-transition-fade-in", "-ua-mix-blend-mode-plus-lighter", "-ua-view-transition-fade-out", "-ua-mix-blend-mode-plus-lighter"]
+          }
+        ],
+        "steps": []
+      },
+      "light": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "low": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "system": {
+        "taps": [],
+        "views": [],
+        "steps": []
+      },
+      "timing": 2,
+      "tabs": 6,
+      "activeMarks": 6,
+      "creditWrites": 0,
+      "fakeBalance": 100,
+      "screens": {
+        "preferences": ["light", "32px", "rgba(0, 0, 0, 0)", 0],
+        "exam": ["light", "32px", "rgba(0, 0, 0, 0)", 0],
+        "plus": ["light", "32px", "rgb(9, 9, 17)", 0],
+        "panel": ["light", "32px", "rgb(245, 245, 251)", 0],
+        "home": ["light", "32px", "rgb(9, 9, 17)", 0],
+        "lesson": ["light", "32px", "rgba(0, 0, 0, 0)", 0],
+        "paper": ["light", "32px", "rgb(250, 246, 238)", 0],
+        "example": ["light", "32px", "rgb(250, 246, 238)", 0],
+        "low-exam": ["dark", "32px", "rgba(0, 0, 0, 0)", 0],
+        "low-plus": ["dark", "32px", "rgb(9, 9, 17)", 0],
+        "low-panel": ["dark", "32px", "rgb(245, 245, 251)", 0],
+        "low-home": ["dark", "32px", "rgb(9, 9, 17)", 0],
+        "reopen": ["dark", "32px", "rgb(250, 246, 238)", 0],
+        "system": ["dark", "32px", "rgba(0, 0, 0, 0)", 0]
+      }
+    }
+  ],
+  "screenFields": ["html class", "root font", "element background", "document overflow px"]
+}

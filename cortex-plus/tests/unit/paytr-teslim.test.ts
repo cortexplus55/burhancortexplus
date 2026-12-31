@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/payments/paytr/callback/route";
 
 // İmzalı örnek form, gerçek ayrıştırıcı ve denetim kaydı. Yalnız dış ortamlar taklit.
+let paymentStatus = "pending";
 const oid = "cp" + "b".repeat(28);
 const rpc = vi.fn(async () => ({ data: { result: "already_processed" }, error: null }));
 const insert = vi.fn();
@@ -14,7 +15,7 @@ vi.mock("@/lib/supabase/server", () => ({
       if (table === "audit_logs") return { insert };
       if (table !== "payments") throw Error("unexpected_table");
       return { select: () => ({ eq: () => ({ maybeSingle: async () => ({
-        data: { status: "pending", amount_try: 19900 }, error: null,
+        data: { status: paymentStatus, amount_try: 19900 }, error: null,
       }) }) }) };
     },
   }),
@@ -35,6 +36,7 @@ beforeEach(() => {
   vi.stubEnv("PAYTR_MERCHANT_KEY", "local-key");
   vi.stubEnv("PAYTR_MERCHANT_SALT", "local-salt");
   vi.stubEnv("PAYTR_TEST_MODE", "0");
+  paymentStatus = "pending";
   rpc.mockClear();
   insert.mockReset().mockResolvedValue({ error: null });
   provider.mockReset().mockImplementation(async () => Response.json(result));
@@ -74,7 +76,9 @@ it("sağlayıcıya ulaşılamazsa bekler ve geçerli tekrar geldiğinde bir kez 
   expect((await send(sample())).status).toBe(500);
   expect(rpc).not.toHaveBeenCalled();
   expect((await send(sample())).status).toBe(200);
-  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(rpc).toHaveBeenNthCalledWith(1, "finalize_paytr_payment", expect.objectContaining({ p_merchant_oid: oid }));
+  expect(rpc).toHaveBeenNthCalledWith(2, "resume_referral_v2_order", expect.objectContaining({ p_order: oid }));
 });
 
 it("önizleme canlı cüzdana bağlıysa yazım yapılmaz", async () => {
@@ -84,4 +88,14 @@ it("önizleme canlı cüzdana bağlıysa yazım yapılmaz", async () => {
   expect((await send(sample())).status).toBe(500);
   expect(provider).not.toHaveBeenCalled();
   expect(rpc).not.toHaveBeenCalled();
+});
+
+it("kesinleşmiş satışta kopan yanıtı yinelerken yalnız bekleyen daveti dener, iadeyi atlar", async () => {
+  paymentStatus = "paid";
+  expect((await send(sample())).status).toBe(200);
+  expect(rpc).toHaveBeenCalledWith("resume_referral_v2_order", { p_order: oid, p_amount: 300, p_monthly_cap: 10 });
+  paymentStatus = "refunded";
+  expect((await send(sample())).status).toBe(200);
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(provider).not.toHaveBeenCalled();
 });

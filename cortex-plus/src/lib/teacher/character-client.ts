@@ -68,15 +68,17 @@ async function persistCharacter(id: TeacherCharacterId) {
 }
 
 /** Hesaptaki seçimi okur ve yansıya yazar (giriş sonrası, ses ayarları açılırken). Okunamazsa null. */
-export async function loadTeacherCharacter(): Promise<TeacherCharacterId | null> {
+export async function loadTeacherCharacter(suggested?: TeacherCharacterId): Promise<TeacherCharacterId | null> {
   const current = revision;
   if (saving) await saving;
   if (current !== revision) return null;
   try {
     const response = await fetch("/api/teacher/character", { credentials: "same-origin", cache: "no-store" });
     if (!response.ok) return null;
-    const body = (await response.json()) as { character?: unknown };
+    const body = (await response.json()) as { character?: unknown; automatic?: boolean };
     if (current !== revision) return null;
+    // Öneri yalnız bu açılış için. Hesaba ya da cihazdaki kalıcı seçime yazma.
+    if (body.automatic === true && suggested) return suggested;
     const id = teacherCharacter(body.character).id;
     writeTeacherCharacterMirror(id);
     return id;

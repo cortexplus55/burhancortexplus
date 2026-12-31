@@ -1,3 +1,4 @@
+import { universityIntake } from "@/lib/curriculum/university-courses";
 import { NextResponse } from "next/server";
 import { reportPrepError } from "@/lib/observability/prep-error";
 import { z } from "zod";
@@ -520,7 +521,8 @@ export async function POST(request: Request) {
     .map((message) => `${message.role === "user" ? "Öğrenci" : "Eğitmen"}: ${message.content}`)
     .join("\n");
 
-  const outcome = await generateJson({
+  const course = !documentIds.length && !merged.topics.length ? universityIntake(parsed.data.messages) : null;
+  const outcome = course ? { ok: true as const, data: course } : await generateJson({
     service,
     userId,
     actionCode: "STUDY_PLAN_GENERATE",
@@ -575,6 +577,7 @@ ${transcript}`,
       title: draft.title,
       examType: draft.examType,
       topics: draft.topics,
+      ...(course && { university: course.university }),
     },
     needDate: !examDate && (draft.needDate || draft.topics.length >= 2),
     ready,

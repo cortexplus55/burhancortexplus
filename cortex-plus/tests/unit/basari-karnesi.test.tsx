@@ -11,6 +11,10 @@ import { readFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
+const guard = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/guards", () => ({
+  withUser: guard, errorResponse: (status: number, code: string) => Response.json({ code }, { status }),
+}));
 vi.mock("sonner", () => ({ toast: { message: vi.fn(), success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/learning/exam-result-load", () => ({
   loadExamBaseline: vi.fn(async () => ({ pct: 40, source: "first_day_activity" })),
@@ -98,6 +102,44 @@ describe("hazırlık puanının imzalı anlık görüntüsü", () => {
 });
 
 describe("saveExamFeedback", () => {
+  it("K035 · ertelenen not İstanbul'da üçüncü gün geri gelir, gerçek not girilince aynı hazırlıkta kapanır", async () => {
+    const { POST } = await import("@/app/api/learning/exam-prep/exam-result/route");
+    const { examResultDue, parseStoredExamResult, parseSnoozedUntil } = await import("@/lib/learning/exam-result");
+    const examDate = "2026-12-28";
+    const row = prepRow({ exam_date: examDate, learning_preferences: { style: "examples" } });
+    const { service, updates } = fakeService({ preps: [row] });
+    const later = () => POST(new Request("https://local.test/api/learning/exam-prep/exam-result", {
+      method: "POST", body: JSON.stringify({ prepId: PREP, later: true }),
+    }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-28T21:01:00Z"));
+      guard.mockResolvedValueOnce({ ok: true, ctx: { service, userId: OTHER } });
+      expect((await later()).status).toBe(404);
+      expect(updates).toHaveLength(0);
+      guard.mockResolvedValueOnce({ ok: true, ctx: { service, userId: USER } });
+      expect(await (await later()).json()).toEqual({ ok: true, snoozed: true });
+      const saved = updates[0]!.values.learning_preferences as Row;
+      const snoozedUntil = parseSnoozedUntil(saved.examResultSnoozedUntil);
+      expect(snoozedUntil).toBe("2027-01-01");
+      expect(examResultDue({ examDate, today: "2026-12-31", snoozedUntil })).toBe(false);
+      expect(examResultDue({ examDate, today: "2027-01-01", snoozedUntil })).toBe(true);
+      const back = fakeService({ preps: [prepRow({ ...row, learning_preferences: saved })] });
+      const now = new Date("2026-12-31T21:01:00Z");
+      vi.setSystemTime(now);
+      const result = await feedback.saveExamFeedback(back.service as never,
+        { prepId: PREP, userId: USER, actualScore: "88", comment: "Notum açıklandı." }, now);
+      expect(result).toMatchObject({ ok: true, result: { score: 88, baselinePct: 40, baselineSource: "first_day_activity" } });
+      const final = back.updates.find(entry => entry.table === "exam_preps")!.values.learning_preferences as Row;
+      expect(final).toMatchObject({ style: "examples", examFeedbackAt: now.toISOString() });
+      expect(final).not.toHaveProperty("examResultSnoozedUntil");
+      expect(examResultDue({ examDate, today: "2027-01-02", result: parseStoredExamResult(final.examResult) })).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      guard.mockReset();
+    }
+  });
+
   it("tablo varken: yorum, imzalı puan ve kapalı izinle kaydedilir; sayısal not başarı kartını da yazar; erteleme silinir", async () => {
     const { service, upserts, updates } = fakeService({ preps: [prepRow()] });
     const token = snapshot.createReadinessToken({ prepId: PREP, userId: USER, pct: 63 }, NOW.getTime());

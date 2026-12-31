@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { missingRelation } from "@/lib/learning/missing-column";
-import { loadNotificationPreferences } from "@/lib/notifications/preferences";
+import { loadNotificationPreferences, loadPreferencesMap } from "@/lib/notifications/preferences";
 import { pushConfigured, sendPushToUsers } from "@/lib/notifications/push";
 
 /**
@@ -63,15 +63,47 @@ export function safeActionUrl(url: string | null | undefined): string | null {
   return value.slice(0, 400);
 }
 
+// Hazır bildirimi ücretli oluşturma onayı değildir. Eski çan kayıtlarını da
+// okurken koru. Aynı bildirim türünü kullanan yol adımlarının adresi değişmez.
+function noticeTarget(kind: string, url: string | null | undefined): string | null {
+  const path = safeActionUrl(url);
+  if (!path || kind !== "podcast_ready" || !/^\/deneme-sinavlari\/[^/?#]+\/podcast\?/.test(path)) return path;
+  const parsed = new URL(path, "https://local.invalid");
+  if (!parsed.searchParams.get("topicId")) return null;
+  parsed.searchParams.set("kayitli", "1");
+  const target = parsed.pathname + parsed.search + parsed.hash;
+  return target.length <= 400 ? target : null;
+}
+
 function rowOf(input: NotifyInput) {
   return {
     user_id: input.userId,
     kind: input.kind,
     title: input.title.trim().slice(0, TITLE_MAX),
     body: input.body.trim().slice(0, BODY_MAX),
-    action_url: safeActionUrl(input.actionUrl),
+    action_url: noticeTarget(input.kind, input.actionUrl),
     dedupe_key: input.dedupeKey ? input.dedupeKey.slice(0, 200) : null,
   };
+}
+
+/**
+ * Çalışma sayfasından ayrılan öğrenci için ilk hazırlığın kalıcı çan kaydı.
+ * Eğitim tercihi ve K062 kotası geçerli. Eski anahtarsız tabloya veya ayrıca
+ * telefon gönderimine düşme. Bildirim sorunu dosyayı yeniden işleme nedeni değil.
+ */
+export async function recordFirstMaterialsReady(service: SupabaseClient, userId: string, prepId: string) {
+  try {
+    const preferences = (await loadPreferencesMap(service, [userId]))?.get(userId);
+    if (!preferences?.inAppNotifications || preferences.legacy) return;
+    await insertKeyed(service, [rowOf({
+      userId, kind: "study_reminder", title: "Çalışma planın hazır",
+      body: "Kalan sayfaların işlendi. Planını açıp kaldığın yerden devam edebilirsin.",
+      actionUrl: "/deneme-sinavlari/" + encodeURIComponent(prepId),
+      dedupeKey: "first_materials_ready:" + prepId,
+    })]);
+  } catch {
+    console.error("first_materials_notice_failed");
+  }
 }
 
 /** Tek bildirim. Öğrenci uygulama içi bildirimi kapattıysa (hesap bildirimleri hariç) yazılmaz. Hiçbir zaman atmaz. */
@@ -151,13 +183,10 @@ async function insertRows(
   let written = 0;
   const inserted: InsertedRow[] = [];
   if (plain.length) {
-    const { error } = await service.from("in_app_notifications").insert(plain);
-    if (error) {
-      if (!missingRelation(error)) throw new Error(error.message);
-      return { written: await insertLegacy(service, rows), inserted: rows };
-    }
-    written += plain.length;
-    inserted.push(...plain);
+    const result = await insertAllowed(service, plain);
+    if (result === "missing") return { written: await insertLegacy(service, rows), inserted: rows };
+    written += result.length;
+    inserted.push(...result);
   }
   if (keyed.length) {
     const result = await insertKeyed(service, keyed);
@@ -200,17 +229,25 @@ async function insertKeyed(service: SupabaseClient, rows: InsertedRow[]): Promis
     for (const item of (data ?? []) as { user_id?: string; dedupe_key?: string | null }[]) existing.add(pairKey(item));
   }
   const fresh = unique.filter((row) => !existing.has(pairKey(row)));
+  return insertAllowed(service, fresh);
+}
+
+/** K062. P0620 bir tercih veya kota engeli. Yalnız gerçekten yazılan satırlar telefona gider. */
+async function insertAllowed(service: SupabaseClient, fresh: InsertedRow[]): Promise<InsertedRow[] | "missing"> {
   if (!fresh.length) return [];
+  // Birden fazla kullanıcının kilidini her çağrıda aynı sırayla al.
+  fresh.sort((a, b) => a.user_id.localeCompare(b.user_id));
   const { error } = await service.from("in_app_notifications").insert(fresh);
   if (!error) return fresh;
   if (missingRelation(error)) return "missing";
-  if (error.code !== "23505") throw new Error(error.message);
+  if (error.code !== "23505" && error.code !== "P0620") throw new Error(error.message);
+  if (fresh.length === 1) return [];
   // Yarış: araya giren satır toplu eklemeyi düşürdü; kalanlar tek tek, çakışan atlanır.
   const written: InsertedRow[] = [];
   for (const row of fresh) {
     const single = await service.from("in_app_notifications").insert(row);
     if (!single.error) written.push(row);
-    else if (single.error.code !== "23505") throw new Error(single.error.message);
+    else if (single.error.code !== "23505" && single.error.code !== "P0620") throw new Error(single.error.message);
   }
   return written;
 }
@@ -258,7 +295,7 @@ export async function listInAppNotifications(
       kind: row.kind,
       title: row.title,
       body: row.body,
-      actionUrl: safeActionUrl(row.action_url),
+      actionUrl: noticeTarget(row.kind, row.action_url),
       isRead: row.is_read,
       createdAt: row.created_at,
     });

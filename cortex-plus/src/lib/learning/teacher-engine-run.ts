@@ -9,7 +9,6 @@ import { studentPedagogyBlock, withStudentProfile, type PedagogySurface } from "
 import {
   commitCredits,
   creditShortfallExtras,
-  recordUsage,
   type CreditShortfall,
   type UsageCode,
   refundCredits,
@@ -17,7 +16,8 @@ import {
   reserveCredits,
 } from "@/lib/credits/service";
 import { parseModelJson } from "@/lib/learning/teaching-standards";
-import { billedModel, fastTier } from "@/lib/learning/teacher-tier";
+import { teacherCompletion } from "./teacher-usage";
+import { fastTier } from "@/lib/learning/teacher-tier";
 import { isReasoningModel } from "@/lib/ai/model-params";
 
 export type AskJson = (system: string, user: string) => Promise<unknown | null>;
@@ -56,12 +56,13 @@ async function runWithTeacherModelInner<R>(
     userId: string;
     actionCode: ActionCode;
     idempotencyKey: string;
+    /** Öğrencinin gördüğü tutar yalnız eşitlik kontrolü içindir. */
+    approvedCredits?: number;
     /**
      * Krediyi çağıran ayırdı (yazılı deneme: bir ücret, birçok konu). Verilirse burada
      * ayırma, kesinleştirme ve iade yok; kullanım bu ayrılışa yazılır.
      */
     heldReservationId?: string;
-    approvedCredits?: number;
     /**
      * false: önceden yazım (18 Ekim 2026). Kredi ayrılmaz; öğrenci açınca düşer. Kullanım
      * CONTENT_PREFETCH koduyla yazılır (açılmazsa model maliyeti bizde).
@@ -87,7 +88,7 @@ async function runWithTeacherModelInner<R>(
     prepTitle?: string | null;
     /** Yalnız kendi rezervasyonu için, modelin tekrar ve zaman aşımı yarışından sonra bir kez. */
     beforeCommit?: (result: R, reservationId: string, cost: number) => Promise<void>;
-    work: (ask: AskJson, started: number) => Promise<{ ok: true; result: R; log?: Record<string, unknown> } | { ok: false; reasons: string[]; log?: Record<string, unknown> }>;
+    work: (ask: AskJson, started: number, reservationId: string | null) => Promise<{ ok: true; result: R; log?: Record<string, unknown> } | { ok: false; reasons: string[]; log?: Record<string, unknown> }>;
   },
 ): Promise<TeacherRunOutcome<R>> {
   if (!env.OPENAI_API_KEY) return { ok: false, status: 503, error: "generation_failed", reasons: ["no_api_key"] };
@@ -150,7 +151,10 @@ async function runWithTeacherModelInner<R>(
     const profile = shared ? "" : await profileLoad;
     const ask: AskJson = async (system, user) => {
       calls += 1;
-      const response = await openai.chat.completions.create({
+      const response = await teacherCompletion(service, {
+        userId: options.userId, actionCode: shared ?? (free ? "CONTENT_PREFETCH" : options.actionCode),
+        operation: options.idempotencyKey, model, reservationId: reservation.reservationId, attempt: calls,
+      }, openai.chat.completions.create({
         model,
         response_format: { type: "json_object" },
         ...tier,
@@ -159,15 +163,7 @@ async function runWithTeacherModelInner<R>(
           { role: "system", content: withStudentProfile(system, profile) },
           { role: "user", content: user },
         ],
-      });
-      await recordUsage(service, {
-        userId: options.userId,
-        actionCode: shared ?? (free ? "CONTENT_PREFETCH" : options.actionCode),
-        model: billedModel(model, response.service_tier),
-        tokensIn: response.usage?.prompt_tokens ?? 0,
-        tokensOut: response.usage?.completion_tokens ?? 0,
-        reservationId: reservation.reservationId,
-      }).catch(() => undefined);
+      }));
       return parseModelJson(response.choices[0]?.message?.content ?? "");
     };
 
@@ -176,7 +172,7 @@ async function runWithTeacherModelInner<R>(
       deadlineTimer = setTimeout(() => resolve(DEADLINE), Math.max(1_000, options.hardDeadlineMs ?? HARD_DEADLINE_MS));
     });
     const run = async () => {
-      let outcome = await options.work(ask, started).catch((error: unknown) => ({
+      let outcome = await options.work(ask, started, reservation.reservationId).catch((error: unknown) => ({
         ok: false as const,
         reasons: ["model_error"],
         log: { cause: error instanceof Error ? error.message.slice(0, 160) : "unknown" },
@@ -189,7 +185,7 @@ async function runWithTeacherModelInner<R>(
           calls,
           reasons: outcome.reasons.slice(0, 3).map((reason) => reason.slice(0, 120)),
         });
-        outcome = await options.work(ask, started);
+        outcome = await options.work(ask, started, reservation.reservationId);
       }
       return outcome;
     };

@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function E2eSesliGorusmePage({
   searchParams,
 }: {
-  searchParams: Promise<{ tema?: string; baslat?: string; hediye?: string }>;
+  searchParams: Promise<{ tema?: string; baslat?: string; hediye?: string; sinir?: string }>;
 }) {
   if (!e2eFixturesEnabled()) notFound();
   const params = await searchParams;
@@ -22,6 +22,7 @@ export default async function E2eSesliGorusmePage({
       dock="bottom"
       theme={params.tema === "acik" ? "light" : "dark"}
       autoStart={params.baslat !== "0"}
+      confirmStart={params.sinir === "1"}
       fullscreen="auto"
       gift={params.hediye === "1" ? true : null}
     />

@@ -21,6 +21,7 @@ import "@/styles/trial-offer.css";
  */
 export function TrialOfferScreen({
   priceKurus,
+  storePrice,
   start,
   days = STORE_TRIAL_DAYS,
   balance,
@@ -33,6 +34,7 @@ export function TrialOfferScreen({
   onClose,
 }: {
   priceKurus: number;
+  storePrice?: string;
   /** Zaman çizgisinin "bugün"ü (gerçek tarihler bundan). */
   start: Date;
   days?: number;
@@ -49,8 +51,8 @@ export function TrialOfferScreen({
   const titleId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const stops = trialTimeline(start, priceKurus, days);
-  const card = trialPriceCard(priceKurus);
+  const stops = trialTimeline(start, priceKurus, days, storePrice);
+  const card = trialPriceCard(priceKurus, storePrice);
 
   useEffect(() => {
     closeRef.current?.focus({ preventScroll: true });

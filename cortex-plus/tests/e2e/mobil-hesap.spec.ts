@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { studioChoices } from "../../src/lib/studio-screen";
 
 type AccountScreen = 122 | 124 | 125 | 127 | 128 | 136 | 139 | 140 | 148;
@@ -45,13 +46,24 @@ for (const [width, height] of [[320, 640], [390, 844]]) {
       await expect(toggle).toBeEnabled();
       await expect(toggle).not.toBeChecked();
       await expect(root.locator("#ses h2")).toHaveText("Bas konuş");
-      await toggle.click();
+      const label = root.locator("#ses label");
+      expect((await label.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await label.tap();
       await expect(root.locator("#ses h2")).toHaveText("Eller serbest");
       await page.reload();
       await expect(toggle).toBeChecked();
       await toggle.click();
       await expect(root.locator("#ses h2")).toHaveText("Bas konuş");
       await checkWidth(page);
+    });
+
+    test("122 · açık temada e-posta izni ve açıklaması okunabilir", async ({ page }) => {
+      await page.emulateMedia({ colorScheme: "light" });
+      const root = await openScreen(page, 122);
+      await expect(page.locator("html")).toHaveClass(/\blight\b/);
+      await expect(root.locator("#bildirimler p.text-muted-foreground")).toHaveCount(2);
+      const audit = await new AxeBuilder({ page }).include("#bildirimler").withRules(["color-contrast"]).analyze();
+      expect(audit.violations).toEqual([]);
     });
 
     test("125 · Gizlilik belgeleri ve veri talebi aynı bölümden erişilir", async ({ page }) => {
@@ -158,7 +170,10 @@ for (const [width, height] of [[320, 640], [390, 844]]) {
         expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
       await expect(dialog.getByRole("link", { name: "Belgelerim" })).toBeVisible();
-      await dialog.getByRole("button", { name: "Kapat" }).click();
+      const close = dialog.getByRole("button", { name: "Kapat" });
+      const box = (await close.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      await close.tap();
       await expect(dialog).toBeHidden();
     });
 
@@ -213,4 +228,64 @@ test("140 · 320 × 568 · Grup kurma formu açıkken alt düğmeye erişilir", 
   await summary.click();
   await expect(root.locator("#class-name")).toBeHidden();
   await checkWidth(page);
+});
+
+test("115, 127, 136, 141 · büyük yazıda görünüm cihazdan geniş olmamalı", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  for (const route of ["/e2e/ilk-adim", "/e2e/mobil-hesap?ekran=127", "/e2e/mobil-hesap?ekran=136", "/e2e/sinif-paylas"]) {
+    await page.goto(route);
+    await expect(page.locator("[data-cp-screen]").first()).toBeVisible();
+    const widths = await page.evaluate(async () => {
+      document.documentElement.style.setProperty("font-size", "200%", "important");
+      await document.fonts.ready;
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      return [window.innerWidth, document.documentElement.scrollWidth];
+    });
+    expect(widths, route).toEqual([360, 360]);
+  }
+});
+
+test("129 · dar ekranda sayılar kullanım adındaki harfleri alt satıra itmez", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/e2e/kullanim");
+  const entry = page.getByTestId("usage-breakdown").getByText("Öğretmenle sohbet");
+  await expect(entry).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await entry.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const top = node.getBoundingClientRect().top;
+    const count = node.nextElementSibling!.getBoundingClientRect();
+    return range.getClientRects().length === 1 && count.top > top;
+  })).toBe(true);
+});
+
+test("122 · hesap silme açıklamasındaki bağlantının dokunma alanı tam görünür @public", async ({ page }) => {
+  test.setTimeout(60_000);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 360, height: 800 });
+    const root = await openScreen(page, 122);
+    const link = root.getByRole("link", { name: "Hesap silme sayfasından" });
+    for (const [width, height] of [[360,800], [390,844], [430,932]]) {
+      await page.setViewportSize({ width, height });
+      for (const [scale, expected] of [["", "16px"], ["125%", "20px"], ["200%", "32px"]]) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, scale);
+        // fonts.ready yazı boyutu geçişini beklemez. Geçiş sırasında kaydırmak,
+        // ana alan uzadığında bağlantıyı görünümün dışında bırakıyordu.
+        await page.waitForFunction(
+          size => getComputedStyle(document.documentElement).fontSize === size &&
+            !document.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === "font-size"),
+          expected,
+        );
+        await page.evaluate(() => document.fonts.ready);
+        await link.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+        await expect(link).toBeInViewport({ ratio: 1 });
+        const box = await link.boundingBox();
+        expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(44);
+        await link.click({ trial: true });
+        await checkWidth(page);
+      }
+    }
+  }
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { StudyAvailabilityFields } from "./study-availability-fields";
+import { studyAvailabilitySchema, type StudyAvailability } from "@/lib/learning/study-availability";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -23,6 +25,8 @@ export type PrepSettingsInitial = {
   topicOptions: string[];
   preferences: LearningPreferencesView;
   scheduleFits: boolean | null;
+  availability?: StudyAvailability | null;
+  unscheduledCount?: number;
   optionsIfTight: string[];
 };
 
@@ -38,6 +42,11 @@ export function ExamPrepSettingsPanel({
   const [examDate, setExamDate] = useState(initial.examDate ?? "");
   const [dailyMinutes, setDailyMinutes] = useState(initial.dailyMinutes);
   const [studyDays, setStudyDays] = useState(initial.studyDays);
+  const [availability, setAvailability] = useState(initial.availability ?? null);
+  const invalidHours = availability && !studyAvailabilitySchema.safeParse(availability).success;
+  const mustRebuild = JSON.stringify(availability) !== JSON.stringify(initial.availability ?? null)
+    || Boolean(availability && (initial.dailyMinutes !== dailyMinutes || initial.examDate !== examDate ||
+      JSON.stringify(initial.studyDays) !== JSON.stringify(studyDays)));
   const [hardTopics, setHardTopics] = useState(initial.hardTopics);
   const [prefStyle, setPrefStyle] = useState<
     "examples" | "theory" | "mixed"
@@ -73,6 +82,7 @@ export function ExamPrepSettingsPanel({
           prepId,
           examDate,
           dailyMinutes,
+          availability,
           studyDays,
           hardTopics,
           learningPreferences: { style: prefStyle, pace: prefPace },
@@ -117,7 +127,7 @@ export function ExamPrepSettingsPanel({
 
       {initial.scheduleFits === false ? (
         <p className="cp-exam-settings-warn" role="status">
-          Plan süreye sığmıyor
+          {initial.unscheduledCount ? `${initial.unscheduledCount} adım boş saatlerine sığmadı` : "Plan süreye sığmıyor"}
           {initial.optionsIfTight.length
             ? ` — seçenekler: ${initial.optionsIfTight
                 .map((o) =>
@@ -180,6 +190,8 @@ export function ExamPrepSettingsPanel({
               ))}
             </div>
           </fieldset>
+          <StudyAvailabilityFields dailyMinutes={dailyMinutes} value={availability}
+            onChange={setAvailability} studyDays={studyDays} />
           {initial.topicOptions.length ? (
             <fieldset className="cp-field">
               <legend>Zor bulduğun konular (öz-bildirim)</legend>
@@ -228,7 +240,7 @@ export function ExamPrepSettingsPanel({
             <button
               type="button"
               className="cp-exam-continue"
-              disabled={saving}
+              disabled={saving || mustRebuild || Boolean(invalidHours)}
               onClick={() => void save(false)}
             >
               {saving ? "Kaydediliyor…" : "Yalnızca tercihleri kaydet"}
@@ -236,7 +248,7 @@ export function ExamPrepSettingsPanel({
             <button
               type="button"
               className="cp-exam-continue cp-exam-continue--primary"
-              disabled={saving}
+              disabled={saving || Boolean(invalidHours)}
               onClick={() => void save(true)}
             >
               Kaydet ve kalan planı yenile

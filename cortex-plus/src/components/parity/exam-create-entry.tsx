@@ -12,6 +12,7 @@ import { ExamCreateWizard } from "@/components/parity/exam-create-wizard";
  * geliyor ve boş bir sohbet kutusu "ne yazacağım" duraksamasına yol açıyordu.
  */
 export function ExamCreateEntry({
+  firstSetup = null,
   initialDocumentId = null,
   recentSubjects = [],
   initialSubject = null,
@@ -26,6 +27,7 @@ export function ExamCreateEntry({
   /** Taslak anahtarı bu hesaba bağlanır. */
   userId?: string | null;
   initialDocumentId?: string | null;
+  firstSetup?: { subject: string; curriculum: boolean } | null;
   gradeLevel?: string | null;
   recentSubjects?: string[];
   /** Katalog kartından gelen ders (Müfredatım / Resmî sınavlar). */
@@ -55,6 +57,7 @@ export function ExamCreateEntry({
           Adım adım kuruluma dön
         </button>
         <ExamCreateChat
+          key={userId}
           initialDocumentId={initialDocumentId}
           recentSubjects={recentSubjects}
           initialSubject={picked?.subject || initialSubject}
@@ -73,6 +76,8 @@ export function ExamCreateEntry({
 
   return (
     <ExamCreateWizard
+      firstSetup={firstSetup}
+      key={userId}
       initialDocumentId={initialDocumentId}
       recentSubjects={recentSubjects}
       onUseChat={(choice) => {

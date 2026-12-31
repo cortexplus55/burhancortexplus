@@ -8,6 +8,7 @@ export async function releaseCheck(args, fresh) {
   const {browser, base, api, time, setTime}=args;
   const biology = "feature-audit/Biyoloji-Fotosentez-ve-Solunum.pdf";
   const pdf = await readFile(join("tests/fixtures",biology));
+  await checkDuplicatePdf(args, fresh, pdf);
   const visibleTarget = async (locator, label) => {
     const box = await locator.evaluate(el => {
       const b = el.getBoundingClientRect();
@@ -319,5 +320,68 @@ export async function releaseCheck(args, fresh) {
       console.log("FAIL",platform,new URL(page.url()).pathname,unexpected,(await page.locator("body").innerText()).slice(0,345));
       throw e;
     }finally{await ctx.close();}
+  }
+}
+
+// K009: use the dated student wizard and the actual PDF bytes. Storage, processing and billing stay local.
+async function checkDuplicatePdf(args, fresh, pdf) {
+  const { browser, api, base } = args;
+  const row = fresh(args, 1901);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    serviceWorkers: "block", reducedMotion: "reduce" });
+  const documentId = "00000000-0000-4000-8000-000000001901";
+  const path = row.user.id + "/" + documentId + "/not.pdf";
+  const calls = [], unexpected = [];
+  row.pdfRequest = async (target, form) => {
+    calls.push("storage");
+    assert.equal(target, "/storage/v1/object/upload/sign/documents/" + path);
+    const file = [...form.values()].find(value => typeof value !== "string");
+    assert.ok(file && pdf.equals(Buffer.from(await file.arrayBuffer())));
+    return { Key: path };
+  };
+  try {
+    await ctx.addCookies([row.cookie]);
+    await ctx.route("**/*", route => {
+      const request = route.request(), url = new URL(request.url()), p = url.pathname;
+      if (![api, base].includes(url.origin)) return route.abort();
+      const reply = json => route.fulfill({ json });
+      if (p.startsWith("/api/consent/")) return reply({ ok: true, missing: [], ageNeeded: false, safetyAsk: false });
+      if (p === "/api/learning/exam-prep/draft") return reply({ ok: true, draft: null });
+      if (request.method() !== "POST" || !p.startsWith("/api/")) return route.continue();
+      calls.push(p);
+      if (p === "/api/documents/upload/prepare") {
+        const { fileName, mimeType } = request.postDataJSON();
+        if (fileName !== "not.pdf") unexpected.push(fileName);
+        return reply({ documentId, path, mimeType, token: "local-only" });
+      }
+      if (p === "/api/documents/upload/complete") return reply({ documentId });
+      if (p === "/api/documents/preflight") return reply({ documentId, pageCount: 3, completedPdf: false, scanPricing: true, fits: true });
+      if (p === "/api/documents/process") return reply({ documentId, pageCount: 3, status: "completed", phase: "done" });
+      unexpected.push(p);
+      return route.abort();
+    });
+    const page = await ctx.newPage();
+    await page.goto(api + "/deneme-sinavlari/olustur?mod=sinav");
+    await page.getByRole("button", { name: "Reddet", exact: true }).tap();
+    const subject = page.locator(".apw-search");
+    await subject.fill("Biyoloji");
+    await subject.press("Enter");
+    await page.locator(".apw-date-chip--on").waitFor();
+    const next = page.locator("button.apw-cta").first();
+    await next.tap();
+    await page.getByLabel("Hedef ustalık yüzdesi").waitFor({ state: "attached" });
+    await next.tap();
+    await page.locator(".apw-drop input[type=file]").setInputFiles(
+      ["not.pdf", "kopya.pdf"].map(name => ({ name, mimeType: "application/pdf", buffer: pdf })),
+    );
+    await page.getByText("Aynı dosyanın kopyaları bir kez yüklenir.", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Devam et", exact: true }).waitFor();
+    assert.deepEqual(unexpected, []);
+    assert.deepEqual(calls, ["/api/documents/upload/prepare", "storage", "/api/documents/upload/complete",
+      "/api/documents/preflight", "/api/documents/process"]);
+    assert.deepEqual(row.billingWrites, []);
+    console.log("PASS K009 same PDF twice, one storage write and one simulated processing request");
+  } finally {
+    await ctx.close();
   }
 }

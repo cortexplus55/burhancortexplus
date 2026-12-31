@@ -1,4 +1,4 @@
-.cp-off-save, .cp-off-study button, .cp-off-study input {
+.cp-off-save, .cp-off-study button, .cp-off-study input, .cp-off-study select {
   box-sizing: border-box;
   margin: 0;
   min-width: 44px;
@@ -79,3 +79,8 @@
 .cx-offline-bar.cp-off-options .cx-offline-text { flex-basis: calc(100% - 30px); }
 .cx-offline-bar.cp-off-options button { padding: 8px 10px; flex: 1 0 auto; font-size: 13px; }
 @media print { .cp-off-study, .cp-off-save { display: none !important; } }
+
+.cp-off-study audio { width: 100%; min-width: 0; }
+.cp-off-study audio {width:100%; min-width:0;}
+.cp-off-study li[aria-current="step"] {color:#d7cbff; font-weight:650;}
+.cp-off-study .cp-off-nav select {min-width:72px; padding-inline:8px;}

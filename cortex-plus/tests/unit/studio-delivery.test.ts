@@ -185,6 +185,38 @@ describe("Stüdyo · kalıcı teslim başına tek ücret", () => {
     expect(fake.commit).not.toHaveBeenCalled();
   });
 
+  it("K079 · iki üretimden kesinleştirme yanıtı kaybolan tekrarlanır, diğer iş olduğu gibi kalır", async () => {
+    const deckId = randomUUID(), quizId = randomUUID();
+    let deliver = () => {};
+    const gate = new Promise<void>(resolve => { deliver = resolve; });
+    const make = fake.cards.getMockImplementation()!;
+    fake.cards.mockImplementationOnce(async (...args) => { await gate; return make(...args); });
+    const pending = send(cards, 5, { requestId: deckId });
+    await vi.waitFor(() => expect(fake.cards).toHaveBeenCalledOnce());
+    const other = await send(statements, 8, { requestId: quizId });
+    expect(other.status).toBe(200);
+    const prior = structuredClone([tables.quizzes, tables.quiz_questions]);
+    fault = "lost-commit";
+    deliver();
+    expect(await pending).toMatchObject({ status: 409, body: { code: "operation_in_progress" } });
+    fault = "";
+    const resumed = await send(cards, 5, { requestId: deckId });
+    expect(resumed).toMatchObject({ status: 200, body: { creditsUsed: 0, setId: tables.flashcard_sets[0].id } });
+    expect(resumed.body.cards).toHaveLength(5);
+    expect([tables.quizzes, tables.quiz_questions]).toEqual(prior);
+    expect(tables.flashcard_sets).toHaveLength(1);
+    expect(tables.credit_reservations.map(r => r.status)).toEqual(["committed", "committed"]);
+    expect(new Set(tables.credit_reservations.map(r => r.idempotency_key)).size).toBe(2);
+    expect(fake.cards).toHaveBeenCalledOnce();
+    expect(fake.statements).toHaveBeenCalledOnce();
+    expect(fake.commit).toHaveBeenCalledTimes(2);
+    // Kesinleştirme yanıtı kaybolunca yalnız kart işinin iadesi sorulur.
+    // Tamamlanan kesintilerin hiçbiri geri alınmamalı.
+    const op = tables.credit_reservations.find(r => r.action_code === "FLASHCARD_GENERATE");
+    expect(fake.refund).toHaveBeenCalledExactlyOnceWith(service, op!.id);
+    expect(log).not.toContain("refunded");
+  });
+
   it("onay yanıtı kaybolursa aynı istek daha önce kaydedilen kartları açar", async () => {
     fault = "lost-commit";
     expect(await send(cards, 5)).toMatchObject({ status: 409, body: { code: "operation_in_progress" } });

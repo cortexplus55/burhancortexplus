@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { readSource } from "./helpers/node-sources";
 import { describe, expect, it } from "vitest";
 import { acceptCleanPage, isRunningHeader, repeatedEdgeLines } from "@/lib/documents/clean-text";
@@ -345,7 +344,15 @@ describe("yapı denetimi", () => {
 
   it("ders yazılırken bağlantı koparsa sayfa önce hazır dersi arar", () => {
     const session = readSource("src/components/parity/exam-node-session.tsx");
-    expect(session).toContain("if (resumeEnabled && (await resumeAfterLostStart())) return;");
+    expect(session).toContain(`const recovered = resumeEnabled && await resumeAfterLostStart(cardJob ? reqId : undefined);
+      if (recovered) {
+        if (cardJob) settleRunningJob(cardJob, "done", examPrepPreviousSetHref(prepId, nodeId, recovered));
+        return;
+      }
+      if (cardJob && reqId) showUnverifiedCards();
+      else setGenerationError("Hazırlanıyor. Yeniden dene.");`);
+    expect(session).toContain('body: JSON.stringify({ prepId, nodeId, action: "resume", lessonFormat: 3 })');
+    expect(session).toContain('data.clientRequestId !== expectedRequest');
   });
 
   it("belgesiz ders: aynı akış, kaynak kuralı yerine doğruluk kuralı", () => {

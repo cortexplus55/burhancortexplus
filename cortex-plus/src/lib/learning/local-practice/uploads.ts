@@ -84,7 +84,16 @@ type Selection = z.infer<typeof selectionSchema>;
 function guide(method: NonNullable<Practice["general"]>["method"], metadata: Record<string, unknown>,
   level: Selection["level"], goal: Selection["goal"]) {
   const preferred = z.enum(TEACHER_CHARACTER_IDS).safeParse(metadata[TEACHER_CHARACTER_METADATA_KEY]);
-  if (preferred.success) return { teacher: preferred.data, reason: "Ayarlarındaki öğretmen tercihini kullanıyoruz." };
+  const match = lessonFit(method, level, goal);
+  if (!preferred.success) return match;
+  return {
+    teacher: preferred.data,
+    reason: "Ayarlarındaki öğretmen tercihini kullanıyoruz.",
+    ...(match.teacher !== preferred.data ? { alternative: match } : {}),
+  };
+}
+
+function lessonFit(method: NonNullable<Practice["general"]>["method"], level: Selection["level"], goal: Selection["goal"]) {
   if (!method && goal === "use") return { teacher: "aras", reason: "Aras çözümlü örneği adım adım uygulamana yardım edecek." };
   if (!method && goal === "compare") return { teacher: "duru", reason: "Duru örnekteki ayrımları görmene yardım edecek." };
   if (method === "contrast" && level === "familiar" && goal === "use") {

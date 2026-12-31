@@ -10,6 +10,7 @@ import { ReviewGradeButtons } from "@/components/parity/review-grade-buttons";
 import { TrueFalseTruthLine } from "@/components/learning/true-false-truth-line";
 import { examPrepHomeHref } from "@/lib/learning/exam-prep-hrefs";
 import { trueFalseIndexes } from "@/lib/learning/lesson-chrome";
+import type { RepairRound } from "@/lib/learning/targeted-repair";
 import type { ReviewAnswerOutcome, ServedReviewItem } from "@/lib/learning/review-items";
 import { feedback as playFeedback } from "@/lib/feedback/feedback";
 import { announceStarsEarned } from "@/lib/stars/events";
@@ -64,6 +65,7 @@ export function PrepReviewSession({
   prepTitle,
   items,
   total,
+  repair,
   practice = false,
   embedded = false,
 }: {
@@ -73,6 +75,8 @@ export function PrepReviewSession({
   total: number;
   /** Hedefli tekrar: günü gelmemiş kayıtlı sorular da sorulur, takvim değişmez (kredi yok). */
   practice?: boolean;
+  /** Yalnız hedefli turda, hazırlığın tamamlanmış kendi dersinin açık örneği. */
+  repair?: RepairRound;
   /**
    * Bekleme oyunu: üretim bekleme kartının içinde oynar. Kapatma bağlantısı, sayfa başlığı, "kalan tekrar" yenilemesi
    * ve "Yoluna dön" yok (sayfadan ayrılmak içeriğin açılmasıdır); bitince tek satır. Başlıklar kartın h1/h2'sinin altında.
@@ -97,6 +101,7 @@ export function PrepReviewSession({
   const [failed, setFailed] = useState(false);
   const [finished, setFinished] = useState(false);
   const [right, setRight] = useState(0);
+  const [tomorrowConfirmed, confirmTomorrow] = useState(false);
   const [answered, setAnswered] = useState(0);
   const [remaining, setRemaining] = useState<number | null>(null);
 
@@ -151,6 +156,14 @@ export function PrepReviewSession({
 
   const item = items[index];
   const last = index + 1 >= items.length;
+  const round = practice && !embedded && repair && index < repair.count ? repair : null;
+  const decided = round && feedback && index + 1 === round.count && answered === round.count;
+  const foundation = decided && right === 0 && (round.count > 1 || round.repeated);
+  const nextStep = !decided ? null : right === round.count
+    ? "Kontrolü tamamladın. Yoluna devam edebilirsin."
+    : foundation ? "Önce kayıtlı dersindeki temel anlatıma dön."
+    : tomorrowConfirmed ? "Zorlandığın soru yarınki tekrarında."
+    : "Tekrar tarihini yolunda kontrol edebilirsin.";
   const settled = Boolean(feedback) || gone;
   // Doğru/yanlış sorusu (şıklar "Doğru" ve "Yanlış"): önermenin gerçek değeri doğru şıktan okunur.
   const tf = item.mode === "choice" ? trueFalseIndexes(item.options) : null;
@@ -186,6 +199,7 @@ export function PrepReviewSession({
       if (typeof data.stars === "number" && data.stars > 0) announceStarsEarned(data.stars);
       setAnswered((value) => value + 1);
       if (data.correct) setRight((value) => value + 1);
+      else if (round && data.status === "active" && data.dueOn === round.tomorrow) confirmTomorrow(true);
       if (typeof data.remaining === "number") setRemaining(data.remaining);
     } catch {
       setFailed(true);
@@ -239,6 +253,15 @@ export function PrepReviewSession({
         {item.topicLabel ? <span className="cp-review-chip">{item.topicLabel}</span> : null}
       </div>
 
+      {round && index === 0 && (
+        <details className="cp-review-feedback" open={!feedback}>
+          <summary className="cp-review-kicker">2 dakikalık ücretsiz tur · Çözümlü örnek</summary>
+          <RichBody text={round.example.prompt} topicHint={item.topicLabel ?? ""} />
+          <div className="cp-review-explain">
+            <RichBody text={round.example.solution} topicHint={item.topicLabel ?? ""} />
+          </div>
+        </details>
+      )}
       {item.mode === "choice" ? (
         <>
           <Prompt className="cp-review-prompt">
@@ -329,6 +352,7 @@ export function PrepReviewSession({
         </div>
       ) : null}
 
+      {nextStep ? <p className="cp-review-hint" role="status">{nextStep}</p> : null}
       {gone ? (
         <p className="cp-review-corrected" role="status">
           {PREP_REVIEW_COPY.gone}
@@ -344,8 +368,13 @@ export function PrepReviewSession({
       {item.mode === "recall" && revealed && !settled ? <p className="cp-review-ask">{PREP_REVIEW_COPY.ask}</p> : null}
 
       <div className="cp-review-actions">
+        {foundation && round ? (
+          <Link href={round.lessonHref} prefetch={false} className="cp-review-btn cp-review-btn--primary">
+            Temele dön · 0 Kredi
+          </Link>
+        ) : null}
         {settled ? (
-          <button type="button" className="cp-review-btn cp-review-btn--primary" onClick={advance}>
+          <button type="button" className={foundation ? "cp-review-btn" : "cp-review-btn cp-review-btn--primary"} onClick={advance}>
             {last ? PREP_REVIEW_COPY.finish : PREP_REVIEW_COPY.next}
             <ArrowRight className="h-4 w-4" aria-hidden />
           </button>

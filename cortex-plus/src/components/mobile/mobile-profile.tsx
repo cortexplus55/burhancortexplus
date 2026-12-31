@@ -1,5 +1,6 @@
 "use client";
 
+import { SettingsSearch } from "@/components/settings/settings-search";
 import { studioScreen } from "@/lib/studio-screen";
 import Link from "next/link";
 import { ChevronRight, Flame, ListTodo, Star, Zap } from "lucide-react";
@@ -19,6 +20,7 @@ import "@/styles/mobile.css";
  * boş durum. Altında bugünkü profil listesi (ayarlar, plan, hesap) aynen kalır.
  */
 export function MobileProfile({
+  memoryAvailable = false,
   name,
   initial,
   identity,
@@ -29,6 +31,7 @@ export function MobileProfile({
   week,
   stats,
 }: {
+  memoryAvailable?: boolean;
   name: string;
   initial: string;
   identity: PlanIdentity;
@@ -59,6 +62,7 @@ export function MobileProfile({
           </Link>
         </div>
       </section>
+      <SettingsSearch profile memoryAvailable={memoryAvailable} />
 
       {stats.goalMinutes ? (
         <section className="cxm-profile-card" aria-labelledby="cxm-profile-goal">

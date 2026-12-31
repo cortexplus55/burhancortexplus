@@ -3,6 +3,8 @@ import { FileText, ListTree, MessageCircle, Plus } from "lucide-react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/app-shell";
 import { DocumentRetryButton } from "@/components/documents/document-retry-button";
+import { DocumentCompare } from "@/components/documents/document-compare";
+import { DocumentTrash, type TrashEntry } from "@/components/documents/document-trash";
 import { DocumentDeleteButton } from "@/components/documents/document-delete-button";
 import { DocumentStatusPoller } from "@/components/documents/document-status-poller";
 import { DocumentsBrowser, type DocumentBrowserItem } from "@/components/documents/documents-browser";
@@ -83,13 +85,24 @@ export default async function DokumanlarPage() {
       .is("deleted_at", null)
       // Hızlı başlatmanın gizli baş kopyası listelenmez (document-head.ts).
       .is("part_of", null)
+      // Geri yükleme updated_at alanını yeniler. Eski bir dosya da ilk 30'a geri gelsin.
+      .order("updated_at", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .limit(30)
       .returns<DocumentListRow[]>();
   const baseColumns =
     "id, file_name, status, size_bytes, created_at, updated_at, error_message, topic_map_status, topic_map_error, page_count, source_page_count, scan_pages_skipped";
   // Faz 2 (madde 5): seçilen aralığın başı kapsam rozeti için okunur; sütun göçten önce yoksa eski okuma.
-  const firstList = await listDocuments(`${baseColumns}, page_range_start`);
+  const [firstList, trash] = await Promise.all([
+    listDocuments(`${baseColumns}, page_range_start`),
+    service.from("document_trash")
+      .select("document_id,file_name,ticket,expires_at,prep_ids")
+      .eq("user_id", user.id)
+      .gt("expires_at", new Date().toISOString())
+      .order("expires_at")
+      .returns<TrashEntry[]>(),
+  ]);
   let documents = firstList.data;
   if (firstList.error && missingColumn(firstList.error)) {
     documents = (await listDocuments(baseColumns)).data;
@@ -141,6 +154,12 @@ export default async function DokumanlarPage() {
           hazırlığı" sayfa iskeletinin başlığında. */}
       <div {...studioScreen(73)} className="cp-docs">
 
+        {trash.error ? (
+          <p className="cp-docs-note" role="status">Çöp kutusuna şu anda ulaşılamıyor.</p>
+        ) : <DocumentTrash entries={trash.data ?? []} />}
+        <DocumentCompare pdfs={(documents ?? [])
+          .filter(item => item.status === "completed" && documentKind(item.file_name) === "pdf")
+          .map(item => ({ id: item.id, name: item.file_name, date: formatDate(item.created_at), prepId: prepByDocument.get(item.id) }))} />
         {documents?.length ? (
           /* 20 Kasım 2026 (Faz 3): kartlar burada çizilir; arama ve süzgeç tarayıcıda (`DocumentsBrowser`). */
           <DocumentsBrowser

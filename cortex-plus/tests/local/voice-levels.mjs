@@ -97,12 +97,14 @@ export function monitorOutput() {
   const create = AudioContext.prototype.createMediaStreamDestination;
   AudioContext.prototype.createMediaStreamDestination = function () {
     const destination = create.call(this);
-    window.__playFixture = async (base64) => {
+    window.__playFixture = async (base64, waitForEnd = false) => {
       const sample = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
       const track = this.createBufferSource();
       track.buffer = await this.decodeAudioData(sample.buffer);
       track.connect(destination);
+      const ended = waitForEnd ? new Promise(resolve => { track.onended = () => resolve(); }) : null;
       track.start();
+      if (ended) await ended;
     };
     return destination;
   };

@@ -1,11 +1,14 @@
 import {
-  asksForPdfDeck, deckIssue, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest,
+  asksForPdfDeck, deckIssue, explanationDeckMessage, readPodcastCommand, SIMPLIFY_LAST_STEP, pdfDeckQuestion, readDeckCommand, readPdfDeckCommand, resolveDeckTopic, unclearDeckRequest, unclearPodcastRequest,
 } from "@/lib/tutor/deck-intent";
+import { compareSourceFacts, SLOPE_REFERENCE } from "@/lib/ai/source-disagreement";
 import type { VoiceSource } from "./voice-source";
 import { independentVoiceQuestion, onlySpokenNotes, selectSpokenNotes } from "./voice-note-selection";
 import { readBoardCommand } from "./board-command";
+import { practiceExample } from "./practice-examples";
 import { voiceCommand } from "./voice-command";
-import { correctLessonTerm, voiceFocus } from "./voice-topic";
+import { historyLabFor } from "@/lib/lab/history-lab";
+import { correctLessonTerm, newStudioRequest, voiceFocus } from "./voice-topic";
 import { smallCalculation } from "./small-calculation";
 import { stepArithmeticIssues } from "@/lib/solve/step-arithmetic";
 import { isMicrophoneQuestion } from "@/lib/tutor/realtime/live-board";
@@ -23,6 +26,7 @@ import {
   VOICE_TTS_TRIES,
   VOICE_TURN_ERROR_MESSAGE,
   type RealtimeVoiceId,
+  type RealtimeActivityResponse,
   type VoiceTurnEvent,
   type VoiceTurnKind,
   type VoiceTurnTiming,
@@ -39,7 +43,8 @@ import {
   type GroundingResult,
   type WebFinding,
 } from "@/lib/tutor/realtime/voice-grounding";
-import { buildVoiceMessages, type VoiceChatMessage, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
+import { speechCheck } from "@/lib/learning/speech-confirmation";
+import { buildVoiceTurnPlan, type VoiceChatMessage, type VoiceHistoryTurn } from "@/lib/tutor/realtime-instructions";
 
 /*
   Yazı tabanlı ses motorunun bir turu (4 Aralık 2026). Saf orkestrasyon: model, arama ve seslendirme bağımlılık olarak
@@ -66,6 +71,7 @@ export type VoiceTurnInput = {
   prepId?: string | null;
   deckOperationId?: string;
   priorDeckUncertain?: boolean;
+  supportsSpeechCheck?: boolean;
   /** Untrusted annotation for the current user message only. */
   pointedStep?: string;
   audioParts: File[];
@@ -77,6 +83,7 @@ export type VoiceTurnInput = {
   speed: number;
   voice: RealtimeVoiceId;
   instructions: string;
+  knownLevel?: boolean;
   seedHistory: VoiceHistoryTurn[];
   greeting: string;
   /** Öğretmen o sırada konuşuyorduysa az önce söylediği söz (yankı ayrımı için). */
@@ -93,6 +100,11 @@ export type VoiceTurnInput = {
 export type UsageRow = { kind: "stt" | "llm" | "tts" | "search" | "search_call"; model: string; tokensIn: number; tokensOut: number; costUsd?: number };
 
 export type VoiceTurnDeps = {
+  /** Tek bir kesinleşmiş söz için sunucudan sabit bir anlatım önerisi. Oturuma yazılmaz. */
+  teachingCue?: (question: string, signal: AbortSignal) => Promise<string>;
+  /** Current paid sessions authorize generation after recognizing a real question. */
+  authorizeReply?: (signal: AbortSignal, phase: "check" | "deliver") => Promise<RealtimeActivityResponse>;
+  usedBackup?: () => boolean;
   prepareVoice?: (signal: AbortSignal) => void;
   verifiedOpenAI?: boolean;
   now: () => number;
@@ -192,9 +204,41 @@ export async function runVoiceTurn(
     sttModel: null,
     grounded: [],
   };
-  const live = () => !signal.aborted;
+  let refused = false;
+  const live = () => !signal.aborted && !refused;
+  const authorize = async (phase: "check" | "deliver") => {
+    if (!deps.authorizeReply) return true;
+    const snapshot = await deps.authorizeReply(signal, phase).catch(() => null);
+    if (!live()) return false;
+    if (!snapshot?.ok) {
+      refused = true;
+      const reason = snapshot?.code;
+      const code = reason === "INSUFFICIENT_CREDITS" || reason === "quota" ? "quota"
+        : reason === "spend_limit" || reason === "max_duration" || reason === "session_gone" ? reason : "busy";
+      emit({ t: "error", code, message: VOICE_TURN_ERROR_MESSAGE[code], stage: "session" });
+      return false;
+    }
+    if (phase === "deliver") emit({ t: "prepared", snapshot });
+    return true;
+  };
+  // The model streams synchronously. Keep its first output private until
+  // the ledger confirms the minute. No sentence or card means no debit.
+  let approval: Promise<boolean> | undefined;
+  let released = !deps.authorizeReply;
+  const buffered: VoiceTurnEvent[] = [];
   const send = (event: VoiceTurnEvent) => {
-    if (live()) emit(event);
+    if (!live()) return;
+    if (!released && (event.t === "sentence" || event.t === "card" || event.t === "deck_request")) {
+      buffered.push(event);
+      approval ??= authorize("deliver").then(ok => {
+        if (!ok || !live()) return false;
+        released = true;
+        for (const item of buffered.splice(0)) emit(item);
+        return true;
+      });
+      return;
+    }
+    emit(event);
   };
 
   // Cümle cümle seslendirme: cümle hazır olunca sesi başlar; sıra istemcide.
@@ -203,7 +247,7 @@ export async function runVoiceTurn(
   let sentenceCount = 0;
   let ttsFailed = 0;
   const spoken: string[] = [];
-  const speak = (text: string) => {
+  const speak = (text: string, speed = input.speed) => {
     const index = sentenceCount;
     sentenceCount += 1;
     spoken.push(text);
@@ -222,9 +266,10 @@ export async function runVoiceTurn(
       : undefined;
     ttsJobs.push(
       runTts(async () => {
+        if (approval && !await approval) return;
         for (let attempt = 1; attempt <= VOICE_TTS_TRIES && live(); attempt += 1) {
           try {
-            const result = await deps.tts({ text, voice: input.voice, speed: input.speed, signal, ...(onChunk ? { onChunk } : {}) });
+            const result = await deps.tts({ text, voice: input.voice, speed, signal, ...(onChunk ? { onChunk } : {}) });
             if (!live()) return;
             if (index === 0 && timing.firstAudioReadyMs === null) timing.firstAudioReadyMs = since();
             for (const row of result.usage ?? [{ model: deps.ttsModel, tokensIn: result.chars, tokensOut: 0 }]) {
@@ -248,11 +293,14 @@ export async function runVoiceTurn(
     );
   };
 
+  let afterExplanation: Extract<VoiceTurnEvent, { t: "deck_request" }> | undefined;
   const finish = async (text: string) => {
     await Promise.all(ttsJobs);
+    if (approval && !await approval) return;
+    if (afterExplanation && sentenceCount > 0 && text.trim()) send(afterExplanation);
     timing.totalMs = since();
     send({ t: "timing", timing });
-    send({ t: "done", text });
+    send({ t: "done", text, ...(deps.usedBackup?.() ? { backup:true } : {}) });
     deps.log("voice_turn_timing", { kind: input.kind, ...timing, sentences: sentenceCount, ttsFailed });
   };
 
@@ -267,7 +315,9 @@ export async function runVoiceTurn(
   /* --- 1. Yazıya döküm --------------------------------------------------------------------------------------- */
   let userText = mergeUserText(input.priorText);
   let uncertain: string[] = [];
+  let check: ReturnType<typeof speechCheck> = null;
   let deckUncertain = Boolean(input.priorDeckUncertain);
+  let verifiedSubject = false;
   if (input.kind === "speech") {
     let results: Awaited<ReturnType<VoiceTurnDeps["stt"]>>[];
     try {
@@ -311,6 +361,9 @@ export async function runVoiceTurn(
       afterHoldMs: input.afterHoldMs ?? null,
     });
     userText = mergeUserText([...input.priorText, ...kept.map((result) => result.text)]);
+    // İstemcinin gönderdiği önceki sözler ile taslaklar kişisel not seçemez.
+    verifiedSubject = !input.priorText.length && !dropped.length && kept.length > 0 &&
+      kept.every(part => !part.uncertain.length && part.confidence != null && part.confidence >= 0.6 && part.confidence <= 1);
     uncertain = [...new Set(kept.flatMap((result) => result.uncertain))].slice(0, 3);
     // Komutla başlayan işlem için bir sayı ya da olumsuzluk kaçırmış olma riskini de denetle.
     if (input.deckOperationId) {
@@ -337,7 +390,10 @@ export async function runVoiceTurn(
       deps.log("voice_turn_ignored", { ignored, ...timing });
       return;
     }
-    send({
+    if (input.supportsSpeechCheck && !input.imageDataUrl && uncertain.length) {
+      check = speechCheck(userText, uncertain);
+    }
+    if (!check) send({
       t: "stt",
       text: userText,
       uncertain,
@@ -363,6 +419,20 @@ export async function runVoiceTurn(
     return null;
   }) : null;
   const safeReply = screened ?? (explicitCrisisSignal(studentText) ? CRISIS_SPOKEN_MESSAGE : null);
+  const pause = input.kind === "speech" && !input.imageDataUrl && !uncertain.length && userText.length <= 160 &&
+    /(?:^|\s)(?:dur|bekle|ara\s+ver|mola\s+ver|bırak|birak|sonra\s+devam|pause|stop)/iu.test(userText) &&
+    readTeacherDialogue(userText, [], "voice")?.cue === "pause";
+  if (!live()) return;
+  if (deps.authorizeReply && (safeReply || !check)) {
+    // Playback controls are applied by the browser on the stt event. Never
+    // charge or synthesize an acknowledgement, even if cancellation is late.
+    if (!safeReply && input.kind === "speech" && !uncertain.length && !deckUncertain &&
+        (voiceCommand(userText) || readBoardCommand(userText) || pause)) {
+      send({ t: "done", text: "" });
+      return;
+    }
+    if (!await authorize("check")) return;
+  }
   if (safeReply) {
     if (!live()) return;
     deps.log("voice_turn_screened", { kind: input.kind });
@@ -373,13 +443,25 @@ export async function runVoiceTurn(
 
   /* --- 2. Araştırma (yalnız gerektiğinde) ----------------------------------------------------------------------- */
   if (!live()) return;
+  // Hold the transcript outside conversation history. Never look up, assess or act on
+  // the uncertain statement. Crisis screening always takes precedence.
+  if (check) {
+    send({ t: "speech_check", check });
+    timing.totalMs = since();
+    send({ t: "timing", timing });
+    send({ t: "done", text: "" });
+    return;
+  }
   // İstemci desteği açıkça bildirir. Modelin cevabı ve geçmiş tek başına işlem başlatamaz.
   if (input.kind === "speech" && input.deckOperationId && !input.imageDataUrl) {
-    const pdf = readPdfDeckCommand(userText);
-    const command = pdf ?? readDeckCommand(userText);
+    const pdfDeck = readPdfDeckCommand(userText);
+    const pdf = pdfDeck ?? (readPodcastCommand(userText)?.pdf ? true : null);
+    const combined = !pdf && explanationDeckMessage(userText);
+    const command = pdfDeck ?? readDeckCommand(combined || userText) ?? readPodcastCommand(combined || userText);
     const unclearPdf = !command && asksForPdfDeck(userText);
-    if (!command && (unclearPdf || unclearDeckRequest(userText))) {
-      const question = unclearPdf ? pdfDeckQuestion(null)
+    const unclearPodcast = !command && unclearPodcastRequest(userText);
+    if (!command && (unclearPdf || unclearPodcast || unclearDeckRequest(userText))) {
+      const question = unclearPodcast ? "Podcast için tek bir PDF seçer misin veya konuyu açıkça söyler misin?" : unclearPdf ? pdfDeckQuestion(null)
         : "Kartları hangi konuda ve kaç tane hazırlayayım? İstersen doğru yanlış olarak da isteyebilirsin.";
       speak(question);
       await finish(question);
@@ -393,24 +475,33 @@ export async function runVoiceTurn(
         source.documentIds.length === 1 ? source.documentIds[0] : undefined;
       const selected = documentId && /\.pdf$/iu.test(source?.documentNames?.[documentId] ?? "")
         ? { documentId, ...(input.prepId ? { prepId: input.prepId } : {}) } : null;
-      const history = pdf ? [] : [...input.seedHistory, ...input.history].slice(-8)
+      const history = pdf || (command.kind !== "podcast" && command.fromMistakes) ? [] : [...input.seedHistory, ...input.history].slice(-8)
         .map(({ role, text }) => ({ role, text: text.slice(0, 1000) }));
-      const missingSource = pdf ? (selected ? null : pdfDeckQuestion(pdf))
-        : resolveDeckTopic(command, history) ? null : "Hangi konu için istediğini de ekleyerek tekrar söyler misin?";
+      const missingSource = pdf ? (selected ? null : pdfDeck ? pdfDeckQuestion(pdfDeck) : "Podcast için tek bir PDF seçer misin?")
+        : source?.mode === "only"
+          ? "Yalnızca notlarını kullanıyorum. Tek bir PDF seçip “Bu PDF’den” diyerek isteğini tekrar söyler misin?"
+          : resolveDeckTopic(command, history) ? null : "Hangi konu için istediğini de ekleyerek tekrar söyler misin?";
       const clarification = screenFailed
         ? "İsteğini şu an kontrol edemedim. Biraz sonra tekrar dener misin?"
         : deckUncertain
-          ? "Tam duyamadım. Konuyu, kart türünü ve sayısını tekrar söyler misin?"
-          : deckIssue(command) ?? missingSource;
-      if (!clarification) {
-        send({ t: "deck_request", request: { operationId: input.deckOperationId, message: userText, history, ...selected } });
+          ? command.kind === "podcast" ? "Tam duyamadım. Podcast isteğini tekrar söyler misin?" : "Tam duyamadım. Konuyu, kart türünü ve sayısını tekrar söyler misin?"
+          : command.kind === "podcast" ? missingSource : deckIssue(command) ?? missingSource;
+      const request = { operationId: input.deckOperationId, message: userText, history, ...selected };
+      if (combined && !clarification && !uncertain.length) {
+        // Eşleştirmede tam ses dökümü kalır. Model sadece ders açıklamasını
+        // yapar. Üretim için ayrı onay teklifi yanıtın sonunda gösterilir.
+        afterExplanation = { t: "deck_request", request };
+        userText = SIMPLIFY_LAST_STEP;
+      } else {
+        if (!clarification && !combined) send({ t: "deck_request", request });
+        const reply = clarification ?? (combined ? "Tekrar söyler misin?" : command.kind === "podcast"
+          ? "Podcast isteğini aldım. Konuyu ve ücreti kontrol edip onaylayabilirsin." : command.kind === "true_false"
+          ? `${command.count} doğru yanlış sorusu istediğini anladım.`
+          : `${command.count} çalışma kartı istediğini anladım.`);
+        speak(reply);
+        await finish(reply);
+        return;
       }
-      const reply = clarification ?? (command.kind === "true_false"
-        ? `${command.count} doğru yanlış sorusu istediğini anladım.`
-        : `${command.count} çalışma kartı istediğini anladım.`);
-      speak(reply);
-      await finish(reply);
-      return;
     }
   }
 
@@ -442,9 +533,7 @@ export async function runVoiceTurn(
   // Kısa ve açık bir duraklama isteği, güvenlik denetiminden sonra yalnızca
   // onaylanır. “Bir saniye” tek başına süre sorusunun cevabı da olabilir.
   // Parçaları birleştirilmiş sözün tamamı komut olmalı, bir öneki değil.
-  if (input.kind === "speech" && !input.imageDataUrl && !uncertain.length && userText.length <= 160 &&
-      /(?:^|\s)(?:dur|bekle|ara\s+ver|mola\s+ver|bırak|birak|sonra\s+devam|pause|stop)/iu.test(userText) &&
-      readTeacherDialogue(userText, [], "voice")?.cue === "pause") {
+  if (pause) {
     const reply = "Tamam, bekliyorum.";
     speak(reply);
     await finish(reply);
@@ -474,11 +563,27 @@ export async function runVoiceTurn(
     uncertain = uncertain.filter((word) => userText.includes(word));
   }
 
+  // Recognized practice exchanges share the normal safety, minute and audio
+  // pipeline. A document, a selected line or an open conversation stays intact.
+  if (process.env.NEXT_PUBLIC_BILGE_LABS === "on" && !screenFailed && !direct &&
+      !input.imageDataUrl && !input.pointedStep &&
+      (!input.source || input.source.mode === "general" ||
+       (input.source.mode === "mixed" && !input.source.unavailable && input.source.documentIds.length === 0))) {
+    const example = practiceExample([...input.seedHistory, ...input.history], userText,
+      !uncertain.length && !deckUncertain && (!hasAudio || verifiedSubject));
+    if (example) {
+      for (const line of example) speak(line.text, line.speed);
+      await finish(spoken.join(" "));
+      return;
+    }
+  }
+
   let researching = false;
   const startResearch = () => {
     if (researching) return;
     researching = true;
     send({ t: "status", status: "researching" });
+    if (deps.authorizeReply) return;
     void deps
       .filler({ text: VOICE_FILLER_TEXT, voice: input.voice, speed: input.speed })
       .then((audio) => {
@@ -487,6 +592,8 @@ export async function runVoiceTurn(
       .catch(() => undefined);
   };
   const focus = voiceFocus(userText, [...input.seedHistory, ...input.history]);
+  const newActivity = !uncertain.length && newStudioRequest(userText);
+  if (input.pointedStep && (focus.changed || newActivity)) input = { ...input, pointedStep: undefined };
   const plan = planGrounding({ text: userText, uncertain });
   const { source } = input;
   const askedForNotes = plan.documents;
@@ -531,7 +638,6 @@ export async function runVoiceTurn(
     timing.groundingMs = deps.now() - groundStarted;
     if (grounding?.documents.length) timing.grounded.push("documents");
     if (grounding?.web) timing.grounded.push("web");
-    if (grounding?.web) deps.usage({ kind: "search_call", model: "web_search_call", tokensIn: 1, tokensOut: 0 });
     if (!live()) return;
     send({ t: "status", status: "answering" });
     // Eşleşme yoksa modelin hafızasından, web'den veya başka bir nottan
@@ -543,19 +649,48 @@ export async function runVoiceTurn(
       await finish(spoken.join(" "));
       return;
     }
+    if (grounding && !uncertain.length && (notesOnly || source?.mode === "mixed")) {
+      const result = compareSourceFacts(userText, grounding.documents, !notesOnly);
+      if (result && (notesOnly || result.kind === "supplement")) {
+        if (result.kind !== "clarify") {
+          const quotes = result.kind === "supplement" ? [result.first] : [result.first, result.second];
+          const rows = quotes.map(({ page, value }, index) => {
+            const basename = page.documentName.split(/[\\/]/).pop()?.replace(/[^\p{L}\d ._-]/gu, "").trim().slice(0, 48);
+            const name = basename && !impersonates(basename, character) ? basename : "Not " + (index + 1);
+            return name + " · s. " + page.pageNumber + " · " + value;
+          });
+          if (result.kind === "supplement") rows.push(SLOPE_REFERENCE.title + " · " + SLOPE_REFERENCE.value);
+          const formula = result.kind === "supplement" || result.kind === "formula";
+          const title = formula ? "Eğim · Pay ve payda" : result.kind === "agreement" ? "İki notta da aynı" : "Kaynaklar farklı değerler veriyor";
+          const card = sanitizeBoardCard({ kind: "concept", title, body: rows.join(formula ? " ↔ " : " / ") });
+          if (card) send({ t: "card", card });
+        }
+        for (const sentence of result.notice.split(/(?<=\.) /u)) speak(sentence);
+        await finish(result.notice);
+        return;
+      }
+    }
   }
 
   /* --- 3. Cevap (akış) + 4. cümle cümle seslendirme --------------------------------------------------------------- */
   const directExplanation = !input.imageDataUrl && !grounding &&
     directVoiceExplanation(userText, last?.role === "assistant" ? last.text : undefined);
   // Kaynağı daraltınca önceki dosyanın sayıları yeni alıntının yanına taşınmasın.
-  const isolate = selection?.named || (focus.changed && !input.imageDataUrl && !input.pointedStep) || (source?.mode === "mixed" && !plan.documents &&
+  // Keep comparison and selected-document turns intact. A fresh, dated map
+  // must not inherit the prior day's answer as context for the new event.
+  const selectedMap = input.pointedStep &&
+    /^(?:Panama Kanalı · |\d{1,2} \p{L}+ \d{4} · (?:Berlin|Potsdam|Batı Berlin|Batıdaki işgal bölgeleri) · )/u.test(input.pointedStep) &&
+    /^(?:bu adımı anlamadım|burayı anlat|bu adımı açıkla)[.?!]*$/u.test(userText.toLocaleLowerCase("tr").trim());
+  const datedMap = !uncertain.length && !plan.documents && !input.imageDataUrl &&
+    (selectedMap || (newActivity && /\b\d{4}\b/u.test(userText) && historyLabFor(userText, "")));
+  const isolate = datedMap || selection?.named || (focus.changed && !input.imageDataUrl && !input.pointedStep) || (source?.mode === "mixed" && !plan.documents &&
     (independentVoiceQuestion(userText) || /genel olarak|genel bilgi/iu.test(userText)));
   // Suppress conflicting passive prep metadata, never the safety rules or
   // restrictions set by the student's active exercise.
   const instructions = input.instructions.split("\n")
     .filter(line => !line.startsWith("PASİF BİLGİ (") || !focus.conflicts(line)).join("\n");
-  const messages = buildVoiceMessages({
+  const { messages, check: lessonCheck } = buildVoiceTurnPlan({
+    knownLevel: input.knownLevel,
     instructions: directExplanation
       ? instructions + "\nDoğrudan yanıtla. Terimi tanımıyorsan tahmin etme, kısa bir açıklama iste."
       : instructions,
@@ -579,7 +714,36 @@ export async function runVoiceTurn(
   // "Evet. [hatalı tanım]" akışta ayrı parçalarda gelebilir. Yalnız tek
   // başına kalan onayı beklet, normal cümlenin sesini hemen başlat.
   const approvals: string[] = [];
+  // Only constrain a closing check in an explanation. Keep the first answer,
+  // clarification, exercise and source flows intact. A question inside an
+  // explanation ("Neden? Çünkü…") is not a closing check.
+  let closingQuestion: string | null = null;
+  const releaseQuestion = (final = false) => {
+    if (!closingQuestion) return;
+    const text = closingQuestion;
+    closingQuestion = null;
+    if (final) {
+      const clarify = /(?:kastediyor|kastettin|hangisini|hangi (?:konu|adım|anlam|sayfa|terim)|netleştirebilir|tekrar söyler)/u.test(text.toLocaleLowerCase("tr"));
+      // A streamed opening clause can be split at a comma. Count completed
+      // statements, not audio pieces, before allowing a closing question.
+      const example = spoken.filter(line => /[.!…]$/u.test(line)).length > 1 ||
+        spoken.some(line => /(?:örneğin|mesela|örnek olarak)/u.test(line.toLocaleLowerCase("tr")));
+      if (!clarify && (lessonCheck !== "once" || !example)) return;
+    }
+    speak(text);
+  };
+  const explain = (sentence: string) => {
+    if (lessonCheck && spoken.length && sentence.endsWith("?")) {
+      const words = sentence.toLocaleLowerCase("tr").replace(/[^\p{L}\d]+/gu, " ").trim();
+      if (/^(?:(?:şimdi|peki) )?(?:anladın mı|anlaşıldı mı|devam edelim mi|buraya kadar tamam mı|hazır mısın)$/u.test(words)) return;
+      closingQuestion ??= sentence;
+      return;
+    }
+    releaseQuestion();
+    speak(sentence);
+  };
   const releaseApprovals = () => {
+    if (approvals.length) releaseQuestion();
     for (const yes of approvals) speak(yes);
     approvals.length = 0;
   };
@@ -592,13 +756,14 @@ export async function runVoiceTurn(
     const checked: ReturnType<typeof checkSpokenClaim> = applyDefinitions ? checkSpokenClaim(sentence) : { text: sentence };
     if (checked.stop) {
       approvals.length = 0;
+      closingQuestion = null;
       correctedDefinition = true;
       const replacement = hintRequested ? checked.hint ?? "Önce verilen büyüklüklerin birimlerini karşılaştır." : checked.text;
       for (const part of replacement.split(/(?<=[.!?])\s+/u)) speak(part);
       return;
     }
     releaseApprovals();
-    speak(checked.text);
+    explain(checked.text);
   };
   const publish = (chunk: ReturnType<SpokenTextStream["push"]>) => {
     if (correctedDefinition) return;
@@ -614,6 +779,8 @@ export async function runVoiceTurn(
       if (cardSent) break;
       const card = sanitizeBoardCard(raw);
       if (!card || impersonates(card.title + " " + card.body, character)) continue;
+      // In explanations the board holds the example, not a second quiz.
+      if (lessonCheck && card.body.includes("?") && /^(?:soru|kontrol|sıra sende|sen dene|alıştırma)(?:\s|$)/u.test(card.title.toLocaleLowerCase("tr"))) continue;
       if (focus.conflicts(card.title + " " + card.body)) continue;
       if (applyDefinitions && card.kind === "formula" && badArithmetic(card.body)) continue;
       // Kart bazen açıklamadan önce gelir. Hatalı başlık veya tek bir
@@ -643,15 +810,29 @@ export async function runVoiceTurn(
     publish(stream.push(text));
   };
 
+  const mayAdapt = verifiedSubject && !uncertain.length && !deckUncertain && !screenFailed &&
+    !input.imageDataUrl && !input.pointedStep && !source?.unavailable && !notesOnly &&
+    !plan.web && !plan.documents && !grounding && !hintRequested &&
+    !input.instructions.includes("Bağımsız uygulama sürüyor") &&
+    (directExplanation || /(?:^| )(?:nedir|öğret|öğretir misin|örnek ver)[.!?]*$/iu.test(userText));
   const ask = async (list: VoiceChatMessage[], tools: boolean) => {
     let toolCall: { id: string; name: string; args: string } | null = null;
+    // Yeniden denemede izin ve konu tekrar okunur. Bir önceki denemenin önerisi
+    // araştırmaya, geçmişe veya başka bir konuşmaya taşınmaz.
+    const cue = mayAdapt && list === messages && deps.teachingCue
+      ? await deps.teachingCue(userText, signal).catch(() => "") : "";
+    if (!live()) return null;
+    const first = list[0];
+    const adapted: VoiceChatMessage[] = cue && first?.role === "system"
+      ? [{ role: "system", content: first.content + "\n" + cue }, ...list.slice(1)]
+      : list;
     await deps.llm({
-      messages: list,
-      tools,
+      messages: adapted,
+      tools: tools && !cue,
       signal,
       onEvent: (event) => {
         if (event.type === "text") takeText(event.text);
-        else if (event.type === "tool") toolCall ??= event;
+        else if (event.type === "tool") { if (!cue) toolCall ??= event; }
         else deps.usage({ kind: "llm", model: event.model, tokensIn: event.tokensIn, tokensOut: event.tokensOut });
       },
     });
@@ -694,7 +875,6 @@ export async function runVoiceTurn(
         timing.groundingMs = (timing.groundingMs ?? 0) + (deps.now() - groundStarted);
         if (found.web) {
           timing.grounded.push("web");
-          deps.usage({ kind: "search_call", model: "web_search_call", tokensIn: 1, tokensOut: 0 });
         }
         if (!live()) return;
         send({ t: "status", status: "answering" });
@@ -718,6 +898,7 @@ export async function runVoiceTurn(
     const joined = held.join(" ");
     if (impersonates(joined, character)) {
       approvals.length = 0;
+      closingQuestion = null;
       for (const sentence of safeTutorText(joined, character).split(/(?<=[.!?])\s+/)) {
         if (!direct || sentence !== TUTOR_IDENTITY) speak(sentence);
       }
@@ -726,8 +907,10 @@ export async function runVoiceTurn(
     }
   }
   releaseApprovals();
+  releaseQuestion(true);
   if (!gotText || !spoken.length) {
     await Promise.all(ttsJobs);
+    if (approval && !await approval) return;
     send({ t: "error", code: "llm_failed", message: VOICE_TURN_ERROR_MESSAGE.llm_failed, stage: "llm" });
     deps.log("voice_turn_failed", { stage: "llm", ...timing });
     return;

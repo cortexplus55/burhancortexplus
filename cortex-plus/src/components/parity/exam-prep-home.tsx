@@ -1,5 +1,9 @@
 "use client";
 
+import { ProgrammeNote } from "./programme-note";
+import type { ProgrammeSource } from "@/lib/curriculum/university-courses";
+
+import { LabReviewList } from "@/components/chat/realtime/lab-review";
 import { studioScreen } from "@/lib/studio-screen";
 import { TWIN_EXAM_PLAIN_LABEL } from "@/lib/learning/mock-exam/past-questions";
 import { triggerHaptic } from "@/lib/platform/native";
@@ -54,6 +58,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CtaArrow } from "@/components/ui/cta-arrow";
+import { ExternalAnchor } from "@/components/ui/external-anchor";
+import { addDays, isoWeekday, istanbulDay } from "@/lib/istanbul-day";
+import type { PracticeGoal } from "@/lib/curriculum/program-practice";
+import type { readExamGoal, readProgramGoal } from "@/lib/learning/target-plan";
 import { suggestSavedLesson } from "@/lib/learning/lesson-revisit";
 import { examPrepCramSheetHref } from "@/lib/learning/cram-sheet";
 import {
@@ -82,6 +90,7 @@ import {
   stepChargeNow,
 } from "@/lib/learning/path-step-access";
 import { creditLabel } from "@/lib/credits/config";
+import { deferredReviewRef } from "@/lib/learning/mock-exam/deferred-review";
 import { pathStepLabels } from "@/lib/learning/path-step-labels";
 import { sectionSketchHref, type SectionMediaTopic } from "@/lib/learning/path-section-media";
 import { prepProgressScope } from "@/lib/learning/progress-freshness";
@@ -91,6 +100,7 @@ import { PATH_FAR_NOTE, farNodeIds } from "@/lib/learning/study-path-window";
 import { buildPathSections, distinctTopicCount, sectionMasteryPct, sectionStatusLine } from "@/lib/learning/path-sections";
 import {
   applyDisplayDates,
+  isIsoDay,
   isShortPlan,
   pathNodeWhenLabel,
   pathOriginDay,
@@ -109,7 +119,7 @@ import {
   buildPrepProgressView,
   type PrepProgressView,
 } from "@/lib/learning/prep-progress-view";
-import { METRIC_HINT, METRIC_LABEL } from "@/lib/learning/prep-metrics";
+import { isCountedPathStep, METRIC_HINT, METRIC_LABEL } from "@/lib/learning/prep-metrics";
 import { nodeHeading } from "@/lib/learning/node-heading";
 import { groupNodesByPhase } from "@/lib/learning/exam-plan-phases";
 import { cn } from "@/lib/utils";
@@ -129,6 +139,7 @@ import { PREP_HOME_COPY } from "@/lib/learning/exam-wizard-copy";
 import { PrepMaterialAdder } from "@/components/parity/prep-add-material";
 import { PendingMaterialsBanner } from "@/components/parity/pending-materials-banner";
 import { ClassShareButton } from "@/components/parity/class-share-button";
+import { NextTerm } from "@/components/parity/exam-term-review";
 import { ExamResultCard, type ExamResultCardProps } from "@/components/parity/exam-result-card";
 import { PrepRadio } from "@/components/parity/prep-radio";
 import { PREP_RADIO_NAME, type RadioItem } from "@/lib/learning/prep-radio";
@@ -156,7 +167,10 @@ export type HomeNode = {
   status: NodeStatus;
   /** Ücretsiz hesapta 1. konunun dışında (Paket J takip #1): tıklayınca Plus kartı anında açılır. */
   planLocked?: boolean;
+  firstLessonCredits?: number;
   sessionMeta?: {
+    adaptiveReason?: string;
+    mockReview?: { examId: string; firstQuestionId: string };
     objective?: string;
     sourcePages?: number[];
     durationMinutes?: number;
@@ -164,6 +178,8 @@ export type HomeNode = {
     activityMinutes?: number;
     role?: string;
     calendarDate?: string;
+    startTime?: string;
+    outsideWindow?: boolean;
     topicId?: string;
     topicTitle?: string;
     /** Uzun planın tarihe bağlı tekrarı (30 Ekim 2026); yolda "Aralıklı Tekrar ve Kontrol" bölümünde. */
@@ -171,6 +187,65 @@ export type HomeNode = {
     checkpoint?: string;
   } | null;
 };
+
+function planDuration(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  if (!hours) return `${minutes} dakika`;
+  return remainder ? `${hours} saat ${remainder} dakika` : `${hours} saat`;
+}
+
+// Yolun görünüm için dağıttığı tarihlerden hedef üretme. Yalnız kayıttaki
+// bugünden itibaren kalan planlı adımlar. Hafta, ay sonunda kesilmez.
+function remainingProgramWork(nodes: readonly HomeNode[], skipKinds: ReadonlySet<string>, today: string,
+  examDate: string | null, badges: Record<string, MasteryBadge>, practice: PracticeGoal[]) {
+  const sunday = addDays(today, 7 - isoWeekday(today));
+  const month = today.slice(0, 7);
+  const weekly: HomeNode[] = [];
+  const monthly: HomeNode[] = [];
+  for (const node of nodes) {
+    const date = node.sessionMeta?.calendarDate;
+    if ((node.status !== "ready" && node.status !== "locked") || node.planLocked || node.sessionMeta?.outsideWindow ||
+        !isCountedPathStep(node, skipKinds) || !isIsoDay(date) || date < today || (examDate && date > examDate)) continue;
+    const time = Date.parse(date);
+    if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) continue;
+    if (date <= sunday) weekly.push(node);
+    if (date.startsWith(month)) monthly.push(node);
+  }
+  function priority(steps: HomeNode[], period: string) {
+    const ordered = steps.slice().sort((a, b) => a.sortOrder - b.sortOrder);
+    const byName = new Map(practice.map(p => [p.topic, p]));
+    const weak = [...new Set(ordered.map(s => s.sessionMeta?.topicTitle?.trim()).filter((t): t is string =>
+      !!t && badges[t.toLocaleLowerCase("tr-TR")] === "weak"))];
+    if (weak.length && weak.every(t => byName.has(t))) {
+      const best = weak.map(t => byName.get(t)!).sort((a, b) => b.priority - a.priority)[0]!;
+      const why = best.focus === "lastWeek" ? "Son hafta, test ağırlığını da dikkate aldık."
+        : best.focus === "reference" ? "Geçmiş taban sırası hedefinden daha iyi. Test ağırlığını da dikkate aldık."
+        : "Zayıf konuların içinde net kaybın burada en yüksek.";
+      const due = ordered.filter(s => s.sessionMeta?.topicTitle?.trim() === best.topic)
+        .map(s => s.sessionMeta!.calendarDate!).sort().at(-1)!;
+      const date = new Date(due).toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "UTC" });
+      if (best.wrong) return period + " önceliği " + best.topic + ". " + why + " Son " + best.answered +
+        " alıştırmada " + best.net.toLocaleString("tr-TR") + " net. " + date + " gününe kadar " +
+        (period === "Haftanın" ? best.wrong + " yanlışını yeniden çöz." : "aynı konuda yeni örneklerle ilerlemeni kontrol et.");
+    }
+    for (const level of ["weak", "developing", "unmeasured", "learned"]) {
+      for (const step of ordered) {
+        const title = step.sessionMeta?.topicTitle?.trim();
+        if (!title || (badges[title.toLocaleLowerCase("tr-TR")] ?? "unmeasured") !== level) continue;
+        const reason = level === "weak" ? "Son çalışmanda zorlandığın noktaları bir örnekle tekrar et."
+          : level === "developing" ? "Gelişen becerini yeni bir örnekle pekiştir."
+          : level === "learned" ? "Öğrendiklerini kısa bir tekrarla hatırla."
+          : "Henüz ölçüm yok. Takvimindeki ilk konuyla başla.";
+        return period + " önceliği " + title + ". " + reason;
+      }
+    }
+  }
+  return {
+    count: [weekly.length && `Bu hafta ${weekly.length} adım`, monthly.length && `Bu ay ${monthly.length} adım`].filter(Boolean).join(" · "),
+    week: priority(weekly, "Haftanın"), month: priority(monthly, "Ayın"),
+  };
+}
 
 /**
  * Düğümün simgesi — kıyas ürünündeki gibi etkinlik türünü söylüyor, sıra numarasını
@@ -182,6 +257,14 @@ export type HomeNode = {
  * adımlar aynı gri kilitti, yol tek renk bir diziydi. Şimdi tür simgesi soluk ve köşede küçük kilit; renk türden
  * (Çalışma Stüdyosu kartlarıyla aynı, `data-kind`).
  */
+function isExamReview(node: HomeNode): boolean {
+  return deferredReviewRef(node.kind, node.sessionMeta) !== null;
+}
+
+function stepPriceLabel(title: string, node: HomeNode) {
+  return isExamReview(node) ? `${title} · ${creditLabel(0)}` : stepCreditChip(title, node.kind);
+}
+
 function NodeGlyph({ node }: { node: HomeNode }) {
   if (isLevelNode(node.id)) return <Flag className="h-6 w-6" aria-hidden />;
   if (node.status === "locked") {
@@ -308,6 +391,7 @@ export function ExamPrepHome({
   nodes,
   renderId,
   renderedAt = null,
+  studyOwnerId = null,
   pathSkipKinds = NO_SKIP_KINDS,
   lessonPreview = null,
   hasTopic,
@@ -318,6 +402,7 @@ export function ExamPrepHome({
   canShare = false,
   initialShared = false,
   scheduleSummary = null,
+  initialPlan = null,
   learningTracking = null,
   uiV2 = false,
   openMisconceptions = 0,
@@ -326,6 +411,7 @@ export function ExamPrepHome({
   documentName = null,
   topicsDone = 0,
   topicCount = 0,
+  programme,
   topicLabels = [],
   topicOptions = [],
   materials = [],
@@ -349,10 +435,12 @@ export function ExamPrepHome({
   examTime = null,
   examPlace = null,
   nodeDoneOn = {},
-  shareTools = null,
   examResult = null,
   firstTopicLock = null,
   officialNote = null,
+  programGoal = null,
+  examGoal = null,
+  programPractice = [],
   radioItems = [],
   analysis = null,
   program = null,
@@ -377,6 +465,9 @@ export function ExamPrepHome({
   radioItems?: RadioItem[];
   /** Resmî müfredattan kurulduysa kaynak notu (sunucuda kayıttan üretilir). */
   officialNote?: string | null;
+  programGoal?: ReturnType<typeof readProgramGoal>;
+  examGoal?: ReturnType<typeof readExamGoal>;
+  programPractice?: PracticeGoal[];
   /** 1. konu özeti; ücretsiz hesapta kilitli adım varsa dolu (`freeTopicLocks`). */
   firstTopicLock?: FirstTopicSummary | null;
   /**
@@ -407,6 +498,7 @@ export function ExamPrepHome({
    * açılırken sunucudan yenilenir; İlerleme sekmesi ve Hazırlık puanı yenileme yapılmadan güncel görünür.
    */
   renderedAt?: number | null;
+  studyOwnerId?: string | null;
   /**
    * Ücretsiz hesapta açılamayan Plus türleri (`pathSkipKinds`): yol bölümlerinin "N adım" satırı üst sayaçla
    * ("0 / 28 adım") aynı işlevden sayılır (`countPathSteps`).
@@ -424,6 +516,7 @@ export function ExamPrepHome({
   canShare?: boolean;
   initialShared?: boolean;
   scheduleSummary?: string | null;
+  initialPlan?: { requiredMinutes: number; dailyMinutes: number; daysLeft: number } | null;
   /** Stage 6 — three separate indicators when pdf_learning_v2 is on. */
   learningTracking?: LearningTrackingView | null;
   /** Stage 9 — daily path, settings, reviews, assessment chrome. */
@@ -434,6 +527,7 @@ export function ExamPrepHome({
   topicsDone?: number;
   topicCount?: number;
   /** Beceri ağacı. Konu düzenleme burada yok; o yalnızca kurulum sihirbazında. */
+  programme?: ProgrammeSource | null;
   topicLabels?: string[];
   /** Podcast rotasının konu kimliği. Etiket listesinden ayrıdır. Belgeli hazırlıkta ikinci kimlik de (düğümler onu taşır). */
   topicOptions?: { id: string; label: string; documentTopicNodeId?: string | null }[];
@@ -493,6 +587,12 @@ export function ExamPrepHome({
   const stepLabels = useMemo(() => pathStepLabels(nodes), [nodes]);
   const stepLabelOf = (node: HomeNode) => stepLabels.get(node.id) ?? PLAN_NODE_META[node.kind].title;
   const skipKindSet = useMemo(() => new Set(pathSkipKinds), [pathSkipKinds]);
+  const goalsEnabled = process.env.NEXT_PUBLIC_YKS_PROGRAM_GOAL === "1";
+  const goal = goalsEnabled ? programGoal : null;
+  const target = goalsEnabled && examGoal?.exam.toUpperCase() === examType ? examGoal : null;
+  const remainingWork = (goal || target || (goalsEnabled && examType === "YKS")) ? remainingProgramWork(
+    nodes, skipKindSet, istanbulDay(renderedAt == null ? undefined : new Date(renderedAt)), examDate, topicBadges, goal && examDate ? programPractice : [],
+  ) : null;
   /**
    * Sıralı yol (3 Aralık 2026, Merkezi Kredi): etkin adım = sırayla ilk geçilmemiş (bitmemiş, atlanmamış) adım. Yalnız o
    * `Aç ({X} Kredi)` ya da `Atla (0 Kredi)` ile geçilir; ilerideki adımlar kilitli ama kredi etiketi şeffaf.
@@ -514,6 +614,8 @@ export function ExamPrepHome({
   const doneCardRef = useRef<HTMLDivElement | null>(null);
   const lockedCardRef = useRef<HTMLDivElement | null>(null);
   const nextCardRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [planChoice, setPlanChoice] = useState<{ prepId: string; target: "lesson" | "path" } | null>(null);
   const ready = activeNode;
   const hasProgress = nodes.some((node) => node.status === "done" || node.status === "skipped");
   const beginHref =
@@ -648,6 +750,31 @@ export function ExamPrepHome({
   const nextMinutes = nextNode
     ? activityDurationMinutes(nextNode.kind, { known: nextNode.sessionMeta?.activityMinutes })
     : LESSON_MIN_MINUTES;
+  // İlk bakışta yalnız kayıtlı, henüz başlanmamış bir plan ve gerçekten açılabilir ilk ders.
+  // Örn. önce test varsa kilitli derse kestirme vermeyiz. Eksik takvimde mevcut yol aynen kalır.
+  const term = studyOwnerId && examDate && renderedAt != null
+    ? { prepId, ownerId: studyOwnerId, examDate, renderedAt, topics: labels }
+    : null;
+  const overview = initialPlan && uiV2 && view === "yol" && planChoice?.prepId !== prepId &&
+    !hasProgress && !openedIds.size && !lockedPick && !pendingMaterials && stepAction &&
+    nextNode?.kind === "lesson" && !nextNode.planLocked && nextNode.title?.trim() &&
+    nextNode.firstLessonCredits != null && Number.isSafeInteger(nextNode.firstLessonCredits) && nextNode.firstLessonCredits >= 0 &&
+    Number.isSafeInteger(initialPlan.requiredMinutes) && initialPlan.requiredMinutes > 0 &&
+    Number.isSafeInteger(initialPlan.dailyMinutes) && initialPlan.dailyMinutes >= 5 && initialPlan.dailyMinutes <= 480 &&
+    Number.isSafeInteger(initialPlan.daysLeft) && initialPlan.daysLeft >= 0
+    ? { ...initialPlan, first: nextNode, lessons: nodes.filter(n => n.kind === "lesson" && (n.status === "ready" || n.status === "locked")).length }
+    : null;
+
+  useEffect(() => {
+    if (planChoice?.prepId !== prepId) return;
+    // Dersin düz bağlantısı da bazı havuzlarda üretimi başlatır. Öğrenci fiyatı görüp Aç'ı kendisi seçer.
+    const target = planChoice.target === "lesson"
+      ? nextCardRef.current?.querySelector<HTMLElement>('[data-testid="path-open-step"]')
+      : panelRef.current?.querySelector<HTMLElement>(".cp-path-sections button");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "nearest" });
+  }, [planChoice, prepId]);
+  const reviewStep = nextNode && isExamReview(nextNode);
   const nextStars = nextNode ? prepStars(nextNode.kind, null, null) : 10;
 
   useEffect(() => {
@@ -960,21 +1087,43 @@ export function ExamPrepHome({
             <span style={{ width: `${Math.max(0, Math.min(100, progress.completionPct))}%` }} />
           </div>
         </div>
+        {(goal || target || remainingWork?.week || remainingWork?.month) && (
+          <section aria-label={goal ? "YKS bölüm hedefin" : target ? examType + " hedefin" : "Çalışma önceliklerin"}
+            className="cp-exam-source-note [overflow-wrap:anywhere]">
+            {target && <strong>{examType} hedefin {target.kind === "puan"
+              ? target.value.toLocaleString("tr-TR") + " puan"
+              : "ilk " + target.value.toLocaleString("tr-TR")}</strong>}
+            {goal && <><strong>{goal.label}</strong>
+            <p>Hedefin ilk {goal.targetRank.toLocaleString("tr-TR")} ·{" "}
+              <ExternalAnchor href={goal.url} className="underline">
+                {goal.year} taban sırası {goal.rank.toLocaleString("tr-TR")}
+              </ExternalAnchor>
+            </p>
+            <p>{programPractice.length ? "Netler yalnızca bu hazırlıktaki alıştırmalarına ait." : "Bölüm için gereken net bilinmiyor. Öncelikler mevcut planına dayanıyor."}</p></>}
+            {remainingWork?.count && <p>Takviminde kalan · {remainingWork.count}</p>}
+            {remainingWork?.week && <p>{remainingWork.week}</p>}
+            {remainingWork?.month && <p>{remainingWork.month}</p>}
+          </section>
+        )}
         {/* Belgesiz hazırlıkta içerik konunun genel bilgisinden geliyor.
             Öğrenci bunu bilmezse "notumda bu varmış" diye okur. */}
         {documentId ? null : officialNote ? (
           <p className="cp-exam-source-note" data-testid="official-source-note">{officialNote}</p>
         ) : (
-          <p className="cp-exam-source-note">{TOPIC_ONLY_NOTICE}</p>
+          programme ? <>
+            <ProgrammeNote source={programme} />
+            <p className="cp-exam-source-note">Program yalnızca konu başlıkları için kullanıldı. Anlatım genel bilgiye dayanır.</p>
+          </> : <p className="cp-exam-source-note">{TOPIC_ONLY_NOTICE}</p>
         )}
       </header>
       </aside>
 
-      <div className="cp-prep-main" id="cp-prep-panel" role="tabpanel" aria-labelledby={`cp-prep-tab-${view}`}>
+      <div ref={panelRef} className="cp-prep-main" id="cp-prep-panel" role="tabpanel" aria-labelledby={`cp-prep-tab-${view}`}>
       {/* Hızlı başlatma (31 Ekim 2026): kurulumdan sonra okunmakta olan belgeler arkada okunup yoluna eklenir. */}
       {/* Her zaman bağlı: ekleme bitince sayfa yenilense de "eklendi" bildirimi görünür kalsın; bekleyen yoksa çizmez. */}
       <PendingMaterialsBanner prepId={prepId} initialPending={pendingMaterials} />
-      {examResult ? <ExamResultCard {...examResult} prepTitle={title} /> : null}
+      {examResult ? <ExamResultCard {...examResult} prepTitle={title} term={term} /> :
+        term ? <NextTerm key={prepId} term={term} forecast={progressView?.forecast} /> : null}
       {view === "yol" && lastNode ? (
         <section className="cp-prep-last" aria-label="Son etkinlik">
           <div className="cp-prep-badges">
@@ -988,6 +1137,7 @@ export function ExamPrepHome({
         </section>
       ) : null}
 
+      {view === "yol" && process.env.NEXT_PUBLIC_BILGE_LABS === "on" ? <LabReviewList prepId={prepId} /> : null}
       {view === "yol" && express ? <PrepExpressCard prepId={prepId} {...express} /> : null}
       {view === "yol" ? <PrepDueReviewCard prepId={prepId} count={dueReviews} /> : null}
 
@@ -1017,7 +1167,26 @@ export function ExamPrepHome({
         />
       ) : null}
 
-      {view === "yol" && !nodes.length ? (
+      {overview ? (
+        <section className="cp-exam-start-card cp-path-next cp-path-next--focus" aria-label="Çalışma planın" data-testid="saved-plan-overview">
+          <div className="cp-prep-badges">
+            <span className="cp-prep-badge cp-prep-badge--next">Planın hazır</span>
+            {topicCount > 0 ? <span className="cp-prep-badge">{topicCount} konu</span> : null}
+            <span className="cp-prep-badge">{overview.lessons} ders</span>
+          </div>
+          <h2 className="cp-path-next-title">İlk dersin · {nodeHeading(overview.first)}</h2>
+          <p className="cp-path-next-note">
+            İlk ders · {creditLabel(overview.first.firstLessonCredits!)}. Tahmini toplam süre {planDuration(overview.requiredMinutes)}. Günde {overview.dailyMinutes} dakika.
+            {" "}{overview.daysLeft === 0 ? "Sınav bugün." : `Sınava ${overview.daysLeft} gün kaldı.`}
+          </p>
+          <div className="cp-path-next-actions cp-path-next-actions--stack !grid">
+            <button type="button" className="cp-exam-continue cp-exam-continue--primary"
+              onClick={() => setPlanChoice({ prepId, target: "lesson" })}>İlk derse başla</button>
+            <button type="button" className="cp-exam-continue"
+              onClick={() => setPlanChoice({ prepId, target: "path" })}>Planımı gör</button>
+          </div>
+        </section>
+      ) : view === "yol" && !nodes.length ? (
         <div className="cp-exam-empty cp-exam-empty--discover" role="status">
           <p>
             <strong>Çalışma yolu henüz kurulmadı</strong>
@@ -1075,7 +1244,7 @@ export function ExamPrepHome({
 
       {/* kıyas ürününün alt kartı (18 Ekim 2026, yan yana bakıldı): kilitli adım seçiliyse neden
           açılmadığı; değilse "SIRADAKİ" + tür etiketi, başlık, "Başka birini seç" ve "Devam et". */}
-      {view === "yol" && nodes.length && donePick ? (
+      {overview ? null : view === "yol" && nodes.length && donePick ? (
         <div
           ref={doneCardRef}
           className="cp-exam-start-card cp-path-next cp-path-next--focus"
@@ -1114,7 +1283,7 @@ export function ExamPrepHome({
             stack
             primary={
               <Link href={openStepHref(skippedPick)} className="cp-exam-continue cp-exam-continue--primary" data-testid="path-open-skipped">
-                {openStepLabel(skippedPick.kind, openedIds.has(skippedPick.id))}
+                {openStepLabel(skippedPick.kind, isExamReview(skippedPick) || openedIds.has(skippedPick.id))}
               </Link>
             }
           >
@@ -1130,7 +1299,7 @@ export function ExamPrepHome({
               <Lock className="h-3 w-3" aria-hidden /> Kilitli
             </span>
             <span className="cp-prep-badge" data-testid="path-locked-credit">
-              {stepCreditChip(stepLabelOf(lockedPick), lockedPick.kind)}
+              {stepPriceLabel(stepLabelOf(lockedPick), lockedPick)}
             </span>
           </div>
           <h2 className="cp-path-next-title">{nodeHeading(lockedPick)}</h2>
@@ -1160,9 +1329,11 @@ export function ExamPrepHome({
           </h2>
           {nextNode ? (
             <p className="cp-path-next-meta">
-              <span>~{nextMinutes} dk</span>
-              <span aria-hidden>·</span>
-              <StarsBadge stars={nextStars} />
+              {reviewStep ? <span>Tek soru · Puanlanmaz</span> : <>
+                <span>~{nextMinutes} dk</span>
+                <span aria-hidden>·</span>
+                <StarsBadge stars={nextStars} />
+              </>}
             </p>
           ) : null}
           {revisitId && lastResult ? (
@@ -1179,9 +1350,10 @@ export function ExamPrepHome({
                 // "Aç" ve "Atla"da uygulamada hafif titreşim (4 Aralık 2026); web'de hiçbir şey yapmaz.
                 <span className="cp-step-actions" data-testid="path-step-actions" onClickCapture={() => void triggerHaptic("light")}>
                   <Link href={openStepHref(nextNode)} className="cp-exam-continue cp-exam-continue--primary" data-testid="path-open-step">
-                    {openedIds.has(nextNode.id) ? `Devam et (${creditLabel(stepChargeNow(nextNode.kind, true))})` : openStepLabel(nextNode.kind)}
+                    {openedIds.has(nextNode.id) ? `Devam et (${creditLabel(stepChargeNow(nextNode.kind, true))})` :
+                      nextNode.firstLessonCredits != null ? `Aç (${creditLabel(nextNode.firstLessonCredits)})` : openStepLabel(nextNode.kind, Boolean(reviewStep))}
                   </Link>
-                  {openedIds.has(nextNode.id) ? null : (
+                  {openedIds.has(nextNode.id) && !reviewStep ? null : (
                     <button
                       type="button"
                       className="cp-exam-continue cp-step-skip"
@@ -1442,6 +1614,7 @@ export function ExamPrepHome({
 
             {optionsPane === "kaynaklar" ? (
               <div className="cp-prep-sheet-pane">
+                {programme && <ProgrammeNote source={programme} />}
                 <MaterialsList materials={materials} />
                 <PrepMaterialAdder prepId={prepId} count={materials.length} />
                 {/* Konu haritası belgenin kendisine ait; yenilemek için oraya
@@ -1974,10 +2147,13 @@ function StudyPath({
           const kindTitle = stepLabels?.get(node.id) ?? PLAN_NODE_META[node.kind].title;
           const level = isLevelNode(node.id);
           // Bitmiş adım "Yarın" değil "Tamamlandı · 29 Eki" (30 Ekim 2026).
-          const dayLabel = pathNodeWhenLabel(
+          const dateLabel = pathNodeWhenLabel(
             { status: node.status, calendarDate: node.sessionMeta?.calendarDate },
             { today, doneOn: doneOn[node.id], weekday },
           );
+          const dayLabel = node.status === "done" ? dateLabel
+            : node.sessionMeta?.outsideWindow ? "Boş saat yok"
+            : node.sessionMeta?.startTime && dateLabel ? `${dateLabel} · ${node.sessionMeta.startTime}` : dateLabel;
           // Resmî tatil esnek gündür (28 Ekim 2026): yük yarıya iner, rozet söyler. Bitmiş adımda yok.
           const holiday =
             node.status !== "done" && node.sessionMeta?.calendarDate
@@ -2059,7 +2235,7 @@ function StudyPath({
               ) : null}
               {node.status !== "done" && node.status !== "skipped" && node.id !== currentId ? (
                 <span className="cp-path-node-title" aria-hidden data-testid="path-node-title">
-                  {level ? "Seviye tespiti" : node.status === "locked" ? stepCreditChip(kindTitle, node.kind) : kindTitle}
+                  {level ? "Seviye tespiti" : node.status === "locked" ? stepPriceLabel(kindTitle, node) : kindTitle}
                   
                 </span>
               ) : null}
@@ -2086,9 +2262,11 @@ function StudyPath({
                         {HOLIDAY_BADGE}
                       </span>
                     ) : null}
-                    {dayLabel ? `${dayLabel} · ` : null}~
-                    {activityDurationMinutes(node.kind, { known: node.sessionMeta?.activityMinutes })} dk · +
-                    {prepStars(node.kind, null, null)} YILDIZ · {creditLabel(stepChargeNow(node.kind, openedIds?.has(node.id) ?? false))}
+                    {dayLabel ? `${dayLabel} · ` : null}
+                    {isExamReview(node) ? <>Tek soru · {creditLabel(0)}</> : <>~
+                      {activityDurationMinutes(node.kind, { known: node.sessionMeta?.activityMinutes })} dk · +
+                      {prepStars(node.kind, null, null)} YILDIZ · {creditLabel(openedIds?.has(node.id) ? 0 : node.firstLessonCredits ?? stepChargeNow(node.kind, false))}
+                    </>}
                   </span>
                 </span>
               ) : null}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh }) }));
@@ -161,4 +161,49 @@ describe("bekleyen materyal şeridi", () => {
     fireEvent.click(screen.getByText("Okunamayanları kaldır"));
     await waitFor(() => expect(deleted).toBe(true));
   });
+});
+
+it("K010 · geçersiz yanıtta bekler, aynı anda iki yoklama tek bitiş bildirimi verir", async () => {
+  vi.useFakeTimers();
+  let listed = 0;
+  let complete!: () => void;
+  const blocked = new Promise<void>(resolve => { complete = resolve; });
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url === ADVANCE) return Response.json({ state: "busy" });
+    listed++;
+    if (listed === 1) return Response.json({ materials: [material({ pagesDone: 8 })], topicCount: 3 });
+    if (listed === 2) return Response.json({ error: "unavailable" });
+    await blocked;
+    return Response.json({ materials: [], topicCount: 8 });
+  }));
+  const panel = render(<PendingMaterialsBanner prepId={PREP} initialPending={1} />);
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  await advance(4_100);
+  expect(screen.queryByText(/Kalan tüm sayfalar/)).toBeNull();
+  expect(refresh).not.toHaveBeenCalled();
+  await advance(8_000);
+  await act(async () => { complete(); });
+  expect(screen.getByText(/ve 5 yeni konu/)).toBeTruthy();
+  expect(refresh).toHaveBeenCalledTimes(1);
+  panel.unmount();
+  render(<PendingMaterialsBanner prepId={PREP} initialPending={0} />);
+  await advance(5_000);
+  expect(screen.queryByText(/Kalan tüm sayfalar/)).toBeNull();
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it("K010 · son bozuk belgeyi kaldırmak başarı bildirimi sayılmaz", async () => {
+  vi.useFakeTimers();
+  let removed = false;
+  mockFetch(({url, method}) => {
+    if (url === ADVANCE) return {status:200,body:{state:"failed",failed:{fileName:"bozuk.pdf",retryable:false}}};
+    if (method === "DELETE") removed = true;
+    return {status:200,body:{materials:removed ? [] : [material({fileName:"bozuk.pdf", status:"failed"})]}};
+  });
+  render(<PendingMaterialsBanner prepId={PREP} initialPending={1} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  fireEvent.click(screen.getByText("Okunamayanları kaldır"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(4500); });
+  expect(removed).toBe(true);
+  expect(screen.queryByText(/Kalan tüm sayfalar/)).toBeNull();
 });

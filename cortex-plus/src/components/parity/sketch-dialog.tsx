@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Eraser, X } from "lucide-react";
+import { sketchPng } from "@/lib/upload/sketch-png";
 import { dispatchComposerAttach } from "@/lib/student/composer-bridge";
 
 export function SketchDialog({
@@ -85,11 +86,8 @@ export function SketchDialog({
   async function saveSketch() {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((b) => resolve(b), "image/png"),
-    );
-    if (!blob) return;
-    const file = new File([blob], "cizim-sorusu.png", { type: "image/png" });
+    const file = await sketchPng(canvas, "cizim-sorusu.png");
+    if (!file) return;
     dispatchComposerAttach({ type: "file", file });
     onClose();
   }

@@ -149,7 +149,7 @@ describe("sohbetteki üretim kartı: kurallar", () => {
   it("hazır bağlantısı aynı isteği 0 Kredi ile açar", () => {
     const target = { job: "video" as const, prepId: PREP_ID, topicId: TOPIC_ID };
     expect(productionReadyHref(target, "v1")).toBe(`/deneme-sinavlari/${PREP_ID}/video?v=v1`);
-    expect(productionReadyHref({ ...target, job: "podcast" })).toBe(`/deneme-sinavlari/${PREP_ID}/podcast?topicId=${TOPIC_ID}`);
+    expect(productionReadyHref({ ...target, job: "podcast" })).toBe(`/deneme-sinavlari/${PREP_ID}/podcast?topicId=${TOPIC_ID}&kayitli=1`);
   });
 });
 
@@ -277,7 +277,7 @@ describe("üretim kartı: uçlar ve iş kaydı", () => {
       await vi.advanceTimersByTimeAsync(2600);
     });
     const open = await screen.findByRole("link", { name: PRODUCTION_READY_LABEL });
-    expect(open.getAttribute("href")).toBe(`/deneme-sinavlari/${PREP_ID}/podcast?topicId=${TOPIC_ID}`);
+    expect(open.getAttribute("href")).toBe(`/deneme-sinavlari/${PREP_ID}/podcast?topicId=${TOPIC_ID}&kayitli=1`);
   });
 
   it("kredi yetmezse tek Yetersiz Kredi penceresi", async () => {

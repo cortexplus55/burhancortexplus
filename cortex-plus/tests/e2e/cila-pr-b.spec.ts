@@ -190,6 +190,8 @@ for (const viewport of VIEWPORTS) {
       expect(bodyText).not.toContain("Sık yapılan hata");
       expect(bodyText).not.toMatch(/Sakın\s*:/u);
       expect(bodyText).not.toContain("Öğrenci");
+      await expect(sheet.locator(".cp-cram-sign-cta")).toHaveCount(0);
+      await sheet.getByLabel("PDF’ye hazırlık davetini ekle").check();
       await expect(sheet.locator(".cp-cram-sign-cta")).toHaveText(
         "Bu özetin interaktif testlerini ve çalışma yolunu telefonunda açmak için QR kodu okut.",
       );

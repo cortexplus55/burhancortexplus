@@ -230,3 +230,11 @@ describe("tahta sesli satır sınırı", () => {
     expect(count(createBoardToken("u", "b", speech as never, Date.now(), config.BOARD_AUDIO_MAX_LINES_V2))).toBe(40);
   });
 });
+
+it("K066 · podcast onayından sonra fiyat değişirse ayırma bile yapılmaz", async () => {
+  state.flag = true;
+  const result = await reserveCredits(service(), "student", "PODCAST_GENERATE", "quote", 1,
+    { approvedCredits: config.CREDIT_COSTS_V1.podcast });
+  expect(result).toEqual({ ok: false, reason: "price_changed" });
+  expect(state.rpc).not.toHaveBeenCalled();
+});

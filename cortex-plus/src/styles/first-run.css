@@ -2075,3 +2075,12 @@
   .cpfr .fr-preview p { font-size: 14px; margin-top: 8px; }
   .cpfr .fr-preview .cta { height: 48px; }
 }
+
+.cpfr .cs .cp-legal-row .cp-legal-link {
+  display:inline-flex;
+  align-items:center;
+  max-width:100%;
+  min-height:44px;
+  vertical-align:middle;
+  line-height:1.35;
+}

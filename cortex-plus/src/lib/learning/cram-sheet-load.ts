@@ -1,8 +1,9 @@
 import "server-only";
+import { cache } from "react";
+import { loadCramSources } from "./cram-concepts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readLessonV3, type LessonV3 } from "@/lib/learning/lesson-v3";
-import { prepDocumentIds } from "@/lib/learning/exam-coverage";
-import { examPointsForTopic, parseTeacherAnalysis, type TeacherAnalysis } from "@/lib/learning/teacher-brain";
+import { findAnalysisTopic, parseTeacherAnalysis, type TeacherAnalysis } from "@/lib/learning/teacher-brain";
 import { MASTERY_ROW_COLUMNS, masteryByPlannedTopic, masterySnapshotFromRow } from "@/lib/learning/learning-tracking";
 import { rankFinalStepTopics } from "@/lib/learning/prep-wide-target";
 import { withOpenMisconceptions } from "@/lib/learning/misconception-store";
@@ -10,7 +11,7 @@ import { readableGap } from "@/lib/learning/prep-progress-view";
 import { createTopicIndex } from "@/lib/learning/topic-identity";
 import { loadSourceRules } from "@/lib/learning/source-rules";
 import { loadBoardCramNotes, type BoardCramNote } from "@/lib/board/store";
-import { loadPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
+import { loadPrepDocumentIds as readPrepDocumentIds } from "@/lib/documents/teacher-analysis-run";
 import {
   buildCramSheet,
   CRAM_LIMITS,
@@ -30,6 +31,8 @@ import {
 const LESSONS_PER_TOPIC = 3;
 const LESSON_ROWS = 60;
 const ANALYSIS_DOCS = 12;
+// Request-scoped only. The rules and page resolver need the same owner-checked document list.
+const loadPrepDocumentIds = cache(readPrepDocumentIds);
 
 type TopicRow = { id: string; label: string; documentTopicNodeId: string | null };
 
@@ -89,44 +92,53 @@ async function loadLessons(service: SupabaseClient, prepId: string): Promise<{ t
   return picked.reverse();
 }
 
-async function loadAnalyses(service: SupabaseClient, prepId: string, topics: TopicRow[]): Promise<TeacherAnalysis[]> {
-  const { data: prep } = await service
-    .from("exam_preps")
-    .select("document_id, source_document_ids")
-    .eq("id", prepId)
-    .maybeSingle();
-  const ids = prepDocumentIds(prep as { document_id?: string | null; source_document_ids?: string[] | null } | null);
-  const nodeIds = topics.map((topic) => topic.documentTopicNodeId).filter((id): id is string => Boolean(id));
+async function loadExamPoints(service: SupabaseClient, ids: string[], topics: TopicRow[]) {
+  if (!ids.length) return [];
+  const nodeIds = [...new Set(topics.flatMap(topic => topic.documentTopicNodeId ?? []))].slice(0, 200);
+  const byNode = new Map<string, string>();
   if (nodeIds.length) {
-    const { data: nodes } = await service.from("document_topic_nodes").select("document_id").in("id", nodeIds.slice(0, 200));
-    for (const node of (nodes ?? []) as { document_id?: unknown }[]) {
-      if (typeof node.document_id === "string") ids.push(node.document_id);
+    const { data, error } = await service.from("document_topic_nodes").select("id, document_id").in("id", nodeIds);
+    if (!error) for (const node of data ?? []) {
+      if (ids.includes(node.document_id)) byNode.set(node.id, node.document_id);
     }
   }
-  const unique = [...new Set(ids)].slice(0, ANALYSIS_DOCS);
-  if (!unique.length) return [];
-  const { data, error } = await service
-    .from("document_teacher_analyses")
-    .select("document_id, status, analysis")
-    .in("document_id", unique);
-  if (error || !Array.isArray(data)) return [];
-  return (data as { status?: unknown; analysis?: unknown }[])
-    .filter((row) => row.status === "ready")
-    .map((row) => parseTeacherAnalysis(row.analysis))
-    .filter((analysis): analysis is TeacherAnalysis => Boolean(analysis));
+  const allowed = [...new Set([...byNode.values(), ...ids])].slice(0, ANALYSIS_DOCS);
+  const { data, error } = await service.from("document_teacher_analyses")
+    .select("document_id, status, analysis").in("document_id", allowed);
+  if (error) return [];
+  const analyses = new Map<string, TeacherAnalysis>();
+  for (const row of data ?? []) {
+    const parsed = row.status === "ready" && parseTeacherAnalysis(row.analysis);
+    if (parsed && allowed.includes(row.document_id)) analyses.set(row.document_id, parsed);
+  }
+  return topics.flatMap(topic => {
+    // Bağlı düğüm çözülemiyorsa başka bir öğrencinin veya sürümün
+    // aynı başlıklı notuna düşme. Bağsız eski konularda tek eşleşme gerekir.
+    const node = topic.documentTopicNodeId;
+    const keys = node ? [byNode.get(node)] : allowed;
+    const matches = keys.flatMap(id => {
+      const analysis = id ? analyses.get(id) : undefined;
+      const match = analysis && findAnalysisTopic(analysis, topic.label);
+      return match?.examPoints.length ? [{ topicKey: topic.id, documentId: id, pages: match.pageNumbers, points: match.examPoints }] : [];
+    });
+    return matches.length === 1 ? matches : [];
+  });
 }
 
 export async function loadCramSheet(
   service: SupabaseClient,
   input: { prepId: string; userId: string; targetScore: number | null },
 ): Promise<CramSheet> {
-  const topics = await settle(() => loadTopics(service, input.prepId), []);
+  const [topics, documentIds] = await Promise.all([
+    settle(() => loadTopics(service, input.prepId), []),
+    settle(() => loadPrepDocumentIds(service, input.prepId), []),
+  ]);
   const index = createTopicIndex(topics);
   const labels = topics.map((topic) => topic.label);
 
-  const [lessons, analyses, masteryRows, misconceptions, reviewRows, mistakeRows, teacherRules, boardNotes] = await Promise.all([
+  const [lessons, examPoints, masteryRows, misconceptions, reviewRows, mistakeRows, teacherRules, boardNotes] = await Promise.all([
     settle(() => loadLessons(service, input.prepId), []),
-    settle(() => loadAnalyses(service, input.prepId, topics), []),
+    settle(() => loadExamPoints(service, documentIds, topics), []),
     settle(
       async () =>
         (await service.from("exam_prep_topic_mastery").select(MASTERY_ROW_COLUMNS).eq("exam_prep_id", input.prepId)).data ?? [],
@@ -180,20 +192,12 @@ export async function loadCramSheet(
       : Promise.resolve([] as Record<string, unknown>[]),
     // Notun kendi kuralları ("… alınız", "… kabul edilir"): yalnız hazırlık sahibinin belgelerinden (15 Kasım 2026).
     settle(
-      async () => loadSourceRules(service, await loadPrepDocumentIds(service, input.prepId), CRAM_LIMITS.teacherRules),
+      async () => loadSourceRules(service, documentIds, CRAM_LIMITS.teacherRules),
       [] as string[],
     ),
     // "Tahtada anlat" notları (11 Aralık 2026): yalnız öğrencinin "Sınav Sabahı Kağıdı'na ekle" dedikleri; tablo yoksa boş.
     settle(() => loadBoardCramNotes(service, { userId: input.userId, prepId: input.prepId }), [] as BoardCramNote[]),
   ]);
-
-  const examPoints = topics.flatMap((topic) => {
-    for (const analysis of analyses) {
-      const points = examPointsForTopic(analysis, topic.label);
-      if (points.length) return [{ topicKey: topic.id, points }];
-    }
-    return [];
-  });
 
   const merged = [...masteryByPlannedTopic(labels, (masteryRows as Record<string, unknown>[]).map(masterySnapshotFromRow)).values()];
   const misconceptionRows = misconceptions as { claim?: unknown; topic_label?: unknown; question_preview?: unknown; source_kind?: unknown }[];
@@ -240,7 +244,10 @@ export async function loadCramSheet(
     if (gap.claim.trim()) weakSpots.push({ text: gap.claim, topic: gap.topicLabel ?? null });
   }
 
+  const resolveSource = await settle(async () =>
+    loadCramSources(service, input.userId, documentIds, lessons.map(row => row.lesson), examPoints), undefined);
   return buildCramSheet({
+    resolveSource,
     topics: topics.map((topic) => ({ key: topic.id, label: topic.label })),
     lessons: lessons.map(({ topicId, lesson }) => ({ topicKey: topicId ? index.rowFor(topicId)?.id ?? null : null, lesson })),
     examPoints,

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  currentDraftOwner,
   draftStarted,
   dropExamWizardDraft,
   fetchExamWizardDraft,
@@ -16,12 +17,16 @@ import {
  * (10 Aralık 2026).
  */
 export function useWizardDraft(): { draft: { name: string } | null; drop: () => void } {
-  const [draft, setDraft] = useState<{ name: string } | null>(null);
+  const owner = currentDraftOwner();
+  const request = useRef(0);
+  const [draft, setDraft] = useState<{ name: string; owner: string } | null>(null);
 
   useEffect(() => {
+    if (!owner) return;
+    const token = ++request.current;
     const show = (saved: ExamWizardDraft) => {
       if (!draftStarted(saved)) return;
-      setDraft({ name: saved.title?.trim() || saved.subject.trim() || "Adsız hazırlık" });
+      setDraft({ owner, name: saved.title?.trim() || saved.subject.trim() || "Adsız hazırlık" });
     };
     const local = startedDraft(readExamWizardDraft());
     if (local) {
@@ -30,19 +35,20 @@ export function useWizardDraft(): { draft: { name: string } | null; drop: () => 
     }
     let cancelled = false;
     void fetchExamWizardDraft().then((remote) => {
-      if (cancelled || !startedDraft(remote)) return;
+      if (cancelled || token !== request.current || currentDraftOwner() !== owner || !startedDraft(remote) || startedDraft(readExamWizardDraft())) return;
       writeExamWizardDraft(remote!);
       show(remote!);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [owner]);
 
   return {
-    draft,
+    draft: draft?.owner === owner ? draft : null,
     drop: () => {
-      void dropExamWizardDraft();
+      request.current++;
+      void dropExamWizardDraft(globalThis.fetch, owner);
       setDraft(null);
     },
   };

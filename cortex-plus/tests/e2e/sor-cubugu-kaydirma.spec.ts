@@ -509,23 +509,27 @@ for (const size of [{ width: 360, height: 800 }, { width: 390, height: 844 }, { 
           }
           return out;
         };
+        // Uzun sınav listesi ana alanın içinde kayar. Alt menü sabit kalır.
+        const main = document.querySelector<HTMLElement>("main.cp-sor-main")!;
         const sample = async (top: number) => {
           const seen: string[] = [...covered()];
           const states = new Set<string>();
-          window.scrollTo({ top, behavior: "instant" });
+          main.scrollTo({ top, behavior: "instant" });
           const start = performance.now();
           while (performance.now() - start < 700) {
             await new Promise((resolve) => requestAnimationFrame(resolve));
             states.add(document.documentElement.getAttribute("data-askbar-state") ?? "");
             seen.push(...covered());
           }
-          return { seen, states: [...states] };
+          return { seen, y: main.scrollTop, states: [...states] };
         };
         const down = await sample(420);
         const up = await sample(0);
         return { down, up };
       });
       // Hareket gerçekten yaşandı (küçüldü ve yeniden açıldı), ama hiçbir karede sekme kapanmadı.
+      expect(frames.down.y).toBe(420);
+      expect(frames.up.y).toBe(0);
       expect(frames.down.states).toContain("collapsed");
       expect(frames.up.states).toContain("open");
       expect(frames.down.seen).toEqual([]);
